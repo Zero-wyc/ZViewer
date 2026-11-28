@@ -89,6 +89,7 @@
     "Corner radius",
     "GitCode project repository",
     "GitHub project repository",
+    "Open in a new window",
     "Open comments in a floating window",
     "No comments yet, be the first",
     "Increase color intensity (currently {{colorIntensity}}%)",
@@ -118,7 +119,6 @@
     "Auto-scroll",
     "Auto-scroll to latest",
     "Auto-detect subtitles",
-    "Move left {{value}}%",
-    "Bilibili"
+    "Move left {{value}}%"
   ]
 }

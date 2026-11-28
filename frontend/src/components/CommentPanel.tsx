@@ -19,8 +19,11 @@ import { useAuthStore } from '@/store/authStore'
 import { useCommentFloatingStore } from '@/store/commentFloatingStore'
 import {
   getDesktopCapabilities,
+  isWebView2Host,
+  openCommentsBrowserWindow,
   openDesktopCommentsWindow,
 } from '@/lib/desktopWindow'
+import { useIsMobile, useIsTouch } from '@/hooks/useMediaQuery'
 import { useRoomStore } from '@/store/roomStore'
 import { cn, formatIsoTime } from '@/lib/utils'
 import type { Socket } from 'socket.io-client'
@@ -96,13 +99,21 @@ export function CommentPanel({
   const currentUser = useAuthStore((state) => state.user)
   const openFloatingWindow = useCommentFloatingStore((state) => state.open)
   /**
+   * 手机 / 平板（窄屏或触屏）：浏览器 window.open 会被吞成新标签页甚至被拦掉，
+   * 统一走应用内悬浮窗；电脑端（含桌面壳）一律开真正的独立窗口。
+   */
+  const isMobileLayout = useIsMobile()
+  const isTouchDevice = useIsTouch()
+  const preferInAppWindow = isMobileLayout || isTouchDevice
+  /**
    * 桌面端独立窗口能力：由后端判定（桌面端托管 + 壳程序存在 + 浏览器与桌面端同机），
    * 结果在 lib/desktopWindow 内缓存。普通浏览器只会得到 false，一次请求后不再重复。
    */
   const [desktopCommentsAvailable, setDesktopCommentsAvailable] =
     useState(false)
   useEffect(() => {
-    if (!roomId || floating) return undefined
+    // 移动端不会走桌面窗口，没必要多打一次能力查询
+    if (!roomId || floating || preferInAppWindow) return undefined
     let alive = true
     void getDesktopCapabilities().then((caps) => {
       if (alive) setDesktopCommentsAvailable(caps.available)
@@ -110,20 +121,40 @@ export function CommentPanel({
     return () => {
       alive = false
     }
-  }, [roomId, floating])
+  }, [roomId, floating, preferInAppWindow])
 
   /**
-   * 独立窗口按钮：桌面端能开窗就走真正的桌面窗口（可置顶、无边框、可脱离标签页），
-   * 否则退回应用内悬浮浮层——浏览器里行为与之前完全一致。
+   * 独立窗口按钮，按端分流：
+   * 1. 手机 / 平板 → 应用内悬浮窗（可拖动、可调透明度，不打断播放）；
+   * 2. 桌面壳能开窗 → 走壳的真实独立窗口（可置顶、无边框、可脱离标签页）；
+   * 3. 电脑浏览器 → window.open 独立小窗（与最早版本一致，必须同步调用，
+   *    先 await 别的请求再开会被弹窗拦截器当成非用户行为）；
+   * 4. 都不行（壳开不出窗口、弹窗被拦）→ 退回应用内悬浮窗，至少评论还能看。
    */
   const handleOpenCommentsWindow = async () => {
     if (!roomId) return
-    if (desktopCommentsAvailable) {
-      const opened = await openDesktopCommentsWindow(roomId)
-      if (opened) return
+    if (preferInAppWindow) {
+      openFloatingWindow(roomId)
+      return
     }
+    if (desktopCommentsAvailable) {
+      if (await openDesktopCommentsWindow(roomId)) return
+      openFloatingWindow(roomId)
+      return
+    }
+    // 桌面壳里但壳窗口开不出来（找不到壳程序 / 非回环地址）：WebView2 的
+    // window.open 不可靠，直接走悬浮窗
+    if (isWebView2Host()) {
+      openFloatingWindow(roomId)
+      return
+    }
+    if (openCommentsBrowserWindow(roomId)) return
     openFloatingWindow(roomId)
   }
+  /** 按钮提示按端切换：电脑是「新窗口」，移动端是「悬浮窗」 */
+  const openWindowTitle = preferInAppWindow
+    ? t('在悬浮窗打开评论区')
+    : t('在新窗口打开')
   // 读取 watch-together 模式下的当前播放进度，用于 send-danmaku 持久化实时弹幕记录
   // screen-share 模式下 currentTime 始终为 0，无影响
   const videoCurrentTime = useRoomStore(
@@ -524,7 +555,7 @@ export function CommentPanel({
                 {roomId && !floating && (
                   <button
                     type="button"
-                    title={t('在悬浮窗打开评论区')}
+                    title={openWindowTitle}
                     className="ml-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-high)] hover:text-[var(--md-sys-color-primary)]"
                     onClick={() => void handleOpenCommentsWindow()}
                   >

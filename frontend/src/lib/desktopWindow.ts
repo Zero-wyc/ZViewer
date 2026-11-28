@@ -1,11 +1,12 @@
 /**
- * 桌面端「独立评论窗口」的前端接入。
+ * 「独立评论窗口」的前端接入（三条路径，按端选择）。
  *
- * 背景：浏览器里只能开内嵌浮层或 window.open 弹窗，都受浏览器窗口管理限制
- * （无法真正置顶、无法脱离标签页）。ZViewer Desktop 桌面端能开一个真正的
- * 独立窗口，但只有「浏览器与桌面端在同一台机器」时才有意义，所以能力由后端
- * 判定（见 backend-go/internal/api/desktopwindow.go），前端只做
- * 「能用就走桌面窗口，不能用就退回原浮层」。
+ * - 电脑浏览器：`window.open` 开一个独立小窗（本文件 openCommentsBrowserWindow），
+ *   与最早版本行为一致；
+ * - ZViewer Desktop 桌面端：由壳开一个真正的无边框窗口（可置顶、可脱离标签页），
+ *   能力由后端判定（见 backend-go/internal/api/desktopwindow.go）；
+ * - 手机/平板：浏览器弹窗会被吞成新标签页甚至直接拦截，统一走应用内悬浮窗
+ *   （store/commentFloatingStore.ts → components/CommentFloatingWindow.tsx）。
  *
  * 另一个职责是窗口内的登录态自举：桌面窗口是独立 WebView2 进程（独立 profile），
  * 拿不到主窗口的 httpOnly cookie，后端会把一组票据放进 URL，页面在首帧之前
@@ -69,6 +70,53 @@ export async function openDesktopCommentsWindow(
     return res.ok
   } catch {
     return false
+  }
+}
+
+/** 评论独立窗口的路由；桌面壳由后端另拼 URL，这里只给浏览器弹窗用 */
+export function commentsWindowHref(roomId: string): string {
+  return `/room/${encodeURIComponent(roomId)}/comments-window`
+}
+
+/**
+ * 是否跑在桌面壳的 WebView2 里。
+ *
+ * WebView2 对 window.open 的支持取决于壳有没有接管 NewWindowRequested——没接管时
+ * 调用会「返回一个 Window 对象但界面毫无反应」。所以在壳里开不出桌面窗口时宁可
+ * 退回应用内悬浮窗，也别赌浏览器弹窗。
+ */
+export function isWebView2Host(): boolean {
+  if (typeof window === 'undefined') return false
+  const chrome = (window as unknown as { chrome?: { webview?: unknown } })
+    .chrome
+  return Boolean(chrome && chrome.webview)
+}
+
+/** 弹窗尺寸：够放评论区与发送框，又不至于盖住主窗口的播放区 */
+const COMMENTS_POPUP_WIDTH = 460
+const COMMENTS_POPUP_HEIGHT = 720
+/**
+ * 命名窗口：同一个名字重复打开会复用（导航到新地址）而不是再开一个，
+ * 避免用户点几次就堆出一排小窗；切房间时窗口跟着换房间。
+ */
+const COMMENTS_POPUP_NAME = 'zviewer-comments-window'
+
+/**
+ * 在电脑浏览器里开一个独立的评论小窗。
+ *
+ * 必须在用户点击的同步流程里调用——先 await 别的请求再 window.open 会被
+ * 弹窗拦截器当成非用户行为。返回 null 表示被拦下，调用方回退应用内悬浮窗。
+ */
+export function openCommentsBrowserWindow(roomId: string): Window | null {
+  if (!roomId || typeof window === 'undefined') return null
+  try {
+    return window.open(
+      `${window.location.origin}${commentsWindowHref(roomId)}`,
+      COMMENTS_POPUP_NAME,
+      `popup=yes,width=${COMMENTS_POPUP_WIDTH},height=${COMMENTS_POPUP_HEIGHT}`
+    )
+  } catch {
+    return null
   }
 }
 

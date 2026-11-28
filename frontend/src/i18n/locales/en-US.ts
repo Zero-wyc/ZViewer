@@ -42,7 +42,7 @@ const enUS: Record<string, string> = {
   '最大值为 {{max}}': 'Maximum is {{max}}',
   '最小值为 {{min}}': 'Minimum is {{min}}',
 
-  // ===== components（249 条） =====
+  // ===== components（250 条） =====
   '· 强度 {{colorIntensity}}%': '· Intensity {{colorIntensity}}%',
   '(相对路径 /live)': '(relative path /live)',
   '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '), leave the other three blank to follow automatically. Make sure your server has a reverse proxy (Nginx / Caddy) forwarding the paths below to the backend:',
@@ -252,6 +252,7 @@ const enUS: Record<string, string> = {
   '圆角': 'Corner radius',
   '在 GitCode 查看项目仓库': 'GitCode project repository',
   '在 GitHub 查看项目仓库': 'GitHub project repository',
+  '在新窗口打开': 'Open in a new window',
   '在悬浮窗打开评论区': 'Open comments in a floating window',
   '暂无评论，快来第一条吧': 'No comments yet, be the first',
   '增强颜色强度（当前 {{colorIntensity}}%）': 'Increase color intensity (currently {{colorIntensity}}%)',
@@ -2690,7 +2691,7 @@ const enUS: Record<string, string> = {
   'Socket 尚未连接': 'Socket not connected',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV server address, e.g. https://example.com/dav (required for direct-link mode)',
 
-  // ===== modules/screen-sharing（178 条） =====
+  // ===== modules/screen-sharing（177 条） =====
   '{{droppedFrames}} / {{value}} 帧': '{{droppedFrames}} / {{value}} frames',
   '1080P · 30fps，默认档位': '1080P · 30fps — the default',
   '1080P · 60fps，画面有快速运动时选它': '1080P · 60fps — pick this when the picture moves fast',
@@ -2837,7 +2838,6 @@ const enUS: Record<string, string> = {
   '隐藏预览': 'Hide the preview',
   '允许加入失败': 'Failed to allow the join',
   '在线观众：{{viewerCount}} / {{connectionCount}} 连接': 'Online viewers: {{viewerCount}} / {{connectionCount}} connections',
-  '在新窗口打开': 'Open in a new window',
   '暂停共享': 'Pause sharing',
   '正在获取发布配置，请稍候': 'Loading the publishing settings, please wait',
   '正在获取观看权限': 'Getting watch permission',

@@ -3,9 +3,13 @@ import { create } from 'zustand'
 /**
  * 评论悬浮窗。
  *
- * 原来「独立窗口」按钮走 window.open 打开浏览器小窗：在桌面壳（WebView2）里
- * 会另开系统窗口、脱离主界面，还要重新握手/进房，体验割裂。改为应用内悬浮窗：
- * 无边框、可拖动、可调背景透明度、可切换置顶。
+ * 这是「应用内悬浮窗」这一路的开关状态，只在两种场景出现：
+ * - 手机 / 平板（触屏或窄屏）：浏览器里 window.open 会被吞成新标签页甚至拦掉，
+ *   悬浮窗才是可用形态；
+ * - 电脑端弹窗被拦下 / 桌面壳窗口开不出来时的兜底。
+ *
+ * 电脑浏览器现在回到最早的 window.open 独立小窗（见 lib/desktopWindow.ts
+ * #openCommentsBrowserWindow），桌面端能开窗时走壳的真实独立窗口。
  *
  * 这里只存状态（房间号、透明度、置顶、位置尺寸），渲染在
  * components/CommentFloatingWindow.tsx，挂载于 Layout 全局一次。

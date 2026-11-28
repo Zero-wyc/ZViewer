@@ -39,7 +39,7 @@ const zhCN: Record<string, string> = {
   '最大值为 {{max}}': '最大值为 {{max}}',
   '最小值为 {{min}}': '最小值为 {{min}}',
 
-  // ===== components（249 条） =====
+  // ===== components（250 条） =====
   '· 强度 {{colorIntensity}}%': '· 强度 {{colorIntensity}}%',
   '(相对路径 /live)': '(相对路径 /live)',
   '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：',
@@ -249,6 +249,7 @@ const zhCN: Record<string, string> = {
   '圆角': '圆角',
   '在 GitCode 查看项目仓库': '在 GitCode 查看项目仓库',
   '在 GitHub 查看项目仓库': '在 GitHub 查看项目仓库',
+  '在新窗口打开': '在新窗口打开',
   '在悬浮窗打开评论区': '在悬浮窗打开评论区',
   '暂无评论，快来第一条吧': '暂无评论，快来第一条吧',
   '增强颜色强度（当前 {{colorIntensity}}%）': '增强颜色强度（当前 {{colorIntensity}}%）',
@@ -2709,7 +2710,7 @@ const zhCN: Record<string, string> = {
   'Socket 尚未连接': 'Socket 尚未连接',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）',
 
-  // ===== modules/screen-sharing（178 条） =====
+  // ===== modules/screen-sharing（177 条） =====
   '{{droppedFrames}} / {{value}} 帧': '{{droppedFrames}} / {{value}} 帧',
   '1080P · 30fps，默认档位': '1080P · 30fps，默认档位',
   '1080P · 60fps，画面有快速运动时选它': '1080P · 60fps，画面有快速运动时选它',
@@ -2856,7 +2857,6 @@ const zhCN: Record<string, string> = {
   '隐藏预览': '隐藏预览',
   '允许加入失败': '允许加入失败',
   '在线观众：{{viewerCount}} / {{connectionCount}} 连接': '在线观众：{{viewerCount}} / {{connectionCount}} 连接',
-  '在新窗口打开': '在新窗口打开',
   '暂停共享': '暂停共享',
   '正在获取发布配置，请稍候': '正在获取发布配置，请稍候',
   '正在获取观看权限': '正在获取观看权限',
