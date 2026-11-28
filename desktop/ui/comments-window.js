@@ -3,7 +3,7 @@
 // - 鼠标在窗口内移动时显示工具条与输入框；移开 3 秒后自动隐藏，只留评论内容
 (() => {
   'use strict';
-  const api = () => window.go?.main?.CommentsWindow;
+  const api = () => window.go?.main?.PanelWindow;
   const runtime = () => window.runtime;
   const frame = document.getElementById('page');
   const toolbar = document.getElementById('toolbar');
@@ -153,7 +153,7 @@
       if (info && info.url) frame.src = info.url;
       if (info && typeof info.pinned === 'boolean') pinned = info.pinned;
     } catch (err) {
-      console.error('评论窗口初始化失败', err);
+      console.error('面板窗口初始化失败', err);
     }
     renderPin();
   };

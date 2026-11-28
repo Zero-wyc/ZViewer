@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  AppWindow,
   Hand,
   Move,
   RefreshCw,
@@ -81,6 +82,13 @@ export interface Live2DContextMenuProps {
   onToggleFaceTracking: () => void
   /** 进「角色设置」（换模型、上传、房间策略都在那一处） */
   onOpenSettings: () => void
+  /**
+   * 在独立窗口里展示角色。
+   *
+   * 电脑端开真正的独立窗口（桌面壳的透明置顶窗 / 浏览器弹窗）。手机平板不传
+   * ——浏览器弹窗在手机上会被吞成新标签页，入口干脆不出现。
+   */
+  onOpenWindow?: () => void
   onToggleDrag: () => void
   onResetPosition: () => void
   /**
@@ -190,6 +198,7 @@ export function Live2DContextMenu({
   onMotion,
   onToggleFaceTracking,
   onOpenSettings,
+  onOpenWindow,
   onToggleDrag,
   onResetPosition,
   onReloadModel,
@@ -546,6 +555,16 @@ export function Live2DContextMenu({
         >
           {t('重新加载模型')}
         </MenuAction>
+        {/* 独立窗口：与重新加载同排——它也是"换个地方看角色"，不属于调整参数 */}
+        {onOpenWindow && (
+          <MenuAction
+            onClick={onOpenWindow}
+            icon={<AppWindow size={13} />}
+            title={t('在新窗口打开')}
+          >
+            {t('在新窗口打开')}
+          </MenuAction>
+        )}
       </div>
 
       <Divider />

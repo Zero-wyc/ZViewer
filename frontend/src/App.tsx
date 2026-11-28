@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { Suspense, lazy, useEffect, useRef } from 'react'
 import { Routes, Route, Navigate, useParams } from 'react-router-dom'
 import { Layout } from '@/components/Layout'
 import { ThemeProvider } from '@/components/ThemeProvider'
@@ -19,6 +19,14 @@ import AdminPage from '@/pages/AdminPage'
 import ProfilePage from '@/pages/ProfilePage'
 import RoomsListPage from '@/pages/RoomsListPage'
 import JoinByRoomIdPage from '@/pages/JoinByRoomIdPage'
+
+/**
+ * 角色独立窗口页。
+ *
+ * 必须按需加载：它会把 pixi + Cubism 引擎一起拉进来（约 1MB），静态导入会
+ * 让主包和首页都跟着变重；房间页本来就是 lazy 加载宿主的。
+ */
+const Live2DWindowPage = lazy(() => import('@/pages/Live2DWindowPage'))
 
 function AuthInitializer() {
   const setUser = useAuthStore((s) => s.setUser)
@@ -232,6 +240,16 @@ function App() {
             element={
               <RequireAuth>
                 <CommentsWindowPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/room/:roomId/live2d-window"
+            element={
+              <RequireAuth>
+                <Suspense fallback={null}>
+                  <Live2DWindowPage />
+                </Suspense>
               </RequireAuth>
             }
           />

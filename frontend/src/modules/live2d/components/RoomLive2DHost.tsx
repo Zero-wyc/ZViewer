@@ -5,6 +5,12 @@ import { t } from '@/i18n'
 import { Camera, Loader2, RotateCcw, Sparkles } from 'lucide-react'
 import { message } from '@/components/ui/message'
 import { cn } from '@/lib/utils'
+import {
+  getDesktopCapabilities,
+  openDesktopLive2DWindow,
+  openLive2DBrowserWindow,
+} from '@/lib/desktopWindow'
+import { useIsMobile, useIsTouch } from '@/hooks/useMediaQuery'
 import { useAuthStore } from '@/store/authStore'
 import type { RoomMode } from '@/store/roomStore'
 import { loadBuiltinModels, type Live2DModelEntry } from '../core/model-catalog'
@@ -188,6 +194,15 @@ export interface RoomLive2DHostProps {
    * 未来的单测不必都补这个字段。
    */
   mode?: RoomMode
+  /**
+   * 渲染面：房间页，还是独立窗口页（/room/:id/live2d-window）。
+   *
+   * 独立窗口是**只读展示面**：不声明自己的模型（否则会在名册里多出一个
+   * 同名的第二只角色）、不上报指针/动捕（那是主窗口的活，两个窗口抢着写
+   * 会让角色的头在两个光标之间乱跳），也不挂设置弹窗、入口竖列和右键菜单
+   * ——窗口里的操作交给主窗口与外壳工具条。
+   */
+  surface?: 'room' | 'window'
 }
 
 /**
@@ -208,7 +223,10 @@ export function RoomLive2DHost({
   socket,
   isHost,
   mode = 'watch-together',
+  surface = 'room',
 }: RoomLive2DHostProps) {
+  /** 独立窗口页：只读展示面，见 RoomLive2DHostProps#surface */
+  const solo = surface === 'window'
   const myKind = useLive2DStore((s) => s.myKind)
   const myModelId = useLive2DStore((s) => s.myModelId)
   const myScale = useLive2DStore((s) => s.myScale)
@@ -385,6 +403,28 @@ export function RoomLive2DHost({
     },
     [mySid]
   )
+
+  // ---- 独立窗口 ----
+  //
+  // 与评论独立窗口同一套分流：电脑端开真正的独立窗口（桌面壳的透明置顶窗，
+  // 或浏览器弹窗），手机平板不给入口——手机上的浏览器弹窗会被吞成新标签页，
+  // 而角色的位置本来就是按视口摆的，换窗口没有意义。
+  const isMobileLayout = useIsMobile()
+  const isTouchDevice = useIsTouch()
+  const canOpenWindow = !solo && !isMobileLayout && !isTouchDevice
+  /** 桌面壳是否能在本机开窗（后端判定 + 缓存，普通浏览器一次请求后恒 false） */
+  const [desktopWindowAvailable, setDesktopWindowAvailable] = useState(false)
+  useEffect(() => {
+    if (!canOpenWindow) return undefined
+    let alive = true
+    void getDesktopCapabilities().then((caps) => {
+      if (alive && caps.available) setDesktopWindowAvailable(true)
+    })
+    return () => {
+      alive = false
+    }
+  }, [canOpenWindow])
+
   // 加载状态的两个写入口。渲染器只创建一次（依赖 canvasEl），拿不到最新的
   // roomId，所以走 ref 转发到最新一次渲染的闭包——和 motionSinkRef 同一套办法。
   const peerStateSinkRef = useRef<{
@@ -503,7 +543,8 @@ export function RoomLive2DHost({
     toggle: toggleFaceTracking,
     recalibrate: recalibrateFace,
   } = useFaceTracker({
-    allowFace: policy.allowFace,
+    // 独立窗口只管看：摄像头只归主窗口一个入口，两个窗口同时开等于抢设备
+    allowFace: policy.allowFace && !solo,
     quality: faceQuality,
     head3d,
     eyeTrack,
@@ -690,6 +731,9 @@ export function RoomLive2DHost({
   const declareErrorRef = useRef('')
   useEffect(() => {
     if (!socket || !roomId) return
+    // 独立窗口用的是同一个账号、同一份本机偏好，但它不是"我"的那条连接：
+    // 在这里声明会在名册里多出一只同名的角色（自己的角色变成两只）
+    if (solo) return
     if (!effModelId) {
       // 只在「已删除」时撤回声明：刚进房还没挑模型时不必先 clear 一次，
       // 否则别人那边会先看到角色消失再出现。
@@ -716,7 +760,7 @@ export function RoomLive2DHost({
         message.error(text)
       }
     )
-  }, [socket, roomId, effKind, effModelId, removedNow])
+  }, [socket, roomId, effKind, effModelId, removedNow, solo])
 
   const toggleVoiceLipSync = useCallback(() => {
     setVoiceLipSync(!voiceLipSync)
@@ -730,6 +774,27 @@ export function RoomLive2DHost({
   const closeMenu = useCallback(() => {
     setMenu((prev) => (prev.open ? { ...prev, open: false } : prev))
   }, [])
+
+  /**
+   * 菜单里的「独立窗口」。
+   *
+   * 顺序与评论独立窗口一致：桌面壳能开窗就用壳的窗口（透明、可置顶，能当桌面
+   * 挂件压在别的程序上），否则走浏览器弹窗；两条都不通时只留一条日志（这个
+   * 按钮本身就是"打开一个窗口"，没有窗口就没有地方放提示）。
+   * 位置在 closeMenu 之后定义——依赖表里引用它，写在前面会撞 TDZ。
+   */
+  const handleOpenWindow = useCallback(async () => {
+    if (!roomId) return
+    closeMenu()
+    // 桌面壳能开窗就用壳的窗口（透明 + 置顶，这才是"桌面挂件"该有的样子）
+    if (desktopWindowAvailable && (await openDesktopLive2DWindow(roomId)))
+      return
+    // 否则退回浏览器弹窗（电脑浏览器里可用；桌面壳里多半会被吞掉）
+    if (openLive2DBrowserWindow(roomId)) return
+    // 两条路都走不通时不再弹提示：这个按钮本身就是「打开一个窗口」，没有窗口
+    // 就没有地方放提示，只能留痕迹给日志（i18n 词典里也没有现成的失败文案）。
+    console.warn('[live2d] 独立窗口打开失败：桌面壳窗口与浏览器弹窗都不可用')
+  }, [roomId, desktopWindowAvailable, closeMenu])
 
   // 戳一下：只发事件，不本地乐观应用——各端的抖动都由服务端广播回来触发，
   // 这样"我看到的"和"别人看到的"是同一次互动。
@@ -961,7 +1026,9 @@ export function RoomLive2DHost({
     socket,
     roomId,
     sid: mySid,
-    active: canShowLayer && Boolean(effModelId),
+    // 独立窗口不上报：我的人还坐在主窗口前，让这个小窗的鼠标去抢「我看向哪」
+    // 会把所有人的画面弄成两个光标打架
+    active: !solo && canShowLayer && Boolean(effModelId),
     tracker,
     // 语音口型是本机偏好：只影响"我的嘴怎么动"，不需要房间级开关
     // （房主那边的 allowFace 管的是摄像头，麦克风电平不出本机）。
@@ -1198,7 +1265,15 @@ export function RoomLive2DHost({
     <div
       ref={hostRef}
       data-live2d-host=""
-      style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 60 }}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        // 独立窗口里整页只有角色，收鼠标事件不会挡住任何东西，反而能让外壳
+        // 知道「鼠标进来了」从而亮出置顶/关闭工具条（房间页必须穿透，否则
+        // 视频控件、双击全屏全被吃掉）
+        pointerEvents: solo ? 'auto' : 'none',
+        zIndex: 60,
+      }}
     >
       {/* 房主关掉「对观众显示角色」时，只关画面，不关入口（见上面的说明）。
           canvas 不挂载 → 引擎也不会加载，隐藏期间没有额外的显存开销。 */}
@@ -1255,7 +1330,7 @@ export function RoomLive2DHost({
           )
         })}
 
-      {canShowLayer && hiddenCount > 0 && (
+      {!solo && canShowLayer && hiddenCount > 0 && (
         // 一起听时底部中央是悬浮播放条（桌面 35~100、手机贴边），贴底的
         // 提示会被压在里面，所以抬到播放条之上；一起看 / 投屏仍贴画布底边。
         <Live2DBadge
@@ -1312,7 +1387,12 @@ export function RoomLive2DHost({
               'left-4 bottom-[112px] items-start max-md:bottom-[calc(94px+env(safe-area-inset-bottom))]'
             : 'right-6 bottom-[84px] items-end'
         )}
-        style={{ pointerEvents: 'none', zIndex: 20 }}
+        style={{
+          pointerEvents: 'none',
+          zIndex: 20,
+          // 独立窗口不放入口（改模型/动捕都在主窗口做），留着只会挡住角色
+          display: solo ? 'none' : undefined,
+        }}
       >
         {/* 入口常驻（含房主关掉「对观众显示角色」时）：那是唯一能换/删模型、
             能知道"为什么看不到角色"的地方，见上面那段说明。 */}
@@ -1372,7 +1452,7 @@ export function RoomLive2DHost({
       {/* 拖拽模式：给画面上每个角色套一个抓取层 + 顶部提示条。
           提示条的门禁交给它自己：模型还没加载出来时框是隐藏的，但「完成 /
           回到默认」仍然可点，用户不会被卡在模式里出不来。 */}
-      {dragActive && (
+      {!solo && dragActive && (
         <Live2DDragLayer
           renderer={renderer}
           sids={visible.map((peer) => peer.sid)}
@@ -1383,106 +1463,115 @@ export function RoomLive2DHost({
         />
       )}
 
-      <Live2DContextMenu
-        open={menu.open}
-        position={{ x: menu.x, y: menu.y }}
-        onClose={closeMenu}
-        container={menu.root}
-        modelLabel={effLabel}
-        expressions={myExpressions}
-        motions={myMotions}
-        removed={removedNow}
-        canRemove={!unifiedActive && !removedNow && Boolean(myModelId)}
-        onRemove={handleRemove}
-        myScale={scaleDraft ?? myScale}
-        faceTracking={face}
-        allowFace={policy.allowFace}
-        unified={unifiedActive}
-        canDrag={visible.length > 0}
-        dragMode={dragMode}
-        canResetPosition={
-          Math.abs(menu.offsetX) > 0.005 || Math.abs(menu.offsetY) > 0.005
-        }
-        onScale={handleScale}
-        onExpression={handleExpression}
-        onMotion={handleMotion}
-        onToggleFaceTracking={toggleFaceTracking}
-        onOpenSettings={openSettings}
-        onToggleDrag={toggleDragMode}
-        onResetPosition={handleResetPosition}
-        onReloadModel={() => handleRetryModel(mySid)}
-        peer={
-          menu.peer
-            ? {
-                name: menu.peer.name,
-                scale: menu.peer.scale,
-                canReset:
-                  Math.abs(menu.peer.offsetX) > 0.005 ||
-                  Math.abs(menu.peer.offsetY) > 0.005,
-                dragMode,
-                onPoke: handlePoke,
-                onScale: handlePeerScale,
-                onToggleDrag: toggleDragMode,
-                onReset: handleResetPeer,
-              }
-            : null
-        }
-      />
+      {!solo && (
+        <Live2DContextMenu
+          open={menu.open}
+          position={{ x: menu.x, y: menu.y }}
+          onClose={closeMenu}
+          container={menu.root}
+          onOpenWindow={
+            canOpenWindow ? () => void handleOpenWindow() : undefined
+          }
+          modelLabel={effLabel}
+          expressions={myExpressions}
+          motions={myMotions}
+          removed={removedNow}
+          canRemove={!unifiedActive && !removedNow && Boolean(myModelId)}
+          onRemove={handleRemove}
+          myScale={scaleDraft ?? myScale}
+          faceTracking={face}
+          allowFace={policy.allowFace}
+          unified={unifiedActive}
+          canDrag={visible.length > 0}
+          dragMode={dragMode}
+          canResetPosition={
+            Math.abs(menu.offsetX) > 0.005 || Math.abs(menu.offsetY) > 0.005
+          }
+          onScale={handleScale}
+          onExpression={handleExpression}
+          onMotion={handleMotion}
+          onToggleFaceTracking={toggleFaceTracking}
+          onOpenSettings={openSettings}
+          onToggleDrag={toggleDragMode}
+          onResetPosition={handleResetPosition}
+          onReloadModel={() => handleRetryModel(mySid)}
+          peer={
+            menu.peer
+              ? {
+                  name: menu.peer.name,
+                  scale: menu.peer.scale,
+                  canReset:
+                    Math.abs(menu.peer.offsetX) > 0.005 ||
+                    Math.abs(menu.peer.offsetY) > 0.005,
+                  dragMode,
+                  onPoke: handlePoke,
+                  onScale: handlePeerScale,
+                  onToggleDrag: toggleDragMode,
+                  onReset: handleResetPeer,
+                }
+              : null
+          }
+        />
+      )}
 
-      <Live2DSettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        container={menu.root}
-        isHost={isHost}
-        canUploadModels={canUploadModels}
-        builtins={builtins}
-        libraryModels={libraryModels}
-        removableIds={removableIds}
-        expressions={myExpressions}
-        motions={myMotions}
-        selectedKind={myKind}
-        selectedModelId={myModelId}
-        removed={removedNow}
-        canRemove={!unifiedActive && !removedNow && Boolean(myModelId)}
-        myScale={scaleDraft ?? myScale}
-        faceTracking={face}
-        voiceLipSync={voiceLipSync}
-        faceQuality={faceQuality}
-        head3d={head3d}
-        eyeTrack={eyeTrack}
-        policy={policy}
-        unifiedLabel={unifiedLabel}
-        hiddenByHost={!canShowLayer}
-        libraryError={libraryError}
-        // 「我选的那个模型不在服务端库里了」：只有清单确实取到过才敢下这个
-        // 结论（加载失败时会误判成"你的模型被删了"，那比不说更吓人）。
-        missingModel={
-          libraryLoaded &&
-          !libraryError &&
-          myKind === 'room' &&
-          Boolean(myModelId) &&
-          !libraryModels.some((item) => item.id === myModelId)
-        }
-        onReloadLibrary={refreshLibrary}
-        uploading={uploading}
-        onSelect={handleSelect}
-        onScale={handleScale}
-        onResetPosition={handleResetPosition}
-        onResetAllPositions={handleResetAll}
-        onExpression={handleExpression}
-        onMotion={handleMotion}
-        onToggleFaceTracking={toggleFaceTracking}
-        onToggleVoiceLipSync={toggleVoiceLipSync}
-        onFaceQuality={setFaceQuality}
-        onHead3d={setHead3d}
-        onEyeTrack={setEyeTrack}
-        onRemove={handleRemove}
-        onPolicy={handlePolicy}
-        onUpload={handleUpload}
-        onUploadUnified={handleUploadUnified}
-        onImportModel={handleImportModel}
-        onDeleteModel={handleDeleteModel}
-      />
+      {/* 设置弹窗：独立窗口里没有入口打开它（入口在房间页），也没必要把
+          模型清单/上传那套挂进一个只负责展示的小窗 */}
+      {!solo && (
+        <Live2DSettingsModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          container={menu.root}
+          isHost={isHost}
+          canUploadModels={canUploadModels}
+          builtins={builtins}
+          libraryModels={libraryModels}
+          removableIds={removableIds}
+          expressions={myExpressions}
+          motions={myMotions}
+          selectedKind={myKind}
+          selectedModelId={myModelId}
+          removed={removedNow}
+          canRemove={!unifiedActive && !removedNow && Boolean(myModelId)}
+          myScale={scaleDraft ?? myScale}
+          faceTracking={face}
+          voiceLipSync={voiceLipSync}
+          faceQuality={faceQuality}
+          head3d={head3d}
+          eyeTrack={eyeTrack}
+          policy={policy}
+          unifiedLabel={unifiedLabel}
+          hiddenByHost={!canShowLayer}
+          libraryError={libraryError}
+          // 「我选的那个模型不在服务端库里了」：只有清单确实取到过才敢下这个
+          // 结论（加载失败时会误判成"你的模型被删了"，那比不说更吓人）。
+          missingModel={
+            libraryLoaded &&
+            !libraryError &&
+            myKind === 'room' &&
+            Boolean(myModelId) &&
+            !libraryModels.some((item) => item.id === myModelId)
+          }
+          onReloadLibrary={refreshLibrary}
+          uploading={uploading}
+          onSelect={handleSelect}
+          onScale={handleScale}
+          onResetPosition={handleResetPosition}
+          onResetAllPositions={handleResetAll}
+          onExpression={handleExpression}
+          onMotion={handleMotion}
+          onToggleFaceTracking={toggleFaceTracking}
+          onToggleVoiceLipSync={toggleVoiceLipSync}
+          onFaceQuality={setFaceQuality}
+          onHead3d={setHead3d}
+          onEyeTrack={setEyeTrack}
+          onRemove={handleRemove}
+          onPolicy={handlePolicy}
+          onUpload={handleUpload}
+          onUploadUnified={handleUploadUnified}
+          onImportModel={handleImportModel}
+          onDeleteModel={handleDeleteModel}
+        />
+      )}
     </div>,
     document.body
   )

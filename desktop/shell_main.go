@@ -168,10 +168,15 @@ func main() {
 		return
 	}
 	helper := filepath.Join(stateDir, "windows-process.ps1")
-	// 独立评论窗口模式：同一个 exe 由后端以 --comments-window-url 拉起，
-	// 只渲染评论窗口，不启动后端、不写进程监管助手、不抢单实例锁。
+	// 独立面板窗口模式：同一个 exe 由后端以 --comments-window-url /
+	// --live2d-window-url 拉起，只渲染那个小窗，不启动后端、不写进程监管助手、
+	// 不抢单实例锁。
 	if pageURL := argValue("comments-window-url"); pageURL != "" {
-		runCommentsWindow(stateDir, pageURL)
+		runPanelWindow(stateDir, pageURL, commentsPanelSpec)
+		return
+	}
+	if pageURL := argValue("live2d-window-url"); pageURL != "" {
+		runPanelWindow(stateDir, pageURL, live2DPanelSpec)
 		return
 	}
 	if err := os.WriteFile(helper, []byte(processHelperScript), 0o600); err != nil {

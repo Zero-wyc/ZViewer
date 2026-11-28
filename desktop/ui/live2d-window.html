@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- iframe 加载本机回环的角色页；脚本/样式只允许自身，IPC 走同源 WebSocket -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src http://127.0.0.1:* http://localhost:*; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>ZViewer · 角色</title>
+  <style>
+    /* 整窗透明：模型直接浮在桌面上，没有底色、没有边框、没有圆角 */
+    html, body {
+      margin: 0; height: 100%; background: transparent; overflow: hidden;
+      font-family: system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    #page {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      border: 0; background: transparent;
+    }
+    /* 悬停工具条：置顶 / 关闭。无边框窗口没有标题栏，这是唯一的操作入口，
+       所以做成"鼠标进来才出现"，不挡角色 */
+    .toolbar {
+      position: fixed; top: 8px; left: 8px; right: 8px; z-index: 10;
+      display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px;
+      border-radius: 8px; background: rgba(0, 0, 0, 0.42); color: #fff; font-size: 11px;
+      backdrop-filter: blur(10px);
+      opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+      --wails-draggable: drag; user-select: none;
+    }
+    body.hovered .toolbar { opacity: 1; pointer-events: auto; }
+    .toolbar .title { font-weight: 600; letter-spacing: 0.02em; opacity: 0.85; }
+    .toolbar .spacer { flex: 1; }
+    .toolbar button {
+      height: 20px; padding: 0 7px; border-radius: 5px; cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.14);
+      color: #fff; font-size: 11px; --wails-draggable: no-drag;
+    }
+    .toolbar button:hover { background: rgba(255, 255, 255, 0.28); }
+    .toolbar button.active { background: #2563eb; border-color: #2563eb; }
+    /* 右下角缩放抓手（无边框窗口没有原生边框可拖） */
+    .resize {
+      position: fixed; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 11;
+      cursor: nwse-resize; opacity: 0; --wails-draggable: no-drag;
+    }
+    body.hovered .resize { opacity: 1; }
+  </style>
+</head>
+<body>
+  <iframe id="page" allow="autoplay"></iframe>
+  <div class="toolbar" id="toolbar">
+    <span class="title">角色</span>
+    <span class="spacer"></span>
+    <button id="pin" type="button" class="active" title="窗口置顶">置顶</button>
+    <button id="close" type="button" title="关闭角色窗口">关闭</button>
+  </div>
+  <div class="resize" id="resize" title="拖动调整窗口大小"></div>
+  <script src="live2d-window.js"></script>
+</body>
+</html>

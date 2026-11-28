@@ -29,13 +29,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
     roomMode === 'listen-together' ? listenTogetherBlur : backgroundBlur
 
   /**
-   * 桌面端独立评论窗（壳用 iframe 加载 /room/:roomId/comments-window?desktopWindow=1）：
-   * 整页要透出桌面，所以不画壁纸/遮罩层，body 的 surface 底色也临时设为透明，
-   * 否则壳里的「背景不透明度」滑杆完全没效果。
+   * 桌面端独立窗口（壳用 iframe 加载 ?desktopWindow=1 的面板页）：
+   * 评论窗（/comments-window）与角色窗（/live2d-window）都整页要透出桌面，
+   * 所以 body 的 surface 底色临时设为透明，否则壳里的「背景不透明度」滑杆、
+   * 以及角色窗的透明底完全没效果。
    */
+  const panelWindowPath =
+    location.pathname.endsWith('/comments-window') ||
+    location.pathname.endsWith('/live2d-window')
+  /** 角色窗：拿来"看角色"的，壁纸只会抢戏（浏览器弹窗里也去掉） */
+  const characterWindowPath = location.pathname.endsWith('/live2d-window')
   const desktopCommentsShell =
-    location.pathname.endsWith('/comments-window') &&
+    panelWindowPath &&
     new URLSearchParams(location.search).get('desktopWindow') === '1'
+  /** 不画壁纸与遮罩：桌面壳里整窗透明，浏览器里留 body 的 surface 底色 */
+  const hideWallpaper = desktopCommentsShell || characterWindowPath
 
   useEffect(() => {
     if (!desktopCommentsShell) return undefined
@@ -75,7 +83,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <div
         className="fixed inset-0 pointer-events-none"
         style={{
-          display: desktopCommentsShell ? 'none' : undefined,
+          display: hideWallpaper ? 'none' : undefined,
           zIndex: 0,
           backgroundImage: `url(${backgroundImage || '/Nacho3.jpg'})`,
           backgroundSize: 'cover',
@@ -94,7 +102,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* 白遮罩层：盖在背景图之上、内容层之下（玻璃卡片会采样到遮罩，
           视觉语义为「背景变亮」而非整页变亮）；强度 0 时不渲染 */}
-      {!desktopCommentsShell && backgroundWhiteOverlay > 0 && (
+      {!hideWallpaper && backgroundWhiteOverlay > 0 && (
         <div
           className="fixed inset-0 pointer-events-none"
           style={{
@@ -105,7 +113,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       )}
       {/* 黑遮罩层：同白遮罩，视觉语义为「背景变暗」；强度 0 时不渲染。
           两层同时开启时按文档顺序叠加（白在下、黑在上） */}
-      {!desktopCommentsShell && backgroundBlackOverlay > 0 && (
+      {!hideWallpaper && backgroundBlackOverlay > 0 && (
         <div
           className="fixed inset-0 pointer-events-none"
           style={{
@@ -119,8 +127,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
           backdrop-filter 跨层采样到背景图（z-index: 0）。
           文档顺序保证内容仍在背景图之上，无需显式 z-index。 */}
       <div className="relative z-auto flex flex-1 flex-col">
-        {/* 评论独立窗口不显示全局 Header:小窗空间宝贵,面板完整占满 */}
-        {!location.pathname.endsWith('/comments-window') && <Header />}
+        {/* 独立窗口页不显示全局 Header:小窗空间宝贵,面板完整占满 */}
+        {!panelWindowPath && <Header />}
         <main key={location.pathname} className="flex flex-1 flex-col">
           {children}
         </main>
@@ -130,9 +138,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <InsecureContextBanner />
 
       {/* 评论悬浮窗：全局只挂一次，按 store 里的 roomId 显示 */}
-      {!location.pathname.endsWith('/comments-window') && (
-        <CommentFloatingWindow />
-      )}
+      {!panelWindowPath && <CommentFloatingWindow />}
     </div>
   )
 }
