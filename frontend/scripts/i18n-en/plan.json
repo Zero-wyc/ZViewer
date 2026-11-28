@@ -1,5 +1,5 @@
 {
-  "total": 3006,
+  "total": 3012,
   "chunk": 120,
   "parts": [
     {
@@ -20,7 +20,7 @@
     {
       "id": "04-components",
       "bucket": "components",
-      "count": 10
+      "count": 15
     },
     {
       "id": "05-hooks",
@@ -135,7 +135,7 @@
     {
       "id": "27-live2d",
       "bucket": "modules/live2d",
-      "count": 27
+      "count": 28
     },
     {
       "id": "28-mounts",

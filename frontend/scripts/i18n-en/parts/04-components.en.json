@@ -1,5 +1,10 @@
 {
   "items": [
+    "Custom theme",
+    "Auto-scroll",
+    "Auto-scroll to latest",
+    "Auto-detect subtitles",
+    "Move left {{value}}%",
     "Bilibili",
     "Bilibili CDN",
     "CDN source",

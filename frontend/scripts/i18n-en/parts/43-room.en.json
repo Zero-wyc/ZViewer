@@ -113,7 +113,7 @@
     "DASH is disabled on the server, forcing MP4 playback",
     "Server relay",
     "Server relay (the server reads the mount stream)",
-    "",
+    "Copy connection log",
     "This room is password protected",
     "This viewer",
     "This episode is for premium members; you are watching a preview (about {{value}} minutes). Sign in with a premium account for the full episode.",

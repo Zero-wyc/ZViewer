@@ -1,5 +1,9 @@
 {
   "items": [
+    "Failed to browse directory",
+    "Browser transcoding (playsvideo)",
+    "Leave blank",
+    "Bitrate",
     "Bitrate: {{bitrate}}",
     "Stroke",
     "Default",
@@ -107,6 +111,7 @@
     "Theme settings",
     "Main site CDN",
     "Font size",
+    "Font size / outline / shadow only apply in compat mode",
     "Subtitles",
     "Subtitle track",
     "Subtitle files must be under 2 MiB, choose a smaller one",
@@ -114,11 +119,6 @@
     "Custom",
     "Custom background",
     "Custom backend address",
-    "Custom source",
-    "Custom theme",
-    "Auto-scroll",
-    "Auto-scroll to latest",
-    "Auto-detect subtitles",
-    "Move left {{value}}%"
+    "Custom source"
   ]
 }

@@ -7,7 +7,7 @@
  * 它的作用是「一眼看全所有界面文字」——交给翻译、审文案、查重复都只看这一份；
  * 运行时也加载它（key 与 value 相同，等于把中文原文显式登记一遍）。
  *
- * 当前共 3006 条。
+ * 当前共 3012 条。
  */
 const zhCN: Record<string, string> = {
   // ===== components/ui（27 条） =====
@@ -39,10 +39,11 @@ const zhCN: Record<string, string> = {
   '最大值为 {{max}}': '最大值为 {{max}}',
   '最小值为 {{min}}': '最小值为 {{min}}',
 
-  // ===== components（250 条） =====
+  // ===== components（255 条） =====
   '· 强度 {{colorIntensity}}%': '· 强度 {{colorIntensity}}%',
   '(相对路径 /live)': '(相对路径 /live)',
   '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：',
+  '[subtitle] libass 不可用，回退兼容模式（{{reason}}）：{{trackKey}}': '[subtitle] libass 不可用，回退兼容模式（{{reason}}）：{{trackKey}}',
   '{{value}} 说点什么…': '{{value}} 说点什么…',
   '→ HTTP-FLV 拉流（端口 3335）': '→ HTTP-FLV 拉流（端口 3335）',
   '→ REST API（端口 3333）': '→ REST API（端口 3333）',
@@ -78,6 +79,7 @@ const zhCN: Record<string, string> = {
   '当前 FLV 基础地址:': '当前 FLV 基础地址:',
   '当前 RTMP 端口:': '当前 RTMP 端口:',
   '当前 WebSocket 地址:': '当前 WebSocket 地址:',
+  '当前环境不支持 libass，已回退到兼容模式': '当前环境不支持 libass，已回退到兼容模式',
   '当前为 HTTP 连接，部分功能不可用': '当前为 HTTP 连接，部分功能不可用',
   '当前颜色未被收藏': '当前颜色未被收藏',
   '当前页面为 HTTPS，但后端地址为 HTTP。浏览器会阻止 HTTPS 页面发起的 HTTP 请求，API 和 WebSocket 连接均无法正常工作。': '当前页面为 HTTPS，但后端地址为 HTTP。浏览器会阻止 HTTPS 页面发起的 HTTP 请求，API 和 WebSocket 连接均无法正常工作。',
@@ -118,6 +120,7 @@ const zhCN: Record<string, string> = {
   '公告拉取失败': '公告拉取失败',
   '关闭': '关闭',
   '关闭后启用华丽效果': '关闭后启用华丽效果',
+  '关闭后由 libass 渲染字幕，ASS 自带的字体、位置与特效按文件执行': '关闭后由 libass 渲染字幕，ASS 自带的字体、位置与特效按文件执行',
   '关闭浏览': '关闭浏览',
   '关闭双击快捷键': '关闭双击快捷键',
   '关闭提示': '关闭提示',
@@ -140,6 +143,7 @@ const zhCN: Record<string, string> = {
   '加载中…': '加载中…',
   '加载字幕': '加载字幕',
   '加载字幕失败': '加载字幕失败',
+  '兼容模式（HTML 渲染）': '兼容模式（HTML 渲染）',
   '减弱颜色强度（当前 {{colorIntensity}}%）': '减弱颜色强度（当前 {{colorIntensity}}%）',
   '检测到混合内容（HTTPS → HTTP）': '检测到混合内容（HTTPS → HTTP）',
   '检测失败': '检测失败',
@@ -267,6 +271,7 @@ const zhCN: Record<string, string> = {
   '主题设置': '主题设置',
   '主站 CDN': '主站 CDN',
   '字号': '字号',
+  '字号 / 描边 / 阴影仅兼容模式生效': '字号 / 描边 / 阴影仅兼容模式生效',
   '字幕': '字幕',
   '字幕轨道': '字幕轨道',
   '字幕文件不能超过 2 MiB，请选择较小的字幕': '字幕文件不能超过 2 MiB，请选择较小的字幕',
@@ -1081,9 +1086,10 @@ const zhCN: Record<string, string> = {
   // ===== modules/kazumi（1 条） =====
   'Kazumi 番剧源': 'Kazumi 番剧源',
 
-  // ===== modules/live2d（147 条） =====
+  // ===== modules/live2d（148 条） =====
   '，下次开启动捕时生效': '，下次开启动捕时生效',
   '[live2d] 动捕配置切换失败（沿用原检测器）': '[live2d] 动捕配置切换失败（沿用原检测器）',
+  '[live2d] 独立窗口打开失败：桌面壳窗口与浏览器弹窗都不可用': '[live2d] 独立窗口打开失败：桌面壳窗口与浏览器弹窗都不可用',
   '[live2d] 模型加载失败': '[live2d] 模型加载失败',
   '[live2d] 模型渲染失败（本帧已跳过）: {{sid}}': '[live2d] 模型渲染失败（本帧已跳过）: {{sid}}',
   '[live2d] 人脸检测开始抛错': '[live2d] 人脸检测开始抛错',

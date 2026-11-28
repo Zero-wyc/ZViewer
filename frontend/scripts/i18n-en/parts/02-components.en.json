@@ -3,6 +3,7 @@
     "· Intensity {{colorIntensity}}%",
     "(relative path /live)",
     "), leave the other three blank to follow automatically. Make sure your server has a reverse proxy (Nginx / Caddy) forwarding the paths below to the backend:",
+    "[subtitle] libass unavailable, falling back to compat mode ({{reason}}): {{trackKey}}",
     "{{value}} Say something…",
     "→ HTTP-FLV stream (port 3335)",
     "→ REST API (port 3333)",
@@ -38,6 +39,7 @@
     "Current FLV base address:",
     "Current RTMP port:",
     "Current WebSocket address:",
+    "libass is not supported in this environment; using compat mode",
     "Connected over HTTP, so some features are unavailable",
     "The current color is not saved",
     "This page is served over HTTPS but the backend address is HTTP. Browsers block HTTP requests from HTTPS pages, so neither the API nor the WebSocket connection can work.",
@@ -78,6 +80,7 @@
     "Failed to load the announcement",
     "Close",
     "Turn off to enable the fancy effects",
+    "Turn off to render subtitles with libass, applying the ASS file's own fonts, positions and effects",
     "Stop browsing",
     "Disable double-click shortcut",
     "Dismiss",
@@ -100,6 +103,7 @@
     "Loading…",
     "Load subtitles",
     "Failed to load subtitles",
+    "Compat mode (HTML rendering)",
     "Reduce color intensity (currently {{colorIntensity}}%)",
     "Mixed content detected (HTTPS → HTTP)",
     "Check failed",
@@ -115,10 +119,6 @@
     "Available tracks",
     "Source: {{sourceLabel}}",
     "e.g. example.com",
-    "Browse directory",
-    "Failed to browse directory",
-    "Browser transcoding (playsvideo)",
-    "Leave blank",
-    "Bitrate"
+    "Browse directory"
   ]
 }

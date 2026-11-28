@@ -2,6 +2,7 @@
   "items": [
     ", takes effect the next time motion capture is enabled",
     "[live2d] Failed to switch motion-capture config (keeping the current detector)",
+    "[live2d] failed to open standalone window: neither the desktop shell window nor a browser popup is available",
     "[live2d] Failed to load model",
     "[live2d] model render failed (frame skipped): {{sid}}",
     "[live2d] Face detection started throwing errors",
@@ -118,7 +119,6 @@
     "Exit drag mode",
     "Drag the character to move",
     "Drag mode",
-    "Tilt",
-    "Appearance"
+    "Tilt"
   ]
 }

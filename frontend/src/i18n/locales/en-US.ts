@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 2992 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3020 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -42,10 +42,11 @@ const enUS: Record<string, string> = {
   '最大值为 {{max}}': 'Maximum is {{max}}',
   '最小值为 {{min}}': 'Minimum is {{min}}',
 
-  // ===== components（250 条） =====
+  // ===== components（255 条） =====
   '· 强度 {{colorIntensity}}%': '· Intensity {{colorIntensity}}%',
   '(相对路径 /live)': '(relative path /live)',
   '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '), leave the other three blank to follow automatically. Make sure your server has a reverse proxy (Nginx / Caddy) forwarding the paths below to the backend:',
+  '[subtitle] libass 不可用，回退兼容模式（{{reason}}）：{{trackKey}}': '[subtitle] libass unavailable, falling back to compat mode ({{reason}}): {{trackKey}}',
   '{{value}} 说点什么…': '{{value}} Say something…',
   '→ HTTP-FLV 拉流（端口 3335）': '→ HTTP-FLV stream (port 3335)',
   '→ REST API（端口 3333）': '→ REST API (port 3333)',
@@ -81,6 +82,7 @@ const enUS: Record<string, string> = {
   '当前 FLV 基础地址:': 'Current FLV base address:',
   '当前 RTMP 端口:': 'Current RTMP port:',
   '当前 WebSocket 地址:': 'Current WebSocket address:',
+  '当前环境不支持 libass，已回退到兼容模式': 'libass is not supported in this environment; using compat mode',
   '当前为 HTTP 连接，部分功能不可用': 'Connected over HTTP, so some features are unavailable',
   '当前颜色未被收藏': 'The current color is not saved',
   '当前页面为 HTTPS，但后端地址为 HTTP。浏览器会阻止 HTTPS 页面发起的 HTTP 请求，API 和 WebSocket 连接均无法正常工作。': 'This page is served over HTTPS but the backend address is HTTP. Browsers block HTTP requests from HTTPS pages, so neither the API nor the WebSocket connection can work.',
@@ -121,6 +123,7 @@ const enUS: Record<string, string> = {
   '公告拉取失败': 'Failed to load the announcement',
   '关闭': 'Close',
   '关闭后启用华丽效果': 'Turn off to enable the fancy effects',
+  '关闭后由 libass 渲染字幕，ASS 自带的字体、位置与特效按文件执行': 'Turn off to render subtitles with libass, applying the ASS file\'s own fonts, positions and effects',
   '关闭浏览': 'Stop browsing',
   '关闭双击快捷键': 'Disable double-click shortcut',
   '关闭提示': 'Dismiss',
@@ -143,6 +146,7 @@ const enUS: Record<string, string> = {
   '加载中…': 'Loading…',
   '加载字幕': 'Load subtitles',
   '加载字幕失败': 'Failed to load subtitles',
+  '兼容模式（HTML 渲染）': 'Compat mode (HTML rendering)',
   '减弱颜色强度（当前 {{colorIntensity}}%）': 'Reduce color intensity (currently {{colorIntensity}}%)',
   '检测到混合内容（HTTPS → HTTP）': 'Mixed content detected (HTTPS → HTTP)',
   '检测失败': 'Check failed',
@@ -270,6 +274,7 @@ const enUS: Record<string, string> = {
   '主题设置': 'Theme settings',
   '主站 CDN': 'Main site CDN',
   '字号': 'Font size',
+  '字号 / 描边 / 阴影仅兼容模式生效': 'Font size / outline / shadow only apply in compat mode',
   '字幕': 'Subtitles',
   '字幕轨道': 'Subtitle track',
   '字幕文件不能超过 2 MiB，请选择较小的字幕': 'Subtitle files must be under 2 MiB, choose a smaller one',
@@ -831,7 +836,8 @@ const enUS: Record<string, string> = {
   '全部站点（聚合搜索）': 'All sites (aggregated search)',
   'ani-subs 番剧源': 'ani-subs source',
 
-  // ===== modules/bilibili（47 条） =====
+  // ===== modules/bilibili（48 条） =====
+  '[cliCandidates] 候选地址登记失败（不影响播放）:': '[cliCandidates] failed to register candidate URLs (playback unaffected):',
   '[resolveBilibili] 读取响应体失败:': '[resolveBilibili] Failed to read the response body:',
   '[resolveBilibili] 解析进度行失败:': '[resolveBilibili] Failed to parse a progress line:',
   '[useBilibiliQuality] 切换清晰度失败:': '[useBilibiliQuality] Failed to switch quality:',
@@ -1083,9 +1089,10 @@ const enUS: Record<string, string> = {
   // ===== modules/kazumi（1 条） =====
   'Kazumi 番剧源': 'Kazumi source',
 
-  // ===== modules/live2d（147 条） =====
+  // ===== modules/live2d（148 条） =====
   '，下次开启动捕时生效': ', takes effect the next time motion capture is enabled',
   '[live2d] 动捕配置切换失败（沿用原检测器）': '[live2d] Failed to switch motion-capture config (keeping the current detector)',
+  '[live2d] 独立窗口打开失败：桌面壳窗口与浏览器弹窗都不可用': '[live2d] failed to open standalone window: neither the desktop shell window nor a browser popup is available',
   '[live2d] 模型加载失败': '[live2d] Failed to load model',
   '[live2d] 模型渲染失败（本帧已跳过）: {{sid}}': '[live2d] model render failed (frame skipped): {{sid}}',
   '[live2d] 人脸检测开始抛错': '[live2d] Face detection started throwing errors',
@@ -2041,12 +2048,29 @@ const enUS: Record<string, string> = {
   // ===== modules/openlist（1 条） =====
   '浏览 OpenList 目录': 'Browse the OpenList directory',
 
-  // ===== modules/piik-share（5 条） =====
+  // ===== modules/piik-share（22 条） =====
+  '打洞成功：{{local}} ↔ {{remote}}': 'Hole punching succeeded: {{local}} ↔ {{remote}}',
   '房间已关闭': 'The room is closed',
+  '服务器转发失败': 'Server relay failed',
+  '服务器转发已建立': 'Server relay established',
+  '会话已关闭': 'Session closed',
   '开播失败：服务端拒绝了这个代际': 'Failed to start sharing: the server rejected this share generation',
+  '开始从服务器拉流': 'Started pulling stream from server',
+  '开始建立直连（发起方）': 'Starting direct connection (initiator)',
+  '开始建立直连（接收方）': 'Starting direct connection (receiver)',
+  '开始向服务器推流': 'Started pushing stream to server',
   '连接失败': 'Connection failed',
+  '收到远端候选：{{candidate}}': 'Received remote candidate: {{candidate}}',
+  '收到远端画面': 'Received remote video',
+  '收到远端声音': 'Received remote audio',
+  '收集到本地候选：{{candidate}}': 'Collected local candidate: {{candidate}}',
   '无法获取共享凭证': 'Could not obtain sharing credentials',
   '选路失败：{{reason}}': 'Route selection failed: {{reason}}',
+  '直连不可用，改为从服务器接收': 'Direct connection unavailable, receiving via server instead',
+  '直连不可用，改为推流到服务器': 'Direct connection unavailable, relaying through server instead',
+  '直连失败，等待重新分配': 'Direct connection failed, waiting for reassignment',
+  'ICE 状态：{{state}}': 'ICE state: {{state}}',
+  'STUN 服务器不可达：{{url}}': 'STUN server unreachable: {{url}}',
 
   // ===== modules/piik-signal（3 条） =====
   '客户端发了一条服务端不认识的消息': 'The client sent a message the server does not recognize',
@@ -2185,7 +2209,7 @@ const enUS: Record<string, string> = {
   'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁': 'PLAYSVIDEO_ATTACH_CANCELLED: the engine was destroyed by a new load',
   'seek 失败': 'Seek failed',
 
-  // ===== modules/room（504 条） =====
+  // ===== modules/room（508 条） =====
   ' 等 {{length}} 位观众': ' and {{length}} other viewers',
   '），是否允许？': '), allow it?',
   '[RoomInfoPanel] 更新成员点片权限失败:': '[RoomInfoPanel] failed to update member movie permission:',
@@ -2299,6 +2323,7 @@ const enUS: Record<string, string> = {
   '服务器已禁用 DASH 模式，当前强制 MP4 播放': 'DASH is disabled on the server, forcing MP4 playback',
   '服务器转发': 'Server relay',
   '服务器转发（服务器读取挂载流）': 'Server relay (the server reads the mount stream)',
+  '复制连接日志': 'Copy connection log',
   '该房间已设密码': 'This room is password protected',
   '该观众': 'This viewer',
   '该集为会员专享，当前为试看片段（约 {{value}} 分钟），使用大会员账号后可看完整内容': 'This episode is for premium members; you are watching a preview (about {{value}} minutes). Sign in with a premium account for the full episode.',
@@ -2342,6 +2367,7 @@ const enUS: Record<string, string> = {
   '加载更多': 'Load more',
   '加载清晰度...': 'Loading qualities...',
   '加载影片集数失败': 'Failed to load the movie\'s episodes',
+  '建立连接后会在这里显示候选、打洞与中转的每一步': 'Candidates, hole punching and relay steps appear here once connected',
   '角色权限层级': 'Role hierarchy',
   '接收端': 'Receiver',
   '结果解析在本机爬虫引擎完成，网页端只负责展示': 'Parsing happens in the local crawler engine; the web UI only displays results.',
@@ -2416,6 +2442,7 @@ const enUS: Record<string, string> = {
   '切换清晰度失败': 'Failed to switch the quality',
   '切换影片清晰度版本': 'Switch the movie\'s quality version',
   '清空房间影片列表，包括搜索隐藏的影片': 'Clear the room\'s movie list, including movies hidden from search',
+  '清空连接日志': 'Clear connection log',
   '清空中…': 'Clearing…',
   '请改用公网 IPv4 或 IPv6 地址访问本服务后再复制，或通过内网穿透（如 FRP）把服务映射到公网。': 'Access this service over a public IPv4 or IPv6 address before copying, or expose it with a tunnel such as FRP.',
   '请输入昵称': 'Enter a nickname',
@@ -2687,6 +2714,7 @@ const enUS: Record<string, string> = {
   'MP4/WebM 等视频直链': 'Direct video links such as MP4/WebM',
   'OpenList 服务器地址（直链模式必填，已选挂载自动填充）': 'OpenList server address (required for direct-link mode; filled in from the selected mount)',
   'P{{currentPage}} {{value}} · 点击切换': 'P{{currentPage}} {{value}} · click to switch',
+  'P2P 连接日志': 'P2P connection log',
   'RTT 往返时延': 'RTT',
   'Socket 尚未连接': 'Socket not connected',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV server address, e.g. https://example.com/dav (required for direct-link mode)',

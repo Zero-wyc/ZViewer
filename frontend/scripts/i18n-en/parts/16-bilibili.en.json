@@ -1,6 +1,6 @@
 {
   "items": [
-    "",
+    "[cliCandidates] failed to register candidate URLs (playback unaffected):",
     "[resolveBilibili] Failed to read the response body:",
     "[resolveBilibili] Failed to parse a progress line:",
     "[useBilibiliQuality] Failed to switch quality:",
