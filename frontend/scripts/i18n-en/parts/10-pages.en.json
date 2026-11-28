@@ -1,5 +1,6 @@
 {
   "items": [
+    "Failed to delete all rooms",
     "Remove avatar",
     "Failed to remove the avatar",
     "Delete selected rules",
@@ -20,6 +21,7 @@
     "Failed",
     "Found {{length}} sources and filled them in",
     "Use the mirror update source",
+    "View mode",
     "Import an update package manually",
     "Enter the default volume manually",
     "Enter a room ID",
@@ -117,8 +119,6 @@
     "Users",
     "Username changed",
     "Registration settings",
-    "Guests cannot set an avatar",
-    "Password set",
-    "Pre-release"
+    "Guests cannot set an avatar"
   ]
 }

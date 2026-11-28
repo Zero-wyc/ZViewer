@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   Download,
   FileJson,
   Globe2,
+  LayoutGrid,
+  List,
   RefreshCw,
   Trash2,
   Upload,
@@ -27,6 +29,8 @@ import {
 } from './CrawlerLibrariesCard'
 
 /** 规则列表项（后端 PublicView 的字段子集，只取这一页要显示的） */
+type ViewMode = 'list' | 'card'
+
 interface CrawlerRuleRow {
   id: string
   name: string
@@ -69,6 +73,183 @@ interface ImportReport {
   items?: ImportReportItem[]
 }
 
+/** 列表 / 卡片视图切换。外观共用，两个区块各自记状态。 */
+function ViewModeToggle({
+  value,
+  onChange,
+}: {
+  value: ViewMode
+  onChange: (value: ViewMode) => void
+}) {
+  const options: { value: ViewMode; label: string; icon: ReactNode }[] = [
+    { value: 'list', label: t('列表视图'), icon: <List className="h-4 w-4" /> },
+    {
+      value: 'card',
+      label: t('卡片视图'),
+      icon: <LayoutGrid className="h-4 w-4" />,
+    },
+  ]
+  return (
+    <div
+      className="flex items-center gap-0.5 rounded-full border border-[var(--md-sys-color-outline-variant)] p-0.5"
+      role="group"
+      aria-label={t('视图模式')}
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          title={option.label}
+          aria-label={option.label}
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            'rounded-full p-1.5 transition-colors',
+            value === option.value
+              ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+              : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
+          )}
+        >
+          {option.icon}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 站点规则的卡片形态：一屏多扫几行，选中/启停/删除仍与列表形态一致。 */
+function RuleCard({
+  rule,
+  selected,
+  onSelect,
+  onToggleEnabled,
+  onDelete,
+}: {
+  rule: CrawlerRuleRow
+  selected: boolean
+  onSelect: (checked: boolean) => void
+  onToggleEnabled: (enabled: boolean) => void
+  onDelete: () => void
+}) {
+  return (
+    <div
+      data-rule-id={rule.id}
+      className={cn(
+        'flex flex-col gap-2 rounded-[var(--md-sys-shape-corner)] border p-3',
+        selected && 'bg-[var(--md-sys-color-primary-container)]'
+      )}
+      style={{
+        borderColor: selected
+          ? 'var(--md-sys-color-primary)'
+          : 'var(--md-sys-color-outline-variant)',
+      }}
+    >
+      <div className="flex items-start gap-2">
+        <input
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[var(--md-sys-color-primary)]"
+          aria-label={t('选择该规则')}
+          checked={selected}
+          onChange={(event) => onSelect(event.target.checked)}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <Title level={5} className="m-0 truncate text-sm">
+              {rule.name}
+            </Title>
+            {rule.visibility === 'root' && (
+              <Tag color="warning" tinted>
+                {t('仅管理员')}
+              </Tag>
+            )}
+            <Tag tinted>{t('v{{version}}', { version: rule.version })}</Tag>
+          </div>
+          <Text
+            type="secondary"
+            className="mt-0.5 block truncate text-xs"
+            title={rule.site}
+          >
+            {rule.site}
+          </Text>
+        </div>
+      </div>
+      <Text type="secondary" className="block text-xs">
+        {t('搜索 {{count}} 次', { count: rule.stats?.searches ?? 0 })}
+      </Text>
+      {rule.stats?.last_error && (
+        <Text
+          className="line-clamp-2 block text-xs"
+          style={{ color: 'var(--md-sys-color-error)' }}
+          title={rule.stats.last_error}
+        >
+          {t('最近错误：{{error}}', { error: rule.stats.last_error })}
+        </Text>
+      )}
+      <div
+        className="mt-auto flex items-center justify-between gap-2 border-t pt-2"
+        style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+      >
+        <Switch
+          checked={rule.enabled}
+          onChange={(event) => onToggleEnabled(event.target.checked)}
+          aria-label={t('启用该规则')}
+        />
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<Trash2 className="h-4 w-4" />}
+          onClick={onDelete}
+          title={t('删除')}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** 内置库来源的卡片形态。 */
+function SourceCard({
+  sourceName,
+  libraryName,
+  description,
+  imported,
+  busy,
+  onImport,
+}: {
+  sourceName: string
+  libraryName: string
+  description: string
+  imported: boolean
+  busy: boolean
+  onImport: () => void
+}) {
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-[var(--md-sys-shape-corner)] border p-3"
+      style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+    >
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        <Title level={5} className="m-0 truncate text-sm">
+          {sourceName}
+        </Title>
+        <Tag tinted>{libraryName}</Tag>
+        {imported && <Tag color="success">{t('已导入')}</Tag>}
+      </div>
+      <Text
+        type="secondary"
+        className="line-clamp-2 block text-xs"
+        title={description}
+      >
+        {description}
+      </Text>
+      {!imported ? (
+        <Button size="sm" loading={busy} onClick={onImport} className="mt-auto">
+          {t('导入')}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
 /** 全网搜片 Tab：单文件包 / Docker 部署时手动导入 GUI 生成的规则包。 */
 export function CrawlerTab() {
   const [status, setStatus] = useState<CrawlerRuntimeStatus | null>(null)
@@ -97,6 +278,9 @@ export function CrawlerTab() {
   )
   const [batchDeleteConfirm, setBatchDeleteConfirm] = useState(false)
   const [batchDeleting, setBatchDeleting] = useState(false)
+  // 两块列表各自记视图偏好：规则多时用卡片扫得快，来源列表仍可保持紧凑。
+  const [rulesView, setRulesView] = useState<ViewMode>('list')
+  const [sourcesView, setSourcesView] = useState<ViewMode>('list')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fetchRules = useCallback(async () => {
@@ -530,6 +714,7 @@ export function CrawlerTab() {
           subtitle={t('导入后即刻参与全网搜片；停用的规则不会被搜索')}
           extra={
             <div className="flex items-center gap-2">
+              <ViewModeToggle value={rulesView} onChange={setRulesView} />
               <Button
                 size="sm"
                 icon={<Download className="h-4 w-4" />}
@@ -590,94 +775,119 @@ export function CrawlerTab() {
           </div>
         )}
 
-        <div className="mt-3 flex flex-col gap-2">
+        <div
+          className={cn(
+            'mt-3 gap-2',
+            rulesView === 'card'
+              ? 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'
+              : 'flex flex-col'
+          )}
+        >
           {rules.length === 0 ? (
             <EmptyState
               icon={<Globe2 className="h-8 w-8" />}
               text={t('还没有站点规则，先在上方导入一个规则包')}
             />
           ) : (
-            rules.map((rule) => (
-              <div
-                key={rule.id}
-                data-rule-id={rule.id}
-                className={cn(
-                  'flex flex-wrap items-center gap-3 rounded-[var(--md-sys-shape-corner)] border p-3',
-                  selectedRuleIds.has(rule.id) &&
-                    'bg-[var(--md-sys-color-primary-container)]'
-                )}
-                style={{
-                  borderColor: selectedRuleIds.has(rule.id)
-                    ? 'var(--md-sys-color-primary)'
-                    : 'var(--md-sys-color-outline-variant)',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--md-sys-color-primary)]"
-                  aria-label={t('选择该规则')}
-                  checked={selectedRuleIds.has(rule.id)}
-                  onChange={(event) => {
+            rules.map((rule) =>
+              rulesView === 'card' ? (
+                <RuleCard
+                  key={rule.id}
+                  rule={rule}
+                  selected={selectedRuleIds.has(rule.id)}
+                  onSelect={(checked) => {
                     const next = new Set(selectedRuleIds)
-                    if (event.target.checked) {
-                      next.add(rule.id)
-                    } else {
-                      next.delete(rule.id)
-                    }
+                    if (checked) next.add(rule.id)
+                    else next.delete(rule.id)
                     setSelectedRuleIds(next)
                   }}
+                  onToggleEnabled={(enabled) =>
+                    void handleToggleRule(rule, enabled)
+                  }
+                  onDelete={() => setDeleteTarget(rule)}
                 />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Title level={5} className="m-0 truncate text-sm">
-                      {rule.name}
-                    </Title>
-                    {rule.visibility === 'root' && (
-                      <Tag color="warning" tinted>
-                        {t('仅管理员')}
+              ) : (
+                <div
+                  key={rule.id}
+                  data-rule-id={rule.id}
+                  className={cn(
+                    'flex flex-wrap items-center gap-3 rounded-[var(--md-sys-shape-corner)] border p-3',
+                    selectedRuleIds.has(rule.id) &&
+                      'bg-[var(--md-sys-color-primary-container)]'
+                  )}
+                  style={{
+                    borderColor: selectedRuleIds.has(rule.id)
+                      ? 'var(--md-sys-color-primary)'
+                      : 'var(--md-sys-color-outline-variant)',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--md-sys-color-primary)]"
+                    aria-label={t('选择该规则')}
+                    checked={selectedRuleIds.has(rule.id)}
+                    onChange={(event) => {
+                      const next = new Set(selectedRuleIds)
+                      if (event.target.checked) {
+                        next.add(rule.id)
+                      } else {
+                        next.delete(rule.id)
+                      }
+                      setSelectedRuleIds(next)
+                    }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Title level={5} className="m-0 truncate text-sm">
+                        {rule.name}
+                      </Title>
+                      {rule.visibility === 'root' && (
+                        <Tag color="warning" tinted>
+                          {t('仅管理员')}
+                        </Tag>
+                      )}
+                      <Tag tinted>
+                        {t('v{{version}}', { version: rule.version })}
                       </Tag>
-                    )}
-                    <Tag tinted>
-                      {t('v{{version}}', { version: rule.version })}
-                    </Tag>
-                  </div>
-                  <Text
-                    type="secondary"
-                    className="mt-0.5 block truncate text-xs"
-                  >
-                    {rule.site}
-                    {' · '}
-                    {t('搜索 {{count}} 次', {
-                      count: rule.stats?.searches ?? 0,
-                    })}
-                  </Text>
-                  {rule.stats?.last_error && (
+                    </div>
                     <Text
+                      type="secondary"
                       className="mt-0.5 block truncate text-xs"
-                      style={{ color: 'var(--md-sys-color-error)' }}
                     >
-                      {t('最近错误：{{error}}', {
-                        error: rule.stats.last_error,
+                      {rule.site}
+                      {' · '}
+                      {t('搜索 {{count}} 次', {
+                        count: rule.stats?.searches ?? 0,
                       })}
                     </Text>
-                  )}
+                    {rule.stats?.last_error && (
+                      <Text
+                        className="mt-0.5 block truncate text-xs"
+                        style={{ color: 'var(--md-sys-color-error)' }}
+                      >
+                        {t('最近错误：{{error}}', {
+                          error: rule.stats.last_error,
+                        })}
+                      </Text>
+                    )}
+                  </div>
+                  <Switch
+                    checked={rule.enabled}
+                    onChange={(event) =>
+                      void handleToggleRule(rule, event.target.checked)
+                    }
+                    aria-label={t('启用该规则')}
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<Trash2 className="h-4 w-4" />}
+                    onClick={() => setDeleteTarget(rule)}
+                    title={t('删除')}
+                  />
                 </div>
-                <Switch
-                  checked={rule.enabled}
-                  onChange={(event) =>
-                    void handleToggleRule(rule, event.target.checked)
-                  }
-                  aria-label={t('启用该规则')}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<Trash2 className="h-4 w-4" />}
-                  onClick={() => setDeleteTarget(rule)}
-                  title={t('删除')}
-                />
-              </div>
-            ))
+              )
+            )
           )}
         </div>
       </Card>
@@ -690,16 +900,26 @@ export function CrawlerTab() {
             '这些条目在各自的库里执行；导入后编译成本地规则，可以在这里编辑'
           )}
           extra={
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<RefreshCw className="h-4 w-4" />}
-              onClick={() => void fetchLibraries()}
-              title={t('刷新')}
-            />
+            <div className="flex items-center gap-2">
+              <ViewModeToggle value={sourcesView} onChange={setSourcesView} />
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<RefreshCw className="h-4 w-4" />}
+                onClick={() => void fetchLibraries()}
+                title={t('刷新')}
+              />
+            </div>
           }
         />
-        <div className="mt-3 flex flex-col gap-2">
+        <div
+          className={cn(
+            'mt-3 gap-2',
+            sourcesView === 'card'
+              ? 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'
+              : 'flex flex-col'
+          )}
+        >
           {(() => {
             // hghub 的「源」是第三方插件包，不是可编译成站点规则的订阅/采集站：
             // 放进这个列表只会让「导入为本地规则」必然失败，所以整体跳过。
@@ -721,6 +941,21 @@ export function CrawlerTab() {
             return rows.map(({ library, source }) => {
               const imported = rules.some((rule) => rule.name === source.name)
               const busy = importingSource === `${library.id}:${source.name}`
+              if (sourcesView === 'card') {
+                return (
+                  <SourceCard
+                    key={`${library.id}:${source.id}`}
+                    sourceName={source.name}
+                    libraryName={library.name}
+                    description={library.description}
+                    imported={imported}
+                    busy={busy}
+                    onImport={() =>
+                      void handleImportSource(library.id, source.name)
+                    }
+                  />
+                )
+              }
               return (
                 <div
                   key={`${library.id}:${source.id}`}

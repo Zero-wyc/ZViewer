@@ -35,6 +35,7 @@
     "Disable registration",
     "Mirror repository (GitCode / ZviewerRelease)",
     "Not needed when using the mirror source",
+    "Card view",
     "When enabled, viewers can pick \"Host direct link\" in the CLI config page: no Bilibili login needed — the server resolves with the host's account while media still flows from the local CLI straight to the CDN. When disabled, viewers can only resolve with their own Cookie.",
     "When on, pre-release builds are included; otherwise only stable releases",
     "When on, server-side resolution uses MP4 only; it does not affect DASH in CLI proxy mode.",
@@ -118,7 +119,6 @@
     "Scan the QR code to sign in to NetEase Cloud Music",
     "Delete rule",
     "Failed to delete rule",
-    "Delete all rooms",
-    "Failed to delete all rooms"
+    "Delete all rooms"
   ]
 }

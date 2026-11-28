@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3057 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3059 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -355,7 +355,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（438 条） =====
+  // ===== pages（440 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -511,6 +511,7 @@ const enUS: Record<string, string> = {
   '禁止注册': 'Disable registration',
   '镜像仓库（GitCode / ZviewerRelease）': 'Mirror repository (GitCode / ZviewerRelease)',
   '镜像源下无需代理': 'Not needed when using the mirror source',
+  '卡片视图': 'Card view',
   '开启后，观众可在 CLI 配置页选择「房主直链」：无需登录 B站，由服务器用房主账号解析、媒体流仍由本地 CLI 直连 CDN。关闭则只能使用观众自己的 Cookie 解析。': 'When enabled, viewers can pick "Host direct link" in the CLI config page: no Bilibili login needed — the server resolves with the host\'s account while media still flows from the local CLI straight to the CDN. When disabled, viewers can only resolve with their own Cookie.',
   '开启后包含预发布构建，关闭则只更新正式版': 'When on, pre-release builds are included; otherwise only stable releases',
   '开启后服务器端解析只用 MP4，不影响 CLI 代理的 DASH 模式。': 'When on, server-side resolution uses MP4 only; it does not affect DASH in CLI proxy mode.',
@@ -616,6 +617,7 @@ const enUS: Record<string, string> = {
   '失败': 'Failed',
   '识别到 {{length}} 个采集源，已加入地址': 'Found {{length}} sources and filled them in',
   '使用镜像更新源': 'Use the mirror update source',
+  '视图模式': 'View mode',
   '手动导入更新包': 'Import an update package manually',
   '手动输入默认音量': 'Enter the default volume manually',
   '输入房间号': 'Enter a room ID',
