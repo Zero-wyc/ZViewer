@@ -13,10 +13,12 @@
     "Version update",
     "Show the announcement automatically after an update",
     "Updates are managed by the desktop app",
+    "Failed to save library config",
     "Failed to save settings",
     "Entry points for local rules and the four built-in libraries; search by library when adding a movie",
     "Edit info",
     "Edit account info",
+    "Unavailable",
     "Some rules could not be imported, see the report below",
     "View the current room list",
     "View release",
@@ -58,6 +60,7 @@
     "Waiting for video",
     "Click and enter an integer from 0 to 100",
     "Failed to read crawler engine status",
+    "Failed to load library config",
     "Failed to load libraries",
     "A platform for watching anime and movies together, in sync",
     "Multi-page login (testing only)",
@@ -116,9 +119,6 @@
     "Viewer response code (paste it back)",
     "Manage plugins",
     "Manage this room's moderators",
-    "Admin console",
-    "Manage your ZViewer account, mount settings and NetEase Cloud Music / Bilibili links",
-    "Manage user accounts, running rooms and basic server settings",
-    "Admin: {{username}}"
+    "Admin console"
   ]
 }

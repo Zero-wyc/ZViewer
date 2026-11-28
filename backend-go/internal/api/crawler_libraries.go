@@ -56,6 +56,16 @@ var crawlerLibraryConfigKeys = map[string]string{
 	crawlerLibraryCMS:     "cmsSources",
 }
 
+// crawlerLibraryDisabledKeys 存「检测为不可用、已从列表移除」的源。
+//
+// 一个订阅地址里往往有多个源，删整条配置会误伤其它正常源；这里按源记黑名单，
+// 界面写配置时原样带回来，服务列表与聚合搜索都按它过滤。
+var crawlerLibraryDisabledKeys = map[string]string{
+	crawlerLibraryAniSubs: "aniSubsDisabledSources",
+	crawlerLibraryKazumi:  "kazumiDisabledSources",
+	crawlerLibraryCMS:     "cmsDisabledSources",
+}
+
 // crawlerLibraryListTimeout 是列源时的预算：三个库都要读远端配置，
 // 一个慢站点不该把整个页面拖住，超时就报「读取超时」，界面仍能改配置。
 const crawlerLibraryListTimeout = 12 * time.Second
@@ -71,9 +81,10 @@ type crawlerLibraryView struct {
 	Count       int              `json:"count"`
 	ConfigKey   string           `json:"configKey,omitempty"`
 	Editable    bool             `json:"editable"`
-	URLs        []string         `json:"urls,omitempty"`
-	Sources     []map[string]any `json:"sources,omitempty"`
-	Note        string           `json:"note,omitempty"`
+	URLs            []string         `json:"urls,omitempty"`
+	Sources         []map[string]any `json:"sources,omitempty"`
+	DisabledSources []string         `json:"disabledSources,omitempty"`
+	Note            string           `json:"note,omitempty"`
 }
 
 func (s *Server) registerCrawlerLibraryRoutes(mux *http.ServeMux) {
@@ -115,7 +126,7 @@ func (s *Server) handleCrawlerLibraries(w http.ResponseWriter, r *http.Request) 
 			Description: "ani-subs 订阅源（web-selector 抓站 / RSS）。",
 			ConfigKey:   crawlerLibraryConfigKeys[crawlerLibraryAniSubs],
 			Editable:    true,
-			Note:        "留空使用内置订阅；每行一个订阅地址。",
+			Note:        "每行一个订阅地址；留空则没有可用源。",
 			URLs:        urls[crawlerLibraryAniSubs],
 		},
 		{
@@ -159,6 +170,7 @@ func (s *Server) handleCrawlerLibraries(w http.ResponseWriter, r *http.Request) 
 			"error": result.Error, "count": result.Count,
 			"configKey": result.ConfigKey, "editable": result.Editable,
 			"urls": result.URLs, "sources": result.Sources, "note": result.Note,
+			"disabledSources": result.DisabledSources,
 		})
 	}
 
@@ -236,7 +248,68 @@ func (s *Server) crawlerLibraryState(parent context.Context, library crawlerLibr
 	default:
 		library.Error = "未知的来源库"
 	}
+	// 可用性检测移除的源不再计入列表与数量，避免界面上「已移除」还照样出现。
+	if _, ok := crawlerLibraryDisabledKeys[library.ID]; ok {
+		library.DisabledSources = s.crawlerDisabledSources(ctx, library.ID)
+		library.Sources = filterCrawlerDisabledSources(
+			library.Sources, s.crawlerDisabledSources(ctx, library.ID),
+		)
+		library.Count = len(library.Sources)
+		library.Available = library.Count > 0
+		if !library.Available {
+			library.Error = "没有可用的订阅源"
+		}
+	}
 	return library
+}
+
+// crawlerDisabledSources 读某个库被标记不可用的源。
+// 名称与 id 都存：内置库的 provider id 常按下标生成，配置一变就会漂移。
+func (s *Server) crawlerDisabledSources(ctx context.Context, library string) []string {
+	key, ok := crawlerLibraryDisabledKeys[library]
+	if !ok {
+		return nil
+	}
+	settings, err := s.Settings.Get(ctx)
+	if err != nil || settings == nil || len(settings.DataSourceConfig) == 0 {
+		return nil
+	}
+	config := map[string]any{}
+	if err := json.Unmarshal(settings.DataSourceConfig, &config); err != nil {
+		return nil
+	}
+	raw, _ := config[key].([]any)
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if text, ok := item.(string); ok && strings.TrimSpace(text) != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// filterCrawlerDisabledSources 从源列表里剔掉被标记不可用的项。
+func filterCrawlerDisabledSources(sources []map[string]any, disabled []string) []map[string]any {
+	if len(disabled) == 0 {
+		return sources
+	}
+	blocked := make(map[string]struct{}, len(disabled)*2)
+	for _, item := range disabled {
+		blocked[item] = struct{}{}
+	}
+	out := make([]map[string]any, 0, len(sources))
+	for _, source := range sources {
+		id, _ := source["id"].(string)
+		name, _ := source["name"].(string)
+		if _, hit := blocked[id]; hit {
+			continue
+		}
+		if _, hit := blocked[name]; hit {
+			continue
+		}
+		out = append(out, source)
+	}
+	return out
 }
 
 // crawlerLibraryConfigURLs 读出三个内置库当前的地址列表。
@@ -275,13 +348,16 @@ func (s *Server) handleCrawlerLibraryConfigGet(w http.ResponseWriter, r *http.Re
 	}
 	httpx.OK(w, map[string]any{
 		"success": true, "library": library, "configKey": key,
-		"urls": s.crawlerLibraryConfigURLs(r.Context())[library],
+		"urls":            s.crawlerLibraryConfigURLs(r.Context())[library],
+		"disabledSources": s.crawlerDisabledSources(r.Context(), library),
 	})
 }
 
-// crawlerLibraryURLsBody 是 PUT 的请求体。地址列表为空表示「恢复默认」。
+// crawlerLibraryURLsBody 是 PUT 的请求体。地址列表为空表示「不使用任何订阅」。
 type crawlerLibraryURLsBody struct {
 	URLs []string `json:"urls"`
+	// DisabledSources 为 nil 表示「不要动这一项」；空数组表示清空黑名单。
+	DisabledSources []string `json:"disabledSources,omitempty"`
 }
 
 // handleCrawlerLibraryConfigPut 写回一个内置库的地址列表。
@@ -323,6 +399,20 @@ func (s *Server) handleCrawlerLibraryConfigPut(w http.ResponseWriter, r *http.Re
 		items = append(items, url)
 	}
 	config[key] = items
+	if body.DisabledSources != nil {
+		disabledKey, ok := crawlerLibraryDisabledKeys[library]
+		if !ok {
+			httpx.Fail(w, http.StatusBadRequest, "该来源库不支持按源移除")
+			return
+		}
+		disabledItems := make([]any, 0, len(body.DisabledSources))
+		for _, source := range body.DisabledSources {
+			if text := strings.TrimSpace(source); text != "" {
+				disabledItems = append(disabledItems, text)
+			}
+		}
+		config[disabledKey] = disabledItems
+	}
 	encoded, err := json.Marshal(config)
 	if err != nil {
 		httpx.InternalError(w, "PUT /api/crawler/libraries/{id}/config", err)
@@ -372,6 +462,35 @@ func normalizeCrawlerLibraryURLs(raw []string) ([]string, error) {
 // 结果只带「能渲染一张卡片」的字段：library / source / sourceName / id / title /
 // cover / description。选集、播放参数仍由各库自己的端点提供——这里不做跨库抽象。
 func (s *Server) crawlerLibrarySearch(ctx context.Context, library, keyword string, limit int) ([]map[string]any, error) {
+	results, err := s.crawlerLibrarySearchRaw(ctx, library, keyword, limit)
+	if err != nil || len(results) == 0 {
+		return results, err
+	}
+	disabled := s.crawlerDisabledSources(ctx, library)
+	if len(disabled) == 0 {
+		return results, nil
+	}
+	blocked := make(map[string]struct{}, len(disabled)*2)
+	for _, item := range disabled {
+		blocked[item] = struct{}{}
+	}
+	out := make([]map[string]any, 0, len(results))
+	for _, item := range results {
+		id, _ := item["source"].(string)
+		name, _ := item["sourceName"].(string)
+		if _, hit := blocked[id]; hit {
+			continue
+		}
+		if _, hit := blocked[name]; hit {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// crawlerLibrarySearchRaw 只管搜，不做「已移除源」过滤。
+func (s *Server) crawlerLibrarySearchRaw(ctx context.Context, library, keyword string, limit int) ([]map[string]any, error) {
 	switch library {
 	case crawlerLibraryAniSubs:
 		items, err := s.AniSubs.SearchAllCoalesced(ctx, keyword)

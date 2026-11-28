@@ -31,6 +31,7 @@ func (s *Server) registerCrawlerManageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/crawler/rules/batch-delete", admin(s.handleCrawlerRulesBatchDelete))
 	mux.HandleFunc("GET /api/crawler/rules/export", admin(s.handleCrawlerRulesExport))
 	mux.HandleFunc("POST /api/crawler/rules/import", admin(s.handleCrawlerRulesImport))
+	mux.HandleFunc("POST /api/crawler/availability", admin(s.handleCrawlerAvailability))
 	mux.HandleFunc("GET /api/crawler/browser/status", admin(s.handleCrawlerBrowserStatus))
 	mux.HandleFunc("POST /api/crawler/browser/open-login", admin(s.handleCrawlerBrowserOpenLogin))
 	mux.HandleFunc("POST /api/crawler/browser/save-login", admin(s.handleCrawlerBrowserSaveLogin))

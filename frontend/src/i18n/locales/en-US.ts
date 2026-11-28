@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3059 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3074 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -355,7 +355,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（440 条） =====
+  // ===== pages（455 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -369,10 +369,12 @@ const enUS: Record<string, string> = {
   '版本更新': 'Version update',
   '版本更新后自动弹出公告': 'Show the announcement automatically after an update',
   '版本更新由桌面端管理': 'Updates are managed by the desktop app',
+  '保存来源库配置失败': 'Failed to save library config',
   '保存设置失败': 'Failed to save settings',
   '本地规则与四个内置库的配置入口；点片时按库搜索': 'Entry points for local rules and the four built-in libraries; search by library when adding a movie',
   '编辑信息': 'Edit info',
   '编辑账号信息': 'Edit account info',
+  '不可用': 'Unavailable',
   '部分规则未能导入，请看下方报告': 'Some rules could not be imported, see the report below',
   '查看当前房间列表': 'View the current room list',
   '查看发布': 'View release',
@@ -414,6 +416,7 @@ const enUS: Record<string, string> = {
   '等待画面': 'Waiting for video',
   '点击输入 0～100 的整数': 'Click and enter an integer from 0 to 100',
   '读取规则引擎状态失败': 'Failed to read crawler engine status',
+  '读取来源库配置失败': 'Failed to load library config',
   '读取来源库失败': 'Failed to load libraries',
   '多人同步追番、观影与远程共享平台': 'A platform for watching anime and movies together, in sync',
   '多页面登录（仅供测试）': 'Multi-page login (testing only)',
@@ -483,6 +486,7 @@ const enUS: Record<string, string> = {
   '还没有站点规则，先在上方导入一个规则包': 'No site rules yet. Import a rule bundle above.',
   '还没有账号？': 'No account yet?',
   '合并': 'Merge',
+  '恢复已移除': 'Restore removed',
   '或直接粘贴规则包 JSON 内容': 'Or paste the rule bundle JSON directly',
   '获取房管列表失败': 'Failed to load the moderator list',
   '获取房间列表失败': 'Failed to load the room list',
@@ -493,10 +497,14 @@ const enUS: Record<string, string> = {
   '加载数据失败': 'Failed to load data',
   '加载用户信息...': 'Loading user info...',
   '检测并添加': 'Detect and add',
+  '检测可用性': 'Check availability',
+  '检测完成，全部可用': 'Check complete: all available',
+  '检测完成：{{count}} 个不可用': 'Check complete: {{count}} unavailable',
   '检查更新': 'Check for updates',
   '检查更新失败': 'Update check failed',
   '检查更新中...': 'Checking for updates...',
   '将导入为规则': 'Will import as a rule',
+  '将删除 {{count}} 个检测失败的条目：站点规则直接移除，内置库源记入移除名单（同一订阅里的其它源不受影响）。': 'Removes {{count}} failed entries: broken site rules are deleted, and failed library sources are added to the removal list (other sources in the same subscription are left alone).',
   '接收最新构建版本更新': 'Get updates for the latest builds',
   '解析并生成应答码': 'Parse and generate a response code',
   '仅 CLI 模式（媒体流不经服务器转发）': 'CLI only (media is not relayed by the server)',
@@ -572,6 +580,7 @@ const enUS: Record<string, string> = {
   '请先选择 JSON 文件或粘贴规则内容': 'Select a JSON file or paste rule content first',
   '请在 ZViewer Desktop 中更新。': 'Update in ZViewer Desktop.',
   '取自 KazumiRules 官方索引的常用规则，点一下加到地址列表。': 'Common rules from the official KazumiRules index — one click adds them to the list above.',
+  '全部恢复': 'Restore all',
   '全部删除': 'Delete all',
   '全部添加': 'Add all',
   '全选 ({{size}} / {{length}})': 'Select all ({{size}} / {{length}})',
@@ -685,12 +694,15 @@ const enUS: Record<string, string> = {
   '一键更新': 'Update now',
   '一起听默认音量': 'Default Listen Together volume',
   '移除 / 切换影片': 'Remove / switch movie',
+  '移除不可用项': 'Remove unavailable entries',
+  '移除失败': 'Removal failed',
   '移除无人的房间': 'Remove empty rooms',
   '已绑定 B站 账号': 'Bilibili account linked',
   '已绑定网易云音乐账号': 'NetEase Cloud Music account linked',
   '已导入': 'Imported',
   '已导入 {{count}} 条规则': 'Imported {{count}} rules',
   '已关闭房间': 'Closed rooms',
+  '已恢复': 'Restored',
   '已将 {{username}} 设为 {{role}}': '{{username}} is now {{role}}',
   '已结束直连共享': 'Direct sharing ended',
   '已经开始共享': 'Sharing has started',
@@ -704,6 +716,8 @@ const enUS: Record<string, string> = {
   '已添加 {{count}} 个源，记得点保存': 'Added {{count}} source(s). Remember to save.',
   '已退出网易云音乐登录': 'Signed out of NetEase Cloud Music',
   '已选 {{size}}': '{{size}} selected',
+  '已移除 {{count}} 个不可用项': 'Removed {{count}} unavailable entries',
+  '已移除的源': 'Removed sources',
   '已应用观看端应答，等待连接建立': 'Viewer response applied, waiting for the connection',
   '已有账号？': 'Already have an account?',
   '以前的内置订阅和官方单源都在这里，点一下才写进配置。': 'Former built-in subscriptions and official single sources live here - click to add them to the config.',
@@ -778,6 +792,7 @@ const enUS: Record<string, string> = {
   '注册账号': 'Create account',
   '准备中…': 'Preparing…',
   '自动删除无人访问的房间': 'Auto-delete rooms nobody visits',
+  '自动移除不可用': 'Auto-remove unavailable',
   '最后访问': 'Last visited',
   '最近错误：{{error}}': 'Last error: {{error}}',
   'B站 默认解析参数': 'Bilibili default resolution settings',

@@ -42,6 +42,8 @@ export interface CrawlerLibrary {
   editable: boolean
   urls?: string[]
   sources?: { id: string; name: string }[]
+  /** 可用性检测后从列表移除的源（仍留在配置里，可恢复）。 */
+  disabledSources?: string[]
   note?: string
 }
 

@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import {
+  Activity,
   AlertTriangle,
   Download,
   FileJson,
@@ -30,6 +38,15 @@ import {
 
 /** 规则列表项（后端 PublicView 的字段子集，只取这一页要显示的） */
 type ViewMode = 'list' | 'card'
+
+/** 一条可用性检测结果；停用的规则 ok=true 但带 error=已停用，界面按中性显示。 */
+interface AvailabilityItem {
+  id: string
+  library?: string
+  name: string
+  ok: boolean
+  error?: string
+}
 
 interface CrawlerRuleRow {
   id: string
@@ -72,6 +89,13 @@ interface ImportReport {
   backupFile?: string
   items?: ImportReportItem[]
 }
+
+const availabilityKey = (item: AvailabilityItem) =>
+  item.library ? `source:${item.library}:${item.id}` : `rule:${item.id}`
+
+/** 停用规则带 ok=true + 说明文字，不算失败项。 */
+const isFailedAvailability = (item: AvailabilityItem | undefined) =>
+  Boolean(item && !item.ok)
 
 /** 列表 / 卡片视图切换。外观共用，两个区块各自记状态。 */
 function ViewModeToggle({
@@ -117,16 +141,37 @@ function ViewModeToggle({
   )
 }
 
+/** 可用性徽标；失败项把原因放在 title 上，鼠标悬停就能看原因。 */
+function AvailabilityTag({ item }: { item?: AvailabilityItem }) {
+  if (!item) return null
+  if (item.ok) {
+    return item.error ? (
+      <Tag tinted>{t('已停用')}</Tag>
+    ) : (
+      <Tag tinted color="success">
+        {t('可用')}
+      </Tag>
+    )
+  }
+  return (
+    <Tag tinted color="danger" title={item.error}>
+      {t('不可用')}
+    </Tag>
+  )
+}
+
 /** 站点规则的卡片形态：一屏多扫几行，选中/启停/删除仍与列表形态一致。 */
 function RuleCard({
   rule,
   selected,
+  status,
   onSelect,
   onToggleEnabled,
   onDelete,
 }: {
   rule: CrawlerRuleRow
   selected: boolean
+  status?: AvailabilityItem
   onSelect: (checked: boolean) => void
   onToggleEnabled: (enabled: boolean) => void
   onDelete: () => void
@@ -163,6 +208,7 @@ function RuleCard({
               </Tag>
             )}
             <Tag tinted>{t('v{{version}}', { version: rule.version })}</Tag>
+            <AvailabilityTag item={status} />
           </div>
           <Text
             type="secondary"
@@ -213,6 +259,7 @@ function SourceCard({
   description,
   imported,
   busy,
+  status,
   onImport,
 }: {
   sourceName: string
@@ -220,6 +267,7 @@ function SourceCard({
   description: string
   imported: boolean
   busy: boolean
+  status?: AvailabilityItem
   onImport: () => void
 }) {
   return (
@@ -233,6 +281,7 @@ function SourceCard({
         </Title>
         <Tag tinted>{libraryName}</Tag>
         {imported && <Tag color="success">{t('已导入')}</Tag>}
+        <AvailabilityTag item={status} />
       </div>
       <Text
         type="secondary"
@@ -281,6 +330,15 @@ export function CrawlerTab() {
   // 两块列表各自记视图偏好：规则多时用卡片扫得快，来源列表仍可保持紧凑。
   const [rulesView, setRulesView] = useState<ViewMode>('card')
   const [sourcesView, setSourcesView] = useState<ViewMode>('card')
+  // 检测结果按 "rule:<id>" / "source:<library>:<id>" 存，两块列表共用一份。
+  const [availability, setAvailability] = useState<
+    Record<string, AvailabilityItem>
+  >({})
+  const [checking, setChecking] = useState('')
+  const [removeConfirm, setRemoveConfirm] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [restoreOpen, setRestoreOpen] = useState(false)
+  const [restoringId, setRestoringId] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fetchRules = useCallback(async () => {
@@ -352,6 +410,8 @@ export function CrawlerTab() {
   )
 
   const loadAll = useCallback(async () => {
+    // 列表刷新后旧检测结果不再对应当前条目，先清掉再重查。
+    setAvailability({})
     setLoading(true)
     try {
       const [statusRes] = await Promise.all([
@@ -540,6 +600,179 @@ export function CrawlerTab() {
     }
   }
 
+  /** 内置库来源行：hghub 的插件不是可编译成站点规则的订阅，跳过。 */
+  const librarySourceRows = useMemo(
+    () =>
+      libraries
+        .filter((library) => library.id !== 'local' && library.id !== 'hghub')
+        .flatMap((library) =>
+          (library.sources ?? []).map((source) => ({ library, source }))
+        ),
+    [libraries]
+  )
+
+  const failedRules = useMemo(
+    () =>
+      rules.filter((rule) =>
+        isFailedAvailability(availability[`rule:${rule.id}`])
+      ),
+    [availability, rules]
+  )
+  const failedSources = useMemo(
+    () =>
+      librarySourceRows.filter(({ library, source }) =>
+        isFailedAvailability(availability[`source:${library.id}:${source.id}`])
+      ),
+    [availability, librarySourceRows]
+  )
+
+  /** 逐个跑一次真实搜索，结果按 rule/source 分别落到两份列表上。 */
+  const runAvailabilityCheck = useCallback(
+    async (kind: 'rules' | 'sources') => {
+      setChecking(kind)
+      try {
+        const res = await apiFetch('/api/crawler/availability', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind }),
+        })
+        const data = (await res.json()) as {
+          success?: boolean
+          items?: AvailabilityItem[]
+          message?: string
+        }
+        if (!res.ok || !data.success) {
+          message.error(data.message ?? t('检测失败'))
+          return
+        }
+        const items = data.items ?? []
+        setAvailability((prev) => {
+          const next = { ...prev }
+          for (const item of items) next[availabilityKey(item)] = item
+          return next
+        })
+        const failed = items.filter(isFailedAvailability).length
+        if (failed === 0) {
+          message.success(t('检测完成，全部可用'))
+        } else {
+          message.warning(t('检测完成：{{count}} 个不可用', { count: failed }))
+        }
+      } catch {
+        message.error(t('检测失败'))
+      } finally {
+        setChecking('')
+      }
+    },
+    []
+  )
+
+  /** 规则直接删；内置库源按库记入移除名单（一个订阅里可能有别的正常源）。 */
+  const runAutoRemove = useCallback(async () => {
+    if (failedRules.length === 0 && failedSources.length === 0) return
+    setRemoving(true)
+    try {
+      if (failedRules.length > 0) {
+        const res = await apiFetch('/api/crawler/rules/batch-delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: failedRules.map((rule) => rule.id) }),
+        })
+        const data = (await res.json()) as {
+          success?: boolean
+          message?: string
+        }
+        if (!res.ok || !data.success) {
+          message.error(data.message ?? t('批量删除失败'))
+          return
+        }
+      }
+      for (const library of libraries) {
+        const failed = failedSources.filter(
+          ({ library: row }) => row.id === library.id
+        )
+        if (failed.length === 0) continue
+        const configRes = await apiFetch(
+          `/api/crawler/libraries/${encodeURIComponent(library.id)}/config`
+        )
+        const config = (await configRes.json()) as {
+          urls?: string[]
+          disabledSources?: string[]
+        }
+        if (!configRes.ok) {
+          message.error(t('读取来源库配置失败'))
+          return
+        }
+        const disabled = new Set(config.disabledSources ?? [])
+        for (const { source } of failed) {
+          disabled.add(source.id)
+          disabled.add(source.name)
+        }
+        const putRes = await apiFetch(
+          `/api/crawler/libraries/${encodeURIComponent(library.id)}/config`,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              urls: config.urls ?? library.urls ?? [],
+              disabledSources: [...disabled],
+            }),
+          }
+        )
+        if (!putRes.ok) {
+          message.error(t('保存来源库配置失败'))
+          return
+        }
+      }
+      message.success(
+        t('已移除 {{count}} 个不可用项', {
+          count: failedRules.length + failedSources.length,
+        })
+      )
+      setRemoveConfirm(false)
+      setAvailability({})
+      await loadAll()
+    } catch {
+      message.error(t('移除失败'))
+    } finally {
+      setRemoving(false)
+    }
+  }, [failedRules, failedSources, libraries, loadAll])
+
+  /** 恢复某个库里被移除的源（不传 source 则整库恢复）。 */
+  const restoreDisabledSources = useCallback(
+    async (library: (typeof libraries)[number], source?: string) => {
+      setRestoringId(library.id)
+      try {
+        const disabled = library.disabledSources ?? []
+        const remaining = source
+          ? disabled.filter((item) => item !== source)
+          : []
+        const res = await apiFetch(
+          `/api/crawler/libraries/${encodeURIComponent(library.id)}/config`,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              urls: library.urls ?? [],
+              disabledSources: remaining,
+            }),
+          }
+        )
+        if (!res.ok) {
+          message.error(t('保存来源库配置失败'))
+          return
+        }
+        message.success(t('已恢复'))
+        await fetchLibraries()
+      } catch {
+        message.error(t('保存来源库配置失败'))
+      } finally {
+        setRestoringId('')
+      }
+    },
+    [fetchLibraries]
+  )
+
   const handleExport = async () => {
     const res = await apiFetch('/api/crawler/rules/export')
     if (!res.ok) {
@@ -717,6 +950,25 @@ export function CrawlerTab() {
               <ViewModeToggle value={rulesView} onChange={setRulesView} />
               <Button
                 size="sm"
+                icon={<Activity className="h-4 w-4" />}
+                loading={checking === 'rules'}
+                disabled={checking !== '' || rules.length === 0}
+                onClick={() => void runAvailabilityCheck('rules')}
+              >
+                {t('检测可用性')}
+              </Button>
+              {failedRules.length > 0 ? (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={checking !== ''}
+                  onClick={() => setRemoveConfirm(true)}
+                >
+                  {t('自动移除不可用')}
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
                 icon={<Download className="h-4 w-4" />}
                 onClick={() => void handleExport()}
                 disabled={rules.length === 0}
@@ -795,6 +1047,7 @@ export function CrawlerTab() {
                   key={rule.id}
                   rule={rule}
                   selected={selectedRuleIds.has(rule.id)}
+                  status={availability[`rule:${rule.id}`]}
                   onSelect={(checked) => {
                     const next = new Set(selectedRuleIds)
                     if (checked) next.add(rule.id)
@@ -849,6 +1102,7 @@ export function CrawlerTab() {
                       <Tag tinted>
                         {t('v{{version}}', { version: rule.version })}
                       </Tag>
+                      <AvailabilityTag item={availability[`rule:${rule.id}`]} />
                     </div>
                     <Text
                       type="secondary"
@@ -904,6 +1158,36 @@ export function CrawlerTab() {
               <ViewModeToggle value={sourcesView} onChange={setSourcesView} />
               <Button
                 size="sm"
+                icon={<Activity className="h-4 w-4" />}
+                loading={checking === 'sources'}
+                disabled={checking !== '' || librarySourceRows.length === 0}
+                onClick={() => void runAvailabilityCheck('sources')}
+              >
+                {t('检测可用性')}
+              </Button>
+              {failedSources.length > 0 ? (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={checking !== ''}
+                  onClick={() => setRemoveConfirm(true)}
+                >
+                  {t('自动移除不可用')}
+                </Button>
+              ) : null}
+              {libraries.some(
+                (library) => (library.disabledSources ?? []).length > 0
+              ) ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setRestoreOpen(true)}
+                >
+                  {t('恢复已移除')}
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
                 variant="ghost"
                 icon={<RefreshCw className="h-4 w-4" />}
                 onClick={() => void fetchLibraries()}
@@ -950,6 +1234,7 @@ export function CrawlerTab() {
                     description={library.description}
                     imported={imported}
                     busy={busy}
+                    status={availability[`source:${library.id}:${source.id}`]}
                     onImport={() =>
                       void handleImportSource(library.id, source.name)
                     }
@@ -969,6 +1254,9 @@ export function CrawlerTab() {
                       </Title>
                       <Tag tinted>{library.name}</Tag>
                       {imported && <Tag color="success">{t('已导入')}</Tag>}
+                      <AvailabilityTag
+                        item={availability[`source:${library.id}:${source.id}`]}
+                      />
                     </div>
                     <Text type="secondary" className="mt-0.5 block text-xs">
                       {library.description}
@@ -1078,6 +1366,88 @@ export function CrawlerTab() {
             count: selectedRuleIds.size,
           })}
         </Text>
+      </Modal>
+
+      <Modal
+        open={removeConfirm}
+        onClose={() => setRemoveConfirm(false)}
+        title={t('移除不可用项')}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setRemoveConfirm(false)}
+              disabled={removing}
+            >
+              {t('取消')}
+            </Button>
+            <Button
+              variant="danger"
+              loading={removing}
+              onClick={() => void runAutoRemove()}
+            >
+              {t('移除')}
+            </Button>
+          </>
+        }
+      >
+        <Text className="block text-sm">
+          {t(
+            '将删除 {{count}} 个检测失败的条目：站点规则直接移除，内置库源记入移除名单（同一订阅里的其它源不受影响）。',
+            {
+              count: failedRules.length + failedSources.length,
+            }
+          )}
+        </Text>
+      </Modal>
+
+      <Modal
+        open={restoreOpen}
+        onClose={() => setRestoreOpen(false)}
+        title={t('已移除的源')}
+        footer={
+          <Button variant="secondary" onClick={() => setRestoreOpen(false)}>
+            {t('关闭')}
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          {libraries
+            .filter((library) => (library.disabledSources ?? []).length > 0)
+            .map((library) => (
+              <div
+                key={library.id}
+                className="rounded-[var(--md-sys-shape-corner)] border p-3"
+                style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Text className="text-sm font-medium">{library.name}</Text>
+                  <Button
+                    size="sm"
+                    loading={restoringId === library.id}
+                    onClick={() => void restoreDisabledSources(library)}
+                  >
+                    {t('全部恢复')}
+                  </Button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {(library.disabledSources ?? []).map((source) => (
+                    <button
+                      key={source}
+                      type="button"
+                      disabled={Boolean(restoringId)}
+                      onClick={() =>
+                        void restoreDisabledSources(library, source)
+                      }
+                      className="rounded-full border border-[var(--md-sys-color-outline-variant)] px-2 py-1 text-xs text-[var(--md-sys-color-on-surface-variant)] hover:border-[var(--md-sys-color-primary)] disabled:opacity-40"
+                    >
+                      {source}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+        </div>
       </Modal>
     </div>
   )

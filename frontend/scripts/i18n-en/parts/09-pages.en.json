@@ -1,5 +1,8 @@
 {
   "items": [
+    "Manage your ZViewer account, mount settings and NetEase Cloud Music / Bilibili links",
+    "Manage user accounts, running rooms and basic server settings",
+    "Admin: {{username}}",
     "Admin accounts can create shared rooms",
     "Rule directory: {{root}}",
     "Rule content is not valid JSON",
@@ -7,6 +10,7 @@
     "No site rules yet. Import a rule bundle above.",
     "No account yet?",
     "Merge",
+    "Restore removed",
     "Or paste the rule bundle JSON directly",
     "Failed to load the moderator list",
     "Failed to load the room list",
@@ -17,10 +21,14 @@
     "Failed to load data",
     "Loading user info...",
     "Detect and add",
+    "Check availability",
+    "Check complete: all available",
+    "Check complete: {{count}} unavailable",
     "Check for updates",
     "Update check failed",
     "Checking for updates...",
     "Will import as a rule",
+    "Removes {{count}} failed entries: broken site rules are deleted, and failed library sources are added to the removal list (other sources in the same subscription are left alone).",
     "Get updates for the latest builds",
     "Parse and generate a response code",
     "CLI only (media is not relayed by the server)",
@@ -96,6 +104,7 @@
     "Select a JSON file or paste rule content first",
     "Update in ZViewer Desktop.",
     "Common rules from the official KazumiRules index — one click adds them to the list above.",
+    "Restore all",
     "Delete all",
     "Add all",
     "Select all ({{size}} / {{length}})",
@@ -110,15 +119,6 @@
     "Remove every empty room (including closed ones)? This cannot be undone.",
     "Confirm import",
     "Replace all rules?",
-    "Confirm new password",
-    "Confirm changes",
-    "Popular picks",
-    "Appoint",
-    "Failed to appoint the moderator",
-    "Takes effect immediately and works even if the user is offline. Moderators can manage movies, kick members and mute viewers.",
-    "Scan the QR code to sign in to NetEase Cloud Music",
-    "Delete rule",
-    "Failed to delete rule",
-    "Delete all rooms"
+    "Confirm new password"
   ]
 }
