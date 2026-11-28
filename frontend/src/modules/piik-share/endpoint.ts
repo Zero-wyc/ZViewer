@@ -46,6 +46,7 @@ import {
   type ConnectionLogEntry,
   type ConnectionLogLevel,
 } from './connection-log.ts'
+import { t } from '../../i18n/index.ts'
 
 export interface ShareEndpointHandlers {
   send: (message: PiikClientMessage) => boolean
@@ -532,7 +533,7 @@ export class ShareEndpoint {
 
   close(): void {
     this.closed = true
-    this.log('info', '会话已关闭')
+    this.log('info', t('会话已关闭'))
     for (const edge of this.edges.values()) {
       try {
         edge.pc.close()
@@ -604,8 +605,8 @@ export class ShareEndpoint {
       this.log(
         'warn',
         this.sfuRoute.role === 'subscriber'
-          ? '直连不可用，改为从服务器接收'
-          : '直连不可用，改为推流到服务器',
+          ? t('直连不可用，改为从服务器接收')
+          : t('直连不可用，改为推流到服务器'),
         undefined,
         candidate.connectionId
       )
@@ -674,7 +675,7 @@ export class ShareEndpoint {
       if (summary && edge.remoteReady)
         this.log(
           'info',
-          '收到远端候选：{{candidate}}',
+          t('收到远端候选：{{candidate}}'),
           { candidate: summary },
           connectionId
         )
@@ -760,7 +761,7 @@ export class ShareEndpoint {
       if (summary && edge.remoteReady)
         this.log(
           'info',
-          '收到远端候选：{{candidate}}',
+          t('收到远端候选：{{candidate}}'),
           { candidate: summary },
           message.connectionId
         )
@@ -895,7 +896,7 @@ export class ShareEndpoint {
     this.sfuEdges.set(connectionId, edge)
     this.log(
       'info',
-      role === 'publisher' ? '开始向服务器推流' : '开始从服务器拉流',
+      role === 'publisher' ? t('开始向服务器推流') : t('开始从服务器拉流'),
       undefined,
       connectionId
     )
@@ -907,7 +908,7 @@ export class ShareEndpoint {
       if (summary)
         this.log(
           'info',
-          '收集到本地候选：{{candidate}}',
+          t('收集到本地候选：{{candidate}}'),
           { candidate: summary },
           connectionId
         )
@@ -919,7 +920,7 @@ export class ShareEndpoint {
     pc.onicecandidateerror = (event) => {
       this.log(
         'warn',
-        'STUN 服务器不可达：{{url}}',
+        t('STUN 服务器不可达：{{url}}'),
         { url: event.url || '-' },
         `code=${event.errorCode}${event.errorText ? ` ${event.errorText}` : ''}`
       )
@@ -928,7 +929,7 @@ export class ShareEndpoint {
       const state = pc.iceConnectionState
       this.log(
         state === 'failed' ? 'error' : 'info',
-        'ICE 状态：{{state}}',
+        t('ICE 状态：{{state}}'),
         { state },
         connectionId
       )
@@ -941,7 +942,7 @@ export class ShareEndpoint {
       this.handlers.onStream(connectionId, edge.stream)
       this.log(
         'ok',
-        track.kind === 'audio' ? '收到远端声音' : '收到远端画面',
+        track.kind === 'audio' ? t('收到远端声音') : t('收到远端画面'),
         undefined,
         connectionId
       )
@@ -950,14 +951,14 @@ export class ShareEndpoint {
     pc.onconnectionstatechange = () => {
       this.handlers.onStateChange(connectionId, pc.connectionState)
       if (pc.connectionState === 'connected') {
-        this.log('ok', '服务器转发已建立', undefined, connectionId)
+        this.log('ok', t('服务器转发已建立'), undefined, connectionId)
         this.settleSfu(edge)
         void this.logSelectedPair(connectionId, pc)
       }
       // SFU 失败不上报 `route-failed`：服务端自己按超时判定，重复上报
       // 会把这次重新分配判死。这里只关本地连接。
       if (pc.connectionState === 'failed') {
-        this.log('error', '服务器转发失败', undefined, connectionId)
+        this.log('error', t('服务器转发失败'), undefined, connectionId)
         this.dropSfuEdge(connectionId, edge)
       }
     }
@@ -1117,7 +1118,7 @@ export class ShareEndpoint {
 
     this.log(
       'info',
-      offerer ? '开始建立直连（发起方）' : '开始建立直连（接收方）',
+      offerer ? t('开始建立直连（发起方）') : t('开始建立直连（接收方）'),
       undefined,
       connectionId
     )
@@ -1130,7 +1131,7 @@ export class ShareEndpoint {
       if (summary)
         this.log(
           'info',
-          '收集到本地候选：{{candidate}}',
+          t('收集到本地候选：{{candidate}}'),
           { candidate: summary },
           connectionId
         )
@@ -1145,7 +1146,7 @@ export class ShareEndpoint {
     pc.onicecandidateerror = (event) => {
       this.log(
         'warn',
-        'STUN 服务器不可达：{{url}}',
+        t('STUN 服务器不可达：{{url}}'),
         { url: event.url || '-' },
         `code=${event.errorCode}${event.errorText ? ` ${event.errorText}` : ''}`
       )
@@ -1154,7 +1155,7 @@ export class ShareEndpoint {
       const state = pc.iceConnectionState
       this.log(
         state === 'failed' ? 'error' : 'info',
-        'ICE 状态：{{state}}',
+        t('ICE 状态：{{state}}'),
         { state },
         connectionId
       )
@@ -1168,7 +1169,7 @@ export class ShareEndpoint {
       this.handlers.onStream(connectionId, edge.stream)
       this.log(
         'ok',
-        track.kind === 'audio' ? '收到远端声音' : '收到远端画面',
+        track.kind === 'audio' ? t('收到远端声音') : t('收到远端画面'),
         undefined,
         connectionId
       )
@@ -1181,7 +1182,7 @@ export class ShareEndpoint {
         void this.logSelectedPair(connectionId, pc)
       }
       if (pc.connectionState === 'failed') {
-        this.log('error', '直连失败，等待重新分配', undefined, connectionId)
+        this.log('error', t('直连失败，等待重新分配'), undefined, connectionId)
         this.fail(edge, connectionId)
       }
     }
@@ -1277,7 +1278,7 @@ export class ShareEndpoint {
     if (!pair) return
     this.log(
       'ok',
-      '打洞成功：{{local}} ↔ {{remote}}',
+      t('打洞成功：{{local}} ↔ {{remote}}'),
       { local: pair.local, remote: pair.remote },
       pair.rttMs === null
         ? connectionId

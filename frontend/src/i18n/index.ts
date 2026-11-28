@@ -13,8 +13,8 @@
  */
 import i18next from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import zhCN from './locales/zh-CN'
-import enUS from './locales/en-US'
+import zhCN from './locales/zh-CN.ts'
+import enUS from './locales/en-US.ts'
 
 /** 支持的语言。新增语言时：加词典文件 → 加进 LANGUAGES → 在 resources 里登记。 */
 export type Language = 'zh-CN' | 'en-US'
