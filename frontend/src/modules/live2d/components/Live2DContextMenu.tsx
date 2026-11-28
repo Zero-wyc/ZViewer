@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Hand,
@@ -29,6 +29,8 @@ import { PEER_SCALE_MAX, PEER_SCALE_MIN } from '../core/peer-scale'
 //
 // 位置与视觉沿用房间页的玻璃语言（glass-strong + --md-sys-color-*），与
 // 视频统计菜单同一套写法：portal 到 body、fixed 定位、按视口夹紧。
+// 夹紧用的是**实测内容高度**（useLayoutEffect 量 scrollHeight），不是估算值——
+// 这个菜单展开表情/动作后动辄 600+，按固定 440 算落点会把底部按钮挤到窗口外。
 //
 // z-[120] 是算出来的：视频控制条 80、评论浮层 85、一起听面板 100；
 // 全屏时宿主自己被抬到 110，菜单必须再高一层。
@@ -115,10 +117,56 @@ export interface Live2DContextMenuProps {
 }
 
 const MENU_WIDTH = 264
-/** 估算高度只用于「别超出视口下沿」；实际高度由内容决定并可滚动。 */
+/** 菜单与视口边缘的最小留白 */
+const MENU_MARGIN = 8
+/**
+ * 首帧估算高度：只用来决定「还没量到内容高度」那一刻的落点。
+ *
+ * 真正定位必须用实测高度——这个菜单展开表情、动作两片按钮后普遍 600+，
+ * 拿一个死值（以前是 440）去夹紧，贴底右键时算出来的 top 会偏小，菜单直接
+ * 溢出到窗口外面，底部的「角色设置 / 删除角色」永远点不到。
+ */
 const MENU_HEIGHT_GUESS = 440
-/** 「别人的角色」菜单：标题 + 大小滑杆 + 位置那一排 + 一个互动动作。 */
+/** 「别人的角色」菜单的估算高度：标题 + 大小滑杆 + 位置那一排 + 一个互动动作。 */
 const PEER_MENU_HEIGHT_GUESS = 290
+/** 内容比视口还高时的兜底最小高度，避免算出一个放不下任何东西的窗口 */
+const MENU_MIN_VISIBLE_HEIGHT = 160
+
+interface MenuPlacement {
+  left: number
+  top: number
+  /** 只有内容装不下时才给值（装得下就让它按自然高度撑开，不留空滚动区） */
+  maxHeight?: number
+}
+
+/**
+ * 由「内容自然高度」算落点。
+ *
+ * - 左右按视口夹紧；
+ * - 上下先贴光标，放不下就整体上移，直到底边离视口下沿还有 MENU_MARGIN；
+ * - 内容比视口还高 → 高度封顶（视口减去上下留白）贴顶显示，菜单内部滚动。
+ *
+ * 这样无论内容多高，底边都不会越出视口。
+ */
+function resolveMenuPlacement(
+  x: number,
+  y: number,
+  contentHeight: number
+): MenuPlacement {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const cap = Math.max(MENU_MIN_VISIBLE_HEIGHT, vh - MENU_MARGIN * 2)
+  const height = Math.min(contentHeight, cap)
+  const left = Math.min(
+    Math.max(MENU_MARGIN, x),
+    Math.max(MENU_MARGIN, vw - MENU_WIDTH - MENU_MARGIN)
+  )
+  const top = Math.min(
+    Math.max(MENU_MARGIN, y),
+    Math.max(MENU_MARGIN, vh - height - MENU_MARGIN)
+  )
+  return { left, top, maxHeight: contentHeight > cap ? cap : undefined }
+}
 
 export function Live2DContextMenu({
   open,
@@ -149,6 +197,46 @@ export function Live2DContextMenu({
   peer = null,
 }: Live2DContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null)
+  /**
+   * 菜单内容的自然高度（不受 max-height 截断）。
+   *
+   * 记在 state 里而不是 ref：落点要在渲染期算，量完必须重渲染一次才能把
+   * 菜单摆正。按「光标坐标」作 key，换位置重开时自然回到估算值。
+   */
+  const [measured, setMeasured] = useState<{
+    key: string
+    height: number
+  } | null>(null)
+  const positionKey = `${position.x}:${position.y}`
+  const naturalHeight =
+    measured?.key === positionKey
+      ? measured.height
+      : peer
+        ? PEER_MENU_HEIGHT_GUESS
+        : MENU_HEIGHT_GUESS
+
+  // 首帧绘制前量一次内容高度：用估算值落点、实际却高出一大截时，用户会看到
+  // 菜单先溢出再被拽回来（一帧闪烁）。
+  useLayoutEffect(() => {
+    if (!open) return
+    const el = menuRef.current
+    if (!el) return
+    // 必须用 scrollHeight：offsetHeight 是被 max-height 截断后的可见高度，
+    // 量不出「本来有多高」；scrollHeight 始终是内容高度（含 padding）。
+    const height = el.scrollHeight
+    if (
+      measured?.key === positionKey &&
+      Math.abs(measured.height - height) < 2
+    ) {
+      return
+    }
+    setMeasured({ key: positionKey, height })
+  }, [open, positionKey, measured])
+
+  const placement = useMemo(
+    () => resolveMenuPlacement(position.x, position.y, naturalHeight),
+    [position.x, position.y, naturalHeight]
+  )
 
   // 关闭时机：点到菜单外面、按 ESC、窗口尺寸/滚动变化（位置会跟内容脱节）。
   useEffect(() => {
@@ -160,44 +248,44 @@ export function Live2DContextMenu({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
     }
+    /**
+     * 菜单自己内部滚动（内容比视口高时会出现）不算「窗口滚动」：
+     * 否则鼠标在菜单上滚一下，菜单当场就被关掉，底部按钮永远点不到。
+     * scroll 不冒泡，但捕获阶段照样会从 window 走一遍，所以这里必须挡。
+     */
+    const onScroll = (event: Event) => {
+      if (menuRef.current?.contains(event.target as Node)) return
+      onClose()
+    }
     // capture：房间里的按钮普遍 stopPropagation，冒泡阶段收不到
     window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('resize', onClose)
-    window.addEventListener('scroll', onClose, true)
+    window.addEventListener('scroll', onScroll, true)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('resize', onClose)
-      window.removeEventListener('scroll', onClose, true)
+      window.removeEventListener('scroll', onScroll, true)
     }
   }, [open, onClose])
 
   if (!open) return null
 
-  // 「别人的角色」只有大小 + 一个动作，位置按小面板夹紧；早返回而不是在同一个
-  // JSX 里分支，是为了让「我的角色」那份菜单保持原样（分支会让整段代码重新缩进，
-  // 每次改一行都变成几百行的 diff）。
+  // 「别人的角色」只有大小 + 一个动作，同样按实测高度落点（小窗口里也可能溢出）
   if (peer) {
-    const peerLeft = Math.min(
-      Math.max(8, position.x),
-      Math.max(8, window.innerWidth - MENU_WIDTH - 8)
-    )
-    const peerTop = Math.min(
-      Math.max(8, position.y),
-      Math.max(8, window.innerHeight - PEER_MENU_HEIGHT_GUESS - 8)
-    )
     return createPortal(
       <div
         ref={menuRef}
         role="menu"
         aria-label={t('角色互动')}
         data-live2d-menu=""
-        className="glass-strong pointer-events-auto fixed z-[120] rounded-[var(--md-sys-shape-corner)] p-2.5"
+        className="glass-strong zen-scroll pointer-events-auto fixed z-[120] overflow-y-auto rounded-[var(--md-sys-shape-corner)] p-2.5"
         style={{
-          left: peerLeft,
-          top: peerTop,
+          left: placement.left,
+          top: placement.top,
           width: MENU_WIDTH,
+          maxHeight: placement.maxHeight,
           color: 'var(--md-sys-color-on-surface)',
           boxShadow: '0 12px 32px -8px rgba(0, 0, 0, 0.45)',
         }}
@@ -277,27 +365,18 @@ export function Live2DContextMenu({
     )
   }
 
-  const left = Math.min(
-    Math.max(8, position.x),
-    Math.max(8, window.innerWidth - MENU_WIDTH - 8)
-  )
-  const top = Math.min(
-    Math.max(8, position.y),
-    Math.max(8, window.innerHeight - MENU_HEIGHT_GUESS - 8)
-  )
-
   return createPortal(
     <div
       ref={menuRef}
       role="menu"
       aria-label={t('角色设置')}
       data-live2d-menu=""
-      className="glass-strong pointer-events-auto fixed z-[120] overflow-y-auto rounded-[var(--md-sys-shape-corner)] p-2.5 hide-scrollbar"
+      className="glass-strong zen-scroll pointer-events-auto fixed z-[120] overflow-y-auto rounded-[var(--md-sys-shape-corner)] p-2.5"
       style={{
-        left,
-        top,
+        left: placement.left,
+        top: placement.top,
         width: MENU_WIDTH,
-        maxHeight: `min(70vh, ${window.innerHeight - 16}px)`,
+        maxHeight: placement.maxHeight,
         color: 'var(--md-sys-color-on-surface)',
         boxShadow: '0 12px 32px -8px rgba(0, 0, 0, 0.45)',
       }}
