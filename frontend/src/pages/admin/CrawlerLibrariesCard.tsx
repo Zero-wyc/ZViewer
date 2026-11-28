@@ -680,7 +680,7 @@ export function CrawlerLibrariesCard({
                     const added = anisubsDraftUrls.includes(url)
                     return (
                       <div
-                        key={source.name}
+                        key={url}
                         className="flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] border px-2.5 py-2"
                         style={{
                           borderColor: 'var(--md-sys-color-outline-variant)',
