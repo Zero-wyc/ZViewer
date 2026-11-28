@@ -1056,10 +1056,10 @@ export function WatchTogetherCore({
 
   return (
     <>
-      {/* 字幕样式：使用 Monet 主题变量，字号可调、透明底色 */}
+      {/* 原生 <track> 的兜底样式（正常播放走 SubtitleOverlay，字号在那里按
+          画面高度百分比换算；此处不再写死 px，避免与百分比字号冲突） */}
       <style>{`
         .zart-stage video::cue {
-          font-size: ${subtitles.subtitleFontSize}px;
           background-color: transparent;
           color: #ffffff;
           text-shadow: 0 0 4px rgba(0, 0, 0, 0.9), 0 1px 3px rgba(0, 0, 0, 0.9);
@@ -1098,7 +1098,7 @@ export function WatchTogetherCore({
             video={video}
             cues={activeSubtitleCues}
             enabled={subtitles.subtitleEnabled}
-            fontSize={subtitles.subtitleFontSize}
+            fontScale={subtitles.subtitleFontScale}
             offset={subtitles.subtitleOffset}
             shiftX={subtitles.subtitleShiftX}
             shiftY={subtitles.subtitleShiftY}
@@ -1254,7 +1254,7 @@ export function WatchTogetherCore({
               subtitleEnabled={subtitles.subtitleEnabled}
               subtitleTracks={subtitles.subtitleTracks}
               activeTrackIndex={subtitles.activeTrackIndex}
-              subtitleFontSize={subtitles.subtitleFontSize}
+              subtitleFontScale={subtitles.subtitleFontScale}
               subtitleOffset={subtitles.subtitleOffset}
               subtitleShiftX={subtitles.subtitleShiftX}
               subtitleShiftY={subtitles.subtitleShiftY}
@@ -1273,7 +1273,7 @@ export function WatchTogetherCore({
               onAddSubtitleUrl={subtitles.addTrackFromUrl}
               onAddSubtitleFile={subtitles.addTrackFromFile}
               onAddSubtitleContent={subtitles.addTrackFromContent}
-              onChangeSubtitleFontSize={subtitles.setFontSize}
+              onChangeSubtitleFontScale={subtitles.setFontScale}
               onChangeSubtitleOffset={subtitles.setOffset}
               onChangeSubtitleShiftX={subtitles.setShiftX}
               onChangeSubtitleShiftY={subtitles.setShiftY}

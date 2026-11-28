@@ -14,6 +14,10 @@ import {
   streamMkvSubtitleTrack,
 } from '@/modules/subtitles/mkv-embedded'
 import { matchEmbyTrackToMkvTrack } from '@/modules/subtitles/emby-mkv-match'
+import {
+  SUBTITLE_FONT_SCALE_DEFAULT,
+  clampFontScale,
+} from '@/modules/subtitles/render-metrics'
 import { appendAuthToken } from '@/modules/player/services/url-proxy'
 import { t as translate } from '@/i18n'
 
@@ -99,7 +103,12 @@ export interface SubtitleState {
   subtitleEnabled: boolean
   subtitleTracks: SubtitleTrack[]
   activeTrackIndex: number
-  subtitleFontSize: number
+  /**
+   * 字幕字号：占视频画面高度的百分比（2~12）。
+   * 渲染时按各端实际画面高度换算成 px，避免同一份字幕在手机
+   * 上过大、在平板上过小。
+   */
+  subtitleFontScale: number
   /** 字幕时间偏移（秒），正值延迟显示，负值提前显示 */
   subtitleOffset: number
   /** 字幕水平位移（百分比，-50~50），正值右移 */
@@ -118,7 +127,9 @@ interface SubtitleBroadcastPayload {
   enabled: boolean
   tracks: SubtitleTrack[]
   activeIndex: number
-  fontSize: number
+  /** 字号百分比（画面高度占比）。旧版本客户端发的是 px 的 `fontSize`，
+   * 对端读不到本字段时保持自身默认值，不做有损换算。 */
+  fontScale: number
   offset: number
   shiftX?: number
   shiftY?: number
@@ -136,7 +147,7 @@ const DEFAULT_SUBTITLE_STATE: SubtitleState = {
   subtitleEnabled: false,
   subtitleTracks: [],
   activeTrackIndex: -1,
-  subtitleFontSize: 20,
+  subtitleFontScale: SUBTITLE_FONT_SCALE_DEFAULT,
   subtitleOffset: 0,
   subtitleShiftX: 0,
   subtitleShiftY: 0,
@@ -195,7 +206,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         enabled: next.subtitleEnabled,
         tracks: next.subtitleTracks,
         activeIndex: next.activeTrackIndex,
-        fontSize: next.subtitleFontSize,
+        fontScale: next.subtitleFontScale,
         offset: next.subtitleOffset,
         shiftX: next.subtitleShiftX,
         shiftY: next.subtitleShiftY,
@@ -227,7 +238,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         return next
       })
     },
-    [broadcast]
+    [broadcast, isHost]
   )
 
   const setActiveTrack = useCallback(
@@ -240,7 +251,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         return next
       })
     },
-    [broadcast]
+    [broadcast, isHost]
   )
 
   /**
@@ -957,12 +968,16 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
     [isHost, broadcast, streamEmbeddedTrack]
   )
 
-  const setFontSize = useCallback(
-    (size: number) => {
+  /** 设置字号（画面高度百分比，自动夹到 2~12） */
+  const setFontScale = useCallback(
+    (scale: number) => {
       // 观众本地调字号：标记偏好，后续房主广播不覆盖此选择
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
-        const next: SubtitleState = { ...prev, subtitleFontSize: size }
+        const next: SubtitleState = {
+          ...prev,
+          subtitleFontScale: clampFontScale(scale),
+        }
         broadcast(next)
         return next
       })
@@ -1092,9 +1107,9 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         activeTrackIndex: touched
           ? prev.activeTrackIndex
           : (payload.activeIndex ?? prev.activeTrackIndex),
-        subtitleFontSize: touched
-          ? prev.subtitleFontSize
-          : (payload.fontSize ?? prev.subtitleFontSize),
+        subtitleFontScale: touched
+          ? prev.subtitleFontScale
+          : (payload.fontScale ?? prev.subtitleFontScale),
         subtitleOffset: touched
           ? prev.subtitleOffset
           : (payload.offset ?? prev.subtitleOffset),
@@ -1148,7 +1163,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
     loadEmbeddedSubtitles,
     listEmbeddedTracks,
     extractEmbeddedTrack,
-    setFontSize,
+    setFontScale,
     setOffset,
     setShiftX,
     setShiftY,
