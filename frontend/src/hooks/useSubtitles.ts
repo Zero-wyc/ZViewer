@@ -326,11 +326,12 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
               ? 0
               : prev.activeTrackIndex,
         }
-        broadcastTracks(next)
+        // 只改了「开关」这一个标量：走设置小包，别把整份字幕内容重发一遍
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcastTracks, isHost]
+    [broadcastSettings, isHost]
   )
 
   const setActiveTrack = useCallback(
