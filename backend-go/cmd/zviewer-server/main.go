@@ -306,31 +306,7 @@ func main() {
 	//
 	// 候选里的对外地址是这一层的责任：容器 / NAT 1:1 / FRP 部署下进程只看得见
 	// 内网接口，直接下发就是「信令通、画面黑」。显式配了就用配置，没配就探一次。
-	mediaPublicIP := cfg.ShareMediaPublicIP
-	if mediaPublicIP != "" {
-		resolved, resolveErr := resolveMediaPublicIP(mediaPublicIP)
-		if resolveErr != nil {
-			log.Printf("[media] SHARE_MEDIA_PUBLIC_IP=%q 不可用（%v），改为自动探测", mediaPublicIP, resolveErr)
-			mediaPublicIP = ""
-		} else {
-			mediaPublicIP = resolved
-		}
-	}
-	if mediaPublicIP == "" && (cfg.ShareSfuEnabled() || cfg.StunPort != 0) {
-		// 只有媒体面真的会用到它才探测——关掉中继与 STUN 的纯局域网部署
-		// 不该为了一个用不上的值在启动路径上等 UDP。
-		detected, detectErr := stunserver.DiscoverPublicIP(
-			context.Background(), piikbridge.DefaultSTUNURLs(), stunserver.DefaultDiscoverTimeout)
-		switch {
-		case detectErr != nil:
-			log.Printf("[media] 未探测到公网地址（%v）：媒体候选只有内网地址，公网客户端（手机 5G / 外地电脑）会连不上屏幕共享与语音；请配置 SHARE_MEDIA_PUBLIC_IP", detectErr)
-		case !stunserver.UsablePublicAddr(detected):
-			log.Printf("[media] 探测到的地址 %s 不是可用公网地址：媒体候选只有内网地址，公网客户端会连不上屏幕共享与语音；请配置 SHARE_MEDIA_PUBLIC_IP", detected)
-		default:
-			mediaPublicIP = detected.String()
-			log.Printf("[media] 未配置 SHARE_MEDIA_PUBLIC_IP，已探测到公网地址 %s，将作为媒体候选对外地址（与实际不符时请显式配置）", mediaPublicIP)
-		}
-	}
+	mediaPublicIP := resolveMediaPublicIPOrEmpty(cfg)
 	engineOptions := sfu.EngineOptions{
 		Port:     cfg.ShareMediaPort,
 		PublicIP: mediaPublicIP,
@@ -823,4 +799,64 @@ func resolveMediaPublicIP(raw string) (string, error) {
 		}
 	}
 	return "", errors.New("没有解析出 IPv4 地址")
+}
+
+// resolveMediaPublicIPOrEmpty 决定媒体候选里的对外地址，并做一次媒体面自检。
+//
+// 三种来源，优先级从高到低：
+//
+//  1. `SHARE_MEDIA_PUBLIC_IP`（云主机 / FRP 的显式配置，IP 或域名）；
+//  2. 从**媒体 UDP 端口本身**向公共 STUN 探测到的公网地址；
+//  3. 都没有（纯局域网，或者出网 UDP 被封）时返回空——候选只有内网地址。
+//
+// 为什么非要从媒体端口探测：只有源端口就是媒体端口，映射回来的**端口**才有
+// 意义。宿主端口与容器端口不同号时，候选里写的端口在公网上没人听，远端一定
+// 黑屏——这是这类部署最常见、也最难自查的一种错配，日志里直接点名。
+func resolveMediaPublicIPOrEmpty(cfg *config.Config) string {
+	if raw := cfg.ShareMediaPublicIP; raw != "" {
+		resolved, err := resolveMediaPublicIP(raw)
+		if err == nil {
+			return resolved
+		}
+		log.Printf("[media] SHARE_MEDIA_PUBLIC_IP=%q 不可用（%v），改为自动探测", raw, err)
+	}
+	// 关掉中继又关掉 STUN 的纯局域网部署：候选就该是内网地址，不值得等 UDP。
+	if !cfg.ShareSfuEnabled() && cfg.StunPort == 0 {
+		return ""
+	}
+
+	stunURLs := piikbridge.DefaultSTUNURLs()
+	endpoint, probeErr := stunserver.ProbeEndpoint(
+		context.Background(), stunURLs, cfg.ShareMediaPort, stunserver.DefaultDiscoverTimeout)
+	if probeErr != nil {
+		// 媒体端口被占用不代表出网不通（端口上有别的进程时也会绑失败），
+		// 换临时端口再确认一次 IP——它至少能救「容器里只有内网候选」这件事。
+		log.Printf("[media] 从媒体端口 %d/udp 探测公网地址失败（%v），改用临时端口只探测 IP",
+			cfg.ShareMediaPort, probeErr)
+		addr, fallbackErr := stunserver.DiscoverPublicIP(
+			context.Background(), stunURLs, stunserver.DefaultDiscoverTimeout)
+		if fallbackErr != nil {
+			log.Printf("[media] 未探测到公网地址（%v）：媒体候选只有内网地址，公网客户端（手机 5G / 外地电脑）会连不上屏幕共享与语音；请配置 SHARE_MEDIA_PUBLIC_IP", fallbackErr)
+			return ""
+		}
+		endpoint = stunserver.Endpoint{Addr: addr}
+	}
+	if !stunserver.UsablePublicAddr(endpoint.Addr) {
+		log.Printf("[media] 探测到的地址 %s 不是可用公网地址：媒体候选只有内网地址，公网客户端会连不上屏幕共享与语音；请配置 SHARE_MEDIA_PUBLIC_IP", endpoint.Addr)
+		return ""
+	}
+
+	if endpoint.Port != 0 && endpoint.Port != cfg.ShareMediaPort {
+		// 端口转换：候选里下发的是本机端口，公网侧却是另一个端口。
+		// 家庭路由的对称 NAT 也会走到这里（没有端口转发时本来就外网不可达），
+		// 所以措辞只陈述事实 + 给出改法，不当作错误。
+		log.Printf("[media] 媒体面自检：公网看到 %s:%d/udp（本机 %d/udp），存在端口转换。远端只能连 %s:%d/udp，没有 1:1 转发到 %d/udp 就会看不到画面；容器请用 -p %d:%d/udp 并在防火墙放行",
+			endpoint.Addr, endpoint.Port, cfg.ShareMediaPort,
+			endpoint.Addr, cfg.ShareMediaPort, cfg.ShareMediaPort,
+			cfg.ShareMediaPort, cfg.ShareMediaPort)
+	} else if endpoint.Port != 0 {
+		log.Printf("[media] 媒体面自检通过：公网看到 %s:%d/udp，与本机端口一致", endpoint.Addr, cfg.ShareMediaPort)
+	}
+	log.Printf("[media] 未配置 SHARE_MEDIA_PUBLIC_IP，已探测到公网地址 %s，将作为媒体候选对外地址（与实际不符时请显式配置）", endpoint.Addr)
+	return endpoint.Addr.String()
 }
