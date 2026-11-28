@@ -52,6 +52,7 @@
     "flv.js": "^1.6.2",
     "hls.js": "^1.6.16",
     "i18next": "^26.5.12",
+    "jassub": "^2.5.38",
     "lucide-react": "^1.23.0",
     "mediabunny": "file:vendor/mediabunny",
     "pixi.js": "^8.23.0",

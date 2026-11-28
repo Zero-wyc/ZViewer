@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>libass spike · 字幕渲染验证</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #0d1117;
+        color: #d7dbe0;
+        font: 13px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      h1 small {
+        font-weight: 400;
+        color: #8b949e;
+        font-size: 12px;
+        margin-left: 8px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 360px;
+        gap: 16px;
+        margin-top: 12px;
+        align-items: start;
+      }
+      .stage-wrap {
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 10px;
+        padding: 12px;
+      }
+      #stage {
+        position: relative;
+        width: 100%;
+        background: #000;
+        overflow: hidden;
+        border-radius: 6px;
+      }
+      #stage video {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+        background: #000;
+      }
+      /* 用于观察 libass 画布是否精确贴合画面（而非元素盒） */
+      #stage.show-box canvas {
+        outline: 1px dashed #f85149;
+      }
+      #picture-box {
+        position: absolute;
+        border: 1px solid #3fb950;
+        pointer-events: none;
+        display: none;
+      }
+      #stage.show-box #picture-box {
+        display: block;
+      }
+      .panel {
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 10px;
+        padding: 12px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 8px;
+        flex-wrap: wrap;
+      }
+      label {
+        color: #8b949e;
+        font-size: 12px;
+      }
+      select,
+      button,
+      input[type='file'] {
+        background: #21262d;
+        color: #d7dbe0;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        padding: 5px 8px;
+        font-size: 12px;
+        font-family: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: #58a6ff;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      input[type='range'] {
+        width: 100%;
+      }
+      #metrics {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        line-height: 1.7;
+        white-space: pre-wrap;
+        word-break: break-all;
+        color: #8b949e;
+      }
+      #metrics b {
+        color: #d7dbe0;
+        font-weight: 500;
+      }
+      #log {
+        margin-top: 8px;
+        max-height: 190px;
+        overflow: auto;
+        font-family: ui-monospace, monospace;
+        font-size: 11px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        color: #7ee787;
+      }
+      #log .err {
+        color: #ff7b72;
+      }
+      .hint {
+        color: #6e7681;
+        font-size: 11.5px;
+        margin: 2px 0 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>libass spike<small>P0 验证页：黑边定位 / 时间同步 / 字体 / 层级</small></h1>
+    <p class="hint">
+      页面自带合成测试视频（1280×720，画面四周有红框 + 时间码），
+      通过容器比例制造黑边，用来核对 libass 画布是否贴合画面矩形。
+    </p>
+    <div class="layout">
+      <div class="stage-wrap">
+        <div id="stage">
+          <video id="video" muted playsinline></video>
+          <div id="picture-box"></div>
+        </div>
+        <div class="row" style="margin: 10px 0 0">
+          <button id="regenerate">重新生成测试视频</button>
+          <button id="playpause">播放 / 暂停</button>
+          <label>倍速</label>
+          <select id="rate">
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2x</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="row">
+          <label for="aspect">容器比例</label>
+          <select id="aspect">
+            <option value="16/9" selected>16:9（无黑边）</option>
+            <option value="4/3">4:3（上下黑边）</option>
+            <option value="9/16">9:16（左右黑边）</option>
+            <option value="21/9">21:9（上下黑边）</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="sample">ASS 样本</label>
+          <select id="sample">
+            <option value="position" selected>定位 / 移动 / 淡入放大</option>
+            <option value="karaoke">卡拉 OK</option>
+            <option value="styles">多样式 + 顶部注释</option>
+            <option value="layers">多层叠加 + 旋转</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="fonts">字体</label>
+          <select id="fonts">
+            <option value="han" selected>内置思源黑体（woff2）</option>
+            <option value="none">不加载字体（预期豆腐块）</option>
+            <option value="default">仅 jassub 默认字体</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="offset">timeOffset</label>
+          <input id="offset" type="range" min="-3" max="3" step="0.1" value="0" />
+          <span id="offset-val" style="font-family: monospace">0s</span>
+        </div>
+        <div class="row">
+          <button id="rebuild">重建实例</button>
+          <button id="destroy">销毁实例</button>
+          <label><input id="showbox" type="checkbox" checked /> 显示画布边界</label>
+        </div>
+        <div id="metrics"></div>
+        <div id="log"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/dev/libass-spike.ts"></script>
+  </body>
+</html>
