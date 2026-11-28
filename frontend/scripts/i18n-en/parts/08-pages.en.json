@@ -114,11 +114,11 @@
     "Hides Kazumi, AniSubs sources, Bilibili downloads, the Live2D character in rooms, and \"Search all sites\" (both the in-room entry and the admin tab disappear).",
     "Failed to close",
     "Viewer response code (paste it back)",
+    "Official subscription repo · single source",
     "Manage plugins",
     "Manage this room's moderators",
     "Admin console",
     "Manage your ZViewer account, mount settings and NetEase Cloud Music / Bilibili links",
-    "Manage user accounts, running rooms and basic server settings",
-    "Admin: {{username}}"
+    "Manage user accounts, running rooms and basic server settings"
   ]
 }

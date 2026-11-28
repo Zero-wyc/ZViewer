@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3045 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3053 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -355,7 +355,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（437 条） =====
+  // ===== pages（439 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -470,6 +470,7 @@ const enUS: Record<string, string> = {
   '关闭后隐藏 Kazumi、AniSubs 番剧源、B站视频下载、房间里的 Live2D 角色，以及「全网搜片」（房间内的搜片入口与管理页标签一并收起）。': 'Hides Kazumi, AniSubs sources, Bilibili downloads, the Live2D character in rooms, and "Search all sites" (both the in-room entry and the admin tab disappear).',
   '关闭失败': 'Failed to close',
   '观看端应答码（粘贴回传）': 'Viewer response code (paste it back)',
+  '官方订阅仓库 · 单源': 'Official subscription repo · single source',
   '管理插件': 'Manage plugins',
   '管理该房间的房管': 'Manage this room\'s moderators',
   '管理后台': 'Admin console',
@@ -520,6 +521,7 @@ const enUS: Record<string, string> = {
   '可用': 'Available',
   '拉取配置失败': 'Failed to fetch the configuration',
   '来源库': 'Libraries',
+  '来自 ani-subs 官方订阅仓库的单源地址，可以只订其中一个源。': 'Single-source URLs from the official ani-subs repository - subscribe to just one source.',
   '离线': 'Offline',
   '连接断开': 'Disconnected',
   '两次输入的新密码不一致': 'The new passwords do not match',
@@ -832,11 +834,17 @@ const enUS: Record<string, string> = {
   '已选 {{size}} 集': '{{size}} episodes selected',
   '暂无集数信息': 'No episode info',
 
-  // ===== modules/anisubs（5 条） =====
+  // ===== modules/anisubs（11 条） =====
+  '2k动漫': '2k Anime',
+  '嘀嗒影视': 'Dida Anime',
+  '嘀哩嘀哩': 'Dilidili',
   '获取数据源失败': 'Failed to load the data source',
   '解析播放地址失败': 'Failed to resolve the playback URL',
   '聚合搜索失败': 'Aggregated search failed',
+  '路漫漫': 'Lumanman',
+  '七色番': 'Qise Fan',
   '全部站点（聚合搜索）': 'All sites (aggregated search)',
+  '樱花动漫': 'Sakura Anime',
   'ani-subs 番剧源': 'ani-subs source',
 
   // ===== modules/bilibili（48 条） =====

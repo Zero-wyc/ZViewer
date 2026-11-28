@@ -13,6 +13,10 @@ import { apiFetch } from '@/lib/api'
 import { t } from '@/i18n'
 import { HghubPluginManager } from '@/modules/hghub/PluginManager'
 import {
+  ANISUBS_RECOMMENDED_SOURCES,
+  anisubsSourceUrl,
+} from '@/modules/anisubs/recommendations'
+import {
   KAZUMI_RECOMMENDED_RULES,
   kazumiRuleUrl,
 } from '@/modules/kazumi/recommendations'
@@ -239,15 +243,15 @@ export function CrawlerLibrariesCard({
   }, [inspectUrl])
 
   /**
-   * 把推荐规则追加进 Kazumi 地址列表。
+   * 把推荐地址追加进某个库的地址列表（Kazumi 规则 / ani-subs 单源）。
    *
    * 只改草稿、不直接落库：这个弹窗的一切改动都以「保存」为准，否则关掉
-   * 弹窗也会留下一条地址。追加而不是插到前面——后端按展开后的下标给
-   * provider 起 id（kazumi_0、kazumi_1…），顺序变了老影片会指到别的源上。
+   * 弹窗也会留下一条地址。追加而不是插到前面——后端（两个库都如此）按
+   * 展开后的下标给 provider 起 id，顺序变了老影片会指到别的源上。
    */
-  const addKazumiRules = useCallback(
-    (urls: string[]) => {
-      const lines = (drafts.kazumi ?? '')
+  const addUrlsToDraft = useCallback(
+    (libraryId: string, urls: string[]) => {
+      const lines = (drafts[libraryId] ?? '')
         .split('\n')
         .map((line) => line.trim())
         .filter(Boolean)
@@ -261,10 +265,10 @@ export function CrawlerLibrariesCard({
         message.info(t('这些规则已经在地址列表里了'))
         return
       }
-      setDrafts((prev) => ({ ...prev, kazumi: lines.join('\n') }))
+      setDrafts((prev) => ({ ...prev, [libraryId]: lines.join('\n') }))
       message.success(t('已添加 {{count}} 个源，记得点保存', { count: added }))
     },
-    [drafts.kazumi]
+    [drafts]
   )
 
   /** 当前 Kazumi 草稿里的规则地址（判断推荐项是否已添加）。 */
@@ -275,6 +279,16 @@ export function CrawlerLibrariesCard({
         .map((line) => line.trim())
         .filter(Boolean),
     [drafts.kazumi]
+  )
+
+  /** 当前 ani-subs 草稿里的订阅地址。 */
+  const anisubsDraftUrls = useMemo(
+    () =>
+      (drafts.anisubs ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    [drafts.anisubs]
   )
 
   const runImport = useCallback(
@@ -554,7 +568,8 @@ export function CrawlerLibrariesCard({
                       size="sm"
                       variant="ghost"
                       onClick={() =>
-                        addKazumiRules(
+                        addUrlsToDraft(
+                          'kazumi',
                           KAZUMI_RECOMMENDED_RULES.map((rule) =>
                             kazumiRuleUrl(rule.file)
                           )
@@ -596,7 +611,7 @@ export function CrawlerLibrariesCard({
                             size="sm"
                             variant={added ? 'ghost' : 'secondary'}
                             disabled={added}
-                            onClick={() => addKazumiRules([url])}
+                            onClick={() => addUrlsToDraft('kazumi', [url])}
                           >
                             {added ? t('已添加') : t('添加')}
                           </Button>
@@ -622,6 +637,80 @@ export function CrawlerLibrariesCard({
                   }
                 />
               </>
+            ) : null}
+            {editing.id === 'anisubs' ? (
+              <div
+                className="flex flex-col gap-2 rounded-[var(--md-sys-shape-corner)] border p-3"
+                style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Text className="block text-sm font-medium">
+                      {t('热门推荐')}
+                    </Text>
+                    <Text
+                      type="secondary"
+                      className="mt-0.5 block text-xs leading-snug"
+                    >
+                      {t(
+                        '来自 ani-subs 官方订阅仓库的单源地址，可以只订其中一个源。'
+                      )}
+                    </Text>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      addUrlsToDraft(
+                        'anisubs',
+                        ANISUBS_RECOMMENDED_SOURCES.map((source) =>
+                          anisubsSourceUrl(source)
+                        )
+                      )
+                    }
+                  >
+                    {t('全部添加')}
+                  </Button>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {ANISUBS_RECOMMENDED_SOURCES.map((source) => {
+                    const url = anisubsSourceUrl(source)
+                    const added = anisubsDraftUrls.includes(url)
+                    return (
+                      <div
+                        key={source.name}
+                        className="flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] border px-2.5 py-2"
+                        style={{
+                          borderColor: 'var(--md-sys-color-outline-variant)',
+                        }}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                            <Text className="truncate text-sm font-medium">
+                              {t(source.name)}
+                            </Text>
+                            <Tag tinted>{`T${source.tier}`}</Tag>
+                          </div>
+                          <Text
+                            type="secondary"
+                            className="mt-0.5 block truncate text-[11px]"
+                          >
+                            {t('官方订阅仓库 · 单源')}
+                          </Text>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant={added ? 'ghost' : 'secondary'}
+                          disabled={added}
+                          onClick={() => addUrlsToDraft('anisubs', [url])}
+                        >
+                          {added ? t('已添加') : t('添加')}
+                        </Button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
             ) : null}
             {editing.id === 'cms' ? (
               <div className="flex flex-col gap-2">

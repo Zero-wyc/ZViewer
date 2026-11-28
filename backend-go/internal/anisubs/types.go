@@ -58,6 +58,10 @@ type Provider interface {
 
 // Subscription 是订阅 JSON 的根结构。
 type Subscription struct {
+	// SingleSource 标记「裸的单个源 JSON」——官方订阅仓库里每个源还有一份
+	// subs/web|api|bt/<name>.json，它不是订阅外壳。解码时包成单源订阅，
+	// 这里留个标记给 provider 构建处加地址后缀，免得多个单源撞同一个 id。
+	SingleSource bool `json:"-"`
 	// SchemaVersion 是订阅格式版本。2 起媒体源直接放在顶层 mediaSources。
 	SchemaVersion int `json:"schemaVersion"`
 	// MediaSources 是新版（schemaVersion >= 2）的媒体源列表。

@@ -1,5 +1,5 @@
 {
-  "total": 3037,
+  "total": 3045,
   "chunk": 120,
   "parts": [
     {
@@ -55,7 +55,7 @@
     {
       "id": "11-pages",
       "bucket": "pages",
-      "count": 77
+      "count": 79
     },
     {
       "id": "12-common",
@@ -75,7 +75,7 @@
     {
       "id": "15-anisubs",
       "bucket": "modules/anisubs",
-      "count": 5
+      "count": 11
     },
     {
       "id": "16-bilibili",

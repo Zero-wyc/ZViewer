@@ -3,8 +3,10 @@ package anisubs
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +41,19 @@ func decodeSubscription(body string) (*Subscription, error) {
 	var subscription Subscription
 	if err := json.Unmarshal(trimmed, &subscription); err != nil {
 		return nil, err
+	}
+	if len(subscription.MediaSources) == 0 && subscription.ExportedMediaSourceDataList == nil {
+		// 官方订阅仓库同时发布单源文件（subs/web/tN/xx.json），形状是裸的
+		// MediaSource：factoryId + version + arguments，没有订阅外壳。
+		// 当「只含一个源的订阅」收下，用户就能只订阅某一个番剧源，
+		// 而不是被迫一次加载整份 css1/bt1。
+		var single MediaSource
+		if err := json.Unmarshal(trimmed, &single); err == nil &&
+			single.FactoryID != "" && single.Arguments.Name != "" &&
+			single.Arguments.SearchConfig != nil {
+			subscription.MediaSources = []MediaSource{single}
+			subscription.SingleSource = true
+		}
 	}
 	return &subscription, nil
 }
@@ -168,11 +183,25 @@ func BuildProvidersFromSubscription(subscription *Subscription, transform func(s
 		if normalized == nil {
 			continue
 		}
-		if built := buildProviderFromMediaSource(normalized, index); built != nil {
-			providers = append(providers, *built)
+		built := buildProviderFromMediaSource(normalized, index)
+		if built == nil {
+			continue
 		}
+		if subscription.SingleSource {
+			// 单源订阅的 index 恒为 0，不给后缀的话每个单源都会拿到
+			// ani_subs_<factory>_0，在汇总时互相覆盖，最后只剩一个源。
+			built.ID += "_" + singleSourceIDSuffix(sourceURL)
+		}
+		providers = append(providers, *built)
 	}
 	return providers
+}
+
+// singleSourceIDSuffix 用订阅地址给单源 provider 生成稳定后缀。
+// 同一地址每次启动都得到同一个 id，已加入房间的影片不会失联。
+func singleSourceIDSuffix(sourceURL string) string {
+	sum := sha256.Sum256([]byte(sourceURL))
+	return fmt.Sprintf("%x", sum[:4])
 }
 
 // buildProviders 拉取所有订阅并构建注册表。

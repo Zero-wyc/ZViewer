@@ -1,5 +1,7 @@
 {
   "items": [
+    "Delete all rooms",
+    "Failed to delete all rooms",
     "Remove avatar",
     "Failed to remove the avatar",
     "Delete selected rules",
@@ -117,8 +119,6 @@
     "Username changed",
     "Registration settings",
     "Guests cannot set an avatar",
-    "Password set",
-    "Pre-release",
-    "Dry run"
+    "Password set"
   ]
 }
