@@ -191,6 +191,7 @@ export function SubtitleOverlay({
     <div
       className="pointer-events-none absolute inset-0 z-10"
       style={{ overflow: 'hidden' }}
+      data-subtitle-compat=""
     >
       {activeCues
         .filter((c) => c.bitmap)

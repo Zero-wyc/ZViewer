@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>SubtitleLayer 挂载探针</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #0d1117;
+        color: #d7dbe0;
+        font: 13px/1.6 system-ui, 'Segoe UI', sans-serif;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 8px;
+        font-weight: 600;
+      }
+      .stage {
+        position: relative;
+        width: 854px;
+        max-width: 100%;
+        aspect-ratio: 16 / 9;
+        background: #000;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .stage video {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin: 10px 0;
+        align-items: center;
+      }
+      button {
+        background: #21262d;
+        color: #d7dbe0;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        padding: 5px 10px;
+        cursor: pointer;
+        font-size: 12px;
+      }
+      pre {
+        font-size: 11.5px;
+        color: #8b949e;
+        margin: 0;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>SubtitleLayer 挂载探针（libass / 兼容层分派）</h1>
+    <div id="root"></div>
+    <script type="module" src="/src/dev/subtitle-layer-probe.tsx"></script>
+  </body>
+</html>

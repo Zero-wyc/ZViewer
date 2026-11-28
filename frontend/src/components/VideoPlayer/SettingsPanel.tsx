@@ -29,6 +29,7 @@ import {
   SUBTITLE_FONT_SCALE_MAX,
   SUBTITLE_FONT_SCALE_MIN,
 } from '@/modules/subtitles/render-metrics'
+import type { SubtitleRendererPreference } from '@/lib/subtitle-renderer-support'
 import type {
   DanmakuStyleState,
   DanmakuTypeFilters,
@@ -57,6 +58,10 @@ interface SettingsPanelProps {
   subtitleEnabled?: boolean
   subtitleTracks?: SubtitleTrack[]
   activeTrackIndex?: number
+  /** 字幕渲染器偏好：libass（默认）/ 兼容模式（HTML） */
+  subtitleRendererPreference?: SubtitleRendererPreference
+  /** 当前环境是否支持 libass（false 时提示已回退） */
+  subtitleLibassSupported?: boolean
   /** 字幕字号：画面高度百分比（2~12） */
   subtitleFontScale?: number
   subtitleOffset?: number
@@ -75,6 +80,7 @@ interface SettingsPanelProps {
     filename: string,
     format: string
   ) => void
+  onChangeSubtitleRendererPreference?: (next: SubtitleRendererPreference) => void
   onChangeSubtitleFontScale?: (scale: number) => void
   onChangeSubtitleOffset?: (offset: number) => void
   onChangeSubtitleShiftX?: (shiftX: number) => void
@@ -113,6 +119,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
     subtitleEnabled,
     subtitleTracks,
     activeTrackIndex,
+    subtitleRendererPreference,
+    subtitleLibassSupported,
     subtitleFontScale,
     subtitleOffset,
     subtitleShiftX,
@@ -126,6 +134,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     onAddSubtitleUrl,
     onAddSubtitleFile,
     onAddSubtitleContent,
+    onChangeSubtitleRendererPreference,
     onChangeSubtitleFontScale,
     onChangeSubtitleOffset,
     onChangeSubtitleShiftX,
@@ -147,6 +156,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
     commentDockEdgeHover,
     onCommentDockEdgeHoverChange,
   } = props
+
+  /** 是否勾选兼容模式（用内置 HTML 渲染） */
+  const compatMode = subtitleRendererPreference === 'compat'
+  /** libass 生效时，字号/描边/阴影由 ASS 自带样式决定，滑杆置灰 */
+  const libassMode =
+    subtitleRendererPreference !== 'compat' && subtitleLibassSupported !== false
 
   const [settingsTab, setSettingsTab] = useState<'subtitle' | 'danmaku'>(
     'danmaku'
@@ -307,11 +322,48 @@ export function SettingsPanel(props: SettingsPanelProps) {
             >
               {translate('高级设置')}
             </div>
+            {/* 渲染器开关：默认 libass，关掉即回退到原来的 HTML 实现 */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div
+                  className="text-xs"
+                  style={{ color: 'var(--md-sys-color-on-surface)' }}
+                >
+                  {translate('兼容模式（HTML 渲染）')}
+                </div>
+                <div
+                  className="mt-0.5 text-[11px] leading-snug"
+                  style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                >
+                  {translate(
+                    '关闭后由 libass 渲染字幕，ASS 自带的字体、位置与特效按文件执行'
+                  )}
+                </div>
+              </div>
+              <Switch
+                checked={compatMode}
+                onChange={(e) =>
+                  onChangeSubtitleRendererPreference?.(
+                    e.target.checked ? 'compat' : 'libass'
+                  )
+                }
+              />
+            </div>
+            {subtitleLibassSupported === false && (
+              <div
+                className="text-[11px] leading-snug"
+                style={{ color: 'var(--md-sys-color-error)' }}
+              >
+                {translate('当前环境不支持 libass，已回退到兼容模式')}
+              </div>
+            )}
             {/* 字号按画面高度百分比存：同一份字幕在手机/平板/桌面上
                 占画面比例一致，不再因播放器尺寸不同而一大一小 */}
             <Slider
               label={translate('字号')}
               size="sm"
+              disabled={libassMode}
+              className={libassMode ? 'opacity-50' : undefined}
               value={subtitleFontScale ?? SUBTITLE_FONT_SCALE_DEFAULT}
               min={SUBTITLE_FONT_SCALE_MIN}
               max={SUBTITLE_FONT_SCALE_MAX}
@@ -322,6 +374,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <Slider
               label={translate('描边')}
               size="sm"
+              disabled={libassMode}
+              className={libassMode ? 'opacity-50' : undefined}
               value={subtitleStrokeWidth ?? 0}
               min={0}
               max={4}
@@ -332,6 +386,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <Slider
               label={translate('阴影')}
               size="sm"
+              disabled={libassMode}
+              className={libassMode ? 'opacity-50' : undefined}
               value={subtitleShadowBlur ?? 4}
               min={0}
               max={12}
@@ -339,6 +395,14 @@ export function SettingsPanel(props: SettingsPanelProps) {
               valueFormatter={(v) => (v > 0 ? `${v}px` : translate('无'))}
               onChange={(v) => onChangeSubtitleShadowBlur?.(v)}
             />
+            {libassMode && (
+              <div
+                className="text-[11px] leading-snug"
+                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+              >
+                {translate('字号 / 描边 / 阴影仅兼容模式生效')}
+              </div>
+            )}
             <Slider
               label={translate('时间偏移')}
               size="sm"

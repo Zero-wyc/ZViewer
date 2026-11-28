@@ -24,6 +24,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { Button } from '@/components/ui/Button'
 import { useSocket } from '@/hooks/useSocket'
 import { useSubtitles, type EmbeddedSource } from '@/hooks/useSubtitles'
+import { useSubtitleRenderMode } from '@/hooks/useSubtitleRenderMode'
 import { useCliAgent } from '@/hooks/useCliAgent'
 import { useWakeLock } from '@/hooks/useWakeLock'
 import { useRoomStore } from '@/store/roomStore'
@@ -45,7 +46,7 @@ import {
 import type { MediaFormat } from '@/lib/mediaFormat'
 import { useVideoPlayingState } from '@/modules/art-player/useVideoPlayingState'
 import { SettingsPanel } from '@/components/VideoPlayer/SettingsPanel'
-import { SubtitleOverlay } from '@/components/VideoPlayer/SubtitleOverlay'
+import { SubtitleLayer } from '@/components/VideoPlayer/SubtitleLayer'
 import { isCliProxyUrl } from '@/modules/player/services/url-proxy'
 import {
   isDirectPlayback,
@@ -654,13 +655,24 @@ export function WatchTogetherCore({
   }, [video, setWatchTogether])
 
   // ── 字幕渲染 ────────────────────────────────────────────
-  // 使用自定义 SubtitleOverlay 组件渲染字幕，不再依赖 <track> + ::cue。
-  // SubtitleOverlay 监听 video 时间更新，根据 ParsedCue[] 的位置/对齐信息
-  // 用 HTML/CSS 直接渲染，保留各字幕格式的完整样式。
+  // SubtitleLayer 负责分派：ASS/SSA 且脚本定型时走 libass（JASSUB），
+  // 其余（SRT/VTT/PGS、流式提取中途、能力不足）走兼容层（原 SubtitleOverlay）。
+  const subtitleRenderMode = useSubtitleRenderMode()
+  const activeSubtitleTrack =
+    subtitles.activeTrackIndex >= 0
+      ? (subtitles.subtitleTracks[subtitles.activeTrackIndex] ?? null)
+      : null
   const activeSubtitleCues =
-    subtitles.subtitleEnabled && subtitles.activeTrackIndex >= 0
-      ? (subtitles.subtitleTracks[subtitles.activeTrackIndex]?.cues ?? [])
+    subtitles.subtitleEnabled && activeSubtitleTrack
+      ? activeSubtitleTrack.cues
       : []
+  /**
+   * 轨道标识：切影片 / 切轨 / 源文本长度变化（流式提取）都算新轨道，
+   * 让 SubtitleLayer 重建 libass 实例并重置就绪状态。
+   */
+  const subtitleTrackKey = `${currentMovieId ?? 'live'}:${subtitles.activeTrackIndex}:${
+    activeSubtitleTrack?.label ?? ''
+  }:${activeSubtitleTrack?.source?.text.length ?? 0}`
 
   // ── 观众申请处理（socket 逻辑与重构前一致）─────────────────
   useEffect(() => {
@@ -1089,12 +1101,11 @@ export function WatchTogetherCore({
         )}
 
       {/* 字幕渲染层（Portal → ArtPlayer overlay layer）
-          使用自定义 SubtitleOverlay 组件替代浏览器原生 <track> + ::cue，
-          根据 ParsedCue[] 的位置/对齐信息用 HTML/CSS 直接渲染，
-          完整保留 SRT/ASS/VTT/SMI/SUB 各格式的样式。 */}
+          libass（默认）与兼容 HTML 层的分派都在 SubtitleLayer 内完成：
+          libass 就绪前由兼容层顶着，失败自动降级，不会出现字幕消失。 */}
       {watchTogether.sourceUrl &&
         createPortal(
-          <SubtitleOverlay
+          <SubtitleLayer
             video={video}
             cues={activeSubtitleCues}
             enabled={subtitles.subtitleEnabled}
@@ -1105,6 +1116,9 @@ export function WatchTogetherCore({
             strokeWidth={subtitles.subtitleStrokeWidth}
             shadowBlur={subtitles.subtitleShadowBlur}
             fontFamily={subtitles.subtitleFontFamily}
+            track={activeSubtitleTrack}
+            trackKey={subtitleTrackKey}
+            rendererPreference={subtitleRenderMode.preference}
           />,
           slots.overlayRoot
         )}
@@ -1254,6 +1268,8 @@ export function WatchTogetherCore({
               subtitleEnabled={subtitles.subtitleEnabled}
               subtitleTracks={subtitles.subtitleTracks}
               activeTrackIndex={subtitles.activeTrackIndex}
+              subtitleRendererPreference={subtitleRenderMode.preference}
+              subtitleLibassSupported={subtitleRenderMode.supported}
               subtitleFontScale={subtitles.subtitleFontScale}
               subtitleOffset={subtitles.subtitleOffset}
               subtitleShiftX={subtitles.subtitleShiftX}
@@ -1273,6 +1289,9 @@ export function WatchTogetherCore({
               onAddSubtitleUrl={subtitles.addTrackFromUrl}
               onAddSubtitleFile={subtitles.addTrackFromFile}
               onAddSubtitleContent={subtitles.addTrackFromContent}
+              onChangeSubtitleRendererPreference={
+                subtitleRenderMode.setPreference
+              }
               onChangeSubtitleFontScale={subtitles.setFontScale}
               onChangeSubtitleOffset={subtitles.setOffset}
               onChangeSubtitleShiftX={subtitles.setShiftX}
