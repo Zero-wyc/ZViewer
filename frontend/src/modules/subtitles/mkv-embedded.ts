@@ -26,6 +26,7 @@ import {
 import { TRACK_TYPE } from '@/lib/mkv/ebml'
 import type { ParsedCue } from '@/lib/subtitleParser'
 import { PgsDecoder } from './pgs-decoder'
+import { assDialogueLine, assScriptPrologue } from './ass-source'
 import { t as translate } from '@/i18n'
 
 /** 探测时最多预取的头部字节数（Tracks 元素必须在其中收齐） */
@@ -1067,11 +1068,21 @@ export interface SubtitleStreamChunk {
    */
   text: string
   format: 'srt' | 'ass'
+  /** PGS 位图轨（渲染层只能走兼容位图路径，libass 不支持） */
+  bitmap?: boolean
 }
 
 export interface StreamOptions extends ExtractOptions {
   /** 每批字幕文本回调（批内按时间升序，批间时间递增） */
   onChunk: (chunk: SubtitleStreamChunk) => void
+  /**
+   * ASS/SSA 轨：增量交付「可累积成完整脚本」的文本。
+   *
+   * 首块带轨道头 + 新开的 [Events] 段头，后续块只有 Dialogue 行；
+   * 调用方按顺序拼接即得到 libass 能直接渲染的完整脚本。
+   * 与 onChunk.text 的区别：后者每批都重复带头部（供逐批 parseAss 独立解析）。
+   */
+  onSource?: (delta: { text: string; first: boolean }) => void
 }
 
 /** 流式批大小（帧数） */
@@ -1129,6 +1140,8 @@ export async function streamMkvSubtitleTrack(
   let srtIdx = 0
   let lastFlush = Date.now()
   let emittedChunks = 0
+  /** ASS 源文本是否已经交付过首块（首块要带头部） */
+  let sourceStarted = false
 
   const flush = async (): Promise<void> => {
     if (pending.length === 0) return
@@ -1144,7 +1157,7 @@ export async function streamMkvSubtitleTrack(
       lastFlush = Date.now()
       if (cues.length) {
         emittedChunks++
-        opts.onChunk({ text: '', format: 'srt', cues })
+        opts.onChunk({ text: '', format: 'srt', cues, bitmap: true })
       }
       return
     }
@@ -1157,27 +1170,23 @@ export async function streamMkvSubtitleTrack(
           ? f.timestampMs + f.durationMs
           : (nextTs ?? f.timestampMs + 3000)
       if (isAss) {
-        const raw = utf8.decode(f.data)
-        // 去掉 ReadOrder 和 Layer 前两字段（到第二个逗号）：
-        // 帧 9 字段 → Dialogue 10 字段（插入 Start/End），Style..Text 原样保留，
-        // 避免 Text 拿到 "Effect,Text" 导致首字符为逗号（同 assembleAss）
-        const c1 = raw.indexOf(',')
-        const c2 = c1 >= 0 ? raw.indexOf(',', c1 + 1) : -1
-        const body = c2 >= 0 ? raw.slice(c2 + 1) : raw
-        parts.push(
-          `Dialogue: 0,${msToAssTime(f.timestampMs)},${msToAssTime(end)},${body}`
-        )
+        parts.push(assDialogueLine(utf8.decode(f.data), f.timestampMs, end))
       } else {
         const entry = srtEntry(++srtIdx, f, end)
         if (entry) parts.push(entry)
       }
     }
-    let text: string
-    if (isAss) {
-      // 每批自带完整头部（独立可解析：parseAss 依赖 PlayRes/Style/Format 行）
-      text = `${assTrackHeader(track)}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n${parts.join('\n')}\n`
-    } else {
-      text = parts.join('\n')
+    // 每批自带完整头部（独立可解析：parseAss 依赖 PlayRes/Style/Format 行）；
+    // 同一份 prologue 也用来给 onSource 打头，保证两条路径文本完全一致
+    const prologue = isAss ? assScriptPrologue(assTrackHeader(track)) : ''
+    const text = isAss ? `${prologue}${parts.join('\n')}\n` : parts.join('\n')
+    // libass 需要整脚本：首块交头部，其余只交 Dialogue 行，调用方顺序拼接即可
+    if (isAss && opts.onSource && parts.length > 0) {
+      opts.onSource({
+        text: (sourceStarted ? '' : prologue) + parts.join('\n') + '\n',
+        first: !sourceStarted,
+      })
+      sourceStarted = true
     }
     lastFlush = Date.now()
     emittedChunks++
@@ -1189,7 +1198,7 @@ export async function streamMkvSubtitleTrack(
     const cues = pgs.finish(durationSec)
     if (cues.length) {
       emittedChunks++
-      opts.onChunk({ text: '', format: 'srt', cues })
+      opts.onChunk({ text: '', format: 'srt', cues, bitmap: true })
     }
   }
 
@@ -1342,14 +1351,6 @@ function msToSrtTime(ms: number): string {
   return `${pad2(h)}:${pad2(m)}:${pad2(s)},${pad2(cs)}`
 }
 
-function msToAssTime(ms: number): string {
-  const cs = Math.floor(ms / 10) % 100
-  const s = Math.floor(ms / 1000) % 60
-  const m = Math.floor(ms / 60000) % 60
-  const h = Math.floor(ms / 3600000)
-  return `${h}:${pad2(m)}:${pad2(s)}.${pad2(cs)}`
-}
-
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n)
 }
@@ -1382,23 +1383,11 @@ function assembleSrt(frames: RawSubtitleFrame[]): string {
  * [Events] 段内，否则落在 [Fonts] 段中会被解析器整体跳过。
  */
 function assembleAss(track: DemuxedTrack, frames: RawSubtitleFrame[]): string {
-  const lines: string[] = [
-    assTrackHeader(track),
-    '\n[Events]',
-    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-  ]
+  const lines: string[] = [assScriptPrologue(assTrackHeader(track)).trimEnd()]
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i]!
-    const raw = utf8.decode(f.data)
-    // 去掉 ReadOrder 和 Layer 前两字段（到第二个逗号）：
-    // 帧 9 字段 → Dialogue 10 字段（插入 Start/End），Style..Text 原样保留。
-    // 只去掉一个字段会使后续全部错位一格，Text 变成 "Effect,Text"，
-    // Effect 为空时字幕文本首字符就是逗号。
-    const c1 = raw.indexOf(',')
-    const c2 = c1 >= 0 ? raw.indexOf(',', c1 + 1) : -1
-    const body = c2 >= 0 ? raw.slice(c2 + 1) : raw
     lines.push(
-      `Dialogue: 0,${msToAssTime(f.timestampMs)},${msToAssTime(frameEndMs(frames, i))},${body}`
+      assDialogueLine(utf8.decode(f.data), f.timestampMs, frameEndMs(frames, i))
     )
   }
   return lines.join('\n') + '\n'

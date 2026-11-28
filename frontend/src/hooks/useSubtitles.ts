@@ -22,9 +22,27 @@ import { appendAuthToken } from '@/modules/player/services/url-proxy'
 import { t as translate } from '@/i18n'
 
 export interface SubtitleTrack {
+  /** 解析后的条目：兼容（HTML）渲染层与旧客户端都用它 */
   cues: ParsedCue[]
   label: string
   lang?: string
+  /**
+   * 原始字幕文本（目前只对 ASS/SSA 保留）。
+   *
+   * libass 需要整份脚本（含 [Script Info]/[V4+ Styles]/[Events]），
+   * 从 cues 反推已经丢失样式与特效，因此必须随轨道一起保存并广播。
+   * 内嵌 MKV 轨由 `mkv-embedded` 的 codecPrivate 头 + Dialogue 行拼成。
+   */
+  source?: { text: string; format: 'ass' }
+  /**
+   * `source.text` 是否已定型。
+   *
+   * 流式提取期间为 false（文本还在增长），提取结束（成功或中断）后置 true。
+   * 渲染层据此决定：未定型时先用兼容层显示已解析部分，定型后再切 libass。
+   */
+  sourceComplete?: boolean
+  /** PGS 位图轨：libass 不处理位图，只能走兼容层 */
+  bitmap?: boolean
 }
 
 /** 服务器文件内嵌字幕轨道（含用于展示的 label）。 */
@@ -279,6 +297,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
               index: prev.subtitleTracks.length + 1,
             }),
           lang: lang?.trim() || undefined,
+          // ASS/SSA 留原始脚本给 libass；其它格式没有可复用的样式信息
+          ...(format === 'ass'
+            ? { source: { text: content, format: 'ass' as const } }
+            : {}),
+          sourceComplete: true,
         }
         const next: SubtitleState = {
           ...prev,
@@ -436,7 +459,15 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           const format = sub.format as SubtitleFormat
           const cues = parseSubtitle(sub.content, format)
           const label = getSubtitleLabel(sub.filename) || sub.filename
-          return { cues, label, lang: undefined }
+          return {
+            cues,
+            label,
+            lang: undefined,
+            ...(format === 'ass'
+              ? { source: { text: sub.content, format: 'ass' as const } }
+              : {}),
+            sourceComplete: true,
+          }
         })
 
         // 一次性更新状态（清空旧轨道 + 加载新轨道）
@@ -487,10 +518,51 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
       return new Promise<void>((resolve, reject) => {
         let settled = false
         let broadcastDone = false
+        /**
+         * 已累积的 ASS 源文本（libass 用）。
+         *
+         * 流式接口按「首块带头部、后续只有 Dialogue 行」交付，这里顺序拼接即得
+         * 一份完整脚本；提取结束前不做广播（与 cues 的广播节奏保持一致）。
+         */
+        let sourceText = ''
+        /** 提取结束（成功或中断）：把 source 标记为定型后全量广播一次 */
+        const finishSource = () => {
+          if (broadcastDone) return
+          if (embeddedEpochRef.current !== epoch || signal?.aborted) return
+          broadcastDone = true
+          setState((prev) => {
+            if (embeddedEpochRef.current !== epoch || signal?.aborted)
+              return prev
+            const index = extractedTracksRef.current.get(trackKey)
+            const target =
+              index == null ? undefined : prev.subtitleTracks[index]
+            if (!target || target.sourceComplete) {
+              broadcast(prev)
+              return prev
+            }
+            const subtitleTracks = [...prev.subtitleTracks]
+            subtitleTracks[index!] = {
+              ...target,
+              source:
+                target.source ??
+                (sourceText
+                  ? { text: sourceText, format: 'ass' as const }
+                  : undefined),
+              sourceComplete: true,
+            }
+            const next: SubtitleState = { ...prev, subtitleTracks }
+            broadcast(next)
+            return next
+          })
+        }
         streamMkvSubtitleTrack(url, track.trackNumber, {
           getPriorityTime,
           signal,
           knownSize,
+          onSource: (delta) => {
+            if (embeddedEpochRef.current !== epoch || signal?.aborted) return
+            sourceText = delta.first ? delta.text : sourceText + delta.text
+          },
           onChunk: (chunk) => {
             if (embeddedEpochRef.current !== epoch || signal?.aborted) return
             const cues = chunk.cues ?? parseSubtitle(chunk.text, chunk.format)
@@ -511,12 +583,27 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
                 seen.add(id)
                 return true
               })
+              // 源文本可能比 cues 涨得更快（批内全是重复 cue 时也要更新）
+              const hasSourceUpdate =
+                sourceText.length > 0 && sourceText !== existing?.source?.text
+              const sourcePatch = hasSourceUpdate
+                ? {
+                    source: { text: sourceText, format: 'ass' as const },
+                    sourceComplete: false,
+                  }
+                : {}
+              const bitmapPatch = chunk.bitmap ? { bitmap: true } : {}
               if (existing) {
-                if (unique.length === 0) return prev
+                if (unique.length === 0 && !hasSourceUpdate) return prev
                 const subtitleTracks = [...prev.subtitleTracks]
                 subtitleTracks[index] = {
                   ...existing,
-                  cues: [...existing.cues, ...unique],
+                  cues:
+                    unique.length > 0
+                      ? [...existing.cues, ...unique]
+                      : existing.cues,
+                  ...sourcePatch,
+                  ...bitmapPatch,
                 }
                 return { ...prev, subtitleTracks }
               }
@@ -529,6 +616,8 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
                     cues: unique,
                     label: track.label,
                     lang: track.language || undefined,
+                    ...sourcePatch,
+                    ...bitmapPatch,
                   },
                 ],
                 subtitleEnabled: true,
@@ -551,18 +640,8 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
               reject(new Error(translate('字幕轨为空')))
               return
             }
-            // 提取完成：广播全量同步观众（updater 返回原引用不触发渲染）
-            setState((prev) => {
-              if (
-                embeddedEpochRef.current === epoch &&
-                !signal?.aborted &&
-                !broadcastDone
-              ) {
-                broadcastDone = true
-                broadcast(prev)
-              }
-              return prev
-            })
+            // 提取完成：source 定型 + 广播全量同步观众
+            finishSource()
           },
           (err) => {
             if (embeddedEpochRef.current !== epoch) {
@@ -577,17 +656,8 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
                 '[useSubtitles] 流式提取中断（保留已提取部分）：',
                 err instanceof Error ? err.message : err
               )
-              setState((prev) => {
-                if (
-                  embeddedEpochRef.current === epoch &&
-                  !signal?.aborted &&
-                  !broadcastDone
-                ) {
-                  broadcastDone = true
-                  broadcast(prev)
-                }
-                return prev
-              })
+              // 已提取的部分仍可用：同样标记定型，避免 libass 一直等不到完整脚本
+              finishSource()
             }
           }
         )
@@ -900,16 +970,18 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           if (!res.ok || !data.success || !data.content) {
             throw new Error(data.message || translate('提取内嵌字幕失败'))
           }
-          const cues = parseSubtitle(
-            data.content,
-            mapOutputFormat(data.format || 'srt')
-          )
+          const subFormat = mapOutputFormat(data.format || 'srt')
+          const cues = parseSubtitle(data.content, subFormat)
           if (cues.length === 0)
             throw new Error('Subtitle response contains no cues')
           const newTrack: SubtitleTrack = {
             cues,
             label: track.label || data.label || embeddedTrackLabel(track),
             lang: data.language ?? track.language ?? undefined,
+            ...(subFormat === 'ass'
+              ? { source: { text: data.content, format: 'ass' as const } }
+              : {}),
+            sourceComplete: true,
           }
           setState((prev) => {
             if (!isCurrent()) return prev
