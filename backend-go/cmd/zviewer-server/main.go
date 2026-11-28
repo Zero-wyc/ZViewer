@@ -34,6 +34,7 @@ import (
 	"zviewer/backend/internal/danmaku"
 	"zviewer/backend/internal/db"
 	"zviewer/backend/internal/instance"
+	"zviewer/backend/internal/hghub"
 	"zviewer/backend/internal/kazumi"
 	"zviewer/backend/internal/ncm"
 	"zviewer/backend/internal/netproxy"
@@ -424,6 +425,16 @@ func main() {
 		log.Printf("[crawler] 规则目录=%s", root)
 	}
 
+	// HPP 插件源（hghub）的插件目录挂在规则根下面：和规则一样随 CONFIG_DIR
+	// 走数据卷，升级容器不丢；规则根都建不出来时退到 CONFIG_DIR 下，宁可插件
+	// 库不可用，也不让进程起不来。
+	hghubRoot := ""
+	if root := crawler.ResolveRoot(); root != "" {
+		hghubRoot = filepath.Join(root, "hghub")
+	} else if strings.TrimSpace(cfg.ConfigDir) != "" {
+		hghubRoot = filepath.Join(cfg.ConfigDir, "crawler", "hghub")
+	}
+
 	server := api.New(api.Deps{
 		Cfg:       cfg,
 		DB:        conn,
@@ -453,6 +464,7 @@ func main() {
 		Anime:         anime.NewService(settings, biliService),
 		AniSubs:       anisubs.NewService(settings),
 		Kazumi:        kazumi.NewService(settings),
+		HGHub:         hghub.NewService(hghubRoot, api.LocalVersion(cfg.ProjectRoot)),
 		Danmaku:       danmaku.NewService(biliService),
 		NCM:           ncm.NewService(conn),
 		NMS:           streamPush,

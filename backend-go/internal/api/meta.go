@@ -12,7 +12,8 @@ import (
 // 与 Node 版 getLocalVersion 的口径一致：以项目根 package.json 的 version 为准。
 // 读不到时返回 "0.0.0" 而不是报错——版本号只用于前端展示与更新提示，
 // 不该因为它阻断启动。
-func localVersion(projectRoot string) string {
+// LocalVersion 读出应用版本（供装配期需要版本号的组件复用，例如 hghub 插件的 hg.env）。
+func LocalVersion(projectRoot string) string {
 	candidates := []string{
 		filepath.Join(projectRoot, "package.json"),
 		filepath.Join(projectRoot, "runtime", "package.json"),

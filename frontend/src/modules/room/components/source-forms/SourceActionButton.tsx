@@ -13,17 +13,22 @@ interface SourceActionButtonProps {
   onOpenAnimeSource: () => void
   onOpenKazumiSource: () => void
   onOpenCmsSource: () => void
+  onOpenHghubSource: () => void
   onAdd: () => void
   onResolve: () => void
 }
 
 /** 订阅源（ani-subs / Kazumi / TVBox）的主按钮文案 */
 const SEARCH_ACTIONS: Partial<
-  Record<SourceType, { label: string; target: 'anime' | 'kazumi' | 'cms' }>
+  Record<
+    SourceType,
+    { label: string; target: 'anime' | 'kazumi' | 'cms' | 'hghub' }
+  >
 > = {
   anime: { label: '搜索番剧', target: 'anime' },
   kazumi: { label: '搜索番剧', target: 'kazumi' },
   cms: { label: '搜索影片', target: 'cms' },
+  hghub: { label: '搜索影片', target: 'hghub' },
 }
 
 /**
@@ -39,6 +44,7 @@ export function SourceActionButton({
   onOpenAnimeSource,
   onOpenKazumiSource,
   onOpenCmsSource,
+  onOpenHghubSource,
   onAdd,
   onResolve,
 }: SourceActionButtonProps) {
@@ -51,6 +57,7 @@ export function SourceActionButton({
       anime: onOpenAnimeSource,
       kazumi: onOpenKazumiSource,
       cms: onOpenCmsSource,
+      hghub: onOpenHghubSource,
     }[search.target]
     return (
       <Button

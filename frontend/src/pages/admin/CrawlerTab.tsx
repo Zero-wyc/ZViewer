@@ -701,8 +701,12 @@ export function CrawlerTab() {
         />
         <div className="mt-3 flex flex-col gap-2">
           {(() => {
+            // hghub 的「源」是第三方插件包，不是可编译成站点规则的订阅/采集站：
+            // 放进这个列表只会让「导入为本地规则」必然失败，所以整体跳过。
             const rows = libraries
-              .filter((library) => library.id !== 'local')
+              .filter(
+                (library) => library.id !== 'local' && library.id !== 'hghub'
+              )
               .flatMap((library) =>
                 (library.sources ?? []).map((source) => ({ library, source }))
               )
@@ -710,7 +714,7 @@ export function CrawlerTab() {
               return (
                 <EmptyState
                   icon={<Globe2 className="h-8 w-8" />}
-                  text={t('三个内置库暂无来源，先在「来源库」里配置地址')}
+                  text={t('内置库暂无来源，先在「来源库」里配置地址或导入插件')}
                 />
               )
             }

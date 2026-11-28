@@ -213,7 +213,7 @@ func (s *Server) handleCrawlerSearch(w http.ResponseWriter, r *http.Request) {
 		body.Library = crawlerLibraryLocal
 	}
 	switch body.Library {
-	case crawlerLibraryLocal, crawlerLibraryAniSubs, crawlerLibraryKazumi, crawlerLibraryCMS:
+	case crawlerLibraryLocal, crawlerLibraryAniSubs, crawlerLibraryKazumi, crawlerLibraryCMS, crawlerLibraryHghub:
 	default:
 		httpx.BadRequest(w, "未知的来源库: "+body.Library)
 		return

@@ -30,6 +30,7 @@ import { buildServerFileProxyUrl } from '@/modules/server-files/serverFilesApi'
 import { resolveMovieDirectUrl } from '@/modules/direct-link/directLinkApi'
 import { resolveAniSubsEpisode } from '@/modules/anisubs'
 import { resolveKazumiEpisode } from '@/modules/kazumi/api'
+import { resolveHghubEpisode } from '@/modules/hghub/api'
 import { resolveCmsEpisode } from '@/modules/cms/api'
 import { buildAntileechProxyUrl } from '@/lib/antileech-proxy-url'
 import type { CmsSourceMeta } from '@/modules/cms/types'
@@ -651,6 +652,51 @@ export async function resolveKazumiOnline(
 }
 
 /**
+ * 在线解析 HPP 插件源播放地址。
+ *
+ * 插件每次 resolvePlayback 都会重新取流（直链短时效 + 防盗链），所以**不缓存**
+ * 也不复用 recovery 里的旧地址：HPP 的 id 是「再去问一次」的凭证，不是地址本身。
+ * page 流（只有播放页）在后端就已交给解析器插件处理，这里拿到的永远可直接播放。
+ *
+ * 防盗链与其它数据源同语义：是否走服务器代理只由影片级「服务器中转」开关决定。
+ */
+export async function resolveHghubOnline(
+  movie: Movie
+): Promise<ResolvedMovieSource> {
+  const meta = movie.sourceMeta
+  if (!meta || !('kind' in meta) || meta.kind !== 'hghub') {
+    throw new Error(t('插件源影片元数据缺失，请重新添加该影片'))
+  }
+
+  const resolved = await resolveHghubEpisode(meta.plugin, {
+    mediaId: meta.mediaId,
+    episodeId: meta.episodeId,
+    playlistId: meta.playlistId,
+  })
+
+  const finalUrl =
+    movie.serverProxy === true
+      ? buildAntileechProxyUrl('hghub', resolved.url, resolved.headers, {
+          force: true,
+          relative: true,
+        })
+      : resolved.url
+
+  return {
+    noProxyFallback: usesDirectMedia(movie),
+    sourceUrl: finalUrl,
+    audioUrl: undefined,
+    format: (resolved.format as MediaFormat | undefined) ?? movie.format,
+    videoCodec: undefined,
+    audioCodec: undefined,
+    duration: movie.duration ?? 0,
+    headers: undefined,
+    reusedRecoveryUrl: false,
+    playsvideoEnabled: movie.playsvideoEnabled !== false,
+  }
+}
+
+/**
  * 在线解析 CMS 采集源播放地址。
  *
  * 采集站直链普遍短时效且常带 Referer/UA 防盗链，每次播放（含刷新恢复）
@@ -765,6 +811,11 @@ export async function resolveMovieSource({
     // Kazumi 番剧源：有 sourceMeta 时每次播放实时重解析（拿到最新直链 +
     // 防盗链 headers，服务器中转开关才可即时切换）；无元数据回退物化 URL
     return resolveKazumiOnline(movie, recovery?.sourceUrl)
+  }
+
+  if (sourceType === 'hghub') {
+    // HPP 插件源：必须每次重新解析，recovery 的旧地址一律不复用
+    return resolveHghubOnline(movie)
   }
 
   // 非 B站 源：直接使用影片记录字段（Movie 类型不含 headers，见 roomStore）

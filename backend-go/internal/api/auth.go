@@ -345,7 +345,7 @@ func (s *Server) handlePublicSettings(w http.ResponseWriter, r *http.Request) {
 			"showVoiceChatButton":       prefs.ShowVoiceChatButton,
 			"showTrafficPanel":          prefs.ShowTrafficPanel,
 			"live2dEnabled":             prefs.Live2DEnabled,
-			"appVersion":                localVersion(s.Cfg.ProjectRoot),
+			"appVersion":                LocalVersion(s.Cfg.ProjectRoot),
 			"desktopManaged":            isDesktopManaged(),
 		},
 	})

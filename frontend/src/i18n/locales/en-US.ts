@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 2954 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 2992 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -350,7 +350,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（432 条） =====
+  // ===== pages（433 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -365,7 +365,7 @@ const enUS: Record<string, string> = {
   '版本更新后自动弹出公告': 'Show the announcement automatically after an update',
   '版本更新由桌面端管理': 'Updates are managed by the desktop app',
   '保存设置失败': 'Failed to save settings',
-  '本地规则与三个内置库的配置入口；点片时按库搜索': 'Local rules plus three built-in libraries; search by library when adding a movie',
+  '本地规则与四个内置库的配置入口；点片时按库搜索': 'Entry points for local rules and the four built-in libraries; search by library when adding a movie',
   '编辑信息': 'Edit info',
   '编辑账号信息': 'Edit account info',
   '部分规则未能导入，请看下方报告': 'Some rules could not be imported, see the report below',
@@ -399,6 +399,7 @@ const enUS: Record<string, string> = {
   '导入结果': 'Import result',
   '导入完成': 'Import complete',
   '导入为本地规则': 'Import as local rules',
+  '导入与管理插件': 'Import and manage plugins',
   '登录 ZViewer': 'Sign in to ZViewer',
   '登录后可保留历史与身份，注册后需管理员审核': 'Sign in to keep your history and identity; new accounts need admin approval',
   '登录后可创建房间': 'Sign in to create rooms',
@@ -465,6 +466,7 @@ const enUS: Record<string, string> = {
   '关闭后隐藏 Kazumi、AniSubs 番剧源、B站视频下载、房间里的 Live2D 角色，以及「全网搜片」（房间内的搜片入口与管理页标签一并收起）。': 'Hides Kazumi, AniSubs sources, Bilibili downloads, the Live2D character in rooms, and "Search all sites" (both the in-room entry and the admin tab disappear).',
   '关闭失败': 'Failed to close',
   '观看端应答码（粘贴回传）': 'Viewer response code (paste it back)',
+  '管理插件': 'Manage plugins',
   '管理该房间的房管': 'Manage this room\'s moderators',
   '管理后台': 'Admin console',
   '管理您的 ZViewer 账号、挂载配置与网易云 / B站 账号绑定': 'Manage your ZViewer account, mount settings and NetEase Cloud Music / Bilibili links',
@@ -530,6 +532,7 @@ const enUS: Record<string, string> = {
   '默认 50%。用户首次使用一起听时生效，之后按各自本地音量。': 'Defaults to 50%. Applied when someone first uses Listen Together, after which each user\'s local volume wins.',
   '默认 https://gh-proxy.com，可换成自建代理。': 'Defaults to https://gh-proxy.com; you can point it at your own proxy.',
   '内置库来源': 'Built-in library sources',
+  '内置库暂无来源，先在「来源库」里配置地址或导入插件': 'No sources in the built-in libraries yet. Configure a URL or import a plugin under Source libraries.',
   '配置地址必须是 http(s) URL': 'The configuration URL must be an http(s) URL',
   '批量删除': 'Delete selected',
   '批量删除房间': 'Delete rooms in bulk',
@@ -581,7 +584,6 @@ const enUS: Record<string, string> = {
   '任命': 'Appoint',
   '任命房管失败': 'Failed to appoint the moderator',
   '任命后立即生效，无需对方在线；房管可管理影片、踢人与禁言。': 'Takes effect immediately and works even if the user is offline. Moderators can manage movies, kick members and mute viewers.',
-  '三个内置库暂无来源，先在「来源库」里配置地址': 'No sources yet — configure addresses under Libraries first',
   '扫码登录网易云': 'Scan the QR code to sign in to NetEase Cloud Music',
   '删除规则': 'Delete rule',
   '删除规则失败': 'Failed to delete rule',
@@ -677,7 +679,6 @@ const enUS: Record<string, string> = {
   '移除无人的房间': 'Remove empty rooms',
   '已绑定 B站 账号': 'Bilibili account linked',
   '已绑定网易云音乐账号': 'NetEase Cloud Music account linked',
-  '已保存': 'Saved',
   '已导入': 'Imported',
   '已导入 {{count}} 条规则': 'Imported {{count}} rules',
   '已关闭房间': 'Closed rooms',
@@ -1035,13 +1036,53 @@ const enUS: Record<string, string> = {
   '浏览 FTP 目录': 'Browse the FTP directory',
   '删除 FTP 挂载失败': 'Failed to delete the FTP mount',
 
+  // ===== modules/hghub（38 条） =====
+  '{{count}} 个插件导入失败：{{message}}': '{{count}} plugin(s) failed to import: {{message}}',
+  '{{name}} · 设置': '{{name}} · Settings',
+  '保存失败': 'Failed to save',
+  '插件初始化异常': 'Plugin failed to initialize',
+  '插件或插件列表地址（https://…）': 'Plugin or plugin list URL (https://…)',
+  '插件目录：{{root}}': 'Plugin directory: {{root}}',
+  '插件目录不可用（找不到配置目录），插件源暂时无法使用': 'Plugin directory unavailable (config directory not found); plugin sources are disabled',
+  '插件设置': 'Plugin settings',
+  '处理站点：{{hosts}}': 'Handles: {{hosts}}',
+  '导入': 'Import',
+  '导入插件': 'Import plugin',
+  '导入插件失败': 'Failed to import plugin',
+  '导入粘贴的源码': 'Import pasted source',
+  '读取文件失败': 'Failed to read the file',
+  '该来源没有返回可播放地址': 'This source returned no playable URL',
+  '更新插件失败': 'Failed to update the plugin',
+  '还没有安装任何插件': 'No plugins installed yet',
+  '还没有可用的插件，请在管理面板「来源库」里导入 HPP 插件': 'No plugins available yet. Import an HPP plugin under Source libraries in the admin panel.',
+  '获取插件列表失败': 'Failed to load plugins',
+  '获取分集失败': 'Failed to load episodes',
+  '获取详情失败': 'Failed to load details',
+  '解析器': 'Resolver',
+  '删除': 'Delete',
+  '删除插件': 'Delete plugin',
+  '删除插件失败': 'Failed to delete the plugin',
+  '删除后该插件的设置与本地存储一并清空；已加入房间的影片会保留，但可能无法再解析播放。': 'Deleting it also clears the plugin\'s settings and local storage. Movies already added to rooms are kept but may no longer resolve.',
+  '刷新': 'Refresh',
+  '选择文件': 'Choose file',
+  '也可以直接粘贴插件源码（export const meta …）': 'Or paste the plugin source directly (export const meta …)',
+  '已保存': 'Saved',
+  '已导入 {{count}} 个插件': 'Imported {{count}} plugin(s)',
+  '已启用': 'Enabled',
+  '已删除插件': 'Plugin deleted',
+  '已停用': 'Disabled',
+  '这个地址里没有可导入的插件': 'This URL contains no importable plugins',
+  '正在读取…': 'Loading…',
+  '支持插件地址、插件列表地址、粘贴源码或选择 .js 文件；导入后立即启用。': 'Accepts a plugin URL, a plugin list URL, pasted source, or a .js file. Imported plugins are enabled immediately.',
+  'HGhub 插件源': 'HGhub plugin source',
+
   // ===== modules/jellyfin（1 条） =====
   '浏览 Jellyfin 媒体库': 'Browse the Jellyfin library',
 
   // ===== modules/kazumi（1 条） =====
   'Kazumi 番剧源': 'Kazumi source',
 
-  // ===== modules/live2d（143 条） =====
+  // ===== modules/live2d（147 条） =====
   '，下次开启动捕时生效': ', takes effect the next time motion capture is enabled',
   '[live2d] 动捕配置切换失败（沿用原检测器）': '[live2d] Failed to switch motion-capture config (keeping the current detector)',
   '[live2d] 模型加载失败': '[live2d] Failed to load model',
@@ -1062,18 +1103,19 @@ const enUS: Record<string, string> = {
   '标准': 'Standard',
   '表情': 'Expression',
   '表情 {{index}}': 'Expression {{index}}',
+  '表情与动作': 'Expressions & motions',
   '不支持协议相对地址': 'Protocol-relative URLs are not supported',
   '戳一下': 'Poke',
   '从链接导入 zip 模型包': 'Import a zip model pack from a link',
   '大小': 'Size',
   '大小只影响你的画面': 'Size only affects your view',
-  '导入': 'Import',
   '导入失败': 'Import failed',
   '导入中…': 'Importing…',
   '地址必须指向 model3.json': 'The URL must point to model3.json',
   '地址格式无效': 'Invalid URL format',
   '地址过长': 'URL is too long',
   '动捕开着时以动捕为准': 'Face tracking takes over while it is on',
+  '动捕与口型': 'Motion capture & lip sync',
   '动捕预览': 'Capture preview',
   '动捕中': 'Tracking',
   '动作': 'Actions',
@@ -1133,15 +1175,17 @@ const enUS: Record<string, string> = {
   '你用的模型已被删除，已换成默认模型': 'The model you were using has been deleted — switched to the default',
   '请填写模型包的下载链接': 'Enter the download link for the model pack',
   '请填写模型地址': 'Enter a model URL',
+  '全部重置': 'Reset all',
   '全房间都显示同一个模型，成员不能再自己换': 'Everyone shows the same model and cannot change it',
+  '权限': 'Permissions',
   '人脸检测模型加载失败': 'Failed to load the face model',
   '三轴旋转 + 前后左右视差；关掉退回 2D 近似': 'Three-axis rotation + front/back/left/right parallax; turn off to fall back to a 2D approximation',
-  '删除': 'Delete',
   '删除该模型': 'Delete this model',
   '删除后房间里所有人（包括你）都看不到你的角色': 'Once deleted, nobody in the room (including you) can see your character',
   '删除后正在使用它的人会退回默认角色，且无法恢复': 'Anyone using it falls back to the default character. This cannot be undone.',
   '删除角色': 'Delete character',
   '删除失败': 'Failed to delete',
+  '上传模型包': 'Upload model pack',
   '上传失败': 'Upload failed',
   '摄像头被其他程序占用': 'The camera is in use by another app',
   '摄像头打开失败': 'Couldn\'t open the camera',
@@ -1158,6 +1202,7 @@ const enUS: Record<string, string> = {
   '拖动角色移动': 'Drag the character to move',
   '拖拽模式': 'Drag mode',
   '歪头': 'Tilt',
+  '外观': 'Appearance',
   '完成': 'Done',
   '未检测到人脸': 'No face detected',
   '未知模型': 'Unknown model',
@@ -1248,13 +1293,14 @@ const enUS: Record<string, string> = {
   'Jellyfin 挂载更新成功': 'Jellyfin mount updated',
   'Jellyfin 挂载添加成功': 'Jellyfin mount added',
 
-  // ===== modules/movie-source（15 条） =====
+  // ===== modules/movie-source（16 条） =====
   '[movie-source-resolver] 实时直链解析失败，回退影片记录 URL:': '[movie-source-resolver] Live direct-link resolution failed, falling back to the movie\'s recorded URL:',
   '[movie-source-resolver] B站 解析命中缓存:': '[movie-source-resolver] Bilibili resolution hit the cache:',
   '[movie-source-resolver] B站 recovery 路径中清除非 B站 headers:': '[movie-source-resolver] Removing non-Bilibili headers on the Bilibili recovery path:',
   '[movie-source-resolver] CLI 已启用但本地代理未连接，回退服务器 MP4 解析': '[movie-source-resolver] CLI enabled but the local proxy is not connected, falling back to server-side MP4 resolution',
   '[movie-source-resolver] Kazumi 源重解析失败，回退添加时物化的 URL:': '[movie-source-resolver] Re-resolving the Kazumi source failed, falling back to the URL captured when adding:',
   '采集源影片元数据缺失，请重新添加该影片': 'The source movie is missing metadata, add the movie again',
+  '插件源影片元数据缺失，请重新添加该影片': 'Plugin source metadata is missing. Please add this movie again.',
   '番剧源元数据缺失，请重新添加该番剧': 'The anime source is missing metadata, add the anime again',
   '该影片已开启「仅允许CLI模式」：请安装并连接 ZViewer CLI 后观看（此影片不经服务器转发媒体流）': 'This movie uses “CLI only”: install and connect ZViewer CLI to watch it (its media stream is not relayed by the server)',
   '获取番剧集数失败': 'Failed to load the episode list',
@@ -1265,7 +1311,7 @@ const enUS: Record<string, string> = {
   '未取得影片播放地址': 'No playback URL for the movie',
   '主播当前未开播，请开播后再播放': 'The streamer is offline, try again once the stream starts',
 
-  // ===== modules/music（726 条） =====
+  // ===== modules/music（724 条） =====
   ' · 共 {{totalPages}} 页': ' · {{totalPages}} pages',
   ' / 共 {{totalPages}} 页': ' / {{totalPages}} pages',
   ' 首分P歌曲…': ' first-part tracks…',
@@ -1517,7 +1563,6 @@ const enUS: Record<string, string> = {
   '获取收藏夹失败': 'Failed to load favorites',
   '获取推荐歌曲失败': 'Failed to load recommended tracks',
   '获取网易云账号失败': 'Failed to load the NetEase Cloud Music account',
-  '获取详情失败': 'Failed to load details',
   '极高': 'Very high',
   '继续播放': 'Resume playing',
   '继续下滑加载更多': 'Scroll down for more',
@@ -1691,7 +1736,6 @@ const enUS: Record<string, string> = {
   '属性：{{value}}（点击切换 聚合/限定）': 'Attribute: {{value}} (click to switch Aggregate/Limit)',
   '属性：聚合词的结果并入列表（多个聚合词合并显示）；限定词要求视频标签包含该词才显示': 'Attribute: aggregate words merge their results into the list (several aggregate words show as one); limit words only show videos whose tags contain the word',
   '数值设置': 'Numeric settings',
-  '刷新': 'Refresh',
   '刷新列表': 'Refresh the list',
   '双击播放，点击封面或右侧勾选框选中': 'Double-click to play; click the cover or the checkbox on the right to select',
   '双击添加到播放队列': 'Double-click to add to the queue',
@@ -2166,7 +2210,6 @@ const enUS: Record<string, string> = {
   '{{value}}弹幕': '{{value}} danmaku',
   '《{{name}}》下没有可播放的分集': '“{{name}}” has no playable episodes',
   '保存设置': 'Save settings',
-  '保存失败': 'Failed to save',
   '本窗口 · 累计 {{value}}': 'This window · overall {{value}}',
   '本窗口占比': 'Share of this window',
   '本次会话 · HTTP': 'This session · HTTP',
@@ -2195,6 +2238,7 @@ const enUS: Record<string, string> = {
   '创建房间或被转交房主身份的用户。可踢出 / 禁言观众、任命房管、转交房主、修改房间设置与名称、控制播放。': 'The user who created the room or was handed the host role. Can kick or mute viewers, appoint moderators, transfer the host role, change room settings and name, and control playback.',
   '创建房间失败': 'Failed to create the room',
   '从 ani-subs 订阅源搜索番剧并选择集数播放。': 'Search anime from ani-subs subscriptions and pick an episode to play.',
+  '从 HGhub 插件源（HPP 协议）搜索影片并选择集数播放。': 'Search the HGhub plugin source (HPP) and pick episodes to play.',
   '从 Kazumi XPath 规则源搜索番剧并选择集数播放。': 'Search anime from Kazumi XPath rule sources and pick an episode to play.',
   '打开搜索': 'Open search',
   '打开原站': 'Open original site',
@@ -3027,19 +3071,15 @@ const enUS: Record<string, string> = {
   '解析 {{label}} 文件失败': 'Failed to resolve {{label}} files',
   '浏览 WebDAV 目录': 'Browse the WebDAV directory',
 
-  // ===== extra（12 条，见 overrides.json） =====
+  // ===== extra（8 条，见 overrides.json） =====
   '」': '”',
   '{{count}} 集_one': '{{count}} episode',
   '找到 {{count}} 条字幕_one': 'Found {{count}} subtitle track',
   '已清理 {{count}} 个无人使用的房间_one': 'Removed {{count}} unused room',
   '确定要删除选中的 <strong>{{count}}</strong> 个房间吗？此操作不可撤销。_one': 'Delete the <strong>{{count}}</strong> selected room? This cannot be undone.',
+  '本地规则与三个内置库的配置入口；点片时按库搜索': 'Local rules plus three built-in libraries; search by library when adding a movie',
   '等 {{count}} 个': 'and {{count}} more',
-  '外观': 'Appearance',
-  '表情与动作': 'Expressions & motions',
-  '动捕与口型': 'Motion capture & lip sync',
-  '权限': 'Permissions',
-  '全部重置': 'Reset all',
-  '上传模型包': 'Upload model pack',
+  '三个内置库暂无来源，先在「来源库」里配置地址': 'No sources yet — configure addresses under Libraries first',
 }
 
 export default enUS

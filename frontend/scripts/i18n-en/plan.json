@@ -1,5 +1,5 @@
 {
-  "total": 2970,
+  "total": 3006,
   "chunk": 120,
   "parts": [
     {
@@ -55,7 +55,7 @@
     {
       "id": "11-pages",
       "bucket": "pages",
-      "count": 72
+      "count": 73
     },
     {
       "id": "12-common",
@@ -113,39 +113,39 @@
       "count": 8
     },
     {
-      "id": "23-jellyfin",
+      "id": "23-hghub",
+      "bucket": "modules/hghub",
+      "count": 38
+    },
+    {
+      "id": "24-jellyfin",
       "bucket": "modules/jellyfin",
       "count": 1
     },
     {
-      "id": "24-kazumi",
+      "id": "25-kazumi",
       "bucket": "modules/kazumi",
       "count": 1
     },
     {
-      "id": "25-live2d",
+      "id": "26-live2d",
       "bucket": "modules/live2d",
       "count": 120
     },
     {
-      "id": "26-live2d",
+      "id": "27-live2d",
       "bucket": "modules/live2d",
-      "count": 29
+      "count": 27
     },
     {
-      "id": "27-mounts",
+      "id": "28-mounts",
       "bucket": "modules/mounts",
       "count": 60
     },
     {
-      "id": "28-movie-source",
+      "id": "29-movie-source",
       "bucket": "modules/movie-source",
-      "count": 15
-    },
-    {
-      "id": "29-music",
-      "bucket": "modules/music",
-      "count": 120
+      "count": 16
     },
     {
       "id": "30-music",
@@ -175,42 +175,42 @@
     {
       "id": "35-music",
       "bucket": "modules/music",
-      "count": 6
+      "count": 120
     },
     {
-      "id": "36-openlist",
+      "id": "36-music",
+      "bucket": "modules/music",
+      "count": 4
+    },
+    {
+      "id": "37-openlist",
       "bucket": "modules/openlist",
       "count": 1
     },
     {
-      "id": "37-piik-share",
+      "id": "38-piik-share",
       "bucket": "modules/piik-share",
       "count": 22
     },
     {
-      "id": "38-piik-signal",
+      "id": "39-piik-signal",
       "bucket": "modules/piik-signal",
       "count": 3
     },
     {
-      "id": "39-piik-voice",
+      "id": "40-piik-voice",
       "bucket": "modules/piik-voice",
       "count": 11
     },
     {
-      "id": "40-playback-memory",
+      "id": "41-playback-memory",
       "bucket": "modules/playback-memory",
       "count": 12
     },
     {
-      "id": "41-player",
+      "id": "42-player",
       "bucket": "modules/player",
       "count": 103
-    },
-    {
-      "id": "42-room",
-      "bucket": "modules/room",
-      "count": 120
     },
     {
       "id": "43-room",
@@ -230,40 +230,45 @@
     {
       "id": "46-room",
       "bucket": "modules/room",
-      "count": 28
+      "count": 120
     },
     {
-      "id": "47-screen-sharing",
-      "bucket": "modules/screen-sharing",
-      "count": 120
+      "id": "47-room",
+      "bucket": "modules/room",
+      "count": 28
     },
     {
       "id": "48-screen-sharing",
       "bucket": "modules/screen-sharing",
+      "count": 120
+    },
+    {
+      "id": "49-screen-sharing",
+      "bucket": "modules/screen-sharing",
       "count": 58
     },
     {
-      "id": "49-server-files",
+      "id": "50-server-files",
       "bucket": "modules/server-files",
       "count": 90
     },
     {
-      "id": "50-subtitles",
+      "id": "51-subtitles",
       "bucket": "modules/subtitles",
       "count": 46
     },
     {
-      "id": "51-sync-playback",
+      "id": "52-sync-playback",
       "bucket": "modules/sync-playback",
       "count": 24
     },
     {
-      "id": "52-voice-chat",
+      "id": "53-voice-chat",
       "bucket": "modules/voice-chat",
       "count": 28
     },
     {
-      "id": "53-webdav",
+      "id": "54-webdav",
       "bucket": "modules/webdav",
       "count": 3
     }

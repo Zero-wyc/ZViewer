@@ -10,7 +10,7 @@ export function AnimePoster({
 }: {
   cover?: string
   title: string
-  kind: 'kazumi' | 'anisubs' | 'cms'
+  kind: 'kazumi' | 'anisubs' | 'cms' | 'hghub'
   referer: string
 }) {
   const [failed, setFailed] = useState(false)

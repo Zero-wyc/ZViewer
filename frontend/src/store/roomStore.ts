@@ -42,6 +42,24 @@ export interface KazumiSourceMeta extends AniSubsSourceMeta {
 }
 
 /**
+ * HPP 插件源元数据。
+ *
+ * HPP 的条目 id 只在插件内唯一，播放必须带上插件身份重新解析——插件的
+ * resolvePlayback 每次都会重新取流（直链短时效 + 防盗链），所以影片记录里
+ * 只留「怎么再问一次」，不留地址本身。
+ */
+export interface HghubSourceMeta {
+  kind: 'hghub'
+  /** 插件 id（meta.id）。 */
+  plugin: string
+  mediaId: string
+  episodeId: string
+  playlistId?: string
+  serverId?: string
+  originalTitle?: string
+}
+
+/**
  * 爬虫引擎搜索到的影片元数据。
  *
  * 播放地址由站点规则实时解析，通常带时效签名；播放时必须用 pageUrl
@@ -66,7 +84,11 @@ export interface CrawlerSourceMeta {
 
 /** 影片元数据联合类型（ani-subs / Kazumi / CMS / 爬虫引擎） */
 export type MovieSourceMeta =
-  AniSubsSourceMeta | KazumiSourceMeta | CmsSourceMeta | CrawlerSourceMeta
+  | AniSubsSourceMeta
+  | KazumiSourceMeta
+  | CmsSourceMeta
+  | CrawlerSourceMeta
+  | HghubSourceMeta
 
 function jsonHeaders(): Record<string, string> {
   return { 'Content-Type': 'application/json' }

@@ -25,7 +25,7 @@ export interface AnimeSourceBrowserProps {
 }
 
 interface Props extends AnimeSourceBrowserProps {
-  kind: 'kazumi' | 'anisubs' | 'cms'
+  kind: 'kazumi' | 'anisubs' | 'cms' | 'hghub'
   title: string
   getSources: () => Promise<AniSubsSource[]>
   search: (source: string, keyword: string) => Promise<AniSubsSearchResult[]>

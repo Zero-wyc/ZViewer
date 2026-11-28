@@ -14,7 +14,7 @@
     "Show the announcement automatically after an update",
     "Updates are managed by the desktop app",
     "Failed to save settings",
-    "Local rules plus three built-in libraries; search by library when adding a movie",
+    "Entry points for local rules and the four built-in libraries; search by library when adding a movie",
     "Edit info",
     "Edit account info",
     "Some rules could not be imported, see the report below",
@@ -48,6 +48,7 @@
     "Import result",
     "Import complete",
     "Import as local rules",
+    "Import and manage plugins",
     "Sign in to ZViewer",
     "Sign in to keep your history and identity; new accounts need admin approval",
     "Sign in to create rooms",
@@ -114,11 +115,10 @@
     "Hides Kazumi, AniSubs sources, Bilibili downloads, the Live2D character in rooms, and \"Search all sites\" (both the in-room entry and the admin tab disappear).",
     "Failed to close",
     "Viewer response code (paste it back)",
+    "Manage plugins",
     "Manage this room's moderators",
     "Admin console",
     "Manage your ZViewer account, mount settings and NetEase Cloud Music / Bilibili links",
-    "Manage user accounts, running rooms and basic server settings",
-    "Admin: {{username}}",
-    "Admin accounts can create shared rooms"
+    "Manage user accounts, running rooms and basic server settings"
   ]
 }

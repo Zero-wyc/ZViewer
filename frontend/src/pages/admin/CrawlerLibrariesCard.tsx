@@ -11,6 +11,7 @@ import { Text } from '@/components/ui/Typography'
 import { message } from '@/components/ui/message'
 import { apiFetch } from '@/lib/api'
 import { t } from '@/i18n'
+import { HghubPluginManager } from '@/modules/hghub/PluginManager'
 import { CMS_SOURCE_PRESETS } from './shared'
 
 /**
@@ -99,6 +100,8 @@ export function CrawlerLibrariesCard({
     Record<string, ImportResponse | undefined>
   >({})
   const [previewId, setPreviewId] = useState('')
+  // hghub 的管理入口不是「配地址」而是「管插件」，单独一个弹窗。
+  const [hghubOpen, setHghubOpen] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -312,7 +315,16 @@ export function CrawlerLibrariesCard({
             {t('{{count}} 个源', { count: library.count })}
           </Text>
         </div>
-        {library.editable ? (
+        {library.id === 'hghub' ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Settings className="h-4 w-4" />}
+            title={t('管理插件')}
+            aria-label={t('管理插件')}
+            onClick={() => setHghubOpen(true)}
+          />
+        ) : library.editable ? (
           <Button
             size="sm"
             variant="ghost"
@@ -334,7 +346,18 @@ export function CrawlerLibrariesCard({
           {library.error}
         </Text>
       ) : null}
-      {library.editable ? (
+      {library.id === 'hghub' ? (
+        <div className="mt-auto flex items-center">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Download className="h-4 w-4" />}
+            onClick={() => setHghubOpen(true)}
+          >
+            {t('导入与管理插件')}
+          </Button>
+        </div>
+      ) : library.editable ? (
         <div className="mt-auto flex items-center">
           <Button
             size="sm"
@@ -359,7 +382,7 @@ export function CrawlerLibrariesCard({
           <SectionHeader
             icon={<Database className="h-4 w-4" />}
             title={t('来源库')}
-            subtitle={t('本地规则与三个内置库的配置入口；点片时按库搜索')}
+            subtitle={t('本地规则与四个内置库的配置入口；点片时按库搜索')}
           />
           <Button
             size="sm"
@@ -387,6 +410,15 @@ export function CrawlerLibrariesCard({
           {libraryCards}
         </div>
       </Card>
+
+      <HghubPluginManager
+        open={hghubOpen}
+        onClose={() => setHghubOpen(false)}
+        onChanged={() => {
+          void load()
+          onChanged?.()
+        }}
+      />
 
       {/* 二级弹窗：编辑一个库的自定义地址 */}
       <Modal

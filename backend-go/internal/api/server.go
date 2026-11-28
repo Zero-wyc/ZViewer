@@ -21,6 +21,7 @@ import (
 	"zviewer/backend/internal/config"
 	"zviewer/backend/internal/danmaku"
 	"zviewer/backend/internal/ftp"
+	"zviewer/backend/internal/hghub"
 	"zviewer/backend/internal/httpx"
 	"zviewer/backend/internal/kazumi"
 	"zviewer/backend/internal/ncm"
@@ -81,6 +82,8 @@ type Deps struct {
 	AniSubs *anisubs.Service
 	// Kazumi 是 Kazumi 规则源注册表（XPath 抓站 + API 规则）。
 	Kazumi *kazumi.Service
+	// HGHub 是 HPP 插件源（第三方 .js 插件，与三个内置库并列的第四个来源）。
+	HGHub *hghub.Service
 	// Danmaku 是多源弹幕注册表（B站视频/番剧 + 巴哈姆特 + 弹弹play）。
 	Danmaku *danmaku.Service
 	// NCM 是一起听的网易云服务（凭证 + 转发 + 音质降级链 + 音频流）。
@@ -205,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerAnimeRoutes(mux)
 	s.registerAniSubsRoutes(mux)
 	s.registerKazumiRoutes(mux)
+	s.registerHghubRoutes(mux)
 	s.registerDanmakuRoutes(mux)
 	s.registerMusicRoutes(mux)
 	// 桌面壳（Windows 控制台）：能力探测 + 评论独立窗拉起。

@@ -19,7 +19,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +41,9 @@ const (
 	crawlerLibraryAniSubs = "anisubs"
 	crawlerLibraryKazumi  = "kazumi"
 	crawlerLibraryCMS     = "cms"
+	// crawlerLibraryHghub 是 HPP 插件源：配置单位是插件包而不是地址列表，
+	// 所以它没有 configKey，管理入口在 /api/stream/hghub/plugins。
+	crawlerLibraryHghub = "hghub"
 )
 
 // crawlerLibraryConfigKeys 是「库 → dataSourceConfig 里的键」。
@@ -103,7 +108,7 @@ func (s *Server) handleCrawlerLibraries(w http.ResponseWriter, r *http.Request) 
 		})
 	}
 
-	// 三个内置库：并发读，各自超时，互不拖累。
+	// 四个内置库：并发读，各自超时，互不拖累。
 	builtins := []crawlerLibraryView{
 		{
 			ID: crawlerLibraryAniSubs, Name: "AniSubs 番剧源", Kind: "subscription",
@@ -128,6 +133,12 @@ func (s *Server) handleCrawlerLibraries(w http.ResponseWriter, r *http.Request) 
 			Editable:    true,
 			Note:        "每行一个 TVBox 配置地址。",
 			URLs:        urls[crawlerLibraryCMS],
+		},
+		{
+			ID: crawlerLibraryHghub, Name: "HGhub 插件源", Kind: "plugin",
+			Description: "HPP 协议的 .js 插件（HGhub 生态），一个插件就是一个片源或解析器。",
+			Editable:    false,
+			Note:        "插件导入与启停见 /api/stream/hghub/plugins。",
 		},
 	}
 
@@ -200,6 +211,27 @@ func (s *Server) crawlerLibraryState(parent context.Context, library crawlerLibr
 		library.Available = len(sources) > 0
 		if !library.Available {
 			library.Error = "没有可用的采集站"
+		}
+	case crawlerLibraryHghub:
+		if s.HGHub == nil {
+			library.Error = "插件引擎未启用"
+			return library
+		}
+		sources, err := s.HGHub.Sources()
+		if err != nil {
+			library.Error = err.Error()
+			return library
+		}
+		library.Count = len(sources)
+		library.Sources = make([]map[string]any, 0, len(sources))
+		for _, source := range sources {
+			library.Sources = append(library.Sources, map[string]any{
+				"id": source.ID, "name": source.Name, "kind": source.Kind,
+			})
+		}
+		library.Available = len(sources) > 0
+		if !library.Available {
+			library.Error = "还没有启用任何插件"
 		}
 	default:
 		library.Error = "未知的来源库"
@@ -371,9 +403,71 @@ func (s *Server) crawlerLibrarySearch(ctx context.Context, library, keyword stri
 			})
 		}
 		return crawlerLimitItems(out, limit), nil
+	case crawlerLibraryHghub:
+		return s.hghubLibrarySearch(ctx, keyword, limit)
 	default:
 		return nil, errCrawlerLibraryUnknown
 	}
+}
+
+// hghubLibrarySearch 并发问所有启用的插件（上限 6 路），单插件失败只丢那一路。
+//
+// 与 kazumi 的差别：插件之间完全独立（各自的 HTTP 客户端、Cookie、存储），
+// 一路超时不影响其它路；这里也不做「同一作品跨插件合并」——那是宿主界面的
+// 聚合搜索，ZViewer 的搜片页按来源分栏展示更直观。
+func (s *Server) hghubLibrarySearch(ctx context.Context, keyword string, limit int) ([]map[string]any, error) {
+	if s.HGHub == nil {
+		return nil, errCrawlerLibraryUnknown
+	}
+	plugins, err := s.HGHub.List()
+	if err != nil {
+		return nil, err
+	}
+	type hghubHit struct {
+		index int
+		rows  []map[string]any
+	}
+	hits := make(chan hghubHit, len(plugins))
+	semaphore := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for index, plugin := range plugins {
+		if !plugin.Enabled || plugin.Meta.IsResolver() {
+			continue
+		}
+		wg.Add(1)
+		go func(index int, pluginID, pluginName string) {
+			defer wg.Done()
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+			results, searchErr := s.HGHub.Search(ctx, pluginID, keyword, limit)
+			if searchErr != nil {
+				log.Printf("[hghub] %s 搜索失败: %v", pluginID, searchErr)
+				return
+			}
+			rows := make([]map[string]any, 0, len(results))
+			for _, item := range results {
+				rows = append(rows, map[string]any{
+					"library": crawlerLibraryHghub, "source": pluginID, "sourceName": pluginName,
+					"id": item.ID, "title": item.Title,
+					"cover": optionalString(&item.Cover), "description": optionalString(&item.Description),
+				})
+			}
+			hits <- hghubHit{index: index, rows: rows}
+		}(index, plugin.Meta.ID, plugin.Meta.Name)
+	}
+	wg.Wait()
+	close(hits)
+
+	collected := make([]hghubHit, 0, len(plugins))
+	for hit := range hits {
+		collected = append(collected, hit)
+	}
+	sort.Slice(collected, func(i, j int) bool { return collected[i].index < collected[j].index })
+	out := []map[string]any{}
+	for _, hit := range collected {
+		out = append(out, hit.rows...)
+	}
+	return crawlerLimitItems(out, limit), nil
 }
 
 // kazumiLibrarySearch 并发问所有 Kazumi 规则包（上限 6 路），单包失败只丢那一包。

@@ -13,9 +13,9 @@ import (
 
 // antileechModules 是需要防盗链代理的数据源模块。
 //
-// 这四个端点此前在 Node 版是三份逐字相同的拷贝（仅日志前缀不同），
-// 收敛成一个处理器 + 四个挂载点：新增数据源时只加一个模块名。
-var antileechModules = []string{"anime", "anisubs", "kazumi", "cms"}
+// 这些端点此前在 Node 版是几份逐字相同的拷贝（仅日志前缀不同），
+// 收敛成一个处理器 + 多个挂载点：新增数据源时只加一个模块名。
+var antileechModules = []string{"anime", "anisubs", "kazumi", "cms", "hghub"}
 
 // bilibiliReferer 是 B站 CDN 要求带的 Referer（缺了会 403）。
 const bilibiliReferer = "https://www.bilibili.com"
