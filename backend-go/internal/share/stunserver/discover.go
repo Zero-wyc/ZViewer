@@ -33,7 +33,7 @@ const DefaultDiscoverTimeout = 1500 * time.Millisecond
 // DiscoverPublicIP 向给定的 STUN 服务器并发探测本机的公网 IPv4。
 //
 // urls 形如 `stun:stun.example.com:3478`；非 stun: 的条目（turn: 等）会被跳过。
-// 任一服务器先答复即返回；全部不可达时返回最后一个错误。
+// 任一服务器先答复即返回；全部不可达时在 timeout 后返回超时错误。
 func DiscoverPublicIP(ctx context.Context, urls []string, timeout time.Duration) (netip.Addr, error) {
 	if timeout <= 0 {
 		timeout = DefaultDiscoverTimeout
