@@ -1,5 +1,6 @@
 {
   "items": [
+    "{{size}} selected",
     "Removed {{count}} unavailable entries",
     "Removed sources",
     "Viewer response applied, waiting for the connection",

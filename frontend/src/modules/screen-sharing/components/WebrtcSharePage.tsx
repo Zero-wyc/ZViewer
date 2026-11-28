@@ -10,7 +10,6 @@
  * `useShareSettingsBridge` 供那张卡片消费。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Monitor, Copy, ExternalLink } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
@@ -49,7 +48,7 @@ import {
 } from '../store/shareSettingsBridge'
 import { ShareControlsBar } from './ShareControlsBar'
 import { SharingPausedOverlay } from './SharingPausedOverlay'
-import type { CloseRoomResponse, RoomModeChangedPayload } from '../types'
+import type { RoomModeChangedPayload } from '../types'
 import { t } from '@/i18n'
 
 /**
@@ -83,7 +82,6 @@ function WebrtcSharePage({
   onCaptureFpsChange,
   onSharingModeChange,
 }: WebrtcSharePageProps) {
-  const navigate = useNavigate()
   const { socket, connected } = useSocket()
   const setMode = useRoomStore((state) => state.setMode)
   const setIsSharing = useRoomStore((state) => state.setIsSharing)
@@ -169,26 +167,24 @@ function WebrtcSharePage({
 
   const handleStreamEnded = useCallback(() => {
     const source = settingsRef.current.captureSource
-    // 采集被系统级停掉（用户点了浏览器的「停止共享」、摄像头被拔掉/被抢占）。
-    // 这条日志是现场唯一能解释「为什么共享突然停了」的线索。
+    // 采集被系统级停掉：用户点了浏览器原生悬浮条的「停止共享」、关掉被共享的
+    // 窗口、或摄像头被拔掉/被抢占。这条日志是现场唯一能解释「共享为什么突然停了」
+    // 的线索。
     console.warn('[share] capture ended', { source })
     stopSharing()
-    if (source === 'camera') {
-      // 摄像头掉线只停共享，**不关房间**：房主可能正在一起看/一起听，
-      // 不该因为一颗摄像头把整场会话关掉，他换回屏幕共享就能继续。
-      message.warning(t('摄像头已断开，共享已停止'))
-      return
-    }
-    if (!socket) return
-    socket.emit('close-room', (response: CloseRoomResponse) => {
-      if (response.success) {
-        message.success(t('房间已关闭'))
-        navigate('/', { replace: true })
-      } else {
-        message.error(response.message ?? t('关闭房间失败'))
-      }
-    })
-  }, [stopSharing, socket, navigate])
+    // 只停共享，**绝不关房间**。
+    //
+    // 以前这里对屏幕共享直接 `close-room`：点一下浏览器悬浮条的「停止共享」，
+    // 观众被踢出、房主也被带回首页——和本页确认框写的「房间仍会保留，
+    // 您可以重新开始共享或切换到一起看模式」正好相反。
+    // 房间在屏幕共享模式下同样可能挂着一起看/一起听的会话，不该被一次
+    // 采集结束清场；房主停共享后本页会回到「开始共享」，可以直接再点。
+    message.warning(
+      source === 'camera'
+        ? t('摄像头已断开，共享已停止')
+        : t('共享已停止，房间仍保留')
+    )
+  }, [stopSharing])
 
   useEffect(() => {
     handleStreamEndedRef.current = handleStreamEnded

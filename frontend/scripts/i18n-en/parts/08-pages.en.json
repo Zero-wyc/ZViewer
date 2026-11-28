@@ -111,6 +111,7 @@
     "Choose which actions each role may perform as a viewer. The host and root always pass and are not listed; anything unchecked falls back to the default: moderators and admins allowed, regular users denied.",
     "Build artifact: {{assetName}} ({{value}} MB)",
     "Close room",
+    "Failed to close the room",
     "Hides Live2D characters in rooms; the renderer is not loaded either. Only applies while beta features are on.",
     "Turns off the voice entry in the bottom-right corner of the room.",
     "Turns off the traffic stats in the bottom-left corner of the room.",
@@ -118,7 +119,6 @@
     "Failed to close",
     "Viewer response code (paste it back)",
     "Manage plugins",
-    "Manage this room's moderators",
-    "Admin console"
+    "Manage this room's moderators"
   ]
 }

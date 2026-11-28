@@ -1,5 +1,6 @@
 {
   "items": [
+    "Confirm new password",
     "Confirm changes",
     "Popular picks",
     "Appoint",
@@ -118,7 +119,6 @@
     "The user has been approved",
     "Up to date",
     "Added {{count}} source(s). Remember to save.",
-    "Signed out of NetEase Cloud Music",
-    "{{size}} selected"
+    "Signed out of NetEase Cloud Music"
   ]
 }

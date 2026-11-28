@@ -1,5 +1,5 @@
 {
-  "total": 3066,
+  "total": 3067,
   "chunk": 120,
   "parts": [
     {
@@ -55,7 +55,7 @@
     {
       "id": "11-pages",
       "bucket": "pages",
-      "count": 95
+      "count": 96
     },
     {
       "id": "12-common",

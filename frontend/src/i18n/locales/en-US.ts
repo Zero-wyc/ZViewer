@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3074 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3075 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -355,7 +355,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（455 条） =====
+  // ===== pages（456 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -467,6 +467,7 @@ const enUS: Record<string, string> = {
   '勾选各角色作为观众时可执行的动作。房主与 root 始终放行，不参与勾选；未勾选按默认：房管与管理员允许，普通用户禁止。': 'Choose which actions each role may perform as a viewer. The host and root always pass and are not listed; anything unchecked falls back to the default: moderators and admins allowed, regular users denied.',
   '构建产物：{{assetName}} ( {{value}} MB)': 'Build artifact: {{assetName}} ({{value}} MB)',
   '关闭房间': 'Close room',
+  '关闭房间失败': 'Failed to close the room',
   '关闭后房间里不显示 Live2D 角色，也不加载渲染引擎。仅在 Beta 功能开启时生效。': 'Hides Live2D characters in rooms; the renderer is not loaded either. Only applies while beta features are on.',
   '关闭后房间右下角不显示语音入口。': 'Turns off the voice entry in the bottom-right corner of the room.',
   '关闭后房间左下角不显示流量统计。': 'Turns off the traffic stats in the bottom-left corner of the room.',
@@ -2823,11 +2824,11 @@ const enUS: Record<string, string> = {
   '共享画面': 'Shared view',
   '共享麦克风': 'Share microphone',
   '共享系统音频': 'Share system audio',
+  '共享已停止，房间仍保留': 'Sharing stopped; the room stays open',
   '共享已暂停，观众画面将冻结': 'Sharing is paused; viewers\' video will freeze',
   '共享中': 'Sharing',
   '共享中改这些项即时生效，观众无感': 'Changes apply instantly while sharing; viewers see no interruption',
   '共享中也可随时调整': 'You can also adjust these while sharing',
-  '关闭房间失败': 'Failed to close the room',
   '关闭批注': 'Turn off annotations',
   '观看链接已复制': 'Watch link copied',
   '观众通过观看链接进入房间后会自动拉流播放': 'Viewers opening the watch link join the room and play automatically',

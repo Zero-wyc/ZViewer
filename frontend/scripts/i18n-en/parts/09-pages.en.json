@@ -1,5 +1,6 @@
 {
   "items": [
+    "Admin console",
     "Manage your ZViewer account, mount settings and NetEase Cloud Music / Bilibili links",
     "Manage user accounts, running rooms and basic server settings",
     "Admin: {{username}}",
@@ -118,7 +119,6 @@
     "Delete user <strong>{{name}}</strong>? This cannot be undone.",
     "Remove every empty room (including closed ones)? This cannot be undone.",
     "Confirm import",
-    "Replace all rules?",
-    "Confirm new password"
+    "Replace all rules?"
   ]
 }
