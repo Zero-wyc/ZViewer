@@ -16,7 +16,13 @@ import {
   listHghubPlugins,
   updateHghubPlugin,
 } from './api'
-import type { HghubPlugin, HghubSettingField } from './types'
+import {
+  HGHUB_CATEGORY_LABEL,
+  HGHUB_RECOMMENDED_SOURCES,
+  recommendedSourceUrl,
+  type HghubRecommendedSource,
+} from './recommendations'
+import type { HghubImportItem, HghubPlugin, HghubSettingField } from './types'
 
 /**
  * HGhub 插件管理（HPP 插件包）。
@@ -41,6 +47,29 @@ const textareaClass =
   'text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] ' +
   'focus:border-[var(--md-sys-color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--md-sys-color-primary)]'
 
+/** 「全部导入」在忙态里占用的标记，与单个插件的 id 区分开。 */
+const RECOMMEND_ALL = '__all__'
+
+/**
+ * 导入一个推荐源：先走 GitHub 原站，失败再换 jsDelivr 镜像。
+ *
+ * 国内直连 raw.githubusercontent.com 时好时坏，让用户自己判断该用哪个域名
+ * 不现实；两边是同一份文件，重试一次的成本远低于一次失败后的困惑。
+ */
+async function importRecommendedSource(id: string) {
+  const { primary, mirror } = recommendedSourceUrl(id)
+  try {
+    return await importHghubPlugin({ url: primary })
+  } catch (primaryError) {
+    try {
+      return await importHghubPlugin({ url: mirror })
+    } catch {
+      // 两个域名都失败时抛原始错误：镜像只是备胎，主链路的原因更有诊断价值。
+      throw primaryError
+    }
+  }
+}
+
 export function HghubPluginManager({
   open,
   onClose,
@@ -55,6 +84,13 @@ export function HghubPluginManager({
   const [importUrl, setImportUrl] = useState('')
   const [importCode, setImportCode] = useState('')
   const [importing, setImporting] = useState(false)
+  /** 正在导入的推荐源 id（批量为 RECOMMEND_ALL）。 */
+  const [recommendBusy, setRecommendBusy] = useState('')
+  const [batchProgress, setBatchProgress] = useState<{
+    done: number
+    total: number
+  } | null>(null)
+  const [confirmBatch, setConfirmBatch] = useState(false)
   const [busyId, setBusyId] = useState('')
   const [removing, setRemoving] = useState<HghubPlugin | null>(null)
   const [editingSettings, setEditingSettings] = useState<HghubPlugin | null>(
@@ -83,37 +119,42 @@ export function HghubPluginManager({
     void load()
   }, [load, open])
 
+  /** 汇报一次导入的结果：手动地址与推荐源共用同一套提示口径。 */
+  const reportImport = useCallback((imported: HghubImportItem[]) => {
+    const failed = imported.filter((item) => item.error)
+    const warned = imported.filter(
+      (item) => !item.error && (item.warnings?.length ?? 0) > 0
+    )
+    if (imported.length === 0) {
+      message.info(t('这个地址里没有可导入的插件'))
+      return
+    }
+    if (failed.length > 0) {
+      message.error(
+        t('{{count}} 个插件导入失败：{{message}}', {
+          count: failed.length,
+          message: failed[0]?.error ?? '',
+        })
+      )
+    }
+    if (imported.length > failed.length) {
+      message.success(
+        t('已导入 {{count}} 个插件', {
+          count: imported.length - failed.length,
+        })
+      )
+    }
+    if (warned.length > 0) {
+      message.warning(warned[0]?.warnings?.[0] ?? t('插件初始化异常'))
+    }
+  }, [])
+
   const runImport = useCallback(
     async (input: { code?: string; url?: string }) => {
       setImporting(true)
       try {
         const { imported } = await importHghubPlugin(input)
-        const failed = imported.filter((item) => item.error)
-        const warned = imported.filter(
-          (item) => !item.error && (item.warnings?.length ?? 0) > 0
-        )
-        if (imported.length === 0) {
-          message.info(t('这个地址里没有可导入的插件'))
-          return
-        }
-        if (failed.length > 0) {
-          message.error(
-            t('{{count}} 个插件导入失败：{{message}}', {
-              count: failed.length,
-              message: failed[0]?.error ?? '',
-            })
-          )
-        }
-        if (imported.length > failed.length) {
-          message.success(
-            t('已导入 {{count}} 个插件', {
-              count: imported.length - failed.length,
-            })
-          )
-        }
-        if (warned.length > 0) {
-          message.warning(warned[0]?.warnings?.[0] ?? t('插件初始化异常'))
-        }
+        reportImport(imported)
         setImportUrl('')
         setImportCode('')
         await load()
@@ -124,7 +165,49 @@ export function HghubPluginManager({
         setImporting(false)
       }
     },
-    [load, onChanged]
+    [load, onChanged, reportImport]
+  )
+
+  /**
+   * 导入推荐源：单个是「点一下就装」，批量的「全部导入」逐个走，
+   * 一个个报错而不是整批失败——六个源里挂一个不该把其余五个也丢掉。
+   */
+  const runRecommended = useCallback(
+    async (sources: HghubRecommendedSource[]) => {
+      if (sources.length === 0) return
+      const single = sources.length === 1
+      setRecommendBusy(single ? sources[0].id : RECOMMEND_ALL)
+      if (!single) setBatchProgress({ done: 0, total: sources.length })
+      const collected: HghubImportItem[] = []
+      try {
+        for (let i = 0; i < sources.length; i += 1) {
+          const source = sources[i]
+          try {
+            const { imported } = await importRecommendedSource(source.id)
+            collected.push(...imported)
+          } catch (err) {
+            collected.push({
+              id: source.id,
+              name: t(source.name),
+              error: err instanceof Error ? err.message : t('导入插件失败'),
+            })
+          }
+          if (!single) {
+            setBatchProgress({ done: i + 1, total: sources.length })
+          }
+        }
+        reportImport(collected)
+        if (collected.some((item) => !item.error)) {
+          await load()
+          onChanged?.()
+        }
+      } finally {
+        setRecommendBusy('')
+        setBatchProgress(null)
+        setConfirmBatch(false)
+      }
+    },
+    [load, onChanged, reportImport]
   )
 
   const handleFile = useCallback(
@@ -195,6 +278,11 @@ export function HghubPluginManager({
 
   const settingFields = editingSettings?.settings ?? []
 
+  const installedIds = useMemo(
+    () => new Set(plugins.map((plugin) => plugin.id)),
+    [plugins]
+  )
+
   const body = useMemo(() => {
     if (!available) {
       return (
@@ -208,6 +296,87 @@ export function HghubPluginManager({
     }
     return (
       <div className="flex flex-col gap-4">
+        <div
+          className="flex flex-col gap-2 rounded-[var(--md-sys-shape-corner)] border p-3"
+          style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <Text className="block text-sm font-medium">
+                {t('热门插件源')}
+              </Text>
+              <Text
+                type="secondary"
+                className="mt-0.5 block text-xs leading-snug"
+              >
+                {t('社区合集的常用源，点一下直接装好，不用先找地址。')}
+              </Text>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Download className="h-4 w-4" />}
+              loading={recommendBusy === RECOMMEND_ALL}
+              disabled={Boolean(recommendBusy) || importing}
+              onClick={() => setConfirmBatch(true)}
+            >
+              {batchProgress
+                ? t('导入中 {{done}}/{{total}}', batchProgress)
+                : t('全部导入')}
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {HGHUB_RECOMMENDED_SOURCES.map((source) => {
+              const installed = installedIds.has(source.id)
+              return (
+                <div
+                  key={source.id}
+                  className="flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] border px-2.5 py-2"
+                  style={{
+                    borderColor: 'var(--md-sys-color-outline-variant)',
+                  }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                      <Text className="truncate text-sm font-medium">
+                        {t(source.name)}
+                      </Text>
+                      <Tag tinted>
+                        {t(HGHUB_CATEGORY_LABEL[source.category])}
+                      </Tag>
+                      {installed ? (
+                        <Tag tinted color="success">
+                          {t('已安装')}
+                        </Tag>
+                      ) : null}
+                    </div>
+                    <Text
+                      type="secondary"
+                      className="mt-0.5 block truncate text-[11px]"
+                    >
+                      {t(source.description)}
+                    </Text>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={installed ? 'ghost' : 'secondary'}
+                    loading={recommendBusy === source.id}
+                    disabled={Boolean(recommendBusy) || importing}
+                    onClick={() => void runRecommended([source])}
+                  >
+                    {installed ? t('更新') : t('导入')}
+                  </Button>
+                </div>
+              )
+            })}
+          </div>
+          <Text type="secondary" className="block text-[11px] leading-snug">
+            {t(
+              '均为第三方社区插件，导入后立即启用，并能在本机发起网络请求；请只装你信任的来源。'
+            )}
+          </Text>
+        </div>
+
         <div
           className="flex flex-col gap-2 rounded-[var(--md-sys-shape-corner)] border p-3"
           style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
@@ -228,7 +397,9 @@ export function HghubPluginManager({
               variant="primary"
               icon={<Download className="h-4 w-4" />}
               loading={importing}
-              disabled={importing || !importUrl.trim()}
+              disabled={
+                importing || Boolean(recommendBusy) || !importUrl.trim()
+              }
               onClick={() => void runImport({ url: importUrl.trim() })}
             >
               {t('导入')}
@@ -246,7 +417,9 @@ export function HghubPluginManager({
               variant="secondary"
               icon={<Upload className="h-4 w-4" />}
               loading={importing}
-              disabled={importing || !importCode.trim()}
+              disabled={
+                importing || Boolean(recommendBusy) || !importCode.trim()
+              }
               onClick={() => void runImport({ code: importCode })}
             >
               {t('导入粘贴的源码')}
@@ -360,17 +533,21 @@ export function HghubPluginManager({
     )
   }, [
     available,
+    batchProgress,
     busyId,
     error,
     handleFile,
     importCode,
     importUrl,
     importing,
+    installedIds,
     loading,
     openSettings,
     plugins,
+    recommendBusy,
     root,
     runImport,
+    runRecommended,
     togglePlugin,
   ])
 
@@ -456,6 +633,23 @@ export function HghubPluginManager({
         <Text className="block text-sm">
           {t(
             '删除后该插件的设置与本地存储一并清空；已加入房间的影片会保留，但可能无法再解析播放。'
+          )}
+        </Text>
+      </ConfirmModal>
+
+      <ConfirmModal
+        open={confirmBatch}
+        onClose={() => setConfirmBatch(false)}
+        onOk={() => void runRecommended(HGHUB_RECOMMENDED_SOURCES)}
+        onCancel={() => setConfirmBatch(false)}
+        title={t('全部导入热门源')}
+        okText={t('全部导入')}
+        confirmLoading={recommendBusy === RECOMMEND_ALL}
+      >
+        <Text className="block text-sm">
+          {t(
+            '将依次导入 {{count}} 个插件，导入后立即启用。插件能在本机发起网络请求，请确认你信任这些来源。',
+            { count: HGHUB_RECOMMENDED_SOURCES.length }
           )}
         </Text>
       </ConfirmModal>

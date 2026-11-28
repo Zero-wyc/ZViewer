@@ -1,5 +1,5 @@
 {
-  "total": 3012,
+  "total": 3033,
   "chunk": 120,
   "parts": [
     {
@@ -55,7 +55,7 @@
     {
       "id": "11-pages",
       "bucket": "pages",
-      "count": 73
+      "count": 72
     },
     {
       "id": "12-common",
@@ -115,7 +115,7 @@
     {
       "id": "23-hghub",
       "bucket": "modules/hghub",
-      "count": 38
+      "count": 60
     },
     {
       "id": "24-jellyfin",

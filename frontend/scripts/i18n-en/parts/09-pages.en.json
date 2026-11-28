@@ -1,6 +1,5 @@
 {
   "items": [
-    "Admin: {{username}}",
     "Admin accounts can create shared rooms",
     "Rule directory: {{root}}",
     "Rule content is not valid JSON",
@@ -119,6 +118,7 @@
     "Delete all rooms",
     "Failed to delete all rooms",
     "Remove avatar",
-    "Failed to remove the avatar"
+    "Failed to remove the avatar",
+    "Delete selected rules"
   ]
 }

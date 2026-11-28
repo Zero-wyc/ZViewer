@@ -93,7 +93,6 @@
     "rooms",
     "Change account name",
     "Change avatar",
-    "Update",
     "Update CDN acceleration",
     "Failed to update rule",
     "Update source: {{value}}",
@@ -119,6 +118,7 @@
     "Manage this room's moderators",
     "Admin console",
     "Manage your ZViewer account, mount settings and NetEase Cloud Music / Bilibili links",
-    "Manage user accounts, running rooms and basic server settings"
+    "Manage user accounts, running rooms and basic server settings",
+    "Admin: {{username}}"
   ]
 }

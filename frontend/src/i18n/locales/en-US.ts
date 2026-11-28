@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3020 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3041 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -356,7 +356,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（433 条） =====
+  // ===== pages（432 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -450,7 +450,6 @@ const enUS: Record<string, string> = {
   '个房间': 'rooms',
   '更改登录账户名称': 'Change account name',
   '更换头像': 'Change avatar',
-  '更新': 'Update',
   '更新 CDN 加速': 'Update CDN acceleration',
   '更新规则失败': 'Failed to update rule',
   '更新来源： {{value}}': 'Update source: {{value}}',
@@ -1043,9 +1042,10 @@ const enUS: Record<string, string> = {
   '浏览 FTP 目录': 'Browse the FTP directory',
   '删除 FTP 挂载失败': 'Failed to delete the FTP mount',
 
-  // ===== modules/hghub（38 条） =====
+  // ===== modules/hghub（60 条） =====
   '{{count}} 个插件导入失败：{{message}}': '{{count}} plugin(s) failed to import: {{message}}',
   '{{name}} · 设置': '{{name}} · Settings',
+  '嗷呜动漫': 'Aowu Anime',
   '保存失败': 'Failed to save',
   '插件初始化异常': 'Plugin failed to initialize',
   '插件或插件列表地址（https://…）': 'Plugin or plugin list URL (https://…)',
@@ -1057,27 +1057,48 @@ const enUS: Record<string, string> = {
   '导入插件': 'Import plugin',
   '导入插件失败': 'Failed to import plugin',
   '导入粘贴的源码': 'Import pasted source',
+  '导入中 {{done}}/{{total}}': 'Importing {{done}}/{{total}}',
+  '电影、剧集与动画，支持搜索。': 'Movies, series and anime, with search.',
+  '动漫': 'Anime',
+  '动漫：分类、搜索与多线路播放。': 'Anime: categories, search and multi-server playback.',
+  '动漫：分类、搜索与多线路解析。': 'Anime: categories, search and multi-server resolving.',
   '读取文件失败': 'Failed to read the file',
+  '短剧': 'Short drama',
+  '短剧：分类、搜索与直链播放。': 'Short dramas: categories, search and direct playback.',
   '该来源没有返回可播放地址': 'This source returned no playable URL',
+  '更新': 'Update',
   '更新插件失败': 'Failed to update the plugin',
   '还没有安装任何插件': 'No plugins installed yet',
   '还没有可用的插件，请在管理面板「来源库」里导入 HPP 插件': 'No plugins available yet. Import an HPP plugin under Source libraries in the admin panel.',
+  '韩剧': 'K-drama',
+  '韩剧、韩影与韩综。': 'Korean dramas, movies and variety shows.',
+  '韩剧看看': 'Hanjukankan',
   '获取插件列表失败': 'Failed to load plugins',
   '获取分集失败': 'Failed to load episodes',
   '获取详情失败': 'Failed to load details',
+  '将依次导入 {{count}} 个插件，导入后立即启用。插件能在本机发起网络请求，请确认你信任这些来源。': 'Imports {{count}} plugin(s) in sequence and enables them immediately. Plugins can make network requests from this machine, so only continue if you trust these sources.',
   '解析器': 'Resolver',
+  '均为第三方社区插件，导入后立即启用，并能在本机发起网络请求；请只装你信任的来源。': 'All of these are third-party community plugins, enabled right after import, and can make network requests from this machine. Only install sources you trust.',
+  '全部导入': 'Import all',
+  '全部导入热门源': 'Import all featured sources',
+  '热门插件源': 'Featured plugin sources',
   '删除': 'Delete',
   '删除插件': 'Delete plugin',
   '删除插件失败': 'Failed to delete the plugin',
   '删除后该插件的设置与本地存储一并清空；已加入房间的影片会保留，但可能无法再解析播放。': 'Deleting it also clears the plugin\'s settings and local storage. Movies already added to rooms are kept but may no longer resolve.',
+  '社区合集的常用源，点一下直接装好，不用先找地址。': 'Popular picks from the community collection — one click to install, no URL hunting.',
   '刷新': 'Refresh',
+  '星芽短剧': 'Xingya Shorts',
   '选择文件': 'Choose file',
   '也可以直接粘贴插件源码（export const meta …）': 'Or paste the plugin source directly (export const meta …)',
+  '已安装': 'Installed',
   '已保存': 'Saved',
   '已导入 {{count}} 个插件': 'Imported {{count}} plugin(s)',
   '已启用': 'Enabled',
   '已删除插件': 'Plugin deleted',
   '已停用': 'Disabled',
+  '影视': 'Movies',
+  '影视综合：分类、搜索与直链播放。': 'General movies and TV: categories, search and direct playback.',
   '这个地址里没有可导入的插件': 'This URL contains no importable plugins',
   '正在读取…': 'Loading…',
   '支持插件地址、插件列表地址、粘贴源码或选择 .js 文件；导入后立即启用。': 'Accepts a plugin URL, a plugin list URL, pasted source, or a .js file. Imported plugins are enabled immediately.',
