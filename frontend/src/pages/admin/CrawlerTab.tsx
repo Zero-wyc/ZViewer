@@ -279,8 +279,8 @@ export function CrawlerTab() {
   const [batchDeleteConfirm, setBatchDeleteConfirm] = useState(false)
   const [batchDeleting, setBatchDeleting] = useState(false)
   // 两块列表各自记视图偏好：规则多时用卡片扫得快，来源列表仍可保持紧凑。
-  const [rulesView, setRulesView] = useState<ViewMode>('list')
-  const [sourcesView, setSourcesView] = useState<ViewMode>('list')
+  const [rulesView, setRulesView] = useState<ViewMode>('card')
+  const [sourcesView, setSourcesView] = useState<ViewMode>('card')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fetchRules = useCallback(async () => {
