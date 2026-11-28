@@ -73,10 +73,24 @@ type Server struct {
 	httpServer *http.Server
 	listener   net.Listener
 	urls       []string
-	startedAt  time.Time
+	// port 是**实际**监听到的端口（cfg.Port 为 0 时由系统分配，可能与配置不同）；
+	// 界面上的「端口 N」用它，避免显示配置值而真实监听在别处。
+	port      int
+	startedAt time.Time
 
 	downloadMu sync.Mutex
 	downloads  map[string]downloadEntry
+}
+
+// normalizePort 把非法端口归一为默认端口。
+//
+// 必须归一：Port<=0 时 net.Listen 会 bind 一个系统随机端口，界面上「端口 3332」
+// 就和实际监听对不上（也解释了「端口占用与实际有出入」这类反馈）。
+func normalizePort(port int) int {
+	if port <= 0 {
+		return DefaultPort
+	}
+	return port
 }
 
 // New 构造服务（不监听端口）；Start 才开始对外服务。
@@ -90,9 +104,7 @@ func New(cfg Config) (*Server, error) {
 	if strings.TrimSpace(cfg.Bind) == "" {
 		cfg.Bind = DefaultBind
 	}
-	if cfg.Port <= 0 {
-		cfg.Port = DefaultPort
-	}
+	cfg.Port = normalizePort(cfg.Port)
 	if cfg.StateDir == "" {
 		cfg.StateDir = cfg.Console.StateDir()
 	}
@@ -127,7 +139,11 @@ func (s *Server) Start() error {
 	}
 	s.listener = listener
 	s.startedAt = time.Now()
-	s.urls = buildURLs(s.cfg.Bind, s.cfg.Port)
+	s.port = s.cfg.Port
+	if tcp, ok := listener.Addr().(*net.TCPAddr); ok && tcp.Port > 0 {
+		s.port = tcp.Port
+	}
+	s.urls = buildURLs(s.scheme(), s.cfg.Bind, s.port)
 	s.logger.Printf("网页控制台：%s", s.urls[0])
 	s.logger.Printf("登录账号：ZViewer 超级管理员（数据库 user 表中 role=root 的账号）")
 	if info, err := os.Stat(controller.BackendDatabasePath(s.cfg.Console.Root())); err != nil || info.IsDir() {
@@ -150,6 +166,14 @@ func (s *Server) Start() error {
 	}()
 	go s.maintenance()
 	return nil
+}
+
+// scheme 返回网页控制台自身使用的协议：给了证书就是 https，否则 http。
+func (s *Server) scheme() string {
+	if s.cfg.CertFile != "" && s.cfg.KeyFile != "" {
+		return "https"
+	}
+	return "http"
 }
 
 // URLs 返回可访问地址（首个是本机回环）。
@@ -289,15 +313,33 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // databaseReady 报告后端数据库是否已经存在：false 说明登录走的是 root/root 兜底。
+//
+// Console 为空时直接返回 false：Info() 是给界面兜底用的诊断接口，
+// 它自己 panic 会把「网页端没起来」变成「整个窗口崩溃」。
 func (s *Server) databaseReady() bool {
+	if s.cfg.Console == nil {
+		return false
+	}
 	info, err := os.Stat(controller.BackendDatabasePath(s.cfg.Console.Root()))
 	return err == nil && !info.IsDir()
 }
 
 func (s *Server) webguiInfo() map[string]any {
+	port := s.port
+	if port == 0 {
+		port = s.cfg.Port
+	}
+	if port == 0 {
+		port = DefaultPort
+	}
 	return map[string]any{
-		"bind":          net.JoinHostPort(s.cfg.Bind, strconv.Itoa(s.cfg.Port)),
-		"port":          s.cfg.Port,
+		// available 明确区分「已在监听」与「构造了但没起来」：
+		// 界面以前只看 urls 是否为空，会把「启动中/未启动」显示成「还没有可访问地址」，
+		// 同时右侧还挂着配置里的端口号，看起来就像占用了实际没占用的端口。
+		"available":     true,
+		"scheme":        s.scheme(),
+		"bind":          net.JoinHostPort(s.cfg.Bind, strconv.Itoa(port)),
+		"port":          port,
 		"urls":          s.urls,
 		"passwordSet":   true,
 		"databaseReady": s.databaseReady(),
@@ -794,8 +836,8 @@ func isLoopback(r *http.Request) bool {
 }
 
 // buildURLs 列出可访问地址：回环优先（本机打开最省事），再列各网卡 IPv4。
-func buildURLs(bind string, port int) []string {
-	scheme := "http"
+// scheme 由调用方给（网页控制台自身可以走 HTTPS，别写死 http）。
+func buildURLs(scheme, bind string, port int) []string {
 	urls := []string{scheme + "://127.0.0.1:" + strconv.Itoa(port)}
 	ip := net.ParseIP(bind)
 	if ip != nil && !ip.IsUnspecified() {

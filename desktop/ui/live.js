@@ -149,6 +149,14 @@
     const gui = state.info?.webgui || {};
     const urls = Array.isArray(gui.urls) ? gui.urls.filter(Boolean) : [];
     const port = gui.port || '';
+    // available === false 表示「服务没在监听」：这时不能只凭配置里的端口显示「端口 3332」，
+    // 那会让人以为这个端口被占用了。区分「启动中」与「失败」两种状态。
+    const available = gui.available !== false;
+    const statusPill = available
+      ? '<span class="pill">端口 ' + esc(port) + '</span>'
+      : gui.starting
+        ? '<span class="pill"><i></i>启动中</span>'
+        : '<span class="pill"><i></i>未启动</span>';
     // 服务端给的 bind 已经是 "host:port"（net.JoinHostPort），不要再拼端口。
     const bind = gui.bind || '';
     const isLoopbackURL = url => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])([:\/]|$)/i.test(url);
@@ -156,7 +164,13 @@
     const rows = urls.map(url => '<div class="web-access-row"><a class="web-access-url" href="' + esc(url) + '" data-external="' + esc(url) + '"><span>' + esc(url) + '</span><span class="web-access-tag">' + (isLoopbackURL(url) ? '本机' : '局域网') + '</span></a><button class="text-button" data-copy="' + esc(url) + '">' + icon('copy') + '复制</button></div>').join('');
     const list = urls.length
       ? '<div class="web-access-list">' + rows + '</div>'
-      : '<span class="field-note">' + (gui.error ? '网页版 GUI 未启动：' + esc(gui.error) : '还没有可访问地址：请把下方「网页与信令监听范围」改为局域网或所有地址并重启服务。') + '</span>';
+      : '<span class="field-note">' + (
+          available
+            ? '还没有可访问地址：请确认「网页与信令监听范围」不是仅回环，改完保存并重启服务。'
+            : gui.starting
+              ? '网页版 GUI 正在启动，稍后会自动刷新。'
+              : '网页版 GUI 未启动：' + esc(gui.error || '端口可能被占用或服务初始化失败，详见「运行日志」。')
+        ) + '</span>';
     const localOnly = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(bind);
     // 登录账号来自后端数据库：databaseReady=false 说明库还没初始化，走 root/root 兜底。
     const accountPill = gui.databaseReady === false
@@ -170,7 +184,7 @@
     const note = web
       ? '<p class="field-note">登录使用 ZViewer 超级管理员账号，密码在 ZViewer 后台的「个人设置」里修改。</p>'
       : '<p class="field-note">在其它设备打开上面的链接，用 ZViewer 超级管理员账号登录即可控制本机。</p>';
-    return `<div class="panel web-access"><div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('globe')}</span><h2>${title}</h2></div><span class="pill">端口 ${esc(port)}</span></div>
+    return `<div class="panel web-access"><div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('globe')}</span><h2>${title}</h2></div>${statusPill}</div>
       ${list}
       <div class="meta-list"><div class="meta-line"><span>监听地址</span><span>${esc(bind || '—')}</span></div><div class="meta-line"><span>登录账号</span>${accountPill}</div></div>
       ${note}
@@ -230,6 +244,9 @@
     const cliBefore = cliViewKey(state.server), tunnelBefore = tunnelKey(state.server), entryBefore = entryKey(state.server);
     const embedChanged = syncCliEmbed(snapshot);
     state.server = snapshot; state.events = snapshot.events; state.info.runtime = snapshot.runtime;
+    // 网页端（3332）的可用地址/端口随启动与重启变化，必须跟着快照走；
+    // 只更新 runtime 会让卡片永远停在打开窗口那一瞬的状态。
+    if (snapshot.webgui) state.info.webgui = snapshot.webgui;
     // 配置随快照更新，端口或 HTTPS 改变后连接方式页不会残留旧地址。
     state.config = structuredClone(snapshot.config);
     if (initial) state.frp = structuredClone(snapshot.config.frp);
@@ -566,6 +583,16 @@
     ensureIPv6();
     window.zviewerDesktop.onUpdate(snapshot => sync(snapshot));
   }
+  // 网页端可能在窗口打开之后才监听成功（bind 要几百毫秒），启动瞬态如果不刷新
+  // 就会一直显示「未启动 / 还没有可访问地址」。这里 5s 轻量对齐一次；
+  // sync(..., false) 不会重绘正在编辑的表单页，不会冲掉草稿。
+  window.setInterval(async () => {
+    if (!window.zviewerDesktop || document.hidden || busy) return;
+    try {
+      const snapshot = await window.zviewerDesktop.info();
+      sync(snapshot, false);
+    } catch { /* 控制台短暂不可用（重启中）时忽略 */ }
+  }, 5000);
   window.addEventListener('hashchange', () => setTimeout(ensureIPv6, 0));
   window.addEventListener('zviewer-ready',event=>init(event.detail));
   if (state.info?.live) init(state.info);

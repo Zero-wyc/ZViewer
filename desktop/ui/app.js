@@ -368,7 +368,11 @@
     const guiUrl = guiUrls[0] || '';
     const guiBar = guiUrl
       ? `<div class="web-toolbar web-console-bar"><label class="web-address"><span>网页版 GUI</span><div class="web-console-url" title="${esc(guiUrls.join('\n'))}">${esc(guiUrl)}</div></label><div class="web-actions"><button class="btn" data-copy="${esc(guiUrl)}">${icon('copy')}复制链接</button><button class="btn" data-external="${esc(guiUrl)}">${icon('external')}在浏览器打开</button></div></div>`
-      : notice('网页版 GUI 未启动：端口 ' + (gui?.port || 3332) + ' 可能被占用或服务初始化失败，详见「运行日志」。');
+      : gui?.available === false
+        ? notice(gui?.starting
+            ? '网页版 GUI 正在启动，稍后会自动刷新。'
+            : '网页版 GUI 未启动：' + (gui?.error || '端口可能被占用或服务初始化失败，详见「运行日志」。'), true)
+        : notice('还没有可访问地址：请确认「网页与信令监听范围」不是仅回环。');
     return `<div class="web-toolbar"><label class="web-address"><span>访问地址</span><select id="web-address" aria-label="访问地址">${options}</select></label><div class="web-actions">${button('刷新', 'web-refresh', 'refresh')}${button('在浏览器打开', 'web-external', 'external')}</div></div>` + guiBar +
       (backend === 'running' ? '' : notice('主服务尚未启动，请先在「服务总览」启动服务；启动后这里会自动加载。'));
   }

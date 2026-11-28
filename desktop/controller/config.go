@@ -21,14 +21,14 @@ import (
 
 // Config 对应 config.cjs 的 defaults。
 type Config struct {
-	Port            int    `json:"port"`
-	RtmpPort        int    `json:"rtmpPort"`
-	FlvPort         int    `json:"flvPort"`
+	Port     int `json:"port"`
+	RtmpPort int `json:"rtmpPort"`
+	FlvPort  int `json:"flvPort"`
 	// MediaTCPPort 是语音/共享的媒体 TCP 端口。
 	//
 	// JSON 键沿用 livekitTcpPort：老用户 settings.json 里存的 3337 语义没变
 	// （还是那个媒体 TCP 口），改键只会让他们的自定义值白丢一次。
-	MediaTCPPort int `json:"livekitTcpPort"`
+	MediaTCPPort    int    `json:"livekitTcpPort"`
 	BindHost        string `json:"bindHost"`
 	Https           bool   `json:"https"`
 	CloseToTray     bool   `json:"closeToTray"`
@@ -78,7 +78,12 @@ func DefaultConfig() Config {
 		Port: 3333, RtmpPort: 3334, FlvPort: 3335, MediaTCPPort: 3337,
 		// 默认监听所有地址：双栈 `::` 同时覆盖回环（localhost/127.0.0.1/::1）、
 		// 局域网 IPv4 与 IPv6。仅本机使用可在“应用设置”改回 127.0.0.1。
-		BindHost: "::", Https: false,
+		//
+		// Https 默认开启：麦克风/剪贴板/Service Worker 只在安全上下文可用，
+		// 局域网 IP 访问时 HTTP 会被浏览器判定为不安全（语音、屏幕共享直接不可用）。
+		// 首次启动后端会自动签发本机自签证书（见 cmd/zviewer-server 的 EnsureSelfSigned），
+		// 浏览器首次访问需手动选择继续。已有配置文件里的显式 false 不会被改写。
+		BindHost: "::", Https: true,
 		CloseToTray: true, LaunchAtLogin: false, AutoStart: false, AutoCheckUpdate: true,
 		UpdateProxy: true, UpdateProxyURL: DefaultUpdateProxy, UpdateGitCode: true,
 		CloudflaredSource: cloudflaredSourceGitCode,

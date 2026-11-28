@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -34,12 +35,15 @@ const maxPickedFileBytes = 16 << 20
 
 // App 是绑定给前端的对象（window.go.main.App）。
 type App struct {
-	ctx      context.Context
-	core     *console.Console
-	web      *webgui.Server
-	webErr   string
-	tray     *trayIcon
-	quitting atomic.Bool
+	ctx    context.Context
+	core   *console.Console
+	web    *webgui.Server
+	webErr string
+	// webStarting 标记网页端正在起（监听可能有几百毫秒）：界面据此显示「启动中」
+	// 而不是把「还没起来」误报成「端口可能被占用」。
+	webStarting atomic.Bool
+	tray        *trayIcon
+	quitting    atomic.Bool
 }
 
 // ---------------------------------------------------------------- 生命周期
@@ -54,6 +58,8 @@ func (a *App) startup(ctx context.Context) {
 // startWebGUI 在桌面进程里同时起网页端。端口被占用等失败只记日志：
 // 桌面窗口本身不依赖网页端，网页端也不依赖后端服务是否启动。
 func (a *App) startWebGUI() {
+	a.webStarting.Store(true)
+	defer a.webStarting.Store(false)
 	server, err := webgui.New(webgui.Config{
 		Console:  a.core,
 		UI:       uiapp.FS(),
@@ -175,11 +181,22 @@ func (a *App) Info() (map[string]any, error) {
 	} else {
 		// 网页端起不来（端口被占用之类）时也给前端一份结构一致的信息，
 		// 界面据此提示「网页版 GUI 未启动」而不是显示空白卡片。
-		port := envInt("ZVIEWER_WEB_PORT", webgui.DefaultPort)
-		bind := envString("ZVIEWER_WEB_BIND", webgui.DefaultBind)
+		//
+		// 端口/监听地址取**当前配置**而不是 DefaultBind 子集：以前一律回落到
+		// 0.0.0.0:3332，用户改了监听范围或端口后，卡片上的「监听地址」就是假的。
+		cfg := a.core.Ctrl().Snapshot().Config
+		port := envInt("ZVIEWER_WEB_PORT", cfg.Port)
+		if port <= 0 {
+			port = webgui.DefaultPort
+		}
+		bind := envString("ZVIEWER_WEB_BIND", cfg.BindHost)
+		if strings.TrimSpace(bind) == "" {
+			bind = webgui.DefaultBind
+		}
 		out["webgui"] = map[string]any{
 			"available":     false,
-			"bind":          fmt.Sprintf("%s:%d", bind, port),
+			"starting":      a.webStarting.Load(),
+			"bind":          net.JoinHostPort(bind, strconv.Itoa(port)),
 			"port":          port,
 			"urls":          []string{},
 			"passwordSet":   true,
