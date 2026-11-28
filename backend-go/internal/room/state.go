@@ -101,8 +101,13 @@ type RuntimeState struct {
 	CurrentMovieID any
 	// Playback 是房主最近一次广播的播放状态。
 	Playback *Playback
-	// Subtitle 是房主最近一次广播的字幕状态（原样缓存，观众中途加入时补发）。
+	// Subtitle 是房主最近一次广播的**整份**字幕状态（旧协议，原样缓存）。
+	// 新版前端已拆成 SubtitleSettings + SubtitleTracks，这里只为兼容旧客户端保留。
 	Subtitle any
+	// SubtitleSettings 是字幕的标量设置（开关/轨道号/字号/偏移/描边…），几百字节。
+	SubtitleSettings any
+	// SubtitleTracks 是字幕轨道内容（cues + ASS 源文本），可能上百 KB，只在轨道变化时更新。
+	SubtitleTracks any
 }
 
 // Service 是房间业务的中枢：运行时状态、重连定时器、会话与权限。
@@ -348,6 +353,40 @@ func (s *Service) SetSubtitle(roomID string, subtitle any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stateLocked(roomID).Subtitle = subtitle
+}
+
+// SetSubtitleSettings 缓存字幕的标量设置（小包，随设置变更频繁更新）。
+func (s *Service) SetSubtitleSettings(roomID string, settings any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stateLocked(roomID).SubtitleSettings = settings
+}
+
+// SubtitleSettings 返回缓存的字幕设置。
+func (s *Service) SubtitleSettings(roomID string) any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st := s.states[roomID]; st != nil {
+		return st.SubtitleSettings
+	}
+	return nil
+}
+
+// SetSubtitleTracks 缓存字幕轨道内容（大包，仅轨道变化时更新）。
+func (s *Service) SetSubtitleTracks(roomID string, tracks any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stateLocked(roomID).SubtitleTracks = tracks
+}
+
+// SubtitleTracks 返回缓存的字幕轨道内容。
+func (s *Service) SubtitleTracks(roomID string) any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st := s.states[roomID]; st != nil {
+		return st.SubtitleTracks
+	}
+	return nil
 }
 
 // Subtitle 返回缓存的字幕状态。

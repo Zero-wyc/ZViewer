@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSocket } from '@/hooks/useSocket'
 import { apiFetch } from '@/lib/api'
 import {
@@ -19,6 +19,11 @@ import {
   clampFontScale,
 } from '@/modules/subtitles/render-metrics'
 import { appendAuthToken } from '@/modules/player/services/url-proxy'
+import {
+  buildSettingsPayload,
+  createSettingsDebouncer,
+  type SubtitleSettingsPayload,
+} from '@/modules/subtitles/sync-payload'
 import { t as translate } from '@/i18n'
 
 export interface SubtitleTrack {
@@ -141,14 +146,25 @@ export interface SubtitleState {
   subtitleFontFamily: string
 }
 
+/**
+ * 字幕同步载荷。
+ *
+ * 拆成两包发（见 `broadcastSettings` / `broadcastTracks`）：
+ *  - `subtitle-settings`：只带标量（enabled/activeIndex/fontScale/offset/…），几百字节，
+ *    拖字号/描边滑杆时高频发送，因此必须小；
+ *  - `subtitle-tracks`：只带轨道内容（cues + ASS 源文本，实测约 200KB），
+ *    只在加轨/删轨/提取完成时发一次。
+ * 两包的字段全部可选：接收端「缺哪个键就沿用本地」，同一套合并逻辑处理三种事件
+ * （含旧版整份的 `subtitle-update`）。
+ */
 interface SubtitleBroadcastPayload {
-  enabled: boolean
-  tracks: SubtitleTrack[]
-  activeIndex: number
+  enabled?: boolean
+  tracks?: SubtitleTrack[]
+  activeIndex?: number
   /** 字号百分比（画面高度占比）。旧版本客户端发的是 px 的 `fontSize`，
    * 对端读不到本字段时保持自身默认值，不做有损换算。 */
-  fontScale: number
-  offset: number
+  fontScale?: number
+  offset?: number
   shiftX?: number
   shiftY?: number
   strokeWidth?: number
@@ -175,10 +191,31 @@ const DEFAULT_SUBTITLE_STATE: SubtitleState = {
 }
 
 /**
+ * 把内部状态映射成「设置包」字段：只挑需要同步的标量。
+ *
+ * 千万不要 `{...state}` 展开——那会把 `subtitleTracks`（cues + 源文本，
+ * 约 200KB）一起塞回小包，拆分就白做了。
+ */
+function toSettingsPayload(state: SubtitleState): SubtitleSettingsPayload {
+  return {
+    enabled: state.subtitleEnabled,
+    activeIndex: state.activeTrackIndex,
+    fontScale: state.subtitleFontScale,
+    offset: state.subtitleOffset,
+    shiftX: state.subtitleShiftX,
+    shiftY: state.subtitleShiftY,
+    strokeWidth: state.subtitleStrokeWidth,
+    shadowBlur: state.subtitleShadowBlur,
+    fontFamily: state.subtitleFontFamily,
+  }
+}
+
+/**
  * 字幕状态管理 + socket 同步。
  *
- * - 房主：调用 set* 方法变更状态并广播 `subtitle-update`
- * - 观众：监听 `subtitle-update` 自动应用相同配置
+ * - 房主：调用 set* 方法变更状态并广播。标量设置走 `subtitle-settings`（小包 +
+ *   180ms 防抖），轨道内容走 `subtitle-tracks`（大包，仅轨道变化时发）
+ * - 观众：监听上述两个事件（外加旧版 `subtitle-update`）自动应用相同配置
  *
  * 所有格式（SRT/ASS/SSA/VTT/SMI/SUB）解析为 ParsedCue[]，
  * 保留各格式的位置/对齐/样式信息，由自定义渲染层直接显示。
@@ -217,24 +254,61 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
     status: 'loading' | 'done'
   } | null>(null)
 
-  const broadcast = useCallback(
+  /**
+   * 发送设置包（小）。
+   *
+   * 直接依赖 socket/roomId（不用 ref）：重连时防抖器会跟着重建，
+   * 宁可丢掉 180ms 内的那一包（重连后本来就会 `subtitle-request` 全量补一次），
+   * 也不要往已经断掉的 socket 上发。
+   */
+  const sendSettings = useCallback(
+    (payload: SubtitleSettingsPayload) => {
+      if (!socket) return
+      socket.emit('subtitle-settings', { roomId, ...payload })
+    },
+    [socket, roomId]
+  )
+  /** 防抖器只建一次（useMemo 而非 ref：render 期间不碰 ref.current） */
+  const settingsDebouncer = useMemo(
+    () => createSettingsDebouncer<SubtitleSettingsPayload>(sendSettings),
+    [sendSettings]
+  )
+  // 卸载（离开房间）时丢掉待发的设置包，避免 180ms 后往已离开的房间发一包
+  useEffect(
+    () => () => {
+      settingsDebouncer.cancel()
+    },
+    [settingsDebouncer]
+  )
+
+  /**
+   * 轨道内容包（大）：只在轨道内容真的变化时发，并且**立即**发——
+   * 加轨/删轨/切轨对观众是「看得见的变化」，不能延迟。
+   * 同时把设置包立刻补一份（轨道变化通常还改了 enabled/activeIndex），
+   * 否则观众会先看到新轨道、轨道号却还是旧的。
+   */
+  const broadcastTracks = useCallback(
     (next: SubtitleState) => {
       if (!socket || !isHost) return
-      const payload: SubtitleBroadcastPayload = {
-        enabled: next.subtitleEnabled,
-        tracks: next.subtitleTracks,
-        activeIndex: next.activeTrackIndex,
-        fontScale: next.subtitleFontScale,
-        offset: next.subtitleOffset,
-        shiftX: next.subtitleShiftX,
-        shiftY: next.subtitleShiftY,
-        strokeWidth: next.subtitleStrokeWidth,
-        shadowBlur: next.subtitleShadowBlur,
-        fontFamily: next.subtitleFontFamily,
-      }
-      socket.emit('subtitle-update', { roomId, ...payload })
+      settingsDebouncer.cancel()
+      sendSettings(buildSettingsPayload(toSettingsPayload(next)))
+      socket.emit('subtitle-tracks', { roomId, tracks: next.subtitleTracks })
     },
-    [socket, roomId, isHost]
+    [socket, roomId, isHost, settingsDebouncer, sendSettings]
+  )
+
+  /**
+   * 标量设置包（小）：180ms 防抖合并。
+   *
+   * 拖字号/描边/位移滑杆时 onChange 是连续事件，中间值对观众没有意义，
+   * 只发最后一档（一拖 20 档从「20 × 200KB」变成「1 × 几百字节」）。
+   */
+  const broadcastSettings = useCallback(
+    (next: SubtitleState) => {
+      if (!socket || !isHost) return
+      settingsDebouncer.push(buildSettingsPayload(toSettingsPayload(next)))
+    },
+    [socket, isHost, settingsDebouncer]
   )
 
   const setEnabled = useCallback(
@@ -252,11 +326,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
               ? 0
               : prev.activeTrackIndex,
         }
-        broadcast(next)
+        broadcastTracks(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastTracks, isHost]
   )
 
   const setActiveTrack = useCallback(
@@ -265,11 +339,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, activeTrackIndex: index }
-        broadcast(next)
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastSettings, isHost]
   )
 
   /**
@@ -309,11 +383,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           subtitleEnabled: true,
           activeTrackIndex: prev.subtitleTracks.length,
         }
-        broadcast(next)
+        broadcastTracks(next)
         return next
       })
     },
-    [broadcast]
+    [broadcastTracks]
   )
 
   const addTrackFromUrl = useCallback(
@@ -349,12 +423,12 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
             subtitleEnabled: true,
             activeTrackIndex: prev.subtitleTracks.length,
           }
-          broadcast(next)
+          broadcastTracks(next)
           return next
         })
       }
     },
-    [broadcast, addParsedTrack]
+    [broadcastTracks, addParsedTrack]
   )
 
   const addTrackFromFile = useCallback(
@@ -406,10 +480,10 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         activeTrackIndex: -1,
         subtitleOffset: 0,
       }
-      broadcast(next)
+      broadcastTracks(next)
       return next
     })
-  }, [broadcast])
+  }, [broadcastTracks])
 
   /**
    * 仅取消进行中的内嵌字幕提取流（不动轨道数据、不广播）。
@@ -478,7 +552,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
             subtitleEnabled: true,
             activeTrackIndex: 0,
           }
-          broadcast(next)
+          broadcastTracks(next)
           return next
         })
         return found.length
@@ -487,7 +561,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         return 0
       }
     },
-    [isHost, broadcast]
+    [isHost, broadcastTracks]
   )
 
   /**
@@ -537,7 +611,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
             const target =
               index == null ? undefined : prev.subtitleTracks[index]
             if (!target || target.sourceComplete) {
-              broadcast(prev)
+              broadcastTracks(prev)
               return prev
             }
             const subtitleTracks = [...prev.subtitleTracks]
@@ -551,7 +625,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
               sourceComplete: true,
             }
             const next: SubtitleState = { ...prev, subtitleTracks }
-            broadcast(next)
+            broadcastTracks(next)
             return next
           })
         }
@@ -663,7 +737,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         )
       })
     },
-    [broadcast]
+    [broadcastTracks]
   )
 
   /**
@@ -911,7 +985,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
             activeTrackIndex: index,
             subtitleEnabled: true,
           }
-          broadcast(next)
+          broadcastSettings(next)
           return next
         })
         return true
@@ -996,7 +1070,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
               subtitleEnabled: true,
               activeTrackIndex: index,
             }
-            broadcast(next)
+            broadcastTracks(next)
             return next
           })
           return 1
@@ -1037,7 +1111,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         })
       }
     },
-    [isHost, broadcast, streamEmbeddedTrack]
+    [isHost, broadcastTracks, broadcastSettings, streamEmbeddedTrack]
   )
 
   /** 设置字号（画面高度百分比，自动夹到 2~12） */
@@ -1050,11 +1124,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           ...prev,
           subtitleFontScale: clampFontScale(scale),
         }
-        broadcast(next)
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastSettings, isHost]
   )
 
   const setOffset = useCallback(
@@ -1063,11 +1137,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleOffset: offset }
-        broadcast(next)
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastSettings, isHost]
   )
 
   const setShiftX = useCallback(
@@ -1076,11 +1150,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleShiftX: shiftX }
-        broadcast(next)
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastSettings, isHost]
   )
 
   const setShiftY = useCallback(
@@ -1089,11 +1163,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleShiftY: shiftY }
-        broadcast(next)
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastSettings, isHost]
   )
 
   const setStrokeWidth = useCallback(
@@ -1105,11 +1179,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           ...prev,
           subtitleStrokeWidth: strokeWidth,
         }
-        broadcast(next)
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastSettings, isHost]
   )
 
   const setShadowBlur = useCallback(
@@ -1118,11 +1192,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleShadowBlur: shadowBlur }
-        broadcast(next)
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastSettings, isHost]
   )
 
   const setFontFamily = useCallback(
@@ -1131,11 +1205,11 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleFontFamily: fontFamily }
-        broadcast(next)
+        broadcastSettings(next)
         return next
       })
     },
-    [broadcast, isHost]
+    [broadcastSettings, isHost]
   )
 
   // 观众：接收房主的字幕广播
@@ -1202,13 +1276,20 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           : (payload.fontFamily ?? prev.subtitleFontFamily),
       }))
     }
-    socket.on('subtitle-update', handler)
-    // 加入时后端在 request-join 处理中回发的 subtitle-update 早于此
-    // 监听器挂载（组件渲染后才有 useEffect），会丢失。挂载完成后主动
-    // 拉取一次房主缓存的字幕状态，确保中途加入/刷新的观众也能拿到字幕。
+    // 三个事件共用一套合并逻辑：拆分后的两包各自只带一类字段，
+    // 缺的键沿用本地；`subtitle-update` 保留给旧客户端（整份载荷）。
+    const events = [
+      'subtitle-settings',
+      'subtitle-tracks',
+      'subtitle-update',
+    ] as const
+    for (const event of events) socket.on(event, handler)
+    // 加入时后端在 request-join 处理中回发的字幕状态早于此监听器挂载
+    // （组件渲染后才有 useEffect），会丢失。挂载完成后主动拉取一次
+    // 房主缓存的字幕状态，确保中途加入/刷新的观众也能拿到字幕。
     socket.emit('subtitle-request', { roomId })
     return () => {
-      socket.off('subtitle-update', handler)
+      for (const event of events) socket.off(event, handler)
     }
   }, [socket, isHost, roomId])
 

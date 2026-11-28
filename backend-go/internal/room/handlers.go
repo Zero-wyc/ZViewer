@@ -712,10 +712,21 @@ func (s *Service) finishJoin(ctx context.Context, sc *sio.Socket, room *store.Ro
 		s.Hub.EmitTo(sc.ID, "join-approved", approved)
 		s.Hub.EmitTo(sc.ID, "movie-list", map[string]any{"movies": s.Movies(roomID)})
 		s.Hub.EmitTo(sc.ID, "current-movie", map[string]any{"movieId": s.CurrentMovieID(roomID)})
-		// 补发房主当前字幕：subtitle-update 只在房主变更时实时转发，
-		// 中途加入的观众否则永远收不到加入前已加载的字幕。
-		if sub := s.Subtitle(roomID); sub != nil {
-			s.Hub.EmitTo(sc.ID, "subtitle-update", sub)
+		// 补发房主当前字幕：只在房主变更时实时转发，中途加入的观众
+		// 否则永远收不到加入前已加载的字幕。优先发拆分后的两包
+		// （settings 小、tracks 大），旧客户端写缓存的房间退回整份。
+		subSettings := s.SubtitleSettings(roomID)
+		subTracks := s.SubtitleTracks(roomID)
+		if subSettings != nil {
+			s.Hub.EmitTo(sc.ID, "subtitle-settings", subSettings)
+		}
+		if subTracks != nil {
+			s.Hub.EmitTo(sc.ID, "subtitle-tracks", subTracks)
+		}
+		if subSettings == nil && subTracks == nil {
+			if sub := s.Subtitle(roomID); sub != nil {
+				s.Hub.EmitTo(sc.ID, "subtitle-update", sub)
+			}
 		}
 	}
 

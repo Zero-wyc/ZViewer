@@ -10,7 +10,10 @@ import (
 // TrackSyncHandler、SeekApprovalHandler）。
 //
 // 这一组几乎全是纯转发，但有几个细节不能省：
-//   - subtitle-update 转发的 payload 是**原样**（含 roomId），不裁剪字段；
+//   - subtitle-update / subtitle-settings / subtitle-tracks 转发的 payload 都是
+//     **原样**（含 roomId），不裁剪字段；
+//   - 字幕拆成两路是流量考虑：settings 几百字节、可在拖滑块时高频更新；
+//     tracks 带 cues + ASS 源文本（实测约 200KB），只在轨道真的变化时发；
 //   - subtitle-request 没有 ack，非法输入直接静默返回；
 //   - 申请类事件要把申请者身份补进转发载荷，房主端才能弹「谁想跳转」；
 //   - 回应类事件直接按 viewerSocketId 定向回发，不走房间广播。
@@ -18,6 +21,12 @@ import (
 func (s *Service) bindSubtitleAndTracks(sc *sio.Socket) {
 	sc.On("subtitle-update", func(args []json.RawMessage, ack func(...any)) {
 		s.handleSubtitleUpdate(sc, args, ack)
+	})
+	sc.On("subtitle-settings", func(args []json.RawMessage, ack func(...any)) {
+		s.handleSubtitlePart(sc, args, ack, "subtitle-settings", s.SetSubtitleSettings)
+	})
+	sc.On("subtitle-tracks", func(args []json.RawMessage, ack func(...any)) {
+		s.handleSubtitlePart(sc, args, ack, "subtitle-tracks", s.SetSubtitleTracks)
 	})
 	sc.On("subtitle-request", func(args []json.RawMessage, _ func(...any)) {
 		s.handleSubtitleRequest(sc, args)
@@ -77,6 +86,35 @@ func (s *Service) handleSubtitleUpdate(sc *sio.Socket, args []json.RawMessage, a
 	ackOK(ack, nil)
 }
 
+// handleSubtitlePart 转发并缓存字幕的「一部分」（settings 或 tracks）。
+//
+// 与 handleSubtitleUpdate 的差别只有缓存位置与事件名：payload 依旧原样转发，
+// 不做字段裁剪——观众端用同一套合并逻辑处理三种事件（缺哪个键就沿用本地）。
+func (s *Service) handleSubtitlePart(
+	sc *sio.Socket,
+	args []json.RawMessage,
+	ack func(...any),
+	event string,
+	cache func(roomID string, payload any),
+) {
+	ctx, cancel := handlerCtx()
+	defer cancel()
+
+	payload, ok := decodePayload[roomPayload](args)
+	if !ok || payload.RoomID == "" {
+		ackFail(ack, "缺少 roomId")
+		return
+	}
+	if !s.requireHost(ctx, ack, sc, payload.RoomID, "无权限更新字幕状态") {
+		return
+	}
+	cache(payload.RoomID, json.RawMessage(args[0]))
+	if s.Hub != nil {
+		s.Hub.EmitRoomExcept(payload.RoomID, sc.ID, event, json.RawMessage(args[0]))
+	}
+	ackOK(ack, nil)
+}
+
 // handleSubtitleRequest 回发房主缓存的字幕状态（无 ack，失败静默）。
 //
 // 观众挂载监听器后主动拉一次：加入时的那条 subtitle-update 往往早于
@@ -92,8 +130,19 @@ func (s *Service) handleSubtitleRequest(sc *sio.Socket, args []json.RawMessage) 
 	if inRoom, err := s.IsInRoom(ctx, sc.ID, payload.RoomID); err != nil || !inRoom {
 		return
 	}
-	if cached := s.Subtitle(payload.RoomID); cached != nil {
-		sc.Emit("subtitle-update", cached)
+	// 优先发拆分后的两包；房间是旧客户端写缓存的才退回整份 subtitle-update。
+	settings := s.SubtitleSettings(payload.RoomID)
+	tracks := s.SubtitleTracks(payload.RoomID)
+	if settings != nil {
+		sc.Emit("subtitle-settings", settings)
+	}
+	if tracks != nil {
+		sc.Emit("subtitle-tracks", tracks)
+	}
+	if settings == nil && tracks == nil {
+		if cached := s.Subtitle(payload.RoomID); cached != nil {
+			sc.Emit("subtitle-update", cached)
+		}
 	}
 }
 
