@@ -1,6 +1,5 @@
 {
   "items": [
-    "Admin: {{username}}",
     "Admin accounts can create shared rooms",
     "Rule directory: {{root}}",
     "Rule content is not valid JSON",
@@ -45,17 +44,16 @@
     "Available",
     "Failed to fetch the configuration",
     "Libraries",
-    "Single-source URLs from the official ani-subs repository - subscribe to just one source.",
     "Offline",
     "Disconnected",
     "The new passwords do not match",
     "Browse and join the rooms available now",
-    "Empty uses built-in subscriptions; one URL per line",
     "Nothing to compile",
     "No accounts available to appoint",
     "No matching accounts",
     "No CMS source found",
     "One TVBox config URL per line",
+    "One subscription URL per line; leave empty for no sources",
     "One rule, index, or repo URL per line",
     "Password changed",
     "Password must be at least 4 characters",
@@ -119,6 +117,8 @@
     "Takes effect immediately and works even if the user is offline. Moderators can manage movies, kick members and mute viewers.",
     "Scan the QR code to sign in to NetEase Cloud Music",
     "Delete rule",
-    "Failed to delete rule"
+    "Failed to delete rule",
+    "Delete all rooms",
+    "Failed to delete all rooms"
   ]
 }

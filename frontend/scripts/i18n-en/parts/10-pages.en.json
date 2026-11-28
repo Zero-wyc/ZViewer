@@ -1,7 +1,5 @@
 {
   "items": [
-    "Delete all rooms",
-    "Failed to delete all rooms",
     "Remove avatar",
     "Failed to remove the avatar",
     "Delete selected rules",
@@ -110,6 +108,7 @@
     "{{size}} selected",
     "Viewer response applied, waiting for the connection",
     "Already have an account?",
+    "Former built-in subscriptions and official single sources live here - click to add them to the config.",
     "Music queue management (add / remove / clear / reorder)",
     "Response code (send it back to the sharer)",
     "Response code copied",
@@ -119,6 +118,7 @@
     "Username changed",
     "Registration settings",
     "Guests cannot set an avatar",
-    "Password set"
+    "Password set",
+    "Pre-release"
   ]
 }

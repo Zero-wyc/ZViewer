@@ -712,24 +712,14 @@ func TestServiceListAndGet(t *testing.T) {
 	}
 }
 
-func TestServiceFallsBackToDefaults(t *testing.T) {
-	// 配置了空数组 = 用默认订阅（Node 的 `length > 0` 判断）。
-	// 上游全失败时走内嵌副本，所以仍然能列出源站。
+func TestServiceEmptyConfigHasNoSources(t *testing.T) {
+	// 内置订阅已取消：空配置就是没有任何源，用户要在推荐位显式添加。
 	withStubHTTP(t, map[string]string{})
-	service := NewService(newTestSettings(t, `{"aniSubsSubscriptions":[]}`))
-
-	sources := service.List(context.Background())
-	if len(sources) == 0 {
-		t.Fatal("内置订阅副本存在，不该一个源都没有")
-	}
-	found := false
-	for _, source := range sources {
-		if source.Name == "TvTFun" {
-			found = true
+	for _, raw := range []string{``, `{}`, `{"aniSubsSubscriptions":[]}`} {
+		service := NewService(newTestSettings(t, raw))
+		if sources := service.List(context.Background()); len(sources) != 0 {
+			t.Errorf("配置 %q 应没有源，实际 %+v", raw, sources)
 		}
-	}
-	if !found {
-		t.Errorf("默认订阅里应包含 TvTFun，实际 %+v", sources)
 	}
 }
 
@@ -741,9 +731,9 @@ func TestDefaultSourceOverride(t *testing.T) {
 		SubjectFormatID: "json-path-indexed",
 	}
 
-	// bt1 订阅的条目是 torrent/magnet，整个丢弃。
-	if got := DefaultSourceOverride("https://sub.creamycake.org/v1/bt1.json?x=1", source); got != nil {
-		t.Errorf("bt1 应返回 nil，得到 %+v", got)
+	// bt1 是用户显式添加的订阅，不再整份丢弃（虽然条目是 torrent/magnet）。
+	if got := DefaultSourceOverride("https://sub.creamycake.org/v1/bt1.json?x=1", source); got == nil {
+		t.Error("显式添加的 bt1 订阅不该被丢弃")
 	}
 
 	// 自定义订阅不做任何过滤。

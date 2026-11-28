@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3053 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3057 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -355,7 +355,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（439 条） =====
+  // ===== pages（438 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -470,7 +470,6 @@ const enUS: Record<string, string> = {
   '关闭后隐藏 Kazumi、AniSubs 番剧源、B站视频下载、房间里的 Live2D 角色，以及「全网搜片」（房间内的搜片入口与管理页标签一并收起）。': 'Hides Kazumi, AniSubs sources, Bilibili downloads, the Live2D character in rooms, and "Search all sites" (both the in-room entry and the admin tab disappear).',
   '关闭失败': 'Failed to close',
   '观看端应答码（粘贴回传）': 'Viewer response code (paste it back)',
-  '官方订阅仓库 · 单源': 'Official subscription repo · single source',
   '管理插件': 'Manage plugins',
   '管理该房间的房管': 'Manage this room\'s moderators',
   '管理后台': 'Admin console',
@@ -521,17 +520,16 @@ const enUS: Record<string, string> = {
   '可用': 'Available',
   '拉取配置失败': 'Failed to fetch the configuration',
   '来源库': 'Libraries',
-  '来自 ani-subs 官方订阅仓库的单源地址，可以只订其中一个源。': 'Single-source URLs from the official ani-subs repository - subscribe to just one source.',
   '离线': 'Offline',
   '连接断开': 'Disconnected',
   '两次输入的新密码不一致': 'The new passwords do not match',
   '浏览并加入当前可用的房间': 'Browse and join the rooms available now',
-  '留空使用内置订阅；每行一个订阅地址': 'Empty uses built-in subscriptions; one URL per line',
   '没有可编译的源': 'Nothing to compile',
   '没有可任命的账号': 'No accounts available to appoint',
   '没有匹配的账号': 'No matching accounts',
   '没有识别到 CMS 采集源': 'No CMS source found',
   '每行一个 TVBox 配置地址': 'One TVBox config URL per line',
+  '每行一个订阅地址；留空则没有可用源': 'One subscription URL per line; leave empty for no sources',
   '每行一个规则、索引或仓库地址': 'One rule, index, or repo URL per line',
   '密码修改成功': 'Password changed',
   '密码至少 4 位': 'Password must be at least 4 characters',
@@ -706,6 +704,7 @@ const enUS: Record<string, string> = {
   '已选 {{size}}': '{{size}} selected',
   '已应用观看端应答，等待连接建立': 'Viewer response applied, waiting for the connection',
   '已有账号？': 'Already have an account?',
+  '以前的内置订阅和官方单源都在这里，点一下才写进配置。': 'Former built-in subscriptions and official single sources live here - click to add them to the config.',
   '音乐队列管理（加歌 / 删歌 / 清空 / 排序）': 'Music queue management (add / remove / clear / reorder)',
   '应答码（回传给分享端）': 'Response code (send it back to the sharer)',
   '应答码已复制': 'Response code copied',
@@ -834,18 +833,23 @@ const enUS: Record<string, string> = {
   '已选 {{size}} 集': '{{size}} episodes selected',
   '暂无集数信息': 'No episode info',
 
-  // ===== modules/anisubs（11 条） =====
+  // ===== modules/anisubs（16 条） =====
   '2k动漫': '2k Anime',
   '嘀嗒影视': 'Dida Anime',
   '嘀哩嘀哩': 'Dilidili',
+  '官方 BT 订阅（bt1）': 'Official BT subscription (bt1)',
+  '官方订阅仓库 · 单源': 'Official subscription repo · single source',
+  '官方在线订阅（css1）': 'Official online subscription (css1)',
   '获取数据源失败': 'Failed to load the data source',
   '解析播放地址失败': 'Failed to resolve the playback URL',
   '聚合搜索失败': 'Aggregated search failed',
   '路漫漫': 'Lumanman',
+  '内置的在线番剧 / API 源订阅，点一下写进配置。': 'Built-in online anime / API source subscription - click to add it.',
   '七色番': 'Qise Fan',
   '全部站点（聚合搜索）': 'All sites (aggregated search)',
   '樱花动漫': 'Sakura Anime',
   'ani-subs 番剧源': 'ani-subs source',
+  'BT 资源检索，条目是 torrent / magnet，浏览器无法直接直播。': 'BT resource search; entries are torrent/magnet links and cannot be played directly in the browser.',
 
   // ===== modules/bilibili（48 条） =====
   '[cliCandidates] 候选地址登记失败（不影响播放）:': '[cliCandidates] failed to register candidate URLs (playback unaffected):',

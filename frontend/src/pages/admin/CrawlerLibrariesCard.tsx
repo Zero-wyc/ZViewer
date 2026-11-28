@@ -69,7 +69,7 @@ interface LibraryListResponse {
 
 /** 每个库的配置区提示：留空语义各不相同。 */
 function configHint(library: CrawlerLibrary): string {
-  if (library.id === 'anisubs') return t('留空使用内置订阅；每行一个订阅地址')
+  if (library.id === 'anisubs') return t('每行一个订阅地址；留空则没有可用源')
   if (library.id === 'kazumi') return t('每行一个规则、索引或仓库地址')
   if (library.id === 'cms') return t('每行一个 TVBox 配置地址')
   return library.note ?? ''
@@ -653,7 +653,7 @@ export function CrawlerLibrariesCard({
                       className="mt-0.5 block text-xs leading-snug"
                     >
                       {t(
-                        '来自 ani-subs 官方订阅仓库的单源地址，可以只订其中一个源。'
+                        '以前的内置订阅和官方单源都在这里，点一下才写进配置。'
                       )}
                     </Text>
                   </div>
@@ -689,13 +689,20 @@ export function CrawlerLibrariesCard({
                             <Text className="truncate text-sm font-medium">
                               {t(source.name)}
                             </Text>
-                            <Tag tinted>{`T${source.tier}`}</Tag>
+                            {source.builtin ? (
+                              <Tag tinted color="primary">
+                                {t('默认')}
+                              </Tag>
+                            ) : null}
+                            {source.tier !== undefined ? (
+                              <Tag tinted>{`T${source.tier}`}</Tag>
+                            ) : null}
                           </div>
                           <Text
                             type="secondary"
                             className="mt-0.5 block truncate text-[11px]"
                           >
-                            {t('官方订阅仓库 · 单源')}
+                            {t(source.note)}
                           </Text>
                         </div>
                         <Button

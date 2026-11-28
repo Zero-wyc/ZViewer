@@ -44,18 +44,26 @@ type dataSourceConfig struct {
 	AniSubsSubscriptions []string `json:"aniSubsSubscriptions"`
 }
 
-// subscriptions 读取订阅 URL 列表：配置为空时回落内置默认订阅。
+// subscriptions 读取订阅 URL 列表。
 //
-// 注意「配置了空数组」= 用默认订阅（Node 的 `Array.isArray && length > 0`
-// 就是这么写的）。想一个源都不要的用户没有对应语义，这是既有行为。
+// 没有隐式默认：空配置就是没有源。以前留空会加载两份内置订阅，结果弹窗里
+// 显示十几个源、地址框却是空的，用户根本不知道源从哪来、也没法只留其中一个。
+// 内置订阅现在由管理页「热门推荐」显式列出，点一下才写进配置。
 func subscriptions(raw json.RawMessage) []string {
-	if len(raw) > 0 && string(raw) != "null" {
-		var config dataSourceConfig
-		if err := json.Unmarshal(raw, &config); err == nil && len(config.AniSubsSubscriptions) > 0 {
-			return config.AniSubsSubscriptions
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var config dataSourceConfig
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return nil
+	}
+	urls := make([]string, 0, len(config.AniSubsSubscriptions))
+	for _, item := range config.AniSubsSubscriptions {
+		if item != "" {
+			urls = append(urls, item)
 		}
 	}
-	return defaultSubscriptions
+	return urls
 }
 
 // load 读取配置并按需重建注册表。

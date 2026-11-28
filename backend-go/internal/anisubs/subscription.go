@@ -26,12 +26,6 @@ var defaultCSS1 []byte
 //go:embed data/default-bt1.json
 var defaultBT1 []byte
 
-// defaultSubscriptions 是没配 aniSubsSubscriptions 时使用的默认订阅。
-var defaultSubscriptions = []string{
-	"https://sub.creamycake.org/v1/css1.json",
-	"https://sub.creamycake.org/v1/bt1.json",
-}
-
 // decodeSubscription 解析订阅 JSON（容忍 UTF-8 BOM）。
 //
 // Node 的 JSON 加载器会吃掉 BOM，Go 的 json.Unmarshal 不会——两份内置订阅
@@ -83,9 +77,9 @@ func localFallback(rawURL string) *Subscription {
 	return nil
 }
 
-// unavailableDefaultSources 是默认订阅里**已知不可用**的源（审计日期 2026-10-12）。
+// unavailableDefaultSources 是官方在线订阅里**已知不可用**的源（审计日期 2026-10-12）。
 //
-// 只对默认订阅生效：自定义订阅是用户自己挑的，不做任何过滤。
+// 只对官方 css1 订阅生效：自定义订阅是用户自己挑的，不做任何过滤。
 var unavailableDefaultSources = map[string]struct{}{
 	"稀饭动漫":          {},
 	"girigiri愛動漫":   {},
@@ -97,20 +91,21 @@ var unavailableDefaultSources = map[string]struct{}{
 	"风车影视":          {},
 }
 
-// DefaultSourceOverride 对默认订阅做兼容性修正，对应 defaultCompatibility.ts。
+// DefaultSourceOverride 对官方订阅做兼容性修正，对应 defaultCompatibility.ts。
 //
 // 两件事：
-//  1. bt1 订阅里的条目是 .torrent/magnet，浏览器播不了 → 整个订阅丢弃；
-//  2. css1 里 TvTFun 的规则缺封面与分集选择器 → 补上（并改成 no-channel）。
+//  1. css1 里已知不可用的源直接丢弃；
+//  2. TvTFun 的规则缺封面与分集选择器 → 补上（并改成 no-channel）。
+//
+// bt1（BT 资源）以前因为条目是 .torrent/magnet、浏览器播不了而整份丢弃；
+// 现在内置订阅已取消，用户必须在推荐位显式点添加，既然主动加了就尊重选择，
+// 不再偷偷丢掉——BT 源只能用来检索资源，这一点由配置区的文案说明。
 //
 // 返回 nil 表示该源要跳过。
 func DefaultSourceOverride(rawURL string, source MediaSource) *MediaSource {
 	clean := rawURL
 	if idx := strings.IndexAny(clean, "?#"); idx >= 0 {
 		clean = clean[:idx]
-	}
-	if clean == "https://sub.creamycake.org/v1/bt1.json" {
-		return nil
 	}
 	if clean != "https://sub.creamycake.org/v1/css1.json" {
 		return &source

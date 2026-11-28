@@ -25,7 +25,6 @@
   "等 {{count}} 个": "and {{count}} more",
   "读取来源库失败": "Failed to load libraries",
   "来源库": "Libraries",
-  "留空使用内置订阅；每行一个订阅地址": "Empty uses built-in subscriptions; one URL per line",
   "没有识别到 CMS 采集源": "No CMS source found",
   "每行一个 TVBox 配置地址": "One TVBox config URL per line",
   "每行一个规则、索引或仓库地址": "One rule, index, or repo URL per line",
