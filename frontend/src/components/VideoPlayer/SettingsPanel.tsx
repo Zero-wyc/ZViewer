@@ -80,7 +80,9 @@ interface SettingsPanelProps {
     filename: string,
     format: string
   ) => void
-  onChangeSubtitleRendererPreference?: (next: SubtitleRendererPreference) => void
+  onChangeSubtitleRendererPreference?: (
+    next: SubtitleRendererPreference
+  ) => void
   onChangeSubtitleFontScale?: (scale: number) => void
   onChangeSubtitleOffset?: (offset: number) => void
   onChangeSubtitleShiftX?: (shiftX: number) => void
@@ -323,22 +325,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
               {translate('高级设置')}
             </div>
             {/* 渲染器开关：默认 libass，关掉即回退到原来的 HTML 实现 */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div
-                  className="text-xs"
-                  style={{ color: 'var(--md-sys-color-on-surface)' }}
-                >
-                  {translate('兼容模式（HTML 渲染）')}
-                </div>
-                <div
-                  className="mt-0.5 text-[11px] leading-snug"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                >
-                  {translate(
-                    '关闭后由 libass 渲染字幕，ASS 自带的字体、位置与特效按文件执行'
-                  )}
-                </div>
+            <div className="flex items-center justify-between gap-3">
+              <div
+                className="text-xs"
+                style={{ color: 'var(--md-sys-color-on-surface)' }}
+              >
+                {translate('兼容模式（HTML 渲染）')}
               </div>
               <Switch
                 checked={compatMode}

@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3041 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3040 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -42,7 +42,7 @@ const enUS: Record<string, string> = {
   '最大值为 {{max}}': 'Maximum is {{max}}',
   '最小值为 {{min}}': 'Minimum is {{min}}',
 
-  // ===== components（255 条） =====
+  // ===== components（254 条） =====
   '· 强度 {{colorIntensity}}%': '· Intensity {{colorIntensity}}%',
   '(相对路径 /live)': '(relative path /live)',
   '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '), leave the other three blank to follow automatically. Make sure your server has a reverse proxy (Nginx / Caddy) forwarding the paths below to the backend:',
@@ -123,7 +123,6 @@ const enUS: Record<string, string> = {
   '公告拉取失败': 'Failed to load the announcement',
   '关闭': 'Close',
   '关闭后启用华丽效果': 'Turn off to enable the fancy effects',
-  '关闭后由 libass 渲染字幕，ASS 自带的字体、位置与特效按文件执行': 'Turn off to render subtitles with libass, applying the ASS file\'s own fonts, positions and effects',
   '关闭浏览': 'Stop browsing',
   '关闭双击快捷键': 'Disable double-click shortcut',
   '关闭提示': 'Dismiss',

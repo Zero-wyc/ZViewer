@@ -1,6 +1,5 @@
 {
   "items": [
-    "Failed to browse directory",
     "Browser transcoding (playsvideo)",
     "Leave blank",
     "Bitrate",
@@ -119,6 +118,7 @@
     "Custom",
     "Custom background",
     "Custom backend address",
-    "Custom source"
+    "Custom source",
+    "Custom theme"
   ]
 }

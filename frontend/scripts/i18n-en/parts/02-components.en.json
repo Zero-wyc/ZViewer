@@ -80,7 +80,6 @@
     "Failed to load the announcement",
     "Close",
     "Turn off to enable the fancy effects",
-    "Turn off to render subtitles with libass, applying the ASS file's own fonts, positions and effects",
     "Stop browsing",
     "Disable double-click shortcut",
     "Dismiss",
@@ -119,6 +118,7 @@
     "Available tracks",
     "Source: {{sourceLabel}}",
     "e.g. example.com",
-    "Browse directory"
+    "Browse directory",
+    "Failed to browse directory"
   ]
 }

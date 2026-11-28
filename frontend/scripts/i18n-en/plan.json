@@ -1,5 +1,5 @@
 {
-  "total": 3033,
+  "total": 3032,
   "chunk": 120,
   "parts": [
     {
@@ -20,7 +20,7 @@
     {
       "id": "04-components",
       "bucket": "components",
-      "count": 15
+      "count": 14
     },
     {
       "id": "05-hooks",
