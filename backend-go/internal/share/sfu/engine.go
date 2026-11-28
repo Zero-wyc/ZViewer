@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
+	"strings"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/webrtc/v4"
@@ -22,7 +24,11 @@ type EngineOptions struct {
 	TCPPort int
 	// ListenHost 是监听地址，空 = 所有接口。
 	ListenHost string
-	// PublicIP 是 NAT 1:1 的公网地址（穿透/云主机场景）。空 = 用本地候选。
+	// PublicIP 是 NAT 1:1 的公网地址（穿透/云主机/容器场景）。空 = 用本地候选。
+	//
+	// 它作为**额外**候选下发，不替换本地候选：容器与 NAT 1:1 部署里本地候选是
+	// 172.x（远端连不上），但同机 / 同网段的客户端反而只有本地候选能通——公网
+	// IP 回环（hairpin）不是每台路由器都支持。两种候选并存，浏览器自己挑。
 	PublicIP string
 	// DisableTCP 关闭 ICE/TCP 候选。只在确认客户端都能走 UDP 时用。
 	DisableTCP bool
@@ -47,6 +53,8 @@ type Engine struct {
 	// 只转 TCP 的隧道（FRP / 只放行 TCP 的云防火墙）上，语音与共享会直接
 	// 不通，而日志里只有一句「TCP 未启用」根本查不出来。
 	tcpErr error
+	// publicIP 是额外下发的公网候选地址（空 = 只用本地候选）。
+	publicIP string
 }
 
 // NewEngine 绑定媒体端口。
@@ -105,9 +113,40 @@ func NewEngine(options EngineOptions) (*Engine, error) {
 	engine.settings.SetNetworkTypes(networkTypes)
 	engine.settings.SetIncludeLoopbackCandidate(options.IncludeLoopback)
 	if options.PublicIP != "" {
-		engine.settings.SetNAT1To1IPs([]string{options.PublicIP}, webrtc.ICECandidateTypeHost)
+		rules, ruleErr := mediaAddressRewriteRules(options.PublicIP)
+		if ruleErr != nil {
+			_ = engine.Close()
+			return nil, ruleErr
+		}
+		if rewriteErr := engine.settings.SetICEAddressRewriteRules(rules...); rewriteErr != nil {
+			_ = engine.Close()
+			return nil, fmt.Errorf("sfu: rewrite media candidates to %s: %w", options.PublicIP, rewriteErr)
+		}
+		engine.publicIP = options.PublicIP
 	}
 	return engine, nil
+}
+
+// mediaAddressRewriteRules 把对外地址编译成一组候选改写规则。
+//
+// 用 Append 而不是 NAT 1:1 的 Replace：本地候选留着，公网候选**加一条**。
+// 容器与 NAT 1:1 部署里本地候选是 172.x（远端连不上），但同机 / 同网段的
+// 客户端恰恰只有本地候选能通——公网 IP 回环（hairpin）不是每台路由器都支持，
+// 桌面端在本机用 127.0.0.1 打开页面时更是完全依赖回环候选。
+// 端口不加映射（复用同一个 mux listener），所以要求部署时端口 1:1。
+func mediaAddressRewriteRules(publicIP string) ([]webrtc.ICEAddressRewriteRule, error) {
+	// 只认 IP 字面量：地址改写不接受域名，配成域名会在建 PeerConnection 时
+	// 才报错，那时共享已经「开播」，界面上只剩黑屏。启动期直接拒绝。
+	address, err := netip.ParseAddr(strings.TrimSpace(publicIP))
+	if err != nil || !address.Is4() {
+		return nil, fmt.Errorf("sfu: public IP %q must be an IPv4 address", publicIP)
+	}
+	return []webrtc.ICEAddressRewriteRule{{
+		External:        []string{address.String()},
+		AsCandidateType: webrtc.ICECandidateTypeHost,
+		Mode:            webrtc.ICEAddressRewriteAppend,
+		Networks:        []webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeTCP4},
+	}}, nil
 }
 
 // Settings 返回一份 SettingEngine 拷贝，交给 sfu.Media 使用。
@@ -142,16 +181,26 @@ func (engine *Engine) Close() error {
 	return errors.Join(errs...)
 }
 
+// PublicIP 是额外下发到候选里的公网地址；未配置时为空。
+func (engine *Engine) PublicIP() string { return engine.publicIP }
+
 // Describe 返回一行人类可读的端口状态（启动日志用）。
 func (engine *Engine) Describe() string {
-	if !engine.tcpEnabled {
-		if engine.tcpErr != nil {
-			return fmt.Sprintf("%d/udp（媒体 TCP %d 未启用：%v）", engine.port, engine.tcpPort, engine.tcpErr)
+	describe := func() string {
+		if !engine.tcpEnabled {
+			if engine.tcpErr != nil {
+				return fmt.Sprintf("%d/udp（媒体 TCP %d 未启用：%v）", engine.port, engine.tcpPort, engine.tcpErr)
+			}
+			return fmt.Sprintf("%d/udp（媒体 TCP 已关闭）", engine.port)
 		}
-		return fmt.Sprintf("%d/udp（媒体 TCP 已关闭）", engine.port)
+		if engine.tcpPort == engine.port {
+			return fmt.Sprintf("%d/udp + %d/tcp", engine.port, engine.port)
+		}
+		return fmt.Sprintf("%d/udp + %d/tcp", engine.port, engine.tcpPort)
 	}
-	if engine.tcpPort == engine.port {
-		return fmt.Sprintf("%d/udp + %d/tcp", engine.port, engine.port)
+	text := describe()
+	if engine.publicIP != "" {
+		text += "，候选对外地址 " + engine.publicIP
 	}
-	return fmt.Sprintf("%d/udp + %d/tcp", engine.port, engine.tcpPort)
+	return text
 }

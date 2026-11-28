@@ -459,6 +459,12 @@ var defaultStunURLs = []string{
 	"stun:stun1.l.google.com:19302",
 }
 
+// DefaultSTUNURLs 返回后备公共 STUN 列表（副本）。
+//
+// 装配层（cmd）拿它做两件事：自建 STUN 起不来时提示，以及启动期探测媒体面
+// 的公网地址——容器/NAT 1:1 部署里这是唯一能自证对外地址的办法。
+func DefaultSTUNURLs() []string { return append([]string(nil), defaultStunURLs...) }
+
 // iceConfigFor 把自建地址排在默认列表之前，并按 URL 去重。
 func iceConfigFor(extra []string) protocol.IceConfig {
 	urls := make([]string, 0, len(extra)+len(defaultStunURLs))

@@ -33,8 +33,8 @@ import (
 	"zviewer/backend/internal/crawler"
 	"zviewer/backend/internal/danmaku"
 	"zviewer/backend/internal/db"
-	"zviewer/backend/internal/instance"
 	"zviewer/backend/internal/hghub"
+	"zviewer/backend/internal/instance"
 	"zviewer/backend/internal/kazumi"
 	"zviewer/backend/internal/ncm"
 	"zviewer/backend/internal/netproxy"
@@ -303,9 +303,39 @@ func main() {
 	)
 	// 媒体 TCP 端口为 0 = 不启用（只发生在网页端口恰好是 3337 时，见 config）。
 	// 绝不能把它当成「与 UDP 同号」传下去：那会把网页端口绑走，后端自己起不来。
+	//
+	// 候选里的对外地址是这一层的责任：容器 / NAT 1:1 / FRP 部署下进程只看得见
+	// 内网接口，直接下发就是「信令通、画面黑」。显式配了就用配置，没配就探一次。
+	mediaPublicIP := cfg.ShareMediaPublicIP
+	if mediaPublicIP != "" {
+		resolved, resolveErr := resolveMediaPublicIP(mediaPublicIP)
+		if resolveErr != nil {
+			log.Printf("[media] SHARE_MEDIA_PUBLIC_IP=%q 不可用（%v），改为自动探测", mediaPublicIP, resolveErr)
+			mediaPublicIP = ""
+		} else {
+			mediaPublicIP = resolved
+		}
+	}
+	if mediaPublicIP == "" && (cfg.ShareSfuEnabled() || cfg.StunPort != 0) {
+		// 只有媒体面真的会用到它才探测——关掉中继与 STUN 的纯局域网部署
+		// 不该为了一个用不上的值在启动路径上等 UDP。
+		detected, detectErr := stunserver.DiscoverPublicIP(
+			context.Background(), piikbridge.DefaultSTUNURLs(), stunserver.DefaultDiscoverTimeout)
+		switch {
+		case detectErr != nil:
+			log.Printf("[media] 未探测到公网地址（%v）：媒体候选只有内网地址，公网客户端（手机 5G / 外地电脑）会连不上屏幕共享与语音；请配置 SHARE_MEDIA_PUBLIC_IP", detectErr)
+		case !stunserver.UsablePublicAddr(detected):
+			log.Printf("[media] 探测到的地址 %s 不是可用公网地址：媒体候选只有内网地址，公网客户端会连不上屏幕共享与语音；请配置 SHARE_MEDIA_PUBLIC_IP", detected)
+		default:
+			mediaPublicIP = detected.String()
+			log.Printf("[media] 未配置 SHARE_MEDIA_PUBLIC_IP，已探测到公网地址 %s，将作为媒体候选对外地址（与实际不符时请显式配置）", mediaPublicIP)
+		}
+	}
 	engineOptions := sfu.EngineOptions{
-		Port:            cfg.ShareMediaPort,
-		PublicIP:        cfg.ShareMediaPublicIP,
+		Port:     cfg.ShareMediaPort,
+		PublicIP: mediaPublicIP,
+		// 自动探测到公网地址时仍然保留回环候选：桌面端在本机用 127.0.0.1
+		// 打开页面，靠的是回环/局域网候选，不能被公网候选顶掉。
 		IncludeLoopback: cfg.ShareMediaPublicIP == "",
 		DisableTCP:      cfg.ShareMediaTCPPort == 0,
 	}
@@ -320,7 +350,7 @@ func main() {
 	} else {
 		mediaEngine = engine
 		mediaPlane = sfu.NewMedia(sfu.MediaOptions{Settings: engine.Settings()})
-		log.Printf("[voice] 语音已启用，媒体端口 %s", engine.Describe())
+		log.Printf("[media] 语音与屏幕共享中继已启用，媒体端口 %s", engine.Describe())
 	}
 
 	// 语音控制面。媒体面没起来时为 nil，/api/voice/status 会报不可用。
@@ -362,10 +392,16 @@ func main() {
 	// 探到 false 就明确报不可用，而不是让人对着一个 503 猜。
 	// 自建 STUN：共享与语音的候选不再依赖公共 STUN 的可用性。端口被占只
 	// 降级成「只用公共 STUN」，不能让整个后端起不来。
+	stunPublicHost := cfg.StunPublicHost
+	if stunPublicHost == "" {
+		// 探测到的公网 IP 同样要写进 STUN URL：否则浏览器拿到的是容器内网
+		// 地址（stun:172.17.0.2:3334），每个候选都白试一次。
+		stunPublicHost = mediaPublicIP
+	}
 	stunServer, stunErr := stunserver.Start(stunserver.Options{
 		Host:       cfg.StunHost,
 		Port:       cfg.StunPort,
-		PublicHost: cfg.StunPublicHost,
+		PublicHost: stunPublicHost,
 	})
 	if stunErr != nil {
 		log.Printf("[stun] 未启用: %v（打洞将只依赖公共 STUN）", stunErr)
@@ -763,4 +799,28 @@ func flagValue(args []string, flag string) (string, bool) {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// resolveMediaPublicIP 把 SHARE_MEDIA_PUBLIC_IP 归一成 IPv4 字面量。
+//
+// 地址改写只认 IP：配成域名时 pion 会在每次建 PeerConnection 时失败，而那时
+// 共享已经「开播」，界面上只剩黑屏。这里在启动期解析一次，解析不出来就退回
+// 自动探测，并留下一条能看懂的日志。
+func resolveMediaPublicIP(raw string) (string, error) {
+	if ip := net.ParseIP(strings.TrimSpace(raw)); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return v4.String(), nil
+		}
+		return "", errors.New("只支持 IPv4")
+	}
+	addresses, err := net.LookupIP(strings.TrimSpace(raw))
+	if err != nil {
+		return "", err
+	}
+	for _, address := range addresses {
+		if v4 := address.To4(); v4 != nil {
+			return v4.String(), nil
+		}
+	}
+	return "", errors.New("没有解析出 IPv4 地址")
 }

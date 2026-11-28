@@ -25,12 +25,16 @@ services:
       # 屏幕共享的媒体路径：off 只直连，fallback（默认）直连打不通才由本机 SFU
       # 转发，only 全部经服务器中转。中转复用上面那对 UDP/TCP 端口。
       - SHARE_SFU_MODE=${SHARE_SFU_MODE:-fallback}
-      # 自带 STUN：优先于公共 STUN 下发。公网部署要设 STUN_PUBLIC_HOST，
-      # 否则 ICE 里只有容器内网地址。
+      # 自带 STUN：优先于公共 STUN 下发。留空时自动取下面探测/配置的公网地址；
+      # 只有两者都拿不到才退回容器内网地址（那种 ICE 里只有 172.x）。
       - STUN_PORT=${STUN_PORT:-3334}
       - STUN_PUBLIC_HOST=${STUN_PUBLIC_HOST:-}
-      # NAT 1:1（云主机 / 只做端口转发的 FRP）：填宿主公网 IP。留空时候选里只有
-      # 容器内网地址（172.x），信令能通但媒体连不上；STUN 发现对容器不可靠。
+      # 媒体候选的对外地址（NAT 1:1：云主机 / 只做端口转发的 FRP / 容器）。
+      #
+      # 可以留空：后端启动时用公共 STUN 探一次本机公网 IP，并作为**额外**候选
+      # 下发（本地候选保留，同网段观众仍走内网）。前提是宿主机端口与容器端口
+      # 同号（上面 3333:3333/udp、3337:3337 就是）；端口改过、出网 UDP 被封、
+      # 或探测结果不对时，在这里显式填宿主公网 IP。填成域名会在启动期解析。
       - SHARE_MEDIA_PUBLIC_IP=${SHARE_MEDIA_PUBLIC_IP:-}
       # 一起听（网易云）由后端自带（internal/ncm），不需要任何外部服务
     volumes:

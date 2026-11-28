@@ -80,8 +80,12 @@ type Config struct {
 	// 所以未配置时用 3337（原 livekit 的 RTC TCP 口，防火墙早就开着）。
 	// 解析后仍为 0 表示「不启用媒体 TCP」，只发生在网页端口恰好是 3337 时。
 	ShareMediaTCPPort int
-	// ShareMediaPublicIP 是 NAT 1:1 的公网地址（FRP/云主机场景必填，
-	// 否则客户端拿到的是内网候选）。
+	// ShareMediaPublicIP 是 NAT 1:1 的公网地址（FRP/云主机/容器场景）。
+	//
+	// 可以留空：装配层（cmd）会在启动期用公共 STUN 探测一次，把探测到的
+	// 地址作为**额外**候选下发（本地候选保留）。探测依赖出网 UDP，且要求
+	// 宿主机端口与容器端口同号；不满足时必须显式配置，否则客户端拿到的
+	// 候选只有内网地址——信令通、媒体连不上。
 	ShareMediaPublicIP string
 	// ShareSfuMode 决定屏幕共享走哪条媒体路径。
 	//
@@ -100,7 +104,7 @@ type Config struct {
 	// StunHost 是 STUN 监听地址，空 = 0.0.0.0。
 	StunHost string
 	// StunPublicHost 是写进 ICE 配置的对外地址；空时取 ShareMediaPublicIP，
-	// 再空则由 STUN 服务自己探测本机 IPv4。
+	// 再空则用启动期探测到的公网地址，最后才退回 STUN 服务自己枚举的本机 IPv4。
 	StunPublicHost string
 }
 

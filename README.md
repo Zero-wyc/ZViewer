@@ -101,11 +101,11 @@ docker run -d --name zviewer --restart unless-stopped \
 | `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | 正式用户访问 / 刷新令牌有效期，Cookie 同步跟随 | `24h` / `30d` |
 | `SHARE_MEDIA_PORT` | 媒体 UDP 端口 | `3333` |
 | `SHARE_MEDIA_TCP_PORT` | 媒体 TCP 端口。**不能与 `PORT` 相同**（会抢走网页端口）；留空用 3337 | `3337` |
-| `SHARE_MEDIA_PUBLIC_IP` | NAT 1:1 下的公网地址（云主机 / FRP 场景必填） | 自动 |
+| `SHARE_MEDIA_PUBLIC_IP` | 媒体候选对外地址（云主机 / FRP / 容器）；留空用启动期 STUN 探测到的公网 IP，可填域名（启动时解析成 IPv4） | 自动探测 |
 | `SHARE_SFU_MODE` | 屏幕共享媒体路径：`off` 只直连、`fallback` 直连打不通才由本机 SFU 转发、`only` 全部经服务器中转 | `fallback` |
 | `STUN_PORT` | 自带 STUN 的 UDP 端口；`0` 关闭，退回只用公共 STUN | `3334` |
 | `STUN_HOST` | STUN 监听地址 | `0.0.0.0` |
-| `STUN_PUBLIC_HOST` | 写进 ICE 配置的对外地址，云主机/FRP 必填；留空取 `SHARE_MEDIA_PUBLIC_IP`，再空则自动探测本机 IPv4 | 自动 |
+| `STUN_PUBLIC_HOST` | 写进 ICE 配置的对外地址；留空依次取 `SHARE_MEDIA_PUBLIC_IP`、启动期探测到的公网 IP，最后才退回本机 IPv4 | 自动 |
 | `WEBGUI_PORT` | 网页控制台端口（运行包 / 容器）；`ZVIEWER_WEB_PORT` 优先 | `3332` |
 
 其余变量（推流、Emby 等）见 `backend-go/internal/config`。
@@ -122,7 +122,9 @@ docker run -d --name zviewer --restart unless-stopped \
 
 中转会增加服务器带宽与 CPU（每个观众一条出向流）；纯局域网或打洞正常的场景保持默认即可，不需要把 `3333/udp` 暴露到公网。
 
-打洞依赖 STUN：后端自带一个 `3334/udp` 的反射端并优先下发，公共 STUN（端口由对方决定，改不了）只作后备。`STUN_PORT=0` 可关掉它；云主机或 NAT 1:1 部署要设 `STUN_PUBLIC_HOST`（留空会退到 `SHARE_MEDIA_PUBLIC_IP`），否则客户端拿到的候选指向内网。
+打洞依赖 STUN：后端自带一个 `3334/udp` 的反射端并优先下发，公共 STUN（端口由对方决定，改不了）只作后备。`STUN_PORT=0` 可关掉它。
+
+媒体候选里的「对外地址」默认自动探测：启动时用公共 STUN 问一次「外面看到的我是谁」，把结果作为**额外**候选下发（容器里的 172.x 本地候选保留，同网段观众照样直连）。所以要满足两个条件——主机能出网 UDP、宿主机端口与容器端口同号（`3333:3333/udp`、`3337:3337`）。端口改过、出网 UDP 被封、或探测到的地址不对时，显式设 `SHARE_MEDIA_PUBLIC_IP=<公网 IP 或域名>`（`STUN_PUBLIC_HOST` 留空会跟着它走）。启动日志里的 `[media] 语音与屏幕共享中继已启用，媒体端口 …` 会写明实际生效的对外地址；只有内网地址时会有告警——那种情况下手机 5G / 外地电脑能进房间但看不到画面。
 
 ## 网页控制台
 
