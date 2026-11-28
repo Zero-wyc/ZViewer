@@ -12,6 +12,10 @@ import { message } from '@/components/ui/message'
 import { apiFetch } from '@/lib/api'
 import { t } from '@/i18n'
 import { HghubPluginManager } from '@/modules/hghub/PluginManager'
+import {
+  KAZUMI_RECOMMENDED_RULES,
+  kazumiRuleUrl,
+} from '@/modules/kazumi/recommendations'
 import { CMS_SOURCE_PRESETS } from './shared'
 
 /**
@@ -233,6 +237,45 @@ export function CrawlerLibrariesCard({
       setInspecting(false)
     }
   }, [inspectUrl])
+
+  /**
+   * 把推荐规则追加进 Kazumi 地址列表。
+   *
+   * 只改草稿、不直接落库：这个弹窗的一切改动都以「保存」为准，否则关掉
+   * 弹窗也会留下一条地址。追加而不是插到前面——后端按展开后的下标给
+   * provider 起 id（kazumi_0、kazumi_1…），顺序变了老影片会指到别的源上。
+   */
+  const addKazumiRules = useCallback(
+    (urls: string[]) => {
+      const lines = (drafts.kazumi ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+      let added = 0
+      for (const url of urls) {
+        if (lines.includes(url)) continue
+        lines.push(url)
+        added += 1
+      }
+      if (added === 0) {
+        message.info(t('这些规则已经在地址列表里了'))
+        return
+      }
+      setDrafts((prev) => ({ ...prev, kazumi: lines.join('\n') }))
+      message.success(t('已添加 {{count}} 个源，记得点保存', { count: added }))
+    },
+    [drafts.kazumi]
+  )
+
+  /** 当前 Kazumi 草稿里的规则地址（判断推荐项是否已添加）。 */
+  const kazumiDraftUrls = useMemo(
+    () =>
+      (drafts.kazumi ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    [drafts.kazumi]
+  )
 
   const runImport = useCallback(
     async (library: CrawlerLibrary, dryRun: boolean) => {
@@ -486,22 +529,99 @@ export function CrawlerLibrariesCard({
               {editingHint}
             </p>
             {editing.id === 'kazumi' ? (
-              <AniSubsGithubBrowser
-                repoUrl="https://github.com/Predidit/KazumiRules"
-                defaultPath=""
-                title={t('从 KazumiRules 仓库选择规则')}
-                allowAddAll={false}
-                existingUrls={editing.urls ?? []}
-                onAddUrls={(urls) =>
-                  setDrafts((prev) => ({
-                    ...prev,
-                    kazumi: [
-                      ...(prev.kazumi ?? '').split('\n').filter(Boolean),
-                      ...urls,
-                    ].join('\n'),
-                  }))
-                }
-              />
+              <>
+                <div
+                  className="flex flex-col gap-2 rounded-[var(--md-sys-shape-corner)] border p-3"
+                  style={{
+                    borderColor: 'var(--md-sys-color-outline-variant)',
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Text className="block text-sm font-medium">
+                        {t('热门推荐')}
+                      </Text>
+                      <Text
+                        type="secondary"
+                        className="mt-0.5 block text-xs leading-snug"
+                      >
+                        {t(
+                          '取自 KazumiRules 官方索引的常用规则，点一下加到地址列表。'
+                        )}
+                      </Text>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        addKazumiRules(
+                          KAZUMI_RECOMMENDED_RULES.map((rule) =>
+                            kazumiRuleUrl(rule.file)
+                          )
+                        )
+                      }
+                    >
+                      {t('全部添加')}
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {KAZUMI_RECOMMENDED_RULES.map((rule) => {
+                      const url = kazumiRuleUrl(rule.file)
+                      const added = kazumiDraftUrls.includes(url)
+                      return (
+                        <div
+                          key={rule.file}
+                          className="flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] border px-2.5 py-2"
+                          style={{
+                            borderColor: 'var(--md-sys-color-outline-variant)',
+                          }}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                              <Text className="truncate text-sm font-medium">
+                                {rule.name}
+                              </Text>
+                              {rule.builtin ? (
+                                <Tag tinted>{t('默认')}</Tag>
+                              ) : null}
+                            </div>
+                            <Text
+                              type="secondary"
+                              className="mt-0.5 block truncate text-[11px]"
+                            >
+                              {rule.site}
+                            </Text>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant={added ? 'ghost' : 'secondary'}
+                            disabled={added}
+                            onClick={() => addKazumiRules([url])}
+                          >
+                            {added ? t('已添加') : t('添加')}
+                          </Button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+                <AniSubsGithubBrowser
+                  repoUrl="https://github.com/Predidit/KazumiRules"
+                  defaultPath=""
+                  title={t('从 KazumiRules 仓库选择规则')}
+                  allowAddAll={false}
+                  existingUrls={editing.urls ?? []}
+                  onAddUrls={(urls) =>
+                    setDrafts((prev) => ({
+                      ...prev,
+                      kazumi: [
+                        ...(prev.kazumi ?? '').split('\n').filter(Boolean),
+                        ...urls,
+                      ].join('\n'),
+                    }))
+                  }
+                />
+              </>
             ) : null}
             {editing.id === 'cms' ? (
               <div className="flex flex-col gap-2">

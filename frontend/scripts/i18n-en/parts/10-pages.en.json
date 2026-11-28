@@ -1,5 +1,8 @@
 {
   "items": [
+    "Remove avatar",
+    "Failed to remove the avatar",
+    "Delete selected rules",
     "Delete selected ({{size}})",
     "Delete {{size}} selected rooms",
     "Delete user",
@@ -100,6 +103,7 @@
     "User deleted",
     "The user has been approved",
     "Up to date",
+    "Added {{count}} source(s). Remember to save.",
     "Signed out of NetEase Cloud Music",
     "{{size}} selected",
     "Viewer response applied, waiting for the connection",
@@ -115,10 +119,6 @@
     "Guests cannot set an avatar",
     "Password set",
     "Pre-release",
-    "Dry run",
-    "Dry run result",
-    "Current password",
-    "Remote version:",
-    "Allow the CLI to resolve direct links with the host's Bilibili identity"
+    "Dry run"
   ]
 }

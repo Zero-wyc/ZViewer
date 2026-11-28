@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3040 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3045 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -355,7 +355,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（432 条） =====
+  // ===== pages（437 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -570,7 +570,9 @@ const enUS: Record<string, string> = {
   '请先启动直连共享': 'Start direct sharing first',
   '请先选择 JSON 文件或粘贴规则内容': 'Select a JSON file or paste rule content first',
   '请在 ZViewer Desktop 中更新。': 'Update in ZViewer Desktop.',
+  '取自 KazumiRules 官方索引的常用规则，点一下加到地址列表。': 'Common rules from the official KazumiRules index — one click adds them to the list above.',
   '全部删除': 'Delete all',
+  '全部添加': 'Add all',
   '全选 ({{size}} / {{length}})': 'Select all ({{size}} / {{length}})',
   '确定删除「{{name}}」？删除后该站点将不再参与全网搜片。': 'Delete "{{name}}"? This site will no longer be searched.',
   '确定通过 <strong>{{name}}</strong> 的注册申请吗？审核后该用户将变为普通用户并可正常使用。': 'Approve the registration of <strong>{{name}}</strong>? The user becomes a regular user with full access.',
@@ -585,6 +587,7 @@ const enUS: Record<string, string> = {
   '确认替换全部规则？': 'Replace all rules?',
   '确认新密码': 'Confirm new password',
   '确认修改': 'Confirm changes',
+  '热门推荐': 'Popular picks',
   '任命': 'Appoint',
   '任命房管失败': 'Failed to appoint the moderator',
   '任命后立即生效，无需对方在线；房管可管理影片、踢人与禁言。': 'Takes effect immediately and works even if the user is offline. Moderators can manage movies, kick members and mute viewers.',
@@ -696,6 +699,7 @@ const enUS: Record<string, string> = {
   '已删除用户': 'User deleted',
   '已审核通过该用户': 'The user has been approved',
   '已是最新': 'Up to date',
+  '已添加 {{count}} 个源，记得点保存': 'Added {{count}} source(s). Remember to save.',
   '已退出网易云音乐登录': 'Signed out of NetEase Cloud Music',
   '已选 {{size}}': '{{size}} selected',
   '已应用观看端应答，等待连接建立': 'Viewer response applied, waiting for the connection',
@@ -731,6 +735,7 @@ const enUS: Record<string, string> = {
   '粘贴网易云 Cookie，如：MUSIC_U=xxx; __csrf=xxx': 'Paste NetEase Cloud Music cookies, e.g. MUSIC_U=xxx; __csrf=xxx',
   '站点规则': 'Site rules',
   '账号绑定': 'Linked accounts',
+  '这些规则已经在地址列表里了': 'These rules are already in the list.',
   '这些条目在各自的库里执行；导入后编译成本地规则，可以在这里编辑': 'These entries run inside their own libraries; import one to compile it into a local rule you can edit here',
   '正常': 'Normal',
   '正在接收画面…': 'Receiving video…',

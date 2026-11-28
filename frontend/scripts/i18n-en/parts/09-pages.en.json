@@ -94,7 +94,9 @@
     "Start direct sharing first",
     "Select a JSON file or paste rule content first",
     "Update in ZViewer Desktop.",
+    "Common rules from the official KazumiRules index — one click adds them to the list above.",
     "Delete all",
+    "Add all",
     "Select all ({{size}} / {{length}})",
     "Delete \"{{name}}\"? This site will no longer be searched.",
     "Approve the registration of <strong>{{name}}</strong>? The user becomes a regular user with full access.",
@@ -109,6 +111,7 @@
     "Replace all rules?",
     "Confirm new password",
     "Confirm changes",
+    "Popular picks",
     "Appoint",
     "Failed to appoint the moderator",
     "Takes effect immediately and works even if the user is offline. Moderators can manage movies, kick members and mute viewers.",
@@ -116,9 +119,6 @@
     "Delete rule",
     "Failed to delete rule",
     "Delete all rooms",
-    "Failed to delete all rooms",
-    "Remove avatar",
-    "Failed to remove the avatar",
-    "Delete selected rules"
+    "Failed to delete all rooms"
   ]
 }

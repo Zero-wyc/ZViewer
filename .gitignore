@@ -72,6 +72,8 @@ frontend/public/live2d/face/wasm/
 # ---- 爬虫引擎运行时（含 LLM 密钥、站点 Cookie、抓取数据，一律不入库）----
 crawler/config.json
 crawler/data/
+# HPP 插件包：导入的是第三方 JS，跟着数据卷走，不该进仓库
+crawler/hghub/
 __pycache__/
 *.pyc
 
