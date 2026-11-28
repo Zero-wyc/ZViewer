@@ -15,7 +15,7 @@ import modernWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker-modern.js?url'
 import legacyWasmUrl from 'jassub/dist/wasm/jassub-worker.wasm?url'
 import legacyWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url'
 
-const FONT_URL = '/fonts/SourceHanSansCN-Bold.woff2'
+const FONT_URL = '/fonts/NotoSansSC-Regular.subset.woff2'
 const FONT_FAMILY = 'Source Han Sans CN'
 
 // ── ASS 样本 ─────────────────────────────────────────────

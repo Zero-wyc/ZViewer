@@ -15,6 +15,9 @@ import { parseSubtitle } from '@/lib/subtitleParser'
 import type { SubtitleRendererPreference } from '@/lib/subtitle-renderer-support'
 import type { SubtitleTrack } from '@/hooks/useSubtitles'
 
+// 两条样式刻意用不同 Fontname：
+//   Default →「微软雅黑」（国内 ASS 最常见，我们不带这个字体）验证 libass 回退到自己注册的字体；
+//   Sign    →「Noto Sans SC」验证精确命中。
 const ASS = `[Script Info]
 ScriptType: v4.00+
 PlayResX: 1280
@@ -24,8 +27,8 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Source Han Sans CN,44,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,40,40,40,1
-Style: Sign,Source Han Sans CN,56,&H0000D7FF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,2,8,40,40,30,1
+Style: Default,微软雅黑,44,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,40,40,40,1
+Style: Sign,Noto Sans SC,56,&H0000D7FF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,2,8,40,40,30,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -33,6 +36,7 @@ Dialogue: 0,0:00:00.30,0:00:03.00,Default,,0,0,0,,{\\pos(640,640)}libass 渲染�
 Dialogue: 0,0:00:00.30,0:00:03.00,Sign,,0,0,0,,{\\pos(640,90)\\fad(200,200)}顶部 Sign 样式
 Dialogue: 0,0:00:03.00,0:00:06.00,Default,,0,0,0,,{\\move(160,360,1120,360,3000,6000)}移动字幕 \\move
 Dialogue: 0,0:00:06.00,0:00:08.00,Default,,0,0,0,,{\\fad(300,300)\\t(0,1500,\\fscx130\\fscy130)}淡入放大 \\t 与{\\b1}加粗{\\b0}混排
+Dialogue: 0,0:00:00.30,0:00:03.00,Default,,0,0,0,,{\pos(640,470)}繁體字幕也要出字：觀眾與動畫
 `
 
 interface ProbeState {

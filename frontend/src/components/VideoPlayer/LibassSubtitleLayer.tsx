@@ -21,11 +21,20 @@ import legacyWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url'
 /**
  * 内置字幕字体。
  *
- * libass 没有能用的字体时整片字幕都不会渲染（不是豆腐块），所以必须随包带一份。
- * P3 会换成 Noto Sans SC 子集（含 Regular），此处先用界面已有的思源黑体 Bold。
+ * libass 在 wasm 里拿不到系统字体，字体缺失时是**整片不渲染**（不是豆腐块），
+ * 所以必须随包带一份。这里用 Noto Sans SC Regular 子集（GB2312 全字集，
+ * 1.45MB woff2，OFL 1.1，见同目录 OFL-NotoSansSC.txt），
+ * 由 `frontend/scripts/build-subtitle-font.py` 生成，别手工替换成完整字库。
  */
-const SUBTITLE_FONT_URL = '/fonts/SourceHanSansCN-Bold.woff2'
-const SUBTITLE_FONT_FAMILY = 'Source Han Sans CN'
+const SUBTITLE_FONT_URL = '/fonts/NotoSansSC-Regular.subset.woff2'
+const SUBTITLE_FONT_FAMILY = 'Noto Sans SC'
+/**
+ * 兜底字体。
+ *
+ * 万一个别环境解不了 woff2（CFF 外包一层 brotli），退回界面已有的思源黑体 Bold——
+ * 它在 P0 验证里已确认可用。只在首选失败时才会真正下载这个 6.2MB 文件。
+ */
+const FALLBACK_FONT_URL = '/fonts/SourceHanSansCN-Bold.woff2'
 /** 初始化总超时：wasm 2MB，慢网也要给足 */
 const INIT_TIMEOUT_MS = 15000
 /** renderer 就绪轮询上限（P0 实测 ready 与 renderer 赋值不同步） */
@@ -141,7 +150,11 @@ export function LibassSubtitleLayer({
           fail('renderer')
           return
         }
-        const fontOk = await instance.renderer.addFonts([SUBTITLE_FONT_URL])
+        // 首选 Noto 子集；失败再试思源黑体（部分老 WebView 的 woff2 解码不稳）
+        let fontOk = await instance.renderer.addFonts([SUBTITLE_FONT_URL])
+        if (!fontOk) {
+          fontOk = await instance.renderer.addFonts([FALLBACK_FONT_URL])
+        }
         if (!fontOk) {
           fail('font')
           return
