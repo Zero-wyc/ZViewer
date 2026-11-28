@@ -145,6 +145,10 @@ interface ProbeState {
   hasCompatDom: boolean
   compatText: string
   canvasZIndex: number | null
+  /** 挂载时是否已主动画过一帧（暂停进房的关键路径） */
+  canvasPrimed: boolean
+  /** video 自身的层级：ArtPlayer 是 10，画布必须比它高 */
+  videoZIndex: number | null
   layerZIndex: number | null
   stage: { w: number; h: number }
   currentTime: number
@@ -313,6 +317,10 @@ export function App() {
       canvasZIndex: canvas
         ? Number(getComputedStyle(canvas).zIndex) || null
         : null,
+      canvasPrimed: canvas?.getAttribute('data-zviewer-primed') === '1',
+      videoZIndex: video
+        ? Number(getComputedStyle(video).zIndex) || null
+        : null,
       layerZIndex: layer
         ? Number(getComputedStyle(layer).zIndex) || null
         : null,
@@ -434,6 +442,9 @@ export function App() {
           maxWidth: '100%',
         }}
       >
+        {/* 刻意复刻 ArtPlayer：video 是 position:absolute + z-index:10。
+            画布若写死 z-index:1 就会被视频盖住——真实房间踩过这个坑，
+            探针不加这行就会「全绿但线上看不到字幕」。 */}
         <video
           ref={(el) => {
             videoRef.current = el
@@ -441,6 +452,7 @@ export function App() {
           }}
           muted
           playsInline
+          style={{ position: 'absolute', inset: 0, zIndex: 10 }}
         />
         <SubtitleLayer
           video={video}

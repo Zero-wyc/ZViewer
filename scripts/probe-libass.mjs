@@ -127,6 +127,16 @@ const s0 = await waitFor((s) => s.hasCanvas)
 check('libass 挂载', s0.hasCanvas, `canvas=${JSON.stringify(s0.canvasRect)}`)
 check('16:9 贴合画面矩形', s0.maxDelta !== null && s0.maxDelta <= 1, `偏差 ${s0.maxDelta}px`)
 check(
+  '字幕在视频之上',
+  s0.canvasZIndex !== null && s0.videoZIndex !== null && s0.canvasZIndex > s0.videoZIndex,
+  `canvas z=${s0.canvasZIndex} > video z=${s0.videoZIndex}`
+)
+check(
+  '挂载时已主动画过一帧',
+  s0.canvasPrimed === true,
+  '暂停进房时若不走 manualRender，画布会一直空着'
+)
+check(
   '字幕在弹幕层之下',
   s0.canvasZIndex !== null && s0.layerZIndex !== null && s0.canvasZIndex < s0.layerZIndex,
   `canvas z=${s0.canvasZIndex} < layers z=${s0.layerZIndex}`
