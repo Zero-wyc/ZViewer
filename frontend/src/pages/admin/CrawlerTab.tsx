@@ -600,11 +600,11 @@ export function CrawlerTab() {
     }
   }
 
-  /** 内置库来源行：hghub 的插件不是可编译成站点规则的订阅，跳过。 */
+  /** 内置库来源行：hghub 插件同样参与可用性检测（后端 probeCrawlerSources 已覆盖）。 */
   const librarySourceRows = useMemo(
     () =>
       libraries
-        .filter((library) => library.id !== 'local' && library.id !== 'hghub')
+        .filter((library) => library.id !== 'local')
         .flatMap((library) =>
           (library.sources ?? []).map((source) => ({ library, source }))
         ),
@@ -744,9 +744,23 @@ export function CrawlerTab() {
       setRestoringId(library.id)
       try {
         const disabled = library.disabledSources ?? []
-        const remaining = source
-          ? disabled.filter((item) => item !== source)
-          : []
+        let remaining: string[]
+        if (!source) {
+          remaining = []
+        } else {
+          // 自动移除时一个源会同时写入 id 和 name 两条；只删其中一条的话，
+          // 后端按「id 或 name 命中即过滤」，源依然消失，看起来像恢复失败。
+          // 找到该字符串对应的源，把它的 id 与 name 一起恢复。
+          const matched = (library.sources ?? []).find(
+            (candidate) => candidate.id === source || candidate.name === source
+          )
+          const paired = new Set<string>([source])
+          if (matched) {
+            paired.add(String(matched.id))
+            paired.add(String(matched.name))
+          }
+          remaining = disabled.filter((item) => !paired.has(item))
+        }
         const res = await apiFetch(
           `/api/crawler/libraries/${encodeURIComponent(library.id)}/config`,
           {
