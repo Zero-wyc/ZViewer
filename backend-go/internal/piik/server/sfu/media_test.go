@@ -418,27 +418,30 @@ func runMediaFanout(t *testing.T, codec string, layerCount int) {
 		check(answerErr)
 		answer = waitGathering(receiver, answer)
 		if index == 1 {
-			// Admission of one limited receiver must not bind its incompatible
-			// audio or disturb the publication and its already-playing sibling.
+			// 观众声明的接收上限低于共享音源时只告警、不拒绝：RFC 7587 §6.1 的
+			// 缺省值就是 64 kbit/s，真实浏览器答案里也只有 minptime/useinbandfec，
+			// 按「声明不足就拒绝」处理过等于把每一条真实订阅都挡在门外（观众黑屏）。
+			// 这里要守的是另一件事：低上限的订阅不会影响已经在播放的兄弟订阅。
 			limited := answer
 			limited.SDP = strings.ReplaceAll(limited.SDP, "maxaveragebitrate=510000", "maxaveragebitrate=192000")
 			if limited.SDP == answer.SDP {
 				t.Fatal("receiver fixture did not declare its Opus limit")
 			}
-			if service.ApplySubscriberAnswer(subscription, "subscriber_123456", limited) == nil {
-				t.Fatal("shared audio accepted an insufficient receiver limit")
+			if err := service.ApplySubscriberAnswer(subscription, "subscriber_123456", limited); err != nil {
+				t.Fatalf("a lower receiver limit must not reject the subscription: %v", err)
 			}
-			if physical.transport.PC.RemoteDescription() != nil {
-				t.Fatal("rejected answer was applied before admission")
+			if physical.transport.PC.RemoteDescription() == nil {
+				t.Fatal("admitted answer was not applied")
 			}
 			beforeVideo, beforeAudio := videoPackets[0].Load(), audioPackets[0].Load()
 			for videoPackets[0].Load() < beforeVideo+3 || audioPackets[0].Load() < beforeAudio+3 {
 				select {
 				case <-time.After(10 * time.Millisecond):
 				case <-ctx.Done():
-					t.Fatal("receiver rejection interrupted its healthy sibling")
+					t.Fatal("receiver admission interrupted its healthy sibling")
 				}
 			}
+			continue
 		}
 		check(service.ApplySubscriberAnswer(subscription, "subscriber_123456", answer))
 	}
