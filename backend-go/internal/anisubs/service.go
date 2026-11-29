@@ -4,10 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"regexp"
+	"strings"
 	"sync"
 
 	"zviewer/backend/internal/store"
 )
+
+// legacyProviderID 匹配多订阅加后缀之前的 id：ani_subs_<factory>_<index>。
+// 老影片的 sourceMeta.sourceId 存的是它，配置变成多订阅后要靠它找回 provider。
+var legacyProviderID = regexp.MustCompile(`^ani_subs_[^_]+_[0-9]+$`)
 
 // provider 注册表，对应 services/anisubs/index.ts。
 
@@ -106,12 +112,29 @@ func (s *Service) List(ctx context.Context) []SourceInfo {
 
 // Get 按 id 取数据源；未知 id 返回 nil（路由层回 400「未知的数据源」）。
 func (s *Service) Get(ctx context.Context, id string) Provider {
-	for _, provider := range s.load(ctx) {
+	providers := s.load(ctx)
+	for _, provider := range providers {
 		if provider.ID == id {
 			return provider.Provider
 		}
 	}
-	return nil
+	// 兼容老影片：多订阅加订阅后缀前，sourceMeta 里存的是
+	// ani_subs_<factory>_<index>。去掉后缀再找；多个候选时取最后一个——
+	// 加后缀前同序号源本来就是「后订阅覆盖先订阅」，最后那个才是老影片实际用的源。
+	if !legacyProviderID.MatchString(id) {
+		return nil
+	}
+	var found Provider
+	for _, provider := range providers {
+		base := provider.ID
+		if idx := strings.LastIndex(base, "_"); idx > 0 && len(base)-idx == 9 {
+			base = base[:idx]
+		}
+		if base == id {
+			found = provider.Provider
+		}
+	}
+	return found
 }
 
 // ImportConfig 是「编译成本地规则」用的源配置快照。

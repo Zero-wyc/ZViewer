@@ -142,10 +142,13 @@ type builtProvider struct {
 }
 
 // buildProviderFromMediaSource 从单个媒体源构建 provider；不支持的 factory 返回 nil。
-func buildProviderFromMediaSource(source *MediaSource, index int) *builtProvider {
+//
+// idSuffix 必须在构造 provider 之前拼好：provider 自己记着 sourceID（搜索结果里的
+// Source 取自它），只改 builtProvider.ID 会让注册表 id 与结果里的 source 不一致。
+func buildProviderFromMediaSource(source *MediaSource, index int, idSuffix string) *builtProvider {
 	name := source.Arguments.Name
 	// id 里带下标：订阅允许重名，名称只负责显示。
-	id := "ani_subs_" + source.FactoryID + "_" + strconv.Itoa(index)
+	id := "ani_subs_" + source.FactoryID + "_" + strconv.Itoa(index) + idSuffix
 
 	config := source.Arguments.SearchConfig
 	if config == nil {
@@ -164,11 +167,28 @@ func buildProviderFromMediaSource(source *MediaSource, index int) *builtProvider
 }
 
 // BuildProvidersFromSubscription 把一个订阅展开成 provider 列表（保持订阅内顺序）。
+//
+// 老调用方（含单测）沿用「只有裸单源文件才加订阅后缀」的行为；注册表构建走
+// buildProvidersFromSubscription，多订阅时会把 suffixAll 打开，见那里的说明。
 func BuildProvidersFromSubscription(subscription *Subscription, transform func(string, MediaSource) *MediaSource, sourceURL string) []builtProvider {
+	return buildProvidersFromSubscription(subscription, transform, sourceURL, false)
+}
+
+// buildProvidersFromSubscription 展开订阅，suffixAll 时给每个源加订阅地址后缀。
+//
+// 单个订阅保持 ani_subs_<factory>_<index> 的历史 id：已加入房间的影片把这个
+// id 存进 sourceMeta，改了就会失联。但只要配了多个订阅，index 就在每个订阅内
+// 从 0 重算，css1/bt1 的同序号源会撞 id，后者把前者从注册表里覆盖掉——
+// 所以多订阅时所有源都带订阅级后缀。同一地址每次启动后缀相同，不生成漂移 id。
+func buildProvidersFromSubscription(subscription *Subscription, transform func(string, MediaSource) *MediaSource, sourceURL string, suffixAll bool) []builtProvider {
 	providers := make([]builtProvider, 0, 16)
 	sources := subscription.Sources()
 	if len(sources) == 0 {
 		return providers
+	}
+	idSuffix := ""
+	if subscription.SingleSource || suffixAll {
+		idSuffix = "_" + subscriptionIDSuffix(sourceURL)
 	}
 	for index, source := range sources {
 		normalized := &source
@@ -178,23 +198,18 @@ func BuildProvidersFromSubscription(subscription *Subscription, transform func(s
 		if normalized == nil {
 			continue
 		}
-		built := buildProviderFromMediaSource(normalized, index)
+		built := buildProviderFromMediaSource(normalized, index, idSuffix)
 		if built == nil {
 			continue
-		}
-		if subscription.SingleSource {
-			// 单源订阅的 index 恒为 0，不给后缀的话每个单源都会拿到
-			// ani_subs_<factory>_0，在汇总时互相覆盖，最后只剩一个源。
-			built.ID += "_" + singleSourceIDSuffix(sourceURL)
 		}
 		providers = append(providers, *built)
 	}
 	return providers
 }
 
-// singleSourceIDSuffix 用订阅地址给单源 provider 生成稳定后缀。
+// subscriptionIDSuffix 用订阅地址给 provider 生成稳定后缀。
 // 同一地址每次启动都得到同一个 id，已加入房间的影片不会失联。
-func singleSourceIDSuffix(sourceURL string) string {
+func subscriptionIDSuffix(sourceURL string) string {
 	sum := sha256.Sum256([]byte(sourceURL))
 	return fmt.Sprintf("%x", sum[:4])
 }
@@ -205,6 +220,15 @@ func singleSourceIDSuffix(sourceURL string) string {
 func buildProviders(ctx context.Context, urls []string) []builtProvider {
 	providers := make([]builtProvider, 0, 32)
 	seen := make(map[string]struct{}, 32)
+	configured := 0
+	for _, rawURL := range urls {
+		if strings.TrimSpace(rawURL) != "" {
+			configured++
+		}
+	}
+	// 只有一份订阅时保留历史 id；多份订阅必须加后缀，否则各订阅的同序号源
+	// 会互相覆盖（后者覆盖前者），表现为「一键添加推荐源后一半源消失」。
+	suffixAll := configured > 1
 	for _, rawURL := range urls {
 		if strings.TrimSpace(rawURL) == "" {
 			continue
@@ -213,7 +237,7 @@ func buildProviders(ctx context.Context, urls []string) []builtProvider {
 		if err != nil {
 			continue
 		}
-		for _, built := range BuildProvidersFromSubscription(subscription, DefaultSourceOverride, rawURL) {
+		for _, built := range buildProvidersFromSubscription(subscription, DefaultSourceOverride, rawURL, suffixAll) {
 			// 后者覆盖前者（与 Node 的 Object.assign 一致），但保留首次出现的位置。
 			if _, exists := seen[built.ID]; exists {
 				for i := range providers {

@@ -135,8 +135,12 @@ func jsonArrayOrNull(raw *string) json.RawMessage {
 	return json.RawMessage(trimmed)
 }
 
-// sourceMetaOrNull 要求对象且含 sourceId——缺 sourceId 的 sourceMeta 前端
-// 拿去重解析会立刻失败，不如直接当没有。
+// sourceMetaOrNull 要求对象且含可重新解析的身份字段——缺了它的 sourceMeta
+// 前端拿去重解析会立刻失败，不如直接当没有。
+//
+// ani/kazumi/cms/crawler 用 sourceId；HPP 插件源（kind=hghub）没有 sourceId，
+// 改用 plugin 定位插件，必须原样透传，否则 hghub 影片从列表/刷新/观众端播放
+// 都会报「插件源影片元数据缺失」，只剩添加瞬间能播。
 func sourceMetaOrNull(raw *string) json.RawMessage {
 	if raw == nil {
 		return jsonNull
@@ -147,9 +151,18 @@ func sourceMetaOrNull(raw *string) json.RawMessage {
 	}
 	var probe struct {
 		SourceID *string `json:"sourceId"`
+		Kind     *string `json:"kind"`
+		Plugin   *string `json:"plugin"`
 	}
-	if err := json.Unmarshal([]byte(trimmed), &probe); err != nil || probe.SourceID == nil {
+	if err := json.Unmarshal([]byte(trimmed), &probe); err != nil {
 		return jsonNull
+	}
+	if probe.SourceID == nil {
+		hghub := probe.Kind != nil && *probe.Kind == "hghub" &&
+			probe.Plugin != nil && strings.TrimSpace(*probe.Plugin) != ""
+		if !hghub {
+			return jsonNull
+		}
 	}
 	return json.RawMessage(trimmed)
 }
