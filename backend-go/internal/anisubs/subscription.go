@@ -80,9 +80,13 @@ func localFallback(rawURL string) *Subscription {
 // unavailableDefaultSources 是官方在线订阅里**已知不可用**的源（审计日期 2026-10-12）。
 //
 // 只对官方 css1 订阅生效：自定义订阅是用户自己挑的，不做任何过滤。
+//
+// 这里只保留「确实连不上」的老站，不再放解析能力不足导致的误判。
+// girigiri愛動漫 已从清单移除：它用的 json-path-indexed 裸数字 id + linkTemplate
+// 当初在 Go 版没有被实现，于是被错误判成不可用；补齐解析后实测该源的
+// m3u8.girigirilove.com/api.php/Vod/get_list 正常返回数据。
 var unavailableDefaultSources = map[string]struct{}{
 	"稀饭动漫":          {},
-	"girigiri愛動漫":   {},
 	"E-ACG":         {},
 	"去看吧":           {},
 	"新优酷":           {},

@@ -569,6 +569,17 @@ func (s *SearchService) runRepair(rule *Rule, keyword, errMsg string) map[string
 
 // Search 执行一次搜索。roomID/role 决定可见性，limit 会二次截断。
 func (s *SearchService) Search(site, keyword, roomID, role string, limit int, extraHeaders map[string]string, createChallenge bool) (map[string]any, error) {
+	return s.search(site, keyword, roomID, role, limit, extraHeaders, createChallenge, true)
+}
+
+// SearchReadOnly 执行一次「只读」搜索：与 Search 逻辑相同，但不会触发
+// LLM 自动修复、不会写回规则。可用性检测走这里——探测本应只读，
+// 默认词「动漫」在影视站搜不到时会触发 empty result → LLM 改写规则。
+func (s *SearchService) SearchReadOnly(site, keyword, roomID, role string, limit int, extraHeaders map[string]string) (map[string]any, error) {
+	return s.search(site, keyword, roomID, role, limit, extraHeaders, false, false)
+}
+
+func (s *SearchService) search(site, keyword, roomID, role string, limit int, extraHeaders map[string]string, createChallenge, allowRepair bool) (map[string]any, error) {
 	trimmedKeyword := strings.TrimSpace(keyword)
 	if trimmedKeyword == "" {
 		return nil, SearchError("keyword_required", "搜索关键词不能为空", nil)
@@ -635,7 +646,7 @@ func (s *SearchService) Search(site, keyword, roomID, role string, limit int, ex
 		}
 
 		// 首次失败且未命中验证页时，让大模型修规则并重试一次。
-		if attempt == 1 && failure != "" && s.repairEnabled && s.repairer != nil && s.mayRepair(rule.ID) {
+		if allowRepair && attempt == 1 && failure != "" && s.repairEnabled && s.repairer != nil && s.mayRepair(rule.ID) {
 			if code := ErrorCode(lastErr); code != "challenge_required" {
 				outcome := s.runRepair(rule, trimmedKeyword, failure)
 				if outcome != nil {

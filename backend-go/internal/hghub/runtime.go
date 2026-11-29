@@ -15,6 +15,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"runtime"
 	"strconv"
@@ -275,6 +277,7 @@ func (host *pluginHost) install(
 	host.installSettings(vm, hg)
 	host.installStorage(vm, hg)
 	host.installHTTP(vm, loop, hg)
+	host.installCookies(vm, hg)
 	installCrypto(vm, hg)
 	installCodec(vm, hg)
 	newHTMLHost(vm).install(hg)
@@ -478,6 +481,164 @@ func (host *pluginHost) installStorage(vm *goja.Runtime, hg *goja.Object) {
 	})
 
 	_ = hg.Set("storage", namespace)
+}
+
+// installCookies 挂载 hg.cookies，供插件在反爬挑战页里写入 Cookie。
+//
+// aowu 等插件遇到 fl_js_validator 页面时会解析出 document.cookie 并调用
+// hg.cookies.set({url, cookie:{name,value,...}})。以前宿主没挂这个命名空间，
+// 插件直接 TypeError，搜索/详情/播放全失败。Cookie 写进插件自己的 jar，
+// 后续 hg.http.fetch 会自动带上——无需插件再手动拼 Cookie 请求头。
+func (host *pluginHost) installCookies(vm *goja.Runtime, hg *goja.Object) {
+	namespace := vm.NewObject()
+	settle := func(run func() (any, error)) goja.Value {
+		promise, resolve, reject := vm.NewPromise()
+		value, err := run()
+		if err != nil {
+			_ = reject(vm.NewGoError(err))
+			return vm.ToValue(promise)
+		}
+		_ = resolve(value)
+		return vm.ToValue(promise)
+	}
+
+	// jar 取不到时给出明确错误，不要让插件拿到 undefined 再抛 TypeError。
+	jarOf := func() (*cookiejar.Jar, error) {
+		if host.client == nil || host.client.jar == nil {
+			return nil, fmt.Errorf("Cookie 存储未初始化")
+		}
+		return host.client.jar, nil
+	}
+
+	_ = namespace.Set("set", func(call goja.FunctionCall) goja.Value {
+		options, err := objectToMap(vm, call.Argument(0))
+		if err != nil {
+			return settle(func() (any, error) { return nil, err })
+		}
+		rawURL := stringValue(options["url"])
+		cookieMap, err := objectToMap(vm, vm.ToValue(options["cookie"]))
+		if err != nil {
+			return settle(func() (any, error) { return nil, err })
+		}
+		return settle(func() (any, error) {
+			jar, err := jarOf()
+			if err != nil {
+				return nil, err
+			}
+			parsed, err := url.Parse(rawURL)
+			if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+				return nil, fmt.Errorf("Cookie 地址不合法：%s", rawURL)
+			}
+			name := stringValue(cookieMap["name"])
+			if name == "" {
+				return nil, fmt.Errorf("Cookie 缺少 name")
+			}
+			cookie := &http.Cookie{
+				Name:     name,
+				Value:    stringValue(cookieMap["value"]),
+				Path:     stringValue(cookieMap["path"]),
+				Domain:   stringValue(cookieMap["domain"]),
+				Secure:   cookieBool(cookieMap["secure"]),
+				HttpOnly: cookieBool(cookieMap["httpOnly"]),
+			}
+			if maxAge, ok := cookieMap["maxAge"]; ok {
+				cookie.MaxAge = int(toFloat(maxAge))
+			}
+			if expires, ok := cookieMap["expires"]; ok {
+				if text := stringValue(expires); text != "" {
+					if parsedTime, parseErr := time.Parse(time.RFC3339, text); parseErr == nil {
+						cookie.Expires = parsedTime
+					}
+				}
+			}
+			if cookie.Path == "" {
+				cookie.Path = "/"
+			}
+			jar.SetCookies(parsed, []*http.Cookie{cookie})
+			return goja.Undefined(), nil
+		})
+	})
+
+	_ = namespace.Set("get", func(call goja.FunctionCall) goja.Value {
+		options, err := objectToMap(vm, call.Argument(0))
+		if err != nil {
+			return settle(func() (any, error) { return nil, err })
+		}
+		return settle(func() (any, error) {
+			jar, err := jarOf()
+			if err != nil {
+				return nil, err
+			}
+			parsed, err := url.Parse(stringValue(options["url"]))
+			if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+				return nil, fmt.Errorf("Cookie 地址不合法：%s", stringValue(options["url"]))
+			}
+			name := stringValue(options["name"])
+			for _, cookie := range jar.Cookies(parsed) {
+				if cookie.Name == name {
+					return map[string]any{
+						"name": cookie.Name, "value": cookie.Value,
+						"path": cookie.Path, "domain": cookie.Domain,
+					}, nil
+				}
+			}
+			return goja.Undefined(), nil
+		})
+	})
+
+	_ = namespace.Set("remove", func(call goja.FunctionCall) goja.Value {
+		options, err := objectToMap(vm, call.Argument(0))
+		if err != nil {
+			return settle(func() (any, error) { return nil, err })
+		}
+		return settle(func() (any, error) {
+			jar, err := jarOf()
+			if err != nil {
+				return nil, err
+			}
+			parsed, err := url.Parse(stringValue(options["url"]))
+			if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+				return nil, fmt.Errorf("Cookie 地址不合法：%s", stringValue(options["url"]))
+			}
+			name := stringValue(options["name"])
+			path := stringValue(options["path"])
+			if path == "" {
+				path = "/"
+			}
+			// cookiejar 用 MaxAge<0 的过期 cookie 覆盖同 name/path 的条目。
+			jar.SetCookies(parsed, []*http.Cookie{{
+				Name: name, Path: path, MaxAge: -1,
+				Expires: time.Unix(0, 0),
+			}})
+			return goja.Undefined(), nil
+		})
+	})
+
+	_ = namespace.Set("clear", func(goja.FunctionCall) goja.Value {
+		return settle(func() (any, error) {
+			if host.client == nil {
+				return nil, fmt.Errorf("Cookie 存储未初始化")
+			}
+			// cookiejar.Jar 没有 Clear；换一个新罐，并同步更新客户端引用。
+			fresh, _ := cookiejar.New(nil)
+			host.client.jar = fresh
+			host.client.client.Jar = fresh
+			return goja.Undefined(), nil
+		})
+	})
+
+	_ = hg.Set("cookies", namespace)
+}
+
+// cookieBool 把 JS 布尔值转成 Go bool（objectToMap 导出后可能是 bool/float64）。
+func cookieBool(value any) bool {
+	switch typed := value.(type) {
+	case bool:
+		return typed
+	case float64:
+		return typed != 0
+	}
+	return false
 }
 
 // installHTTP 挂载 hg.http.fetch。

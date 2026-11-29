@@ -56,7 +56,15 @@ func buildAPIURL(api string, params map[string]string) string {
 // 非空列表就换一个再试。网络/解析失败一律当空列表（搜索返回「没有结果」
 // 比整页 502 更符合用户预期）。
 func (p *Provider) requestVodList(ctx context.Context, params map[string]string) []map[string]any {
-	requestOnce := func(ac string) []map[string]any {
+	list, _ := p.requestVodListWithError(ctx, params)
+	return list
+}
+
+// requestVodListWithError 与 requestVodList 同样的请求逻辑，但把最后一次失败
+// 原因带出来。可用性检测走这里：探测器判据是「不报错」，而 Search 会把
+// 403/超时/非法 JSON 全吞成空结果，导致坏站恒显示「可用」、黑名单形同虚设。
+func (p *Provider) requestVodListWithError(ctx context.Context, params map[string]string) ([]map[string]any, error) {
+	requestOnce := func(ac string) ([]map[string]any, error) {
 		merged := make(map[string]string, len(params)+1)
 		for key, value := range params {
 			merged[key] = value
@@ -68,22 +76,32 @@ func (p *Provider) requestVodList(ctx context.Context, params map[string]string)
 			"Accept":     "application/json",
 		}, vodTimeout)
 		if !result.OK {
-			return nil
+			return nil, fmt.Errorf("请求失败 [%d]: %s", result.Status, result.Error)
 		}
 		var payload struct {
 			List []map[string]any `json:"list"`
 		}
 		if err := json.Unmarshal([]byte(result.Body), &payload); err != nil {
-			return nil
+			return nil, fmt.Errorf("返回内容不是合法 JSON: %v", err)
 		}
-		return payload.List
+		return payload.List, nil
 	}
 
-	list := requestOnce("videolist")
-	if len(list) == 0 {
-		list = requestOnce("detail")
+	list, err := requestOnce("videolist")
+	if len(list) > 0 {
+		return list, nil
 	}
-	return list
+	// 老站只认 ac=detail：videolist 拿不到非空列表就再试。
+	fallback, fallbackErr := requestOnce("detail")
+	if len(fallback) > 0 {
+		return fallback, nil
+	}
+	// 两次都没结果：只要有一次请求成功（哪怕空列表）就算站点可用；
+	// 只有两次都失败才把错误透给探测器（空结果 ≠ 站点坏掉）。
+	if err == nil || fallbackErr == nil {
+		return nil, nil
+	}
+	return nil, fallbackErr
 }
 
 // parsePlayGroups 把 vod_play_url / vod_play_from 解析成播放组。
@@ -189,6 +207,33 @@ func DetectMediaFormat(raw string) MediaFormat {
 	return FormatUnknown
 }
 
+// SearchProbe 供可用性检测用：与 Search 一样搜索，但网络/解析失败会返回 error。
+func (p *Provider) SearchProbe(ctx context.Context, keyword string) ([]SearchResult, error) {
+	list, err := p.requestVodListWithError(ctx, map[string]string{"wd": keyword})
+	if err != nil {
+		return nil, err
+	}
+	results := make([]SearchResult, 0, len(list))
+	for _, item := range list {
+		result := SearchResult{
+			ID:          asString(item["vod_id"]),
+			Title:       asString(item["vod_name"]),
+			Cover:       asString(item["vod_pic"]),
+			Description: asString(item["vod_content"]),
+			Remark:      asString(item["vod_remarks"]),
+			Source:      p.Site.Key,
+		}
+		if result.ID == "" || result.Title == "" {
+			continue
+		}
+		results = append(results, result)
+	}
+	if len(results) > maxSearchResults {
+		results = results[:maxSearchResults]
+	}
+	return results, nil
+}
+
 // Search 站点内搜索影片。
 func (p *Provider) Search(ctx context.Context, keyword string) ([]SearchResult, error) {
 	list := p.requestVodList(ctx, map[string]string{"wd": keyword})
@@ -271,7 +316,16 @@ func (p *Provider) PlaybackURL(ctx context.Context, params PlaybackParams) (*Pla
 	}
 	raw := group[params.EpisodeIndex]
 	link := strings.TrimSpace(raw[strings.Index(raw, "$")+1:])
-	if link == "" || !isHTTPURL(link) {
+	if link == "" {
+		return nil, nil
+	}
+	// 采集站常把 vod_play_url 写成站内相对路径（如 /20230329/10135/index.m3u8）。
+	// 先在站点 origin 上补全再判协议：isHTTPURL 只认绝对地址，直接在入口拦掉
+	// 会让「搜索正常、点播 502」，而 page_resolve.go 的相对地址解析根本走不到。
+	if !isHTTPURL(link) {
+		link = resolveRelativeURL(link, p.origin, p.Site.API)
+	}
+	if !isHTTPURL(link) {
 		return nil, nil
 	}
 
@@ -295,4 +349,29 @@ func (p *Provider) PlaybackURL(ctx context.Context, params PlaybackParams) (*Pla
 func isHTTPURL(raw string) bool {
 	lower := strings.ToLower(raw)
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
+// resolveRelativeURL 把采集接口给的相对播放地址补成绝对地址。
+//
+// 优先用站点 origin（scheme://host/），兜底用采集 API 地址本身作 base；
+// 协议相对地址（//cdn.example.com/x.m3u8）也能正确继承 scheme。
+// 解析不出来时原样返回，交给调用方的 isHTTPURL 判失败。
+func resolveRelativeURL(link, origin, api string) string {
+	trimmed := strings.TrimSpace(link)
+	if trimmed == "" {
+		return link
+	}
+	base := origin
+	if base == "" {
+		base = api
+	}
+	parsedBase, err := url.Parse(base)
+	if err != nil || parsedBase.Scheme == "" || parsedBase.Host == "" {
+		return link
+	}
+	parsedRef, err := url.Parse(trimmed)
+	if err != nil {
+		return link
+	}
+	return parsedBase.ResolveReference(parsedRef).String()
 }

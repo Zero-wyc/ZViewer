@@ -22,8 +22,11 @@ var errCrawlerSourceMissing = errors.New("源已不存在或配置已变更")
 
 const (
 	crawlerProbeKeywordDefault = "动漫"
-	crawlerProbeTimeout        = 12 * time.Second
-	crawlerProbeConcurrency    = 4
+	// 探测超时必须 ≥ 各执行器自身的抓取上限（ani-subs 20s、Kazumi 20s、
+	// CMS 15s），否则 13~20s 才返回的慢源会被误判成「检测超时」，
+	// 再被「自动移除」写进黑名单——可用源就是这样被误杀的。
+	crawlerProbeTimeout     = 25 * time.Second
+	crawlerProbeConcurrency = 4
 )
 
 type crawlerAvailabilityBody struct {
@@ -56,7 +59,7 @@ func (s *Server) handleCrawlerAvailability(w http.ResponseWriter, r *http.Reques
 	if keyword == "" {
 		keyword = crawlerProbeKeywordDefault
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 
 	var items []crawlerAvailabilityItem
@@ -145,7 +148,8 @@ func (s *Server) probeCrawlerRules(ctx context.Context, ids []string, keyword st
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
 			reason, ok := probeWithTimeout(ctx, func(context.Context) error {
-				_, err := service.Search(ruleID, keyword, "", "root", 3, nil, false)
+				// 只读搜索：检测不该触发 LLM 自动改写规则。
+				_, err := service.SearchReadOnly(ruleID, keyword, "", "root", 3, nil)
 				return err
 			})
 			items[index].OK = ok
@@ -157,7 +161,7 @@ func (s *Server) probeCrawlerRules(ctx context.Context, ids []string, keyword st
 }
 
 func (s *Server) probeCrawlerSources(ctx context.Context, library string, ids []string, keyword string) []crawlerAvailabilityItem {
-	libraries := []string{crawlerLibraryAniSubs, crawlerLibraryKazumi, crawlerLibraryCMS}
+	libraries := []string{crawlerLibraryAniSubs, crawlerLibraryKazumi, crawlerLibraryCMS, crawlerLibraryHghub}
 	if wanted := strings.TrimSpace(library); wanted != "" {
 		found := false
 		for _, item := range libraries {
@@ -216,6 +220,23 @@ func (s *Server) probeCrawlerSources(ctx context.Context, library string, ids []
 				rows = append(rows, sourceNameID{ID: source.ID, Name: source.Name})
 			}
 			addSources(name, rows)
+		case crawlerLibraryHghub:
+			if s.HGHub == nil {
+				continue
+			}
+			plugins, err := s.HGHub.List()
+			if err != nil {
+				items = append(items, crawlerAvailabilityItem{Library: name, Name: "HGhub", OK: false, Error: err.Error()})
+				continue
+			}
+			rows := make([]sourceNameID, 0, len(plugins))
+			for _, plugin := range plugins {
+				if !plugin.Enabled {
+					continue
+				}
+				rows = append(rows, sourceNameID{ID: plugin.Meta.ID, Name: plugin.Meta.Name})
+			}
+			addSources(name, rows)
 		}
 	}
 
@@ -251,11 +272,18 @@ func (s *Server) probeCrawlerSources(ctx context.Context, library string, ids []
 				}
 				for _, provider := range providers {
 					if provider.Site.Key == item.ID {
-						_, err = provider.Search(ctx, keyword)
+						// 普通 Search 把 403/超时吞成空结果，会让坏站恒显示「可用」；
+						// 这里用带错误透出的探测路径。
+						_, err = provider.SearchProbe(ctx, keyword)
 						return err
 					}
 				}
 				return errCrawlerSourceMissing
+			}
+		case crawlerLibraryHghub:
+			search = func(ctx context.Context) error {
+				_, err := s.HGHub.Search(ctx, item.ID, keyword, 3)
+				return err
 			}
 		default:
 			continue

@@ -748,6 +748,14 @@ func TestDefaultSourceOverride(t *testing.T) {
 		t.Errorf("已知不可用源应丢弃，得到 %+v", got)
 	}
 
+	// girigiri 当初被误判为不可用（Go 版缺 json-path-indexed/linkTemplate），
+	// 补齐解析后必须从黑名单里放行。
+	revived := source
+	revived.Arguments.Name = "girigiri愛動漫"
+	if got := DefaultSourceOverride("https://sub.creamycake.org/v1/css1.json", revived); got == nil {
+		t.Error("已恢复的 girigiri愛動漫 不应再被硬编码丢弃")
+	}
+
 	// TvTFun 要补封面选择器并切到 no-channel。
 	patched := DefaultSourceOverride("https://sub.creamycake.org/v1/css1.json", source)
 	if patched == nil {
