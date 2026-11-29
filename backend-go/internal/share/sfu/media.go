@@ -3,6 +3,7 @@ package sfu
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,7 +39,11 @@ type MediaEvent struct {
 
 type MediaOptions struct {
 	// Settings can contain the application-owned UDP mux. Media never closes it.
-	Settings webrtc.SettingEngine
+	//
+	// SettingsFunc 优先于 Settings：媒体对外地址会随公网 IP 变化，固定快照
+	// 会让新连接继续拿到旧地址。传 Engine.Settings 即可每次取到最新配置。
+	Settings     webrtc.SettingEngine
+	SettingsFunc func() webrtc.SettingEngine
 	// Events run without media locks and hand exact handles back to room authority.
 	// Physical close must be scheduled asynchronously from these callbacks.
 	Events func(MediaEvent)
@@ -47,6 +52,14 @@ type MediaOptions struct {
 	// 做成选项而不是写死常量，是因为它是**产品策略**（房间允许多人）而不是
 	// 媒体实现细节：容量测试要能把它压到 5 而不是真去建 100 条 PeerConnection。
 	VoiceCapacity int
+}
+
+// settingEngine 取一份当前 ICE 配置快照。
+func (options MediaOptions) settingEngine() webrtc.SettingEngine {
+	if options.SettingsFunc != nil {
+		return options.SettingsFunc()
+	}
+	return options.Settings
 }
 
 // Runtime is the physical boundary injected into the room router and its tests.
@@ -136,7 +149,7 @@ func NewMedia(options MediaOptions) *Media {
 	return &Media{
 		options:      options,
 		publications: make(map[PublicationFence]*mediaPublication),
-		voice:        newVoiceMedia(options.Settings, voiceCapacityOf(options)),
+		voice:        newVoiceMedia(options.settingEngine, voiceCapacityOf(options)),
 	}
 }
 
@@ -194,7 +207,7 @@ func (media *Media) PreparePublication(fence PublicationFence, connectionID stri
 		return err
 	}
 	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithInterceptorRegistry(registry),
-		webrtc.WithSettingEngine(media.options.Settings)).NewPeerConnection(webrtc.Configuration{})
+		webrtc.WithSettingEngine(media.options.settingEngine())).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return err
 	}
@@ -684,12 +697,32 @@ func (media *Media) ApplySubscriberAnswer(fence SubscriptionFence, connectionID 
 	if answer.Type != webrtc.SDPTypeAnswer {
 		return errors.New("SFU subscriber requires an answer")
 	}
+	// 码率上限取这一路音源**实际会用的码率**，不是协议上限：屏幕上带的是
+	// 64 kbps 的 Opus，而浏览器 answer 普遍不写 maxaveragebitrate（缺省
+	// 64 kbps）。拿 510 kbps 去比，等于把每一条浏览器 answer 都判成带不动，
+	// 中继会在协商阶段直接失败——观众看到的就是「切了中继还是黑屏」。
 	if subscriber.transport.AudioSender != nil {
-		if err := forwarding.CheckAudioReceiveLimit(answer.SDP, audioBitrateCeiling); err != nil {
-			return err
+		ceiling := media.publicationAudioBitrate(fence)
+		if err := forwarding.CheckAudioReceiveLimit(answer.SDP, ceiling); err != nil {
+			// 只告警，不拒绝：拒绝这条订阅的代价是观众彻底黑屏，而这里的最坏
+			// 情况只是接收端对音频码率有额外偏好。
+			slog.Warn("[relay] 观众声明的接收码率低于共享音源，仍按原始码率转发",
+				"viewer", fence.ViewerPeerID, "ceiling", ceiling, "error", err)
 		}
 	}
 	return subscriber.transport.PC.SetRemoteDescription(answer)
+}
+
+// publicationAudioBitrate 取这一路共享音源声明的音频码率。
+//
+// 客户端没声明（0）时按 Opus 屏幕声的常用码率兜底，而不是按协议上限：
+// 接收端只承诺缺省值时，用 510 kbps 去要求它必然失败。
+func (media *Media) publicationAudioBitrate(fence SubscriptionFence) int {
+	publication, err := media.publication(fence.PublicationFence, "")
+	if err != nil || publication.metadata.AudioBitrate == 0 {
+		return forwarding.DefaultOpusReceiveLimit
+	}
+	return int(publication.metadata.AudioBitrate)
 }
 
 // RestartSubscriber keeps the committed transport and asks ICE to recover it.

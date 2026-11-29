@@ -1,9 +1,13 @@
 package config
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // 项目根探测的判据是「同时有 frontend 与后端源码目录」。
@@ -125,5 +129,134 @@ func TestStunPortDefaults(t *testing.T) {
 	// 与媒体 UDP 端口同号会 bind 失败、静默退回公共 STUN，启动期就该拦住。
 	if cfg.StunPort == cfg.ShareMediaPort {
 		t.Fatalf("STUN 不能与媒体共用 UDP 端口 %d", cfg.ShareMediaPort)
+	}
+}
+
+// 端口转换时，兄弟端口按「整组平移」推算：路由器 / FRP 的映射几乎都是
+// 3333→53333、3334→53334、3337→53337 这样整体挪，一个变量覆盖全部。
+func TestResolvePublicPortsShiftsSiblings(t *testing.T) {
+	cfg := &Config{
+		ShareMediaPort:       3333,
+		ShareMediaTCPPort:    3337,
+		StunPort:             3334,
+		ShareMediaPublicPort: 53333,
+	}
+	cfg.resolvePublicPorts()
+
+	if cfg.ShareMediaPublicPort != 53333 {
+		t.Fatalf("媒体对外端口 = %d，期望 53333", cfg.ShareMediaPublicPort)
+	}
+	if cfg.ShareMediaTCPPublicPort != 53337 {
+		t.Fatalf("媒体 TCP 对外端口 = %d，期望按差值推成 53337", cfg.ShareMediaTCPPublicPort)
+	}
+	if cfg.StunPublicPort != 53334 {
+		t.Fatalf("STUN 对外端口 = %d，期望按差值推成 53334", cfg.StunPublicPort)
+	}
+}
+
+// 单独指定兄弟端口时以显式值为准，不被差值推算覆盖。
+func TestResolvePublicPortsHonorsExplicitSiblings(t *testing.T) {
+	cfg := &Config{
+		ShareMediaPort:          3333,
+		ShareMediaTCPPort:       3337,
+		StunPort:                3334,
+		ShareMediaPublicPort:    53333,
+		ShareMediaTCPPublicPort: 443,
+		StunPublicPort:          444,
+	}
+	cfg.resolvePublicPorts()
+
+	if cfg.ShareMediaTCPPublicPort != 443 || cfg.StunPublicPort != 444 {
+		t.Fatalf("显式端口被覆盖了: tcp=%d stun=%d", cfg.ShareMediaTCPPublicPort, cfg.StunPublicPort)
+	}
+}
+
+// 同号一律归一成 0（0 = 不做端口映射），下游只判断这一个条件。
+func TestResolvePublicPortsNormalizesSamePort(t *testing.T) {
+	cfg := &Config{
+		ShareMediaPort:       3333,
+		ShareMediaTCPPort:    3337,
+		StunPort:             3334,
+		ShareMediaPublicPort: 3333,
+	}
+	cfg.resolvePublicPorts()
+
+	if cfg.ShareMediaPublicPort != 0 || cfg.ShareMediaTCPPublicPort != 0 || cfg.StunPublicPort != 0 {
+		t.Fatalf("同号应归一成 0: media=%d tcp=%d stun=%d",
+			cfg.ShareMediaPublicPort, cfg.ShareMediaTCPPublicPort, cfg.StunPublicPort)
+	}
+}
+
+// 平移越界时退回 0：宁可不给公网候选，也不能下发一个必然错的端口。
+func TestResolvePublicPortsRejectsOverflow(t *testing.T) {
+	cfg := &Config{
+		ShareMediaPort:       3333,
+		ShareMediaTCPPort:    65500,
+		StunPort:             65500,
+		ShareMediaPublicPort: 65000,
+	}
+	cfg.resolvePublicPorts()
+
+	if cfg.ShareMediaTCPPublicPort != 0 || cfg.StunPublicPort != 0 {
+		t.Fatalf("越界应退回 0: tcp=%d stun=%d", cfg.ShareMediaTCPPublicPort, cfg.StunPublicPort)
+	}
+}
+
+// 公网地址复查默认开启，且必须能关掉：容器编排里 IP 由外部注入时，
+// 进程不该自己偷偷换掉候选地址。
+func TestMediaRefreshInterval(t *testing.T) {
+	t.Setenv("SHARE_MEDIA_PUBLIC_IP", "")
+	t.Setenv("SHARE_MEDIA_REFRESH_INTERVAL", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MediaRefreshInterval != 10*time.Minute {
+		t.Fatalf("默认复查间隔 = %v，期望 10m", cfg.MediaRefreshInterval)
+	}
+
+	t.Setenv("SHARE_MEDIA_REFRESH_INTERVAL", "90s")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MediaRefreshInterval != 90*time.Second {
+		t.Fatalf("复查间隔 = %v，期望 90s", cfg.MediaRefreshInterval)
+	}
+
+	t.Setenv("SHARE_MEDIA_REFRESH_INTERVAL", "0")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MediaRefreshInterval != 0 {
+		t.Fatalf("0 应关闭复查，得到 %v", cfg.MediaRefreshInterval)
+	}
+
+	t.Setenv("SHARE_MEDIA_REFRESH_INTERVAL", "ten-minutes")
+	if _, err := Load(); err == nil {
+		t.Fatal("非法间隔应报错，而不是静默退回默认值")
+	}
+}
+
+// 旧版 LiveKit 变量现在完全不读，静默忽略会让人以为改配置生效了。
+// 启动时汇总成一条告警，这条用例锁住「有就报、没有不报」。
+func TestDeprecatedEnvironmentIsReported(t *testing.T) {
+	var buf bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(previous)
+
+	t.Setenv("LIVEKIT_TURN_URL", "turn:turn.example.com:3478")
+	t.Setenv("LIVEKIT_TURN_USERNAME", "someone")
+	warnDeprecatedEnvironment()
+
+	output := buf.String()
+	if !strings.Contains(output, "LIVEKIT_TURN_URL") || !strings.Contains(output, "LIVEKIT_TURN_USERNAME") {
+		t.Fatalf("废弃变量应被点名，实际：%s", output)
+	}
+	if strings.Count(output, "[warn]") != 1 {
+		t.Fatalf("多个变量应汇总成一条告警，实际：%s", output)
 	}
 }

@@ -91,4 +91,5 @@ desktop/*.exe
 .trae/
 .workbuddy/
 .update-temp/
+.runtime.json
 

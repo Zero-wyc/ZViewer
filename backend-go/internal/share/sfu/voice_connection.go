@@ -98,7 +98,7 @@ func newVoiceConnection(owner *voiceMedia, plan VoiceConnectionPlan, emit func(V
 		return nil, err
 	}
 	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithInterceptorRegistry(registry),
-		webrtc.WithSettingEngine(owner.settings)).NewPeerConnection(webrtc.Configuration{})
+		webrtc.WithSettingEngine(owner.settingEngine())).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return nil, err
 	}

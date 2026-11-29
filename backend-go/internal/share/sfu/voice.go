@@ -73,18 +73,27 @@ func (p VoiceConnectionPlan) key() voiceKey {
 
 type voiceMedia struct {
 	mu          sync.Mutex
-	settings    webrtc.SettingEngine
+	settings    func() webrtc.SettingEngine
 	capacity    int
 	connections map[voiceKey]*voiceConnection
 	closed      bool
 }
 
-func newVoiceMedia(settings webrtc.SettingEngine, capacity int) *voiceMedia {
+func newVoiceMedia(settings func() webrtc.SettingEngine, capacity int) *voiceMedia {
 	return &voiceMedia{
 		settings:    settings,
 		capacity:    capacity,
 		connections: make(map[voiceKey]*voiceConnection),
 	}
+}
+
+// settingEngine 取一份当前 ICE 配置快照。语音与共享共用同一对媒体端口，
+// 对外地址变化时两者必须同时生效，所以都走 Engine.Settings 的实时快照。
+func (m *voiceMedia) settingEngine() webrtc.SettingEngine {
+	if m.settings == nil {
+		return webrtc.SettingEngine{}
+	}
+	return m.settings()
 }
 
 func normalizeVoicePlan(plan VoiceConnectionPlan, capacity int) (VoiceConnectionPlan, error) {

@@ -83,3 +83,53 @@ func TestPortZeroDisables(t *testing.T) {
 		t.Fatalf("nil server Close 应为空操作: %v", err)
 	}
 }
+
+// 公网地址变化后 URL 要跟着变：ICE 配置里的 STUN 地址写死在启动那一刻，
+// 家宽重新拨号之后浏览器会一直朝一个已经不存在的地址发包。
+func TestSetPublicHostRefreshesURLs(t *testing.T) {
+	probe, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("申请空闲端口失败: %v", err)
+	}
+	port := probe.LocalAddr().(*net.UDPAddr).Port
+	_ = probe.Close()
+
+	server, err := Start(Options{Host: "127.0.0.1", Port: port, PublicHost: "203.0.113.7"})
+	if err != nil {
+		t.Fatalf("启动 STUN 失败: %v", err)
+	}
+	defer func() { _ = server.Close() }()
+
+	if got, want := server.URLs(), []string{fmt.Sprintf("stun:203.0.113.7:%d", port)}; len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("URLs = %v，期望 %v", got, want)
+	}
+
+	server.SetPublicHost("198.51.100.9")
+	if got, want := server.URLs(), []string{fmt.Sprintf("stun:198.51.100.9:%d", port)}; len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("更新后 URLs = %v，期望 %v", got, want)
+	}
+}
+
+// 自动判定对外地址时绝不能返回内网 IP：容器里枚举到的 172.x 写进 ICE 配置，
+// 远端每个候选都要白等一轮超时，日志还会误报「自建 STUN 已启用」。
+func TestResolvePublicHostSkipsPrivateAddr(t *testing.T) {
+	address, reason := resolvePublicHost("0.0.0.0")
+	if address == "" {
+		if reason == "" {
+			t.Fatal("没拿到地址时必须给出原因")
+		}
+		return
+	}
+	ip := net.ParseIP(address)
+	if ip == nil || ip.IsPrivate() || ip.IsLoopback() {
+		t.Fatalf("自动判定返回了不可用地址 %q", address)
+	}
+}
+
+// 显式配置的地址一律尊重：局域网部署里 PublicHost=192.168.1.10 是正确用法。
+func TestResolvePublicHostHonorsExplicitHost(t *testing.T) {
+	address, reason := resolvePublicHost("192.168.1.10")
+	if address != "192.168.1.10" || reason != "" {
+		t.Fatalf("显式地址被改写: %q（%s）", address, reason)
+	}
+}

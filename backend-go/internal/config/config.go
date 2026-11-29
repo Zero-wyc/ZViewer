@@ -8,9 +8,11 @@ package config
 import (
 	"bufio"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -87,6 +89,20 @@ type Config struct {
 	// 宿主机端口与容器端口同号；不满足时必须显式配置，否则客户端拿到的
 	// 候选只有内网地址——信令通、媒体连不上。
 	ShareMediaPublicIP string
+	// ShareMediaPublicPort 是媒体 UDP 端口在公网侧的真实端口，0 = 与本机同号。
+	//
+	// 路由器端口转发（`-p 53333:3333/udp`）、FRP / nps / 内网穿透把外部端口
+	// 映射到本机媒体端口时必须显式配置：候选里写的是**对外端口**，写成本机
+	// 端口，远端拿到的地址在公网上没有任何进程在听，表现就是「信令通、画面黑」。
+	//
+	// 这一项**探测不出来**：从内部发出的 STUN 只能看到数据包出 NAT 后被临时
+	// 分配的源端口，和路由器上那条静态映射是两个互不相干的端口。
+	ShareMediaPublicPort int
+	// ShareMediaTCPPublicPort 是媒体 TCP 端口在公网侧的真实端口。
+	// 0 表示按 ShareMediaPublicPort 与 ShareMediaPort 的差值推算（见 Load）。
+	ShareMediaTCPPublicPort int
+	// StunPublicPort 是自带 STUN 在公网侧的真实端口；0 同样按差值推算。
+	StunPublicPort int
 	// ShareSfuMode 决定屏幕共享走哪条媒体路径。
 	//
 	//   - `off`：只做浏览器直连（Piik 内嵌 SFU 不启用）；
@@ -104,8 +120,15 @@ type Config struct {
 	// StunHost 是 STUN 监听地址，空 = 0.0.0.0。
 	StunHost string
 	// StunPublicHost 是写进 ICE 配置的对外地址；空时取 ShareMediaPublicIP，
-	// 再空则用启动期探测到的公网地址，最后才退回 STUN 服务自己枚举的本机 IPv4。
+	// 再空则用启动期探测到的公网地址。都没有时**不下发自建 STUN 地址**：
+	// 枚举到内网 IP 也写进去，只会让远端每个候选白试一次。
 	StunPublicHost string
+	// MediaRefreshInterval 是自动探测到的公网地址的复查间隔。
+	//
+	// 家宽重新拨号后公网 IP 会变，只在启动时探一次会让候选继续指向旧地址，
+	// 表现是「本来能看，过一会儿又黑屏」。默认 10 分钟；0 表示不复查。
+	// 仅对自动探测生效：显式配置 SHARE_MEDIA_PUBLIC_IP 时不复查。
+	MediaRefreshInterval time.Duration
 }
 
 // mediaTCPFallbackPort 是媒体 TCP 的默认端口。
@@ -137,6 +160,66 @@ func (c *Config) ShareSfuEnabled() bool { return c.ShareSfuMode != shareSfuOff }
 
 // ShareSfuOnly 报告是否禁用浏览器直连、强制全部走中继。
 func (c *Config) ShareSfuOnly() bool { return c.ShareSfuMode == shareSfuOnly }
+
+// parsePortEnv 读取端口类环境变量：空 = 未配置（0）；其余必须落在 1..65535。
+func parsePortEnv(name string) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return 0, nil
+	}
+	port, err := strconv.Atoi(raw)
+	if err != nil || port <= 0 || port > 65535 {
+		return 0, fmt.Errorf("%s 非法: %q", name, raw)
+	}
+	return port, nil
+}
+
+// resolvePublicPorts 结算三个对外端口与内网端口的映射关系。
+//
+// 规则：
+//   - 显式给了 `SHARE_MEDIA_PUBLIC_PORT` 时以它为准，并求出整组端口的平移量
+//     offset = 对外端口 − 本机端口；
+//   - 媒体 TCP、STUN 没单独配置时按同一个 offset 推算——路由器与 FRP 的映射
+//     几乎都是整组平移（3333→53333、3334→53334、3337→53337），一个变量覆盖
+//     全部，正好补上「用户只改了其中一条、其余漏配」这个最常见的坑；
+//   - 与本机同号一律归一成 0，下游只需判断「0 = 同号」；
+//   - 推算越界（平移后超过 65535）就退回 0：宁可这一路不开公网通路，也不能
+//     下发一个必然错误、还会把排查带偏的端口。
+func (c *Config) resolvePublicPorts() {
+	offset := 0
+	if c.ShareMediaPublicPort > 0 && c.ShareMediaPort > 0 && c.ShareMediaPublicPort != c.ShareMediaPort {
+		offset = c.ShareMediaPublicPort - c.ShareMediaPort
+	}
+	c.ShareMediaPublicPort = normalizePublicPort(c.ShareMediaPort, c.ShareMediaPublicPort)
+	c.ShareMediaTCPPublicPort = normalizePublicPort(c.ShareMediaTCPPort, c.ShareMediaTCPPublicPort)
+	if c.ShareMediaTCPPublicPort == 0 && offset != 0 {
+		c.ShareMediaTCPPublicPort = shiftPort(c.ShareMediaTCPPort, offset)
+	}
+	c.StunPublicPort = normalizePublicPort(c.StunPort, c.StunPublicPort)
+	if c.StunPublicPort == 0 && offset != 0 {
+		c.StunPublicPort = shiftPort(c.StunPort, offset)
+	}
+}
+
+// normalizePublicPort 把「同号 / 未配置」统一收敛成 0（0 = 不做端口映射）。
+func normalizePublicPort(localPort, configuredPort int) int {
+	if configuredPort <= 0 || localPort <= 0 || configuredPort == localPort {
+		return 0
+	}
+	return configuredPort
+}
+
+// shiftPort 按整组平移量推算某个端口的对外端口；越界返回 0。
+func shiftPort(localPort, offset int) int {
+	if localPort <= 0 || offset == 0 {
+		return 0
+	}
+	mapped := localPort + offset
+	if mapped <= 0 || mapped > 65535 {
+		return 0
+	}
+	return mapped
+}
 
 // resolveMediaTCPPort 结算媒体 TCP 端口。
 //
@@ -181,6 +264,8 @@ func Load() (*Config, error) {
 		StunPort:       3334,
 		StunHost:       strings.TrimSpace(os.Getenv("STUN_HOST")),
 		StunPublicHost: strings.TrimSpace(os.Getenv("STUN_PUBLIC_HOST")),
+
+		MediaRefreshInterval: 10 * time.Minute,
 	}
 	if raw := os.Getenv("STUN_PORT"); raw != "" {
 		port, err := strconv.Atoi(raw)
@@ -191,6 +276,13 @@ func Load() (*Config, error) {
 	}
 	if cfg.StunPublicHost == "" {
 		cfg.StunPublicHost = cfg.ShareMediaPublicIP
+	}
+	if raw := strings.TrimSpace(os.Getenv("SHARE_MEDIA_REFRESH_INTERVAL")); raw != "" {
+		interval, err := time.ParseDuration(raw)
+		if err != nil || interval < 0 {
+			return nil, fmt.Errorf("SHARE_MEDIA_REFRESH_INTERVAL 非法: %q（形如 10m，0 表示关闭）", raw)
+		}
+		cfg.MediaRefreshInterval = interval
 	}
 	if raw := os.Getenv("SHARE_SFU_MODE"); raw != "" {
 		mode, err := parseShareSfuMode(raw)
@@ -213,6 +305,21 @@ func Load() (*Config, error) {
 		}
 		cfg.ShareMediaPort = port
 	}
+	publicPort, err := parsePortEnv("SHARE_MEDIA_PUBLIC_PORT")
+	if err != nil {
+		return nil, err
+	}
+	tcpPublicPort, err := parsePortEnv("SHARE_MEDIA_TCP_PUBLIC_PORT")
+	if err != nil {
+		return nil, err
+	}
+	stunPublicPort, err := parsePortEnv("STUN_PUBLIC_PORT")
+	if err != nil {
+		return nil, err
+	}
+	cfg.ShareMediaPublicPort = publicPort
+	cfg.ShareMediaTCPPublicPort = tcpPublicPort
+	cfg.StunPublicPort = stunPublicPort
 	cfg.AvatarsDir = envOr("AVATARS_DIR", filepath.Join(cfg.UploadsDir, "avatars"))
 	cfg.Live2DDir = envOr("LIVE2D_DIR", filepath.Join(cfg.UploadsDir, "live2d"))
 
@@ -233,12 +340,41 @@ func Load() (*Config, error) {
 
 	// 媒体 TCP 端口的最终结算放在 PORT 之后：它要跟网页端口比。
 	cfg.ShareMediaTCPPort = resolveMediaTCPPort(cfg.ShareMediaTCPPort, cfg.Port)
+	cfg.resolvePublicPorts()
 	if raw := os.Getenv("RESTART_COUNT"); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil {
 			cfg.RestartCount = n
 		}
 	}
+	warnDeprecatedEnvironment()
 	return cfg, nil
+}
+
+// deprecatedEnvPrefixes 是旧版（LiveKit 时代）的变量前缀。
+//
+// 这些变量现在完全不读：设了不报错、也不生效。最坏的情况是用户照着旧
+// 教程改了 LIVEKIT_TURN_*，以为媒体链路换成了 TURN，实际仍然走本进程的
+// 端口，只能靠「画面黑」来发现。启动时汇总成一条告警，而不是逐条刷屏——
+// 有的 compose 文件一次能带进来七八个。
+var deprecatedEnvPrefixes = []string{"LIVEKIT_"}
+
+func warnDeprecatedEnvironment() {
+	var found []string
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		for _, prefix := range deprecatedEnvPrefixes {
+			if strings.HasPrefix(name, prefix) {
+				found = append(found, name)
+				break
+			}
+		}
+	}
+	if len(found) == 0 {
+		return
+	}
+	sort.Strings(found)
+	log.Printf("[warn] 检测到 %d 个已废弃的 LiveKit 环境变量（不再读取，设了也不生效）：%s。媒体端口与对外地址请改用 SHARE_MEDIA_PORT / SHARE_MEDIA_PUBLIC_IP / SHARE_MEDIA_PUBLIC_PORT / SHARE_MEDIA_TCP_PORT / STUN_PORT",
+		len(found), strings.Join(found, "、"))
 }
 
 // EnsureDirs 创建全部数据目录（与 paths.ts#ensureDataDirs 等价）。

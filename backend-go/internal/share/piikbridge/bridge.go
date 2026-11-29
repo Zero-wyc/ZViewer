@@ -254,6 +254,7 @@ func New(options Options) (*Bridge, error) {
 		media := sfu.NewMedia(sfu.MediaOptions{
 			Settings: sfuOptions.Settings,
 			Events: func(event sfu.MediaEvent) {
+				logRelayEvent(logger, event)
 				if server := sfuServer.Load(); server != nil {
 					server.HandleSfuMediaEvent(event)
 				}
@@ -306,6 +307,54 @@ func New(options Options) (*Bridge, error) {
 	return b, nil
 }
 
+// logRelayEvent 把中继（内嵌 SFU）的建连过程写进普通日志。
+//
+// 为什么要有一条不看 PIIK_DEBUG 也能读到的记录：出问题时用户手里只有这份
+// 日志，而「根本没切到中继」和「切了但连不上」是两种完全不同的故障——前者
+// 是路由分配问题，后者是媒体端口从公网不可达。以前两者在日志里都是一片
+// 空白，只能靠猜。
+func logRelayEvent(logger *slog.Logger, event sfu.MediaEvent) {
+	if logger == nil || event.State == webrtc.PeerConnectionStateUnknown {
+		// 候选收集（State 为零值）逐条打出来只会把日志淹掉。
+		return
+	}
+	role := "观众"
+	if event.ViewerPeerID == "" {
+		role = "房主"
+	}
+	attributes := []any{
+		"role", role,
+		"peer", relayPeer(event),
+		"connection", relayConnectionID(event.ConnectionID),
+	}
+	switch event.State {
+	case webrtc.PeerConnectionStateConnecting:
+		logger.Info("[relay] 开始走服务器中转", attributes...)
+	case webrtc.PeerConnectionStateConnected:
+		logger.Info("[relay] 中转已连通", attributes...)
+	case webrtc.PeerConnectionStateFailed:
+		logger.Warn("[relay] 中转连接失败：媒体端口可能从公网不可达（检查 SHARE_MEDIA_PUBLIC_IP / SHARE_MEDIA_PUBLIC_PORT 与端口映射）", attributes...)
+	case webrtc.PeerConnectionStateDisconnected:
+		logger.Warn("[relay] 中转连接中断", attributes...)
+	}
+}
+
+// relayPeer 返回日志里用的对端标识：房主推流没有 peerID，用固定串更好读。
+func relayPeer(event sfu.MediaEvent) string {
+	if event.ViewerPeerID == "" {
+		return "host"
+	}
+	return event.ViewerPeerID
+}
+
+// relayConnectionID 截短连接 ID：完整值是 32 位十六进制，日志里只用来配对。
+func relayConnectionID(id string) string {
+	if len(id) <= 8 {
+		return id
+	}
+	return id[:8]
+}
+
 // restoreBindings 读回房间映射，并把 Piik 侧已经不存在的条目丢掉。
 //
 // 后者不是洁癖：空房回收会删掉房间行，但映射文件不会自己变小；留着这些
@@ -354,7 +403,22 @@ func (b *Bridge) saveBindings() {
 }
 
 // ICE 返回下发给浏览器的 ICE 配置。
-func (b *Bridge) ICE() protocol.IceConfig { return b.ice }
+func (b *Bridge) ICE() protocol.IceConfig {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.ice
+}
+
+// SetStunURLs 更新自建 STUN 地址（公网 IP 变化时调用）。
+//
+// 每次 API 请求都通过 ICE() 重新读取，所以这里改完立即对新会话生效；
+// 已经在协商中的连接不受影响，它们手里的候选本来就已经发完了。
+func (b *Bridge) SetStunURLs(urls []string) {
+	ice := iceConfigFor(urls)
+	b.mu.Lock()
+	b.ice = ice
+	b.mu.Unlock()
+}
 
 // Host 返回该 ZViewer 房间的房主凭证；没有房间时新建一个。
 //
