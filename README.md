@@ -144,10 +144,6 @@ docker run -d --name zviewer --restart unless-stopped \
 | `3334` | TCP | OBS RTMP 推流入口 |
 | `3332` | TCP | 独立网页控制台 `zviewer-webgui`（可选） |
 
-> **启动自检**会验证 `3333/udp`（公网反射）、`3334/udp`（内置 STUN 应答）与 `3337/tcp`（媒体 TCP 监听），任一失败会以 `[warn]` 点名；三项都只证明本进程这一侧正常，外部端口映射仍需按上面的说明配置。未配置 `SHARE_MEDIA_PUBLIC_IP` 时，程序每 10 分钟复查一次公网地址，**连续两次探测一致**才切换候选（避免多出口 NAT 导致候选抖动）；显式配置了地址则不复查。
-
-> **外部端口与上面不同号时**（路由器端口转发、Docker 的 `-p 53333:3333/udp`、FRP / nps 的远端端口映射），路由器上把外部端口转到这些内部端口后，还要把外部端口告诉 ZViewer：`SHARE_MEDIA_PUBLIC_IP=<公网 IP>` + `SHARE_MEDIA_PUBLIC_PORT=<外部 UDP 端口>`。缺少后者时候选里写的是本机端口，公网客户端打到的是一个没人监听的端口，表现为**局域网能看、手机 5G 黑屏**。媒体 TCP 与 STUN 的对外端口会按同样差值自动推算。
-
 ### 常用环境变量
 
 | 变量 | 说明 | 默认值 |
@@ -160,10 +156,6 @@ docker run -d --name zviewer --restart unless-stopped \
 | `SHARE_MEDIA_PORT` | 媒体 UDP 端口 | `3333` |
 | `SHARE_MEDIA_TCP_PORT` | 媒体 TCP 回退端口（**不能与 `PORT` 同号**） | `3337` |
 | `SHARE_MEDIA_PUBLIC_IP` | 媒体对外公网 IP 或域名（云主机/FRP/探测失败时填写） | 启动期自动探测 |
-| `SHARE_MEDIA_PUBLIC_PORT` | 媒体 UDP 的**外部端口**（路由器/Docker/FRP 把 3333 映射成别的端口时必填） | 与 `SHARE_MEDIA_PORT` 同号 |
-| `SHARE_MEDIA_TCP_PUBLIC_PORT` | 媒体 TCP 的外部端口 | 按 `SHARE_MEDIA_PUBLIC_PORT` 的差值推算 |
-| `STUN_PUBLIC_PORT` | 内置 STUN 的外部端口 | 按 `SHARE_MEDIA_PUBLIC_PORT` 的差值推算 |
-| `SHARE_MEDIA_REFRESH_INTERVAL` | 自动探测到的公网地址复查间隔（`0` 关闭；显式配了 `SHARE_MEDIA_PUBLIC_IP` 时不复查） | `10m` |
 | `SHARE_SFU_MODE` | 屏幕共享路径：`off` 纯直连、`fallback` 失败转服务器中继、`only` 强制中继 | `fallback` |
 | `STUN_PORT` | 内置 STUN UDP 端口（`0` 为关闭） | `3334` |
 | `WEBGUI_PORT` | 网页控制台端口（`ZVIEWER_WEB_PORT` 优先级更高） | `3332` |
