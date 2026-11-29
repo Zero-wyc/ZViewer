@@ -89,6 +89,14 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
   const [verifying, setVerifying] = useState(false)
   const requestSeqRef = useRef(0)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const resultScrollRef = useRef<HTMLDivElement | null>(null)
+  const scrollTopRef = useRef(0)
+  const loadedRoomRef = useRef<string | null>(null)
+  // FullscreenOverlay 在打开后才挂载子树，用回调 ref 在新节点挂载时立刻恢复位置。
+  const bindResultScroll = useCallback((node: HTMLDivElement | null) => {
+    resultScrollRef.current = node
+    if (node) node.scrollTop = scrollTopRef.current
+  }, [])
 
   const loadSites = useCallback(async () => {
     if (!roomId) return
@@ -97,6 +105,12 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
     try {
       const list = await fetchCrawlerSites(roomId)
       setSites(list)
+      // 记忆的站点可能刚被删掉；这时退回全部，避免打开后一片空白。
+      setActiveSite((current) =>
+        current === 'all' || list.some((site) => site.id === current)
+          ? current
+          : 'all'
+      )
     } catch (err) {
       setSitesError(err instanceof Error ? err.message : t('获取站点失败'))
       setSites([])
@@ -105,15 +119,29 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
     }
   }, [roomId])
 
+  // 不在打开时重置状态：退出二级页再打开，保留关键词、结果、选中的站点和滚动位置。
+  // 只在切换房间时清掉上一间房的搜索记忆，避免串房。
   useEffect(() => {
     if (!open) return
-    setActiveSite('all')
-    setResults({})
-    setSiteErrors({})
-    setPending([])
-    setSearched(false)
+    if (loadedRoomRef.current !== roomId) {
+      if (loadedRoomRef.current !== null) {
+        requestSeqRef.current += 1
+        setKeyword('')
+        setActiveSite('all')
+        setResults({})
+        setSiteErrors({})
+        setPending([])
+        setSearched(false)
+        setPickerKey('')
+        setGroupChoice({})
+        setChallenge(null)
+        setChallengeError('')
+        scrollTopRef.current = 0
+      }
+      loadedRoomRef.current = roomId
+    }
     void loadSites()
-  }, [open, loadSites])
+  }, [open, roomId, loadSites])
 
   const siteNameMap = useMemo(() => {
     const map: Record<string, string> = {}
@@ -139,6 +167,8 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
 
     setSearched(true)
     setPending(targets)
+    scrollTopRef.current = 0
+    if (resultScrollRef.current) resultScrollRef.current.scrollTop = 0
     setResults((prev) => {
       const next = { ...prev }
       for (const id of targets) delete next[id]
@@ -510,7 +540,13 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
           )}
         </div>
 
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1">
+        <div
+          ref={bindResultScroll}
+          onScroll={(event) => {
+            scrollTopRef.current = event.currentTarget.scrollTop
+          }}
+          className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1"
+        >
           {!searched ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
               <Search className="h-10 w-10 opacity-30" />
