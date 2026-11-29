@@ -87,7 +87,9 @@ jobs:
             if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
               echo "::warning::tag ${TAG} 已存在但没有 Release，本次复用它"
             fi
-            VERSION="${TAG#v}"
+            # 脚本是独立的 bash 子进程，普通赋值不会传进去；必须 export，
+            # 否则脚本里的 ${VERSION:?} 会让 prepare 直接失败（发版连构建都跑不到）。
+            export VERSION="${TAG#v}"
             # Docker 标签统一由脚本决定，别在这里散着拼：
             #   完整版本号（5.3.8）永远推；latest 只跟随「已发布的最高正式版」；
             #   预发布（5.4.0-rc.1）不抢 latest；不再推 5.3 / 5.2 这类两段式别名
