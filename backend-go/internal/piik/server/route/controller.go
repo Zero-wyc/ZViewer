@@ -283,6 +283,7 @@ func New(options Options) *Controller {
 		sfuOnly:                         options.SfuOnly,
 		qualityConvergenceEnabled:       options.QualityConvergenceEnabled && !options.SfuOnly,
 		natPredictionEnabled:            options.NatPredictionEnabled && !options.SfuOnly,
+		relayRestoreAfterFailure:        options.RelayRestoreAfterDirectFailure && !options.SfuOnly,
 		revisions:                       options.Revisions,
 		routeTimings:                    make(map[string]*routeTimingRecord),
 		qualityObservations:             make(map[string]*routeQualityObservation),

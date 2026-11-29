@@ -476,6 +476,11 @@ type Options struct {
 	SfuOnly                   bool
 	QualityConvergenceEnabled bool
 	NatPredictionEnabled      bool
+	// RelayRestoreAfterDirectFailure 描述观众端的接收能力：只能保留一路上游
+	// 画面（切到直连探测就必须先拆掉中继的客户端）。这种客户端上，直连收敛
+	// 一旦失败，控制器里那条中继边其实已经死了，必须主动判废并重建。
+	// 上游参考客户端可以并行保留两路，所以这项默认关闭。
+	RelayRestoreAfterDirectFailure bool
 }
 
 // Controller never locks: the caller holds signal.Server.mu around every call.
@@ -492,6 +497,7 @@ type Controller struct {
 	sfuOnly                   bool
 	qualityConvergenceEnabled bool
 	natPredictionEnabled      bool
+	relayRestoreAfterFailure  bool
 
 	// Insertion order is load-bearing for participants, upstreamByViewer and
 	// directContinuations; the opportunity ledgers and the

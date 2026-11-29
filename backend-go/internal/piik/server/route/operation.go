@@ -757,6 +757,14 @@ func (c *Controller) validateOrAdvance(nowMs int64, failedGuard *CandidateGuard)
 		backgroundConvergence := isBackgroundConvergence(op.reason)
 		if directConvergence {
 			c.consumeDirectContinuationCandidate(op)
+			// 直连收敛是「先拆后建」：它先把正在工作的中继拆掉，再去试直连。
+			// 试不出来时如果什么都不做，这个观众就永久停在「没有上游」——
+			// 既不显示画面，也没有任何后续操作把它拉回来。所以这里必须
+			// 1) 把已经作废的中继边判为不可用，让 Reconcile 重新装回去；
+			// 2) 把中继的机会还回去，否则旧的物理连接作废会把整个会话的
+			//    中继机会一起用掉，重建时连候选都拿不到。
+			c.restoreRelayAfterFailedConvergence(op.childPeerID)
+			c.rearmSfuOpportunity(op.childPeerID)
 		}
 		if qualityConvergence {
 			c.consumeQualityOperationCandidates(op)
@@ -905,6 +913,11 @@ func (c *Controller) validateOrAdvance(nowMs int64, failedGuard *CandidateGuard)
 		}
 		if bootstrapAvailable {
 			c.stageSfuBootstrap(op)
+		}
+		if op.reason == DemandDirectConvergence {
+			// 收敛失败（不是超时）同样已经把观众的中继拆掉了，恢复动作一致。
+			c.restoreRelayAfterFailedConvergence(op.childPeerID)
+			c.rearmSfuOpportunity(op.childPeerID)
 		}
 		if !sfuBootstrap {
 			c.finishTiming(op.demandPeerID, nowMs, c.expiredFinalRoute(op, backgroundConvergence, exhausted), rejectionBucket, false)
@@ -1409,7 +1422,8 @@ func (c *Controller) restoreDirectContinuation(peerID string) {
 		parents = append(parents, previous.parentPeerIDs...)
 	}
 	for _, plan := range c.buildCandidates(peerID, false) {
-		if plan.Tuple.Kind == UpstreamPeer && plan.EndpointTransition.Kind != TransitionBoundedGap {
+		if plan.Tuple.Kind == UpstreamPeer && plan.EndpointTransition.Kind != TransitionBoundedGap &&
+			c.convergencePairEligible(peerID, plan.Tuple.ParentPeerID, plan) {
 			parents = append(parents, plan.Tuple.ParentPeerID)
 		}
 	}
@@ -1419,6 +1433,42 @@ func (c *Controller) restoreDirectContinuation(peerID string) {
 			publicationGeneration: edge.PublicationGeneration, parentPeerIDs: dedupeStrings(parents),
 		})
 	}
+}
+
+// restoreRelayAfterFailedConvergence 在直连收敛没成功之后把观众重新接回中继。
+//
+// 对观众来说收敛是「先拆后建」：浏览器同一时刻只保留一路上游画面，所以一旦开始
+// 直连探测，正在工作的中继就已经被拆掉了。控制器并不知道这件事——它仍然把这条
+// 中继边记成 Usable/PhysicalActive，于是 selectNextChild 再也不会挑中这个观众，
+// 观众就永久停在「服务端认为在走中继、实际上没有任何媒体」的黑屏状态。
+//
+// 这里主动把这条上游判为不可用，让 Reconcile 重新建一条；同时要求下一轮先装中继
+// （sfuFirstAtNextRoute），避免刚失败就打洞的直连又被排到前面。
+func (c *Controller) restoreRelayAfterFailedConvergence(childPeerID string) {
+	if !c.relayRestoreAfterFailure {
+		return
+	}
+	child, _ := c.participants.Get(childPeerID)
+	edge, _ := c.upstreamByViewer.Get(childPeerID)
+	if child == nil || child.sessionID == "" || edge == nil || !edge.Usable {
+		return
+	}
+	guard := EdgeGuard{
+		ChildPeerID:    childPeerID,
+		ChildSessionID: child.sessionID,
+		RouteRevision:  c.revision,
+		ConnectionID:   edge.ConnectionID,
+	}
+	if edge.Kind == UpstreamPeer {
+		guard.ParentSessionID = edge.ParentSessionID
+	}
+	if !c.InvalidateEdge(guard, nil) {
+		return
+	}
+	child.sfuFirstAtNextRoute = true
+	c.debug("relay-restore-requested", "child", c.debugPeer(childPeerID), "route", c.debugTuple(CandidateTuple{
+		Kind: edge.Kind, ParentPeerID: edge.ParentPeerID, Transport: edge.Transport,
+	}))
 }
 
 // directContinuationPick is the selectDirectContinuation result.
@@ -1469,7 +1519,7 @@ func (c *Controller) selectDirectContinuation() *directContinuationPick {
 			if plan != nil &&
 				plan.EndpointTransition.Kind != TransitionBoundedGap &&
 				c.candidateValid(childPeerID, *plan, nil) &&
-				(!c.natPredictionEnabled || c.candidateOpportunityAvailable(childPeerID, *plan)) {
+				c.convergencePairEligible(childPeerID, parentPeerID, *plan) {
 				return &directContinuationPick{childPeerID: childPeerID, plan: *plan}
 			}
 		}

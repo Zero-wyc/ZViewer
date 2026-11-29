@@ -1174,6 +1174,8 @@ func (r *router) createController(roomID string, rm *roomRuntime, host authentic
 		SfuOnly:                   r.sfuOnly,
 		QualityConvergenceEnabled: routePolicy != nil && routePolicy.TopologyOptimization,
 		NatPredictionEnabled:      routePolicy != nil && routePolicy.NatPrediction,
+		// 浏览器客户端同一时刻只保留一路上游画面，切直连必然先拆中继。
+		RelayRestoreAfterDirectFailure: r.sfu != nil,
 	})
 	if rm.roomMedia {
 		rm.controller.SetVideoPublication(r.videoGeneration(roomID), false, r.now())

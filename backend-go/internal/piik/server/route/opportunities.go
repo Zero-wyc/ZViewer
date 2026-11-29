@@ -166,6 +166,58 @@ func (c *Controller) consumeCandidateOpportunity(childPeerID string, plan Candid
 	child.consumedCandidateOpportunities.Set(key, entry)
 }
 
+// convergencePairEligible 判断这一对直连是否还值得为它拆一次中继。
+//
+// 上游语义（参考客户端能并行保留中继两路画面）：任何一对都可以随时重试，
+// 机会账本只在 NAT 预测开启时参与限流。ZViewer 的浏览器客户端同一时刻只保留
+// 一路上游画面，收敛必然先把中继拆掉，失败就是整屏黑到下一个操作超时，
+// 所以必须把机会只花在还没试过的对上（见 Options.RelayRestoreAfterDirectFailure
+// 同一组开关）。
+func (c *Controller) convergencePairEligible(childPeerID, parentPeerID string, plan CandidatePlan) bool {
+	if !c.relayRestoreAfterFailure {
+		return !c.natPredictionEnabled || c.candidateOpportunityAvailable(childPeerID, plan)
+	}
+	return !c.directPairTried(childPeerID, parentPeerID) && c.candidateOpportunityAvailable(childPeerID, plan)
+}
+
+// directPairTried 报告这一对 (child, parent) 在当前会话里是否已经试过直连。
+//
+// 账本在连接失败、被跳过或超时时写入，所以它对「同一对地址只试一次」这件事是
+// 可靠的：natPrediction 关闭时 startCandidateOpportunity 不记数，但失败时
+// consumeCandidateOpportunity 仍然会写账本。构造不出候选（父母已离开、拷贝预算
+// 已满）按「试不了」处理。
+func (c *Controller) directPairTried(childPeerID, parentPeerID string) bool {
+	plan := c.planCandidate(childPeerID, CandidateTuple{
+		Kind: UpstreamPeer, ParentPeerID: parentPeerID, Transport: TransportDirect,
+	})
+	if plan == nil {
+		return true
+	}
+	return !c.candidateOpportunityAvailable(childPeerID, *plan)
+}
+
+// rearmSfuOpportunity 归还这个观众的中继（SFU）机会。
+//
+// SFU 的机会账本键是 (childSession, hostSession)，粒度比某一条物理连接粗得多：
+// 一次失败的直连收敛会因为「旧连接作废」把整个会话的中继机会一起标成已用尽，
+// 之后 buildCandidates 再也拿不到 sfu 候选，观众就永久黑屏。中继是兜底通道，
+// 它的机会不该被别的路径顺手用掉，所以这里显式清掉，让 Reconcile 能重新装回去。
+func (c *Controller) rearmSfuOpportunity(childPeerID string) {
+	child, _ := c.participants.Get(childPeerID)
+	if child == nil {
+		return
+	}
+	// 键由 candidateOpportunityBase 统一构造，避免这里和账本写法各说各话。
+	key := c.candidateOpportunityBase(childPeerID, CandidatePlan{
+		Tuple: CandidateTuple{Kind: UpstreamSfu, Publication: PublicationReuse},
+	})
+	if !child.consumedCandidateOpportunities.Has(key) {
+		return
+	}
+	child.consumedCandidateOpportunities.Delete(key)
+	c.debug("sfu-opportunity-rearmed", "child", c.debugPeer(childPeerID))
+}
+
 func (c *Controller) qualityCandidateOpportunityAvailable(childPeerID string, plan CandidatePlan) bool {
 	observation := c.senderQualityObservations[childPeerID]
 	if observation == nil {
