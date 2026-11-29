@@ -73,6 +73,7 @@ docker run -d --name zviewer --restart unless-stopped \
   zerowyc0721/zviewer:latest
 ```
 
+- 镜像标签：`:latest` 始终指向最高正式版；正式版按完整版本号打标签（如 `:5.3.8`），测试版为 `:dev`。不再提供 `:5.3` 这类两段式别名
 - HTTPS证书配置建议使用 ACME / Cloudflare / ESA / EdgeOne / 宝塔 / 1Panel 配置
 - 数据位于 `/app/config`（数据库、证书、上传文件）
 - 从4版本升到5版本建议重新安装

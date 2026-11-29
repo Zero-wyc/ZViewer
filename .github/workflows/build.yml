@@ -88,28 +88,14 @@ jobs:
               echo "::warning::tag ${TAG} 已存在但没有 Release，本次复用它"
             fi
             VERSION="${TAG#v}"
-            MAJOR_MINOR=$(printf '%s' "$VERSION" | cut -d. -f1,2)
-            # latest 只跟随「版本号最高的正式版」。
-            # 维护 4.x 时发的补丁版不能把 latest 拽回旧主版本——否则
-            # docker pull :latest 会拿到 4.x，而 GitHub Release 那边还是 5.x。
-            # 浅克隆不一定带全 tag，统一查远端。
-            HIGHEST_VERSION=$(git ls-remote --tags origin 'refs/tags/v*' 2>/dev/null \
-              | sed 's#.*refs/tags/v##' \
-              | grep -E '^[0-9]+(\.[0-9]+)+$' \
-              | sort -V | tail -1)
-            LATEST_OK=true
-            if [ -n "$HIGHEST_VERSION" ] && \
-              [ "$(printf '%s\n%s\n' "$VERSION" "$HIGHEST_VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
-              LATEST_OK=false
-              echo "::warning::${TAG} 低于已发布的最高版本 v${HIGHEST_VERSION}，本次不更新 :latest（仅推 ${VERSION} 与 ${MAJOR_MINOR}）"
-            fi
-            {
-              echo 'docker_tags<<EOF'
-              echo "type=raw,value=${VERSION}"
-              echo "type=raw,value=${MAJOR_MINOR}"
-              if [ "$LATEST_OK" = 'true' ]; then echo 'type=raw,value=latest'; fi
-              echo 'EOF'
-            } >> "$GITHUB_OUTPUT"
+            # Docker 标签统一由脚本决定，别在这里散着拼：
+            #   完整版本号（5.3.8）永远推；latest 只跟随「已发布的最高正式版」；
+            #   预发布（5.4.0-rc.1）不抢 latest；不再推 5.3 / 5.2 这类两段式别名
+            #   ——它们会永久留在 Docker Hub 上，看着像正式版本号，实际指向该
+            #   系列的最后一个补丁版。判定取 GitHub Releases 而非 git tag，
+            #   避免失败构建留下的空壳 tag 把 latest 卡住。
+            # 脚本自己写 GITHUB_OUTPUT：docker_tags / latest_tag / highest_version。
+            bash scripts/resolve-docker-tags.sh
             PUSH_IMAGE=true
           else
             VERSION="0.0.0-dev.${SHA:0:7}"
@@ -118,6 +104,7 @@ jobs:
               echo 'docker_tags<<EOF'
               echo 'type=raw,value=dev'
               echo 'EOF'
+              echo 'latest_tag=false'
             } >> "$GITHUB_OUTPUT"
             # 测试版只有从 main 构建时才推 Docker dev 镜像，从别的分支构建不该覆盖 dev
             if [ "$REF_NAME" = 'main' ]; then PUSH_IMAGE=true; else PUSH_IMAGE=false; fi
@@ -131,7 +118,6 @@ jobs:
             echo "sha=${SHA}"
             echo "ref_name=${REF_NAME}"
             echo "push_image=${PUSH_IMAGE}"
-            echo "latest_tag=${LATEST_OK}"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -228,7 +214,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ secrets.DOCKER_USERNAME }}/zviewer
-          # 正式版产出 X.Y.Z、X.Y 与 latest；测试版只产出 dev。
+          # 正式版只产出完整版本号 X.Y.Z，最高正式版额外产出 latest；测试版只产出 dev。
+          # 不再产出 X.Y 别名（Docker Hub 上会永久残留，容易被当成正式版本号）。
           # 手动填版本号发版时 github.ref 还是 main，semver 规则取不到值，
           # 所以标签统一在 prepare 里按模式算好再传进来。
           tags: ${{ needs.prepare.outputs.docker_tags }}

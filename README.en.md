@@ -83,6 +83,10 @@ docker run -d --name zviewer --restart unless-stopped \
   zerowyc0721/zviewer:latest
 ```
 
+Tags: `:latest` always tracks the highest stable release; stable releases also get a full
+version tag (e.g. `:5.3.8`) and dev builds get `:dev`. Short aliases such as `:5.3` are no
+longer published.
+
 `3332` is the control console; drop that mapping if you do not need it.
 
 ### From source
