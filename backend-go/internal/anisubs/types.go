@@ -150,9 +150,12 @@ type SubjectFormatIndexed struct {
 
 // SubjectFormatJSONPathIndexed 对应 `subjectFormatId: 'json-path-indexed'`（接口返回 JSON）。
 type SubjectFormatJSONPathIndexed struct {
-	SelectNames       string `json:"selectNames"`
-	SelectLinks       string `json:"selectLinks"`
-	SelectCovers      string `json:"selectCovers"`
+	SelectNames  string `json:"selectNames"`
+	SelectLinks  string `json:"selectLinks"`
+	SelectCovers string `json:"selectCovers"`
+	// LinkTemplate 把 JSON 里的裸 id 渲染成详情地址，形如 /voddetail/{value}.html。
+	// 官方 css1 的 2k动漫 / 路漫漫 / Anime7 / girigiri 都靠它拼详情页。
+	LinkTemplate      string `json:"linkTemplate"`
 	PreferShorterName bool   `json:"preferShorterName"`
 }
 

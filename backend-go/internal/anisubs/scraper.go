@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -274,6 +275,29 @@ func selectSubjectLinksIndexed(doc *goquery.Document, namesSelector, linksSelect
 	return results
 }
 
+// jsonPathScalarString 把 JSONPath 选出的标量转成字符串。
+//
+// encoding/json 把数字解成 float64，而官方 css1 的 API 型源返回的正是数字 id
+// （如 {"id":817}）。旧代码用 .(string) 硬断言，失败后静默丢掉整条结果，
+// 表现为「搜索成功但一条都没有」。对照 Kazumi 的 stringValue 会显式转字符串。
+func jsonPathScalarString(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return typed
+	case float64:
+		if typed == math.Trunc(typed) {
+			return strconv.FormatInt(int64(typed), 10)
+		}
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	case json.Number:
+		return typed.String()
+	case bool:
+		return strconv.FormatBool(typed)
+	default:
+		return ""
+	}
+}
+
 // ParseSearchResults 解析搜索结果页。
 func ParseSearchResults(html string, config *SearchConfig, searchURL string) ([]subjectLink, error) {
 	baseURL := config.RawBaseURL
@@ -308,13 +332,22 @@ func ParseSearchResults(html string, config *SearchConfig, searchURL string) ([]
 		}
 		results := make([]subjectLink, 0, len(names))
 		for index, rawTitle := range names {
-			title, ok := rawTitle.(string)
-			if !ok || strings.TrimSpace(title) == "" {
+			title := jsonPathScalarString(rawTitle)
+			if strings.TrimSpace(title) == "" {
 				continue
 			}
 			var rawLink string
 			if index < len(links) {
-				rawLink, _ = links[index].(string)
+				rawLink = jsonPathScalarString(links[index])
+			}
+			// 官方订阅的 API 型源给的是裸 id（数字或字符串），不是详情地址；
+			// linkTemplate 负责把 id 渲染成 /voddetail/{value}.html 这类路径。
+			// 已经是完整 URL 的值不套模板。
+			if template := strings.TrimSpace(selector.LinkTemplate); template != "" && rawLink != "" {
+				parsed, err := url.Parse(rawLink)
+				if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+					rawLink = strings.ReplaceAll(template, "{value}", rawLink)
+				}
 			}
 			link := ImageURL(rawLink, baseURL)
 			if link == nil {
@@ -322,9 +355,7 @@ func ParseSearchResults(html string, config *SearchConfig, searchURL string) ([]
 			}
 			var cover *string
 			if index < len(covers) {
-				if rawCover, ok := covers[index].(string); ok {
-					cover = ImageURL(rawCover, baseURL)
-				}
+				cover = ImageURL(jsonPathScalarString(covers[index]), baseURL)
 			}
 			results = append(results, subjectLink{Title: strings.TrimSpace(title), URL: *link, Cover: cover})
 		}
