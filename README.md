@@ -1,6 +1,6 @@
 # ZViewer
 
-> 多人一起观影、听歌、语音聊天和屏幕分享平台。
+> 和朋友异地同步看番、听歌、开语音和共享屏幕的自托管房间平台。
 
 **[English](README.en.md)** | 中文
 
@@ -21,15 +21,15 @@
   </a>
 </p>
 
+[使用文档](https://docx.zviewer.zero251.xyz) · [Telegram](https://t.me/Zero_251) · [QQ 群](https://qm.qq.com/q/MuKPRVz8wc) · [高画质代理 ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) · [手机端 ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP)
+
 | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200919255.webp) | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200942428.webp) |
 | ------------------------------------------------------------ | ------------------------------------------------------------ |
 | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200643035.webp) | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200707122.webp) |
 | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20260930211758831.webp) | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003201053941.webp) |
 | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200715093.webp) | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003201139524.webp) |
 
-## 社区
-
-[Telegram](https://t.me/Zero_251)　|　[QQ 群](https://qm.qq.com/q/MuKPRVz8wc)
+---
 
 ## Star History
 
@@ -42,7 +42,11 @@
  </picture>
 </a>
 
-## 功能
+## 功能介绍
+
+### 1. 多人同步观影（核心）
+
+创建房间后把链接或房间号发给朋友就能一起看
 
 - **同步观影**：多人同步播放，房主控制播放，观众可申请暂停 / 快进；支持多轨弹幕与字幕
 - **片源**：Bilibili（支持大会员画质）、MP4 直链、WebDAV / FTP / OpenList、Emby / Jellyfin、ANI、Kazumi、TVBOX、服务器本地目录；支持 MKV / AVI / TS / WMV 与 DTS / AC3 / EAC3 音轨等
@@ -54,17 +58,66 @@
 - **手机端**：Android / HarmonyOS / iOS 与平板客户端，支持一起看、一起听、投屏接收与房间语音并内嵌CLI解决手机浏览器哔哩哔哩无法高画质的问题
 - **界面**：Material You风格，自定义背景与玻璃拟态，中英双语
 
-> 浏览器建议使用 Chrome / Edge 130+；Safari 与 Firefox 对 MSE / MKV 支持不完整。
+> 浏览器建议使用 **Chrome / Edge 130+**；Safari 和 Firefox 对 MSE 与 MKV 容器支持不完整，容易出现花屏、无声或字幕异常。
 
-### [文档站（教程与更详细的使用说明）](https://docx.zviewer.zero251.xyz)
+### 2. 多源片库与全网搜片
 
-## 安装
+房间片单不绑定单一站点，可以把不同来源的视频混排进同一个播放列表：
 
-| 平台 | 下载 | 启动 |
+- **Bilibili 与高画质代理**：自动解析 BV/AV 号、`b23.tv` 短链、番剧与直播间，支持分 P、整季选集及大会员画质 / HDR。配合 [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI)（Windows 桌面端内置、手机端内嵌）在观众本机用自己的账号 Cookie 直接拉流，不吃服务器带宽也能全房看高画质。
+- **私有媒体库与存储挂载**：支持 **Emby / Jellyfin**、**WebDAV / FTP / OpenList**、**MP4 / m3u8 直链**，以及**本地文件**
+- **番剧库与全网搜片**：内置 `ani-subs`、`Kazumi`、`TVBox (CMS)`、`HGhub (HPP)` 四套片源库管理；同时在后端进程内集成 Go 原生**搜片引擎**，支持 HTML/JSON/JS（goja 沙箱）规则、离屏浏览器嗅探与大模型 Agent 自动生成和修复规则
+
+### 3. 一起听音乐
+
+内置网易云音乐与 Bilibili ，切到「一起听」即可同步听歌：
+
+- **双音源与共享 VIP**：房主扫码或粘贴 Cookie 登录网易云后，VIP 歌曲凭据在当前房间共享；支持网易云歌单/每日推荐/私人漫游与 B站搜索/收藏
+- **播放页体验**：歌词页集成频谱可视化、翻译/罗马音歌词、音质、歌曲评论、房间聊天与弹幕等，并支持直接把 Bilibili PV 作为播放背景。
+
+### 4. 房间语音、屏幕共享与推流
+
+音视频互动链路全部由Piik 承载
+
+- **房间语音**：默认使用` 3333/udp` 进行语音，udp不可用时候使用` 3337/tcp` 
+- **屏幕共享（需 HTTPS）**：可共享屏幕、窗口或摄像头，默认由观众之间p2p转发，并按编码和接收质量自动降档换路；遇对称 NAT 等打洞失败情况时，默认会自动切换由服务端中继。
+- **OBS 推流**：后端进程内监听 `3334/tcp` 接收 RTMP 推流，并直接从统一端口的 `/live` 路径输出 HTTP-FLV 给房间观众，推流端和观看端均可在网页内操作。
+
+### 5. Live2D 与界面外观
+
+- **Live2D 角色层**：支持上传管理房间公共 Live2D 模型库，成员可在播放器画面上同屏互动；Windows 桌面端可把角色拆出成透明置顶独立窗口，支持面部捕捉联动。
+- **主题外观**：支持 Material You 动态取色（从壁纸自动提取色板）、玻璃拟态透明度与模糊调节、自定义背景图、明暗模式自动适配，以及中英双语切换。
+
+---
+
+## 多端支持
+
+| 端 | 定位与特点 | 说明 |
 | --- | --- | --- |
-| Windows 桌面版（推荐） | [zviewer-windows-x64-GUI.zip](https://github.com/Zero-wyc/ZViewer/releases) | 运行 `ZViewerDesktop.exe` |
-| Windows 单文件 | [zviewer-windows-x64.zip](https://github.com/Zero-wyc/ZViewer/releases) | 运行 `start.bat` |
-| Linux | [zviewer-linux-x64.tar.gz](https://github.com/Zero-wyc/ZViewer/releases) | 运行 `./start.sh` |
+| **Web 网页端** | 完整体验（一起看、一起听、屏幕共享、管理后台） | 后端直接托管静态资源，单端口访问 |
+| **Windows 桌面端** | Go + WebView2 启动台（`ZViewerDesktop.exe`），非 Electron | 一键启停后端与 ZViewerCLI、托盘驻留、签发本地 HTTPS 证书、按需下载组件实现 IPv6 / FRP / EasyTier / Cloudflare Tunnel 外网接入、在线检查更新与爬虫 Agent 管理 |
+| **手机 / 平板端** | [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP) | 支持 **Android 7.0+ (64位)**、**HarmonyOS 6.1+**、**iOS 16.4+（未签名 IPA 需自签侧载）**；内置 B站扫码与本地代理，手机无需另装 CLI 即可看高画质；接入系统媒体控件与后台播放；Android / HarmonyOS 支持手机端发起屏幕共享 |
+| **网页控制台** | 独立小控制台 `zviewer-webgui`（默认 `3332` 端口） | 运行包与 Docker 默认自带；与主后端解耦，后端未启动也能打开启停服务、查看日志或重启。不需要时可不映射 `3332` 端口 |
+
+---
+
+## 快速安装与部署
+
+> 首次启动会自动创建超级管理员账号：**`root` / `root`**，登录后请第一时间修改密码。
+
+### 方式一：安装包直接运行
+
+从 [GitHub Releases](https://github.com/Zero-wyc/ZViewer/releases) 下载对应平台压缩包：
+
+| 平台 | 下载包 | 启动方式 |
+| --- | --- | --- |
+| **Windows 桌面版（推荐）** | `zviewer-windows-x64-GUI.zip` | 解压后运行 `ZViewerDesktop.exe` |
+| **Windows 单文件版** | `zviewer-windows-x64.zip` | 解压后运行 `start.bat` |
+| **Linux 单文件版** | `zviewer-linux-x64.tar.gz` | 解压后执行 `./start.sh` |
+
+启动后浏览器访问 `http://localhost:3333`（桌面版默认开启 HTTPS；控制台默认在 `3332` 端口）。
+
+### 方式二：Docker 部署
 
 ```bash
 docker run -d --name zviewer --restart unless-stopped \
@@ -73,136 +126,67 @@ docker run -d --name zviewer --restart unless-stopped \
   zerowyc0721/zviewer:latest
 ```
 
-- 镜像标签：`:latest` 始终指向最高正式版；正式版按完整版本号打标签（如 `:5.3.8`），测试版为 `:dev`。不再提供 `:5.3` 这类两段式别名
-- HTTPS证书配置建议使用 ACME / Cloudflare / ESA / EdgeOne / 宝塔 / 1Panel 配置
-- 数据位于 `/app/config`（数据库、证书、上传文件）
-- 从4版本升到5版本建议重新安装
-- `3332` 是网页控制台（与页面是两套东西）；不需要时删掉这条端口映射即可
+- **数据目录**：数据库、SSL 证书、上传文件与规则均保存在 `/app/config`；从 4.x 跨大版本升级到 5.x 建议重新部署。
+- **HTTPS**：公网使用屏幕共享和语音建议配 HTTPS，可通过反代（Cloudflare / Nginx / 宝塔 / 1Panel）或内置 ACME 签发；若不用独立网页控制台，去掉 `-p 3332:3332` 即可。
 
-## 端口
+---
 
-| 端口 | 用途 |
-| --- | --- |
-| 3333/tcp | HTTP/HTTPS、WebSocket、页面 |
-| 3333/udp | 语音媒体；启用共享中继时也承载它（UDP） |
-| 3337/tcp | 同上，TCP 回退（UDP 被防火墙/代理拦截时自动切换） |
-| 3334/udp | 自带 STUN 反射端，共享与语音打洞用（与 RTMP 的 3334/tcp 同号不同协议）；`STUN_PORT=0` 可关闭 |
-| 3334/tcp | OBS RTMP 推流 |
-| 3332/tcp | 网页控制台（`zviewer-webgui`，独立进程，可不开） |
+## 端口与关键环境变量
 
-主要的环境变量：
+### 端口说明
 
-| 变量 | 说明 | 默认 |
+| 端口 | 协议 | 用途 |
 | --- | --- | --- |
-| `PORT` | 后端端口 | `3333` |
-| `HOST` | 监听地址 | 双栈监听 |
-| `CONFIG_DIR` | 数据根目录 | `<项目根>/config` |
-| `CORS_ORIGIN` | 允许来源，逗号分隔 | `*` |
-| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | 登录密钥 | 自动生成 |
-| `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | 正式用户访问 / 刷新令牌有效期，Cookie 同步跟随 | `24h` / `30d` |
+| `3333` | TCP | 网页访问、REST API、WebSocket 与 `/live` HTTP-FLV 拉流 |
+| `3333` | UDP | 语音聊天及屏幕共享 SFU 中继媒体端口 |
+| `3337` | TCP | 媒体 TCP 回退端口（UDP 被防火墙拦截时自动切换） |
+| `3334` | UDP | 内置 STUN 服务，辅助语音与屏幕共享打洞（`STUN_PORT=0` 可关闭） |
+| `3334` | TCP | OBS RTMP 推流入口 |
+| `3332` | TCP | 独立网页控制台 `zviewer-webgui`（可选） |
+
+### 常用环境变量
+
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `PORT` | 主服务 HTTP/HTTPS 端口 | `3333` |
+| `HOST` | 监听地址 | 双栈（`::`） |
+| `CONFIG_DIR` | 数据根目录（数据库、证书、上传文件等） | `<项目根>/config` |
+| `CORS_ORIGIN` | 允许的跨域来源，逗号分隔 | `*` |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | 登录鉴权密钥（公网建议显式指定） | 自动生成 |
 | `SHARE_MEDIA_PORT` | 媒体 UDP 端口 | `3333` |
-| `SHARE_MEDIA_TCP_PORT` | 媒体 TCP 端口。**不能与 `PORT` 相同**（会抢走网页端口）；留空用 3337 | `3337` |
-| `SHARE_MEDIA_PUBLIC_IP` | 媒体候选对外地址（云主机 / FRP / 容器）；留空用启动期 STUN 探测到的公网 IP，可填域名（启动时解析成 IPv4） | 自动探测 |
-| `SHARE_SFU_MODE` | 屏幕共享媒体路径：`off` 只直连、`fallback` 直连打不通才由本机 SFU 转发、`only` 全部经服务器中转 | `fallback` |
-| `STUN_PORT` | 自带 STUN 的 UDP 端口；`0` 关闭，退回只用公共 STUN | `3334` |
-| `STUN_HOST` | STUN 监听地址 | `0.0.0.0` |
-| `STUN_PUBLIC_HOST` | 写进 ICE 配置的对外地址；留空依次取 `SHARE_MEDIA_PUBLIC_IP`、启动期探测到的公网 IP，最后才退回本机 IPv4 | 自动 |
-| `WEBGUI_PORT` | 网页控制台端口（运行包 / 容器）；`ZVIEWER_WEB_PORT` 优先 | `3332` |
+| `SHARE_MEDIA_TCP_PORT` | 媒体 TCP 回退端口（**不能与 `PORT` 同号**） | `3337` |
+| `SHARE_MEDIA_PUBLIC_IP` | 媒体对外公网 IP 或域名（云主机/FRP/探测失败时填写） | 启动期自动探测 |
+| `SHARE_SFU_MODE` | 屏幕共享路径：`off` 纯直连、`fallback` 失败转服务器中继、`only` 强制中继 | `fallback` |
+| `STUN_PORT` | 内置 STUN UDP 端口（`0` 为关闭） | `3334` |
+| `WEBGUI_PORT` | 网页控制台端口（`ZVIEWER_WEB_PORT` 优先级更高） | `3332` |
 
-其余变量（推流、Emby 等）见 `backend-go/internal/config`。
+其余推流、Emby 客户端等配置详见 [backend-go/internal/config](backend-go/internal/config/config.go) 与 [.env.example](.env.example)。
 
-## 语音（采用Piik的语音链路）
+---
 
-语音在房间成员之间直连，房主是树根，后端只负责信令（`/signal`）与禁言、踢人等权限，音频不经过服务器。浏览器自动在 UDP 与 TCP 之间择优。
+## 本地开发
 
-## 屏幕共享
-
-屏幕共享同样由 Piik 承载：信令走 `/signal`，媒体默认在浏览器之间直连（观众之间可以互为中继）。
-
-`SHARE_SFU_MODE=fallback`（默认）时，后端会额外提供一条服务端中继路径：直连候选打不通（对称 NAT、只放行 TCP 的网络）就由本机 SFU 转发，走 `3333/udp`，UDP 不通时回退 `3337/tcp`。设成 `only` 则不再下发直连候选，所有共享流量都经服务器。
-
-中转会增加服务器带宽与 CPU（每个观众一条出向流）；纯局域网或打洞正常的场景保持默认即可，不需要把 `3333/udp` 暴露到公网。
-
-打洞依赖 STUN：后端自带一个 `3334/udp` 的反射端并优先下发，公共 STUN（端口由对方决定，改不了）只作后备。`STUN_PORT=0` 可关掉它。
-
-媒体候选里的「对外地址」默认自动探测：启动时从**媒体 UDP 端口本身**向公共 STUN 问一次「外面看到的我是谁」，把结果作为**额外**候选下发（容器里的 172.x 本地候选保留，同网段观众照样直连）。所以要满足两个条件——主机能出网 UDP、宿主机端口与容器端口同号（`3333:3333/udp`、`3337:3337`）。云主机的安全组 / 系统防火墙还要放行 `3333/udp` 与 `3337/tcp`：UDP 被拦时浏览器会自动回退到 TCP，两个都拦就只剩黑屏。
-
-远端看不到画面时先看启动日志里的三行 `[media]`：
+技术栈：**React 18 + Vite**（前端）、**Go + SQLite**（后端）、**Wails v2**（Windows 桌面壳）。环境需 **Go 1.26+** 与 **Node.js 22+**。
 
 ```bash
-docker logs <容器名> 2>&1 | grep '\[media\]'
-# 媒体面自检通过：公网看到 1.2.3.4:3333/udp，与本机端口一致     ← 候选没问题，往下查防火墙/安全组
-# 媒体面自检：公网看到 1.2.3.4:40000/udp（本机 3333/udp），存在端口转换…  ← 映射不同号，改成 -p 3333:3333/udp
-# 未探测到公网地址：媒体候选只有内网地址…                      ← 出网 UDP 被封，显式配 SHARE_MEDIA_PUBLIC_IP
+npm install && npm run db:init   # 安装依赖并初始化数据库
+npm run db:upgrade               # 4.x 旧库升级（先热备份再补全表结构）
+npm run db:backup                # WAL 模式下安全热备份（VACUUM INTO）
+npm run dev                      # 同时启动前后端开发模式
+npm run build && npm start       # 构建产物并运行
+npm run lint:go && npm run test:go && npm test -w frontend
 ```
 
-端口改过、出网 UDP 被封、或探测到的地址不对时，显式设 `SHARE_MEDIA_PUBLIC_IP=<公网 IP 或域名>`（`STUN_PUBLIC_HOST` 留空会跟着它走）。地址只有内网时，手机 5G / 外地电脑能进房间但看不到画面。
+发布构建通过 [.github/workflows/build.yml](.github/workflows/build.yml) 触发，更多开发与构建细节可参考 [英文文档](README.en.md) 或 [文档站](https://docx.zviewer.zero251.xyz)。
 
-## 网页控制台
+---
 
-`zviewer-webgui` 是与主服务解耦的控制台（默认 `3332`）：启停后端、看日志、配外网接入。
-后端没启动时页面照样能打开，点「启动服务」才拉起后端。登录用 ZViewer 超级管理员账号；
-库还没初始化时用 `root` / `root`。
+## 文档与社区
 
-后端不管是控制台自己拉起的，还是 `start.sh` / `start.ps1` / 容器入口拉起的，控制台都会
-读运行目录下的 `.runtime.json` 发现它（PID、端口、启动时间），状态面板会标出托管来源：
-
-| 后端由谁拉起 | 「停止」的行为 |
+| 资源 | 地址 |
 | --- | --- |
-| 控制台自己 | 真正停止 |
-| `start.sh` / `start.ps1` | 停掉那个外部进程；再点启动由控制台接管 |
-| 容器入口（Docker） | 按钮显示为「重启」：停后端会连带结束容器，重启才是有意义的操作 |
+| 完整使用与部署教程 | [docx.zviewer.zero251.xyz](https://docx.zviewer.zero251.xyz) |
+| 高画质本地代理 | [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) |
+| 手机与平板客户端 | [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP) |
+| 交流与反馈 | [Telegram](https://t.me/Zero_251) · [QQ 群](https://qm.qq.com/q/MuKPRVz8wc) · [GitHub Issues](https://github.com/Zero-wyc/ZViewer/issues) |
 
-各分发形态的控制台宿主：
-
-| 分发形态 | 控制台 |
-| --- | --- |
-| Docker / Linux 包 | 容器入口与 `start.sh` 自动拉起；没带该文件时跳过，行为与旧版一致 |
-| Windows 单文件 | `start.bat` 自动拉起同目录的 `zviewer-webgui.exe` |
-| Windows 桌面版 | 内置在桌面进程里，同样是 `3332` |
-
-## 桌面端
-
-`ZViewerDesktop.exe` 为 Go + WebView2 的启动台（采用Wails v2），启动台负责进程托管与网络接入：
-
-- 一键启停后端 / ZViewerCLI
-- 外网接入：IPv6 直连、服务商 FRP、自建 FRP、EasyTier 组网、Cloudflare Tunnel 一键安装
-- Cloudflared / frpc / EasyTier 按需下载，安装包不内置
-
-## 手机端
-
-手机端在 [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP)
-
-| 平台 | 安装包与要求 |
-| --- | --- |
-| Android | `ZViewer-Client-2.3.5-android.apk`；Android 7.0 / API 24 及以上，仅支持 64 位设备 |
-| HarmonyOS | `ZViewer-Client-2.3.5-harmonyos.hap`；HarmonyOS 6.1 / API 23 起，原生鸿蒙客户端，需自行侧载安装 |
-| iOS / iPadOS | 未签名 IPA；需iOS 16.4 起，需用自己的证书签名后侧载 |
-
-下载：[Android / HarmonyOS / iOS  ](https://github.com/Zero-wyc/ZViewerAPP/releases/)
-
-- 首次启动填服务器地址：Android / HarmonyOS 可以只填 `IP:端口`，iOS 要填完整的 HTTP / HTTPS 地址
-- 房间能力：一起看、一起听、投屏接收、房间语音、弹幕与字幕；Android / HarmonyOS 还能共享本机屏幕
-
-## 开发
-
-技术栈：前端采用 React 18 + Vite，后端采用 Go 和 SQLite 数据库，启动台为 Wails v2
-
-```bash
-npm install && npm run db:init   # 初始化
-npm run db:upgrade               # 从 4.x 升级上来的旧库：先备份再补表补列
-npm run db:backup                # 热备份（VACUUM INTO），WAL 下不要直接复制 .sqlite
-npm run dev                      # 开发
-npm run build && npm start       # 构建 + 运行
-npm run lint:go && npm run test:go && npm test -w frontend   # 检查
-```
-
-环境要求 Go 1.26+、Node.js 22+。发布通过 `.github/workflows/build.yml` Github Action自动构建
-
-## 文档
-
-| 内容 | 位置 |
-| --- | --- |
-| 完整使用文档（部署、配置、环境变量） | [docx.zviewer.zero251.xyz](https://docx.zviewer.zero251.xyz) |
-| 高画质代理 CLI | [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) |
-| 手机端 | [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP) |
