@@ -380,7 +380,11 @@ export function RoomLayout({
       >
         {/* 左侧播放器：决定整个容器高度，flex-1 随侧栏开闭平滑改变宽度 */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-black md:aspect-video">
+          {/* 不要给视频容器加 rounded / 圆角裁剪：border-radius + clip 会让
+              Chrome 把 <video> 画进离屏裁剪层，不再是独立视频层，NVIDIA RTX
+              VSR / HDR 等视频后处理会直接跳过（YouTube 播放器同款问题）。
+              播放器本身铺满黑底，直角与圆角在视觉上几乎无差别。 */}
+          <div className="relative aspect-[4/3] w-full overflow-hidden bg-black md:aspect-video">
             {renderMainContent()}
             {isNativeFullscreen && !webFullscreen && rightPanelNode}
           </div>
@@ -440,7 +444,10 @@ export function RoomLayout({
         <Card
           disableAnimation={webFullscreen}
           className={cn(
-            'relative flex flex-none flex-col overflow-hidden min-h-0 bg-transparent',
+            // zart-stage-host：见 art-overrides.css。播放器卡片的
+            // backdrop-filter 会让整棵子树进入离屏合成层，视频不再独立输出，
+            // RTX VSR 直接失效；卡片本身就是黑底舞台，模糊背景也看不到。
+            'zart-stage-host relative flex flex-none flex-col overflow-hidden min-h-0 bg-transparent',
             webFullscreen
               ? 'h-full w-full !rounded-none !border-0 !bg-black !p-0 !shadow-none !backdrop-filter-none'
               : 'w-full max-w-[1400px] p-3 md:p-6'

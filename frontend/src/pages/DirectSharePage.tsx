@@ -297,8 +297,10 @@ function DirectSharePage() {
             </Button>
           ) : (
             <>
+              {/* 不加 rounded：圆角裁剪会让 <video> 离开独立视频层，
+                  NVIDIA RTX VSR / HDR 会直接跳过这块画面。 */}
               <div
-                className="w-full overflow-hidden rounded-lg bg-black"
+                className="w-full overflow-hidden bg-black"
                 style={{ maxHeight: 320 }}
               >
                 <LiveArtPlayer

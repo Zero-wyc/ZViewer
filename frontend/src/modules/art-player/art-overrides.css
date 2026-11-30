@@ -5,6 +5,34 @@
  * 所有覆盖均限定在其内部，避免污染其他 ArtPlayer 实例与全局样式。
  */
 
+/* 播放器舞台所在的卡片必须关掉 backdrop-filter。
+ *
+ * backdrop-filter 会创建 Backdrop Root，并把整棵子树渲染到离屏合成层；
+ * Chrome 一旦不再把 <video> 当成独立视频层输出，NVIDIA 驱动就看不到这块
+ * 视频平面，RTX 视频增强（VSR / HDR）会静默跳过——表现就是「N 卡增强对
+ * ZViewer 不生效」。这和「给播放器加圆角导致 VSR 失效」是同一个机制。
+ *
+ * 舞台是纯黑底、视频铺满，背后的模糊本来就看不见，去掉没有视觉损失。
+ */
+.zart-stage-host,
+.zart-stage-host.glass-card {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 视频元素本身也不要留滤镜/变换/圆角。
+ * 任何一项都会让 Chrome 放弃独立视频层（filter 还会强制走离屏纹理），
+ * 驱动级视频后处理随之失效。项目没有镜像/滤镜类功能，这里锁死不会误伤。
+ */
+.zart-stage video {
+  border-radius: 0 !important;
+  /* 前缀在前、标准在后：lightningcss 会把相邻等价声明去重，标准属性在前
+     会被前缀版覆盖而丢失（见 index.css 里 .glass 的同类说明）。 */
+  -webkit-filter: none !important;
+  filter: none !important;
+  transform: none !important;
+}
+
 .zart-stage {
   position: relative;
   width: 100%;
