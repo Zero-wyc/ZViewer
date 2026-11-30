@@ -85,6 +85,22 @@ type Room struct {
 	viewers ordered.Map[string, *participant]
 }
 
+// connectedViewers counts Viewers that still hold a session.
+//
+// A disconnected Viewer keeps its entry for the reconnect grace window so the
+// same clientId gets its old peerId back. Those entries still occupy the map
+// but no longer watch anything, so capacity must not be measured by Len() —
+// otherwise a room that looks empty refuses the next guest with ROOM_FULL.
+func (r *Room) connectedViewers() int {
+	count := 0
+	for _, viewer := range r.viewers.Values() {
+		if viewer.sessionID != "" {
+			count++
+		}
+	}
+	return count
+}
+
 // CreatedRoom carries newly issued Host authority and an optional Viewer grant.
 type CreatedRoom struct {
 	RoomID          string
@@ -844,7 +860,7 @@ func (s *Store) connectViewer(
 	room *Room, clientID, sessionID, admittedBy string,
 ) (ConnectedParticipant, error) {
 	joining, ok := room.viewers.Get(clientID)
-	if !ok && room.viewers.Len() >= s.maxViewersPerRoom {
+	if !ok && room.connectedViewers() >= s.maxViewersPerRoom {
 		return ConnectedParticipant{}, codeError(CodeRoomFull)
 	}
 	if !ok {

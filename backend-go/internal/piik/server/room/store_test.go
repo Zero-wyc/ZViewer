@@ -986,3 +986,36 @@ func TestUniformIndexRejectsAShortRandomSource(t *testing.T) {
 		t.Fatalf("uniformIndex: %v", err)
 	}
 }
+
+// 断线观众在宽限期内仍占着 viewers 条目（为了同 clientId 重连拿回 peerId），
+// 但它已经不看直播了。容量必须按「还有会话的 Viewer」算，否则房间看起来
+// 没人却一直回 ROOM_FULL。
+func TestDisconnectedViewerDoesNotOccupyCapacity(t *testing.T) {
+	store := newStore(t, Options{MaxViewersPerRoom: 1})
+	room := createRoom(t, store, protocol.CodeEntryOpen, "", "")
+	mustConnect(t, store, hostInput(room.RoomID, room.HostToken))
+
+	first := mustConnect(t, store, viewerInput(room.RoomID, "first", room.ViewerGrant))
+	if _, err := store.DisconnectParticipant(room.RoomID, first.PeerID, "first"); err != nil {
+		t.Fatalf("DisconnectParticipant: %v", err)
+	}
+
+	// 宽限期结束前（条目尚未 Remove）第二个 Viewer 也应能进。
+	second := mustConnect(t, store, viewerInput(room.RoomID, "second", room.ViewerGrant))
+	if second.PeerID == first.PeerID {
+		t.Fatalf("second viewer reused the disconnected peer id: %+v", second)
+	}
+
+	// 容量仍然有效：两个都在线时第三人被拒。
+	if _, err := store.ConnectParticipant(viewerInput(room.RoomID, "first", room.ViewerGrant)); err != nil {
+		t.Fatalf("first viewer should be able to reconnect: %v", err)
+	}
+	_, err := store.ConnectParticipant(ConnectParticipantInput{
+		RoomID:      room.RoomID,
+		Role:        protocol.RoleViewer,
+		ViewerGrant: room.ViewerGrant,
+		ClientID:    "viewer-third",
+		SessionID:   "third",
+	})
+	expectCode(t, err, CodeRoomFull)
+}

@@ -135,13 +135,13 @@ func (s *Service) AdmitViewer(ctx context.Context, socketID, roomID string, user
 	if s.Hub != nil && !s.Hub.Connected(socketID) {
 		return nil, ErrViewerGone
 	}
-	count, err := s.Sessions.CountActiveByRoomRole(ctx, roomID, store.SessionRoleViewer)
+	viewers, err := s.activeViewerSessions(ctx, roomID)
 	if err != nil {
 		return nil, err
 	}
 	// 注意 `>=`：maxViewers=1 时第一个人进来前 count=0，允许；第二个人时
 	// count=1 就已经满了。
-	if count >= room.MaxViewers {
+	if int64(len(viewers)) >= room.MaxViewers {
 		return nil, ErrRoomFull
 	}
 
@@ -188,9 +188,46 @@ func (s *Service) EndSession(ctx context.Context, socketID string) (*store.Sessi
 	return sess, nil
 }
 
-// Viewers 返回房间内所有活跃观众会话。
+// Viewers 返回房间内**在线**观众会话。
+//
+// 与准入同一口径：补发成员列表、房主端观众列表都必须过滤掉 socket 已经
+// 不在了的幽灵记录，否则新进来的人会看到一屏早就离开的名字。
 func (s *Service) Viewers(ctx context.Context, roomID string) ([]*store.Session, error) {
-	return s.Sessions.ListActiveByRoomRole(ctx, roomID, store.SessionRoleViewer)
+	return s.activeViewerSessions(ctx, roomID)
+}
+
+// activeViewerSessions 返回房间内**确实还在线**的观众会话，并顺手结束
+// socket 早就不在了的「幽灵会话」。
+//
+// 为什么不直接 COUNT：session 表是准入的事实源，但它的收尾依赖 socket
+// 断开回调。进程被 kill、代理吞掉 FIN、机器休眠时回调压根不会跑，endedAt
+// 就永远停在 NULL。这些人早就不在房间了，却继续占着 maxViewers 名额——
+// 表现正是「房间明明没人，进去却说人数已满」，而且列表页还显示着他们。
+//
+// Hub 为空（离线脚本 / 单元测试）时不做在线过滤，保持原来的纯 DB 语义。
+func (s *Service) activeViewerSessions(ctx context.Context, roomID string) ([]*store.Session, error) {
+	viewers, err := s.Sessions.ListActiveByRoomRole(ctx, roomID, store.SessionRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	if s.Hub == nil {
+		return viewers, nil
+	}
+	live := viewers[:0]
+	for _, viewer := range viewers {
+		if s.Hub.Connected(viewer.SocketID) {
+			live = append(live, viewer)
+			continue
+		}
+		if err := s.Sessions.EndByID(ctx, viewer.ID); err != nil {
+			// 清理失败就把它继续算作在场：宁可保守拒绝，也别放进来超员。
+			s.Logger.Printf("[room] 清理离线观众会话失败 %s/%d: %v", roomID, viewer.ID, err)
+			live = append(live, viewer)
+			continue
+		}
+		s.perm.invalidate(viewer.SocketID, roomID)
+	}
+	return live, nil
 }
 
 // Sharer 返回房间内活跃房主会话（无则 nil）。
@@ -199,8 +236,45 @@ func (s *Service) Sharer(ctx context.Context, roomID string) (*store.Session, er
 }
 
 // ViewerCount 返回房间内活跃观众数（不含房主）。
+//
+// 与准入用同一个口径（activeViewerSessions）：列表显示的人数必须和
+// 「还能不能进」一致，否则会出现「显示 0 人、进去却说满了」。
 func (s *Service) ViewerCount(ctx context.Context, roomID string) (int64, error) {
-	return s.Sessions.CountActiveByRoomRole(ctx, roomID, store.SessionRoleViewer)
+	viewers, err := s.activeViewerSessions(ctx, roomID)
+	if err != nil {
+		return 0, err
+	}
+	return int64(len(viewers)), nil
+}
+
+// OnlineViewerCounts 批量返回每个房间真正在线的观众数。
+//
+// 和 activeViewerSessions 同一口径，只是把批量查询做掉：房间列表一次几十
+// 个房间，逐个查会变成 N+1。离线的幽灵会话也在这里顺手回收，下次刷新
+// 列表时数字就归位了。
+func (s *Service) OnlineViewerCounts(ctx context.Context, roomIDs []string) (map[string]int64, error) {
+	counts := make(map[string]int64, len(roomIDs))
+	active, err := s.Sessions.ListActiveByRooms(ctx, roomIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, sess := range active {
+		if sess.Role != store.SessionRoleViewer {
+			continue
+		}
+		if s.Hub != nil && !s.Hub.Connected(sess.SocketID) {
+			if err := s.Sessions.EndByID(ctx, sess.ID); err != nil {
+				s.Logger.Printf("[room] 清理离线观众会话失败 %s/%d: %v",
+					sess.RoomID, sess.ID, err)
+				counts[sess.RoomID]++
+				continue
+			}
+			s.perm.invalidate(sess.SocketID, sess.RoomID)
+			continue
+		}
+		counts[sess.RoomID]++
+	}
+	return counts, nil
 }
 
 // IsSharerOnline 判断房主是否在线。

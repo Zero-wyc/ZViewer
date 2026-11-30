@@ -13,6 +13,9 @@ import (
 // ErrRoomNotFound 表示房间不存在。
 var ErrRoomNotFound = errors.New("房间不存在")
 
+// defaultMaxViewers 与建表 DDL 的 DEFAULT (10) 保持一致。
+const defaultMaxViewers int64 = 10
+
 // Room 对应 "room" 表，是 REST、房间清理与推流配置共用的读取模型。
 //
 // 两个字段有额外的序列化约束：password 是 bcrypt 密文，对外只通过 HasPassword
@@ -558,6 +561,12 @@ func scanRoom(row rowScanner) (*Room, error) {
 	room.Status = status.String
 	room.Mode = mode.String
 	room.MaxViewers = maxViewers.Int64
+	if room.MaxViewers <= 0 {
+		// 建表默认值是 10，写入路径也校验 1..100；这里兜的是手工改库 /
+		// 早期迁移留下的 0。不兜底的话 `count >= 0` 恒真，房间永远「已满」，
+		// 界面上还会显示「观众 0 / 0」。
+		room.MaxViewers = defaultMaxViewers
+	}
 	room.RequireApproval = approval.Int64 != 0
 	room.HasPassword = password.Valid && password.String != ""
 	room.Password = nullString(password)

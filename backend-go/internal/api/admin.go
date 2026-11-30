@@ -332,6 +332,7 @@ func (s *Server) handleAdminListRooms(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out := make([]adminRoomDTO, 0, len(rooms))
+	viewerCounts := s.onlineViewerCounts(ctx, ids, counts.Viewers)
 	for _, room := range rooms {
 		_, sharerOnline := counts.Sharers[room.RoomID]
 		if !sharerOnline && s.RoomSvc != nil {
@@ -345,7 +346,7 @@ func (s *Server) handleAdminListRooms(w http.ResponseWriter, r *http.Request) {
 			RequireApproval: room.RequireApproval,
 			MaxViewers:      room.MaxViewers,
 			HasPassword:     room.HasPassword,
-			ViewerCount:     counts.Viewers[room.RoomID],
+			ViewerCount:     viewerCounts[room.RoomID],
 			SharerOnline:    sharerOnline,
 			OwnerUserID:     room.OwnerUserID,
 			ModeratorCount:  len(parseModeratorIDs(room.Moderators)),
@@ -783,6 +784,7 @@ func (s *Server) handleAdminCleanupUnused(w http.ResponseWriter, r *http.Request
 	}
 
 	count := 0
+	viewerCounts := s.onlineViewerCounts(ctx, ids, counts.Viewers)
 	for _, room := range rooms {
 		// admin 只能清理自己创建的房间；root 不限。
 		if !adminCanManageRoom(r, room) {
@@ -797,7 +799,7 @@ func (s *Server) handleAdminCleanupUnused(w http.ResponseWriter, r *http.Request
 			continue
 		}
 		_, hasSharer := counts.Sharers[room.RoomID]
-		if counts.Viewers[room.RoomID] == 0 && !hasSharer {
+		if viewerCounts[room.RoomID] == 0 && !hasSharer {
 			if err := s.deleteRoom(ctx, room.RoomID); err == nil {
 				count++
 			}

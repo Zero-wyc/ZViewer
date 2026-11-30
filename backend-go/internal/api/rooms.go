@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 
@@ -13,6 +15,22 @@ import (
 	"zviewer/backend/internal/room"
 	"zviewer/backend/internal/store"
 )
+
+// onlineViewerCounts 用与房间准入相同的口径统计观众：只数 socket 还在线的
+// 会话，并顺手回收进程重启/半开连接留下的幽灵记录。
+//
+// 列表页与准入必须一致，否则会出现「显示 0 人，进去提示已满」这种自相矛盾
+// 的界面。RoomSvc 未装配时（部分单测）退回 ActiveSessionCounts 的原始值。
+func (s *Server) onlineViewerCounts(ctx context.Context, ids []string, fallback map[string]int64) map[string]int64 {
+	if s.RoomSvc != nil {
+		counts, err := s.RoomSvc.OnlineViewerCounts(ctx, ids)
+		if err == nil {
+			return counts
+		}
+		log.Printf("[rooms] 统计在线观众失败，退回会话计数: %v", err)
+	}
+	return fallback
+}
 
 // registerRoomRoutes 注册房间与房间内弹幕数据相关端点。
 //
@@ -138,6 +156,7 @@ func (s *Server) handleListRooms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]roomDTO, 0, len(rooms))
+	viewerCounts := s.onlineViewerCounts(r.Context(), ids, counts.Viewers)
 	for _, room := range rooms {
 		_, sharerOnline := counts.Sharers[room.RoomID]
 		if !sharerOnline && s.RoomSvc != nil {
@@ -151,7 +170,7 @@ func (s *Server) handleListRooms(w http.ResponseWriter, r *http.Request) {
 			RequireApproval: room.RequireApproval,
 			MaxViewers:      room.MaxViewers,
 			HasPassword:     room.HasPassword,
-			ViewerCount:     counts.Viewers[room.RoomID],
+			ViewerCount:     viewerCounts[room.RoomID],
 			SharerOnline:    sharerOnline,
 			Mode:            room.Mode,
 			MoviePermission: moviePermissionOf(room.MoviePermission),

@@ -133,17 +133,41 @@ func (s *Sessions) ListActiveByRoomRole(ctx context.Context, roomID, role string
 	return list, nil
 }
 
-// CountActiveByRoomRole 统计房间内某角色的活跃会话数。
-func (s *Sessions) CountActiveByRoomRole(ctx context.Context, roomID, role string) (int64, error) {
-	var n int64
-	err := s.conn.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM "session"
-		WHERE "roomId" = ? AND "role" = ? AND "endedAt" IS NULL
-	`, roomID, role).Scan(&n)
-	if err != nil {
-		return 0, fmt.Errorf("统计会话数失败: %w", err)
+// ListActiveByRooms 批量列出若干房间的活跃会话（房间列表一次查完）。
+func (s *Sessions) ListActiveByRooms(ctx context.Context, roomIDs []string) ([]*Session, error) {
+	if len(roomIDs) == 0 {
+		return nil, nil
 	}
-	return n, nil
+	placeholders := make([]byte, 0, len(roomIDs)*2)
+	args := make([]any, 0, len(roomIDs))
+	for i, id := range roomIDs {
+		if i > 0 {
+			placeholders = append(placeholders, ',')
+		}
+		placeholders = append(placeholders, '?')
+		args = append(args, id)
+	}
+	rows, err := s.conn.QueryContext(ctx, `
+		SELECT `+sessionColumns+` FROM "session"
+		WHERE "roomId" IN (`+string(placeholders)+`) AND "endedAt" IS NULL
+	`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("查询会话列表失败: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*Session
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, fmt.Errorf("读取会话行失败: %w", err)
+		}
+		list = append(list, sess)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历会话列表失败: %w", err)
+	}
+	return list, nil
 }
 
 // FindActiveRole 返回某身份在该房间的活跃角色，房主优先于观众，
@@ -215,6 +239,25 @@ func (s *Sessions) EndByRoom(ctx context.Context, roomID string) (int64, error) 
 	`, FormatSQLiteTime(time.Now()), roomID)
 	if err != nil {
 		return 0, fmt.Errorf("结束房间会话失败: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// EndAllActive 结束库里所有还挂着的会话，返回受影响行数。
+//
+// 只在**进程启动、确认端口能绑**之后调用一次：socket 连接全部属于上一个
+// 进程，重启后它们一个都不存在，但这些行的 endedAt 还停在 NULL。不清的话
+// 它们会永久占着「房间在线人数」，观众进房就撞上「人数已达上限」——房间
+// 列表也一直显示着早就离开的人。OBS 推流不依赖 socket 会话（靠 streamKey
+// 与推流探测器），清掉不会误伤。
+func (s *Sessions) EndAllActive(ctx context.Context) (int64, error) {
+	res, err := s.conn.ExecContext(ctx, `
+		UPDATE "session" SET "endedAt" = ?
+		WHERE "endedAt" IS NULL
+	`, FormatSQLiteTime(time.Now()))
+	if err != nil {
+		return 0, fmt.Errorf("清理残留会话失败: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	return n, nil
