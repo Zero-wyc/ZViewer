@@ -96,7 +96,11 @@ page.on('response', (r) => {
 })
 
 await page.goto(url, { waitUntil: 'domcontentloaded' })
-await page.waitForFunction(() => window.__layerProbe !== undefined, { timeout: 30000 })
+await page.waitForFunction(
+  () => window.__layerProbe && document.querySelector('video')?.readyState >= 2,
+  null,
+  { timeout: 30000 }
+)
 await page.evaluate(() => window.__layerProbe.ready())
 
 const state = () => page.evaluate(() => window.__layerProbe.state())
@@ -123,7 +127,11 @@ async function mainThreadBusyMs() {
 }
 
 // ── 1. libass 基础就绪 ──────────────────────────────────────
-const s0 = await waitFor((s) => s.hasCanvas)
+// Mount after the video has settled at the paused reference frame.
+await page.evaluate(() => window.__layerProbe.setMode('compat'))
+await page.locator('canvas.JASSUB').waitFor({ state: 'detached' })
+await page.evaluate(() => window.__layerProbe.setMode('libass'))
+const s0 = await waitFor((s) => s.canvasPrimed && !s.hasCompatDom)
 check('libass 挂载', s0.hasCanvas, `canvas=${JSON.stringify(s0.canvasRect)}`)
 check('16:9 贴合画面矩形', s0.maxDelta !== null && s0.maxDelta <= 1, `偏差 ${s0.maxDelta}px`)
 check(
@@ -142,6 +150,61 @@ check(
   `canvas z=${s0.canvasZIndex} < layers z=${s0.layerZIndex}`
 )
 await shot('01-16x9.png')
+
+// Compare actual subtitle pixels on the same paused video frame.
+const fontPicker = page.locator('details').first()
+const canvas = page.locator('canvas.JASSUB')
+const original = await shot('01-font-default.png')
+await canvas.evaluate((el) => { el.style.visibility = 'hidden' })
+const withoutSubtitles = await page.locator('.stage').screenshot()
+await canvas.evaluate((el) => { el.style.visibility = '' })
+async function waitForFontPixels(name, matches) {
+  const deadline = Date.now() + 4000
+  do {
+    const pixels = await shot(name)
+    if (matches(pixels)) return pixels
+    await page.waitForTimeout(100)
+  } while (Date.now() < deadline)
+  return null
+}
+const installFont = async (option) => {
+  const previous = await canvas.elementHandle()
+  await option.click()
+  await page.waitForFunction((el) => !el.isConnected, previous)
+  await page.locator('canvas.JASSUB[data-zviewer-primed="1"]').waitFor()
+  await page.locator('[data-subtitle-compat]').waitFor({ state: 'detached' })
+}
+await fontPicker.locator('summary').click()
+const fontOption = (name) => fontPicker.getByRole('button', { name, exact: true })
+await installFont(fontOption(/^(思源黑体|Source Han Sans)$/))
+const bundled = await waitForFontPixels(
+  '01-font-bundled.png',
+  (pixels) => !pixels.equals(withoutSubtitles) && !pixels.equals(original)
+)
+check(
+  '切换内置字体后暂停帧已重绘',
+  !original.equals(withoutSubtitles) && Boolean(bundled) && (await state()).videoPaused
+)
+
+if (await page.evaluate(() => typeof window.queryLocalFonts === 'function')) {
+  await page.context().grantPermissions(['local-fonts'])
+  await fontPicker.getByRole('button', { name: /枚举本机系统字体|Scan local system fonts/i }).click()
+  // The Windows probe can choose Times New Roman from the real enumerated list.
+  if (process.platform === 'win32') {
+    const times = fontOption('Times New Roman').nth(1)
+    await installFont(times)
+    const local = await waitForFontPixels(
+      '01-font-system.png',
+      (pixels) => !pixels.equals(withoutSubtitles) && !pixels.equals(original) &&
+        (!bundled || !pixels.equals(bundled))
+    )
+    check('已授权系统字体实际进入 libass', Boolean(local))
+  }
+}
+await installFont(fontOption(/^(默认|Default)$/))
+const restored = await waitForFontPixels('01-font-restored.png', (pixels) => pixels.equals(original))
+check('恢复默认后还原 ASS 画面', Boolean(restored), `time=${(await state()).currentTime}s`)
+await fontPicker.locator('summary').click()
 
 // ── 2. 容器比例矩阵（含竖屏手机尺寸）────────────────────────
 for (const name of ['4:3', '9:16', '360x640']) {
@@ -195,7 +258,7 @@ await page.setViewportSize({ width: 1200, height: 820 })
 
 // ── 4. 格式分派：SRT / PGS / 未定型 必须走兼容层 ────────────
 await setKind('srt')
-const sSrt = await waitFor((x) => !x.hasCanvas && x.kind === 'srt', 8000)
+const sSrt = await waitFor((x) => !x.hasCanvas && x.kind === 'srt' && x.hasCompatDom, 8000)
 check(
   'SRT 走兼容层',
   !sSrt.hasCanvas && sSrt.hasCompatDom,
@@ -203,7 +266,7 @@ check(
 )
 
 await setKind('pgs')
-const sPgs = await waitFor((x) => !x.hasCanvas && x.kind === 'pgs', 8000)
+const sPgs = await waitFor((x) => !x.hasCanvas && x.kind === 'pgs' && x.hasCompatDom, 8000)
 check(
   'PGS 位图走兼容层',
   !sPgs.hasCanvas && sPgs.hasCompatDom,
