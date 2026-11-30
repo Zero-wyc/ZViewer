@@ -36,6 +36,7 @@
     "src/modules/piik-share/__tests__",
     "src/modules/piik-signal/__tests__",
     "src/modules/bilibili/__tests__",
-    "src/modules/live2d/__tests__"
+    "src/modules/live2d/__tests__",
+    "src/modules/subtitles/__tests__/ass-font-override.test.ts"
   ]
 }

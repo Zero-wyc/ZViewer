@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Check, Loader2, Monitor } from 'lucide-react'
+import { canQueryLocalFonts, queryLocalFonts } from '@/lib/local-fonts'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
@@ -22,6 +23,7 @@ const BUILTIN_FONTS: FontOption[] = [
     label: '思源黑体',
     value: "'Source Han Sans SC', 'Noto Sans SC', sans-serif",
   },
+  { label: 'Noto Sans SC', value: "'Noto Sans SC', sans-serif" },
   { label: '思源宋体', value: "'Source Han Serif SC', 'Noto Serif SC', serif" },
   { label: 'Segoe UI', value: "'Segoe UI', sans-serif" },
   { label: 'Arial', value: 'Arial, sans-serif' },
@@ -34,19 +36,6 @@ const BUILTIN_FONTS: FontOption[] = [
 ]
 
 const STORAGE_SYSTEM_KEY = 'zviewer:system-fonts'
-
-/** queryLocalFonts() 类型（Chrome/Edge 103+，需用户授权） */
-interface LocalFontData {
-  family: string
-  fullName: string
-  postscriptName: string
-  style: string
-}
-declare global {
-  interface Navigator {
-    queryLocalFonts?: () => Promise<LocalFontData[]>
-  }
-}
 
 function loadSystemFontsCache(): string[] {
   try {
@@ -82,14 +71,13 @@ export function FontPickerPanel({
   const [systemFonts, setSystemFonts] = useState<string[]>(loadSystemFontsCache)
   const [loadingSystem, setLoadingSystem] = useState(false)
 
-  const canQuerySystemFonts =
-    typeof navigator !== 'undefined' && !!navigator.queryLocalFonts
+  const canQuerySystemFonts = canQueryLocalFonts()
 
   const loadSystemFonts = useCallback(async () => {
-    if (!navigator.queryLocalFonts || loadingSystem) return
+    if (!canQueryLocalFonts() || loadingSystem) return
     setLoadingSystem(true)
     try {
-      const fonts = await navigator.queryLocalFonts()
+      const fonts = await queryLocalFonts()
       const families = [
         ...new Set(fonts.map((f) => f.family).filter((f) => f && f.trim())),
       ].sort((a, b) => a.localeCompare(b))

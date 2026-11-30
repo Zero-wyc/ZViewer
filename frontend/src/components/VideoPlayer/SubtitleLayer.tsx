@@ -8,7 +8,7 @@
  * 设计原则：libass 就绪前先由兼容层顶着，就绪后无缝切走；任一步失败都退回
  * 兼容层——绝不出现「字幕整个消失」。
  */
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import type { ParsedCue } from '@/lib/subtitleParser'
 import {
   detectLibassSupport,
@@ -55,11 +55,6 @@ export function SubtitleLayer({
 }: SubtitleLayerProps) {
   // 能力探测只做一次：运行期不会突然多出 OffscreenCanvas
   const [support] = useState<LibassSupportResult>(() => detectLibassSupport())
-  /** 已就绪的轨道 key（libass 画布已出字） */
-  const [readyKey, setReadyKey] = useState<string | null>(null)
-  /** 初始化失败过的轨道 key（本轨永久回退兼容层，切轨重试） */
-  const [failedKey, setFailedKey] = useState<string | null>(null)
-
   const renderer = resolveSubtitleRenderer({
     preference: rendererPreference,
     supported: support.supported,
@@ -68,48 +63,32 @@ export function SubtitleLayer({
     sourceComplete: track?.sourceComplete !== false,
   })
 
-  const wantLibass = enabled && renderer === 'libass' && failedKey !== trackKey
-  const libassReady = wantLibass && readyKey === trackKey
-
-  const handleReady = useCallback(() => setReadyKey(trackKey), [trackKey])
-  const handleUnavailable = useCallback(
-    (reason: string) => {
-      console.warn(
-        `[subtitle] libass 不可用，回退兼容模式（${reason}）：${trackKey}`
-      )
-      setFailedKey(trackKey)
-    },
-    [trackKey]
+  const fallback = (
+    <SubtitleOverlay
+      video={video}
+      cues={cues}
+      enabled={enabled}
+      fontScale={fontScale}
+      offset={offset}
+      shiftX={shiftX}
+      shiftY={shiftY}
+      strokeWidth={strokeWidth}
+      shadowBlur={shadowBlur}
+      fontFamily={fontFamily}
+    />
   )
 
-  return (
-    <>
-      {wantLibass && track?.source?.text ? (
-        <LibassSubtitleLayer
-          key={trackKey}
-          video={video}
-          source={track.source.text}
-          trackKey={trackKey}
-          offset={offset}
-          onReady={handleReady}
-          onUnavailable={handleUnavailable}
-        />
-      ) : null}
-      {/* libass 就绪前由兼容层顶着；就绪后不再渲染，避免双层字幕重影 */}
-      {!libassReady ? (
-        <SubtitleOverlay
-          video={video}
-          cues={cues}
-          enabled={enabled}
-          fontScale={fontScale}
-          offset={offset}
-          shiftX={shiftX}
-          shiftY={shiftY}
-          strokeWidth={strokeWidth}
-          shadowBlur={shadowBlur}
-          fontFamily={fontFamily}
-        />
-      ) : null}
-    </>
+  return enabled && renderer === 'libass' && track?.source?.text ? (
+    <LibassSubtitleLayer
+      key={JSON.stringify([trackKey, fontFamily])}
+      video={video}
+      source={track.source.text}
+      trackKey={trackKey}
+      fontFamily={fontFamily}
+      offset={offset}
+      fallback={fallback}
+    />
+  ) : (
+    fallback
   )
 }

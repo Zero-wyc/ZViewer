@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { SubtitleLayer } from '@/components/VideoPlayer/SubtitleLayer'
+import { FontPickerPanel } from '@/components/ui/FontPicker'
 import { parseSubtitle, type ParsedCue } from '@/lib/subtitleParser'
 import type { SubtitleRendererPreference } from '@/lib/subtitle-renderer-support'
 import type { SubtitleTrack } from '@/hooks/useSubtitles'
@@ -45,7 +46,7 @@ Dialogue: 0,0:00:00.30,0:00:03.00,Default,,0,0,0,,{\\pos(640,640)}libass 渲染�
 Dialogue: 0,0:00:00.30,0:00:03.00,Sign,,0,0,0,,{\\pos(640,90)\\fad(200,200)}顶部 Sign 样式
 Dialogue: 0,0:00:03.00,0:00:06.00,Default,,0,0,0,,{\\move(160,360,1120,360,3000,6000)}移动字幕 \\move
 Dialogue: 0,0:00:06.00,0:00:08.00,Default,,0,0,0,,{\\fad(300,300)\\t(0,1500,\\fscx130\\fscy130)}淡入放大 \\t 与{\\b1}加粗{\\b0}混排
-Dialogue: 0,0:00:00.30,0:00:03.00,Default,,0,0,0,,{\\pos(640,470)}繁體字幕也要出字：觀眾與動畫
+Dialogue: 0,0:00:00.30,0:00:03.00,Default,,0,0,0,,{\\pos(640,470)\\fnNoto Sans SC}繁體字幕也要出字：觀眾與動畫
 `
 
 const SRT = `1
@@ -173,6 +174,7 @@ interface PerfResult {
 
 export function App() {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
+  const [fontFamily, setFontFamily] = useState('')
   const [mode, setMode] = useState<SubtitleRendererPreference>('libass')
   /** 用于验证「未定型 → 兼容层」这条分派规则 */
   const [complete, setComplete] = useState(true)
@@ -460,6 +462,7 @@ export function App() {
           enabled
           fontScale={6}
           offset={0}
+          fontFamily={fontFamily}
           track={track}
           trackKey={`probe:${kind}:${complete}:${dense}`}
           rendererPreference={mode}
@@ -534,6 +537,12 @@ export function App() {
           sourceComplete
         </label>
       </div>
+      <details>
+        <summary>Subtitle font</summary>
+        <div style={{ maxHeight: 170, overflowY: 'auto' }}>
+          <FontPickerPanel value={fontFamily} onChange={setFontFamily} />
+        </div>
+      </details>
       <pre>{status ? JSON.stringify(status, null, 1) : '—'}</pre>
     </div>
   )
