@@ -13,10 +13,9 @@ import (
 	"zviewer/backend/internal/proxy"
 )
 
-// fakeFTPServer 是最小可用的 FTP 服务器：只实现播放路径会发的命令。
+// fakeFTPServer 是最小可用的 FTP 服务器，只实现播放路径会发的命令
 //
-// 存在的意义是断言「首播用了几条连接、几次登录、几次 SIZE」——这些是
-// 公网 FTP 上最贵的往返，纯函数测试覆盖不到。
+// 用于断言首播用了几条连接、几次登录、几次 SIZE，这些都是公网 FTP 上最贵的往返
 type fakeFTPServer struct {
 	ln   net.Listener
 	size int64
@@ -48,10 +47,9 @@ func newFakeFTPServer(t *testing.T, size int64) *fakeFTPServer {
 
 func (s *fakeFTPServer) addr() string { return s.ln.Addr().String() }
 
-// params 构造指向假服务器的连接参数。
+// params 构造指向假服务器的连接参数
 //
-// 端口必须走 Params.Port：parseServerURL 用的是 url.Hostname()，
-// 会把 ftp://host:port 里的端口丢掉（与 Node 侧一致——端口是挂载字段）。
+// 端口必须走 Params.Port：parseServerURL 用 url.Hostname()，会丢掉 ftp://host:port 里的端口
 func (s *fakeFTPServer) params() Params {
 	port := s.ln.Addr().(*net.TCPAddr).Port
 	return Params{
@@ -193,7 +191,7 @@ func resetIdleConns() {
 	idleConns.mu.Unlock()
 }
 
-// 首播的核心回归：SIZE 与 RETR 在同一条控制连接上完成。
+// SIZE 与 RETR 在同一条控制连接上完成
 func TestOpenMergesStatAndRetrIntoOneSession(t *testing.T) {
 	resetIdleConns()
 	srv := newFakeFTPServer(t, 4096)
@@ -223,7 +221,7 @@ func TestOpenMergesStatAndRetrIntoOneSession(t *testing.T) {
 	}
 }
 
-// 连续两次取流复用同一条控制连接：第二个分片不再付出 TCP+登录成本。
+// 连续两次取流复用同一条控制连接，第二个分片不再付 TCP 与登录成本
 func TestOpenReusesControlConnection(t *testing.T) {
 	resetIdleConns()
 	srv := newFakeFTPServer(t, 2048)
@@ -253,7 +251,7 @@ func TestOpenReusesControlConnection(t *testing.T) {
 	}
 }
 
-// 中段 Range 必须发 REST（否则会从头返回，播放器看到的字节全错位）。
+// 中段 Range 必须发 REST，否则会从头返回，播放器读到的字节全错位
 func TestOpenSendsRestOffset(t *testing.T) {
 	resetIdleConns()
 	srv := newFakeFTPServer(t, 4096)
@@ -274,7 +272,7 @@ func TestOpenSendsRestOffset(t *testing.T) {
 	if stream.Start != 1024 || stream.End != 2047 {
 		t.Errorf("区间应为 1024-2047，实际 %d-%d", stream.Start, stream.End)
 	}
-	// 服务器从 offset 一直发到文件尾，长度由上层按区间截断。
+	// 服务器从 offset 一直发到文件尾，长度由上层按区间截断
 	if int64(len(body)) != stream.Size-1024 {
 		t.Errorf("应读到偏移后的剩余字节，实际 %d", len(body))
 	}

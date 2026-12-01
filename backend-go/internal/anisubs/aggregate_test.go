@@ -12,9 +12,7 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// ===========================================================================
 // 合并规则（纯函数）
-// ===========================================================================
 
 func TestNormalizeAggregateTitle(t *testing.T) {
 	cases := map[string]string{
@@ -64,7 +62,7 @@ func TestMergeAggregateDeduplicatesAcrossSources(t *testing.T) {
 }
 
 func TestMergeAggregateRoundRobin(t *testing.T) {
-	// 逐站拼接会让 A站 把列表占满；轮转保证每个站点都能出现在前面。
+	// 逐站拼接会让 A 站占满列表，轮转保证每个站点都能出现在前面
 	sources := []aggregateSource{{ID: "a", Name: "A站"}, {ID: "b", Name: "B站"}}
 	perSource := [][]SearchResult{
 		{{ID: "a1", Title: "A1", Source: "a"}, {ID: "a2", Title: "A2", Source: "a"}, {ID: "a3", Title: "A3", Source: "a"}},
@@ -92,7 +90,7 @@ func TestMergeAggregateSkipsUnusableRows(t *testing.T) {
 	if len(merged) != 1 {
 		t.Fatalf("结果 = %+v，期望只剩 1 条", merged)
 	}
-	// 源没给 source 时用站点 id 兜底，否则前端选集路由不到站点
+	// 源没给 source 时用站点 id 补上，否则前端选集路由不到站点
 	if merged[0].Source != "a" {
 		t.Errorf("source = %q，期望 a", merged[0].Source)
 	}
@@ -130,11 +128,9 @@ func TestMergeAggregateEmpty(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// 聚合搜索（走假 transport，验证并发与失败语义）
-// ===========================================================================
+// 聚合搜索：走假 transport，验证并发与失败语义
 
-// countingTransport 记录每个 host 被打了多少次，用于验证单飞是否生效。
+// countingTransport 记录每个 host 被打的次数，用于验证单飞是否生效
 type countingTransport struct {
 	routes  map[string]string
 	mu      sync.Mutex
@@ -166,7 +162,7 @@ func (c *countingTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	}, nil
 }
 
-// aggregateSubscription 是三个 web-selector 源（a 正常、b 正常、dead 404）。
+// aggregateSubscription 是三个 web-selector 源：a 与 b 正常，dead 404
 const aggregateSubscription = `{"exportedMediaSourceDataList":{"mediaSources":[
 	{"factoryId":"web-selector","arguments":{"name":"A站","searchConfig":{"searchUrl":"https://a.example.com/search?wd={keyword}","subjectFormatId":"a","selectorSubjectFormatA":{"selectLists":"a.item"}}}},
 	{"factoryId":"web-selector","arguments":{"name":"B站","searchConfig":{"searchUrl":"https://b.example.com/search?wd={keyword}","subjectFormatId":"a","selectorSubjectFormatA":{"selectLists":"a.item"}}}},
@@ -225,7 +221,7 @@ func TestServiceSearchAll(t *testing.T) {
 }
 
 func TestServiceSearchAllAllFailed(t *testing.T) {
-	// 只有一个源，且它 404 → 一条都没有时必须是错误，不能静默返回空列表
+	// 只有一个源且它 404，一条都没有时必须报错，不能静默返回空列表
 	subscription := `{"exportedMediaSourceDataList":{"mediaSources":[
 		{"factoryId":"web-selector","arguments":{"name":"死站","searchConfig":{"searchUrl":"https://dead.example.com/search?wd={keyword}","subjectFormatId":"a","selectorSubjectFormatA":{"selectLists":"a.item"}}}}
 	]}}`

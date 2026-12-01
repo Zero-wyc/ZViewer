@@ -13,19 +13,16 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// Kazumi API 规则引擎，对应 services/kazumi/api-rule.ts。
+// Kazumi API 规则引擎
 //
-// 对齐上游 Predidit/Kazumi apiLevel 9 的 API 规则运行时：
-//   - 受限 JSONPath（`$.a.b[*]['key']`，禁过滤表达式/递归下降）
-//   - @var 模板渲染（搜索 @keyword；详情页 @source；章节 @source + variables
-//     捕获 + episodePage 的 @episodeUrl/@roadIndex/...）
-//   - nested（JSONPath 结构化）/ delimited（苹果 CMS $$$/#/$ 分隔）两种章节格式
+// 对齐上游 Predidit/Kazumi apiLevel 9：受限 JSONPath（`$.a.b[*]['key']`，禁过滤表达式与递归下降）、
+// @var 模板渲染（搜索 @keyword，详情 @source，章节另加 variables 捕获与 @episodeUrl/@roadIndex）、
+// 两种章节格式（nested 走 JSONPath 结构化，delimited 走苹果 CMS 的 $$$/#/$ 分隔）
 //
-// 两种模式的最终产物都是**播放页 URL**，媒体地址解析仍由 scraper 完成。
+// 产物是播放页 URL，媒体地址解析由 scraper 完成
 
-// formatError 是规则/报文不合法（对应 Node 的 ApiRuleFormatException）。
-//
-// 路由层据此回 502 并带上原始文案——规则是社区写的，报错要能看懂是哪段配置错了。
+// formatError 表示规则或报文不合法，路由层据此回 502
+// 文案会原样给到规则作者，需指明是哪段配置出错
 type formatError struct{ message string }
 
 func (e *formatError) Error() string { return e.message }
@@ -34,7 +31,7 @@ func formatErrorf(format string, args ...any) error {
 	return &formatError{message: fmt.Sprintf(format, args...)}
 }
 
-// normalizeRuleMode 把 searchMode / chapterMode 归一化成 xpath/api。
+// normalizeRuleMode 把 searchMode / chapterMode 归一化成 xpath/api
 func normalizeRuleMode(value any) string {
 	if text, ok := value.(string); ok && text == "api" {
 		return "api"
@@ -42,7 +39,7 @@ func normalizeRuleMode(value any) string {
 	return "xpath"
 }
 
-// usesAPISearch 判断规则是否走 API 搜索。
+// usesAPISearch 判断规则是否走 API 搜索
 func usesAPISearch(rule *Rule) bool {
 	if normalizeRuleMode(rule.SearchMode) != "api" || rule.SearchAPIConfig == nil {
 		return false
@@ -55,7 +52,7 @@ func usesAPISearch(rule *Rule) bool {
 	return ok && strings.TrimSpace(rawURL) != ""
 }
 
-// usesAPIChapters 判断规则是否走 API 选集。
+// usesAPIChapters 判断规则是否走 API 选集
 func usesAPIChapters(rule *Rule) bool {
 	if normalizeRuleMode(rule.ChapterMode) != "api" || rule.ChapterAPIConfig == nil {
 		return false
@@ -68,10 +65,7 @@ func usesAPIChapters(rule *Rule) bool {
 	return ok && strings.TrimSpace(rawURL) != ""
 }
 
-// ---------------------------------------------------------------------------
-// 受限 JSONPath
-// ---------------------------------------------------------------------------
-
+// pathTokenKind 是受限 JSONPath 的词法单元种类
 type pathTokenKind int
 
 const (
@@ -87,11 +81,10 @@ type pathToken struct {
 	index int
 }
 
-// parseJSONPath 把受限 JSONPath 解析成 token 序列。
+// parseJSONPath 把受限 JSONPath 解析成 token 序列
 //
-// 语法白名单与上游 RestrictedJsonPath 一致：只认 `.prop`、`[0]`、`[*]`、
-// `['key']`。**不执行任何表达式**——规则来自社区，把它当代码跑等于给了
-// 规则作者任意执行权。
+// 只认 `.prop`、`[0]`、`[*]`、`['key']` 四种片段，与上游 RestrictedJsonPath 一致；
+// 不执行任何表达式，规则来自社区，不能当代码跑
 func parseJSONPath(expression string) ([]pathToken, error) {
 	if !strings.HasPrefix(expression, "$") {
 		return nil, formatErrorf("JSONPath 必须以 $ 开头: %s", expression)
@@ -163,7 +156,7 @@ func isDigits(value string) bool {
 	return true
 }
 
-// findBracketEnd 找到配对的 `]`，跳过引号内的内容（引号可转义）。
+// findBracketEnd 找到配对的 `]`，跳过引号内的内容（引号可转义）
 func findBracketEnd(expression string, start int) (int, error) {
 	quote := byte(0)
 	escaped := false
@@ -194,12 +187,10 @@ func findBracketEnd(expression string, start int) (int, error) {
 	return 0, formatErrorf("JSONPath 缺少 ]: %s", expression)
 }
 
-// readTokens 按 token 逐层取值。
+// readTokens 按 token 逐层取值
 //
-// 三条容易写错的语义（与上游一致）：
-//   - `[*]` 之后是「每个元素继续走剩余 token」；
-//   - 遇到数组时，prop/key 会**按元素展开**（标准 JSONPath 语义）；
-//   - 键不存在时直接丢弃，不产出 null。
+// 与上游一致的语义：`[*]` 之后每个元素继续走剩余 token；遇到数组时 prop/key 按元素展开；
+// 键不存在时丢弃，不产出 null
 func readTokens(value any, tokens []pathToken, out *[]any) {
 	if len(tokens) == 0 {
 		*out = append(*out, value)
@@ -215,7 +206,7 @@ func readTokens(value any, tokens []pathToken, out *[]any) {
 				readTokens(item, rest, out)
 			}
 		case map[string]any:
-			// JS 用属性插入序，Go 的 map 无序——按键名排序，至少可复现。
+			// JS 用属性插入序，Go 的 map 无序，按键名排序保证可复现
 			keys := make([]string, 0, len(typed))
 			for key := range typed {
 				keys = append(keys, key)
@@ -244,11 +235,11 @@ func readTokens(value any, tokens []pathToken, out *[]any) {
 			readTokens(next, rest, out)
 		}
 	case tokenIndex:
-		// index 对对象无意义，跳过。
+		// index 对对象无意义
 	}
 }
 
-// jsonPathRead 读取受限 JSONPath，返回全部匹配值。
+// jsonPathRead 读取受限 JSONPath，返回全部匹配值
 func jsonPathRead(document any, expression string) ([]any, error) {
 	tokens, err := parseJSONPath(expression)
 	if err != nil {
@@ -259,7 +250,7 @@ func jsonPathRead(document any, expression string) ([]any, error) {
 	return out, nil
 }
 
-// jsonPathReadFirst 读取第一个匹配值；没有匹配时返回 false。
+// jsonPathReadFirst 读取第一个匹配值；没有匹配时返回 false
 func jsonPathReadFirst(document any, expression string) (any, bool, error) {
 	values, err := jsonPathRead(document, expression)
 	if err != nil {
@@ -271,10 +262,7 @@ func jsonPathReadFirst(document any, expression string) (any, bool, error) {
 	return values[0], true, nil
 }
 
-// ---------------------------------------------------------------------------
-// 模板渲染
-// ---------------------------------------------------------------------------
-
+// isIdentStart 判断字符能否作为模板占位符标识符的首字符
 func isIdentStart(char byte) bool {
 	return char == '_' || (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z')
 }
@@ -283,10 +271,9 @@ func isIdentChar(char byte) bool {
 	return isIdentStart(char) || (char >= '0' && char <= '9')
 }
 
-// renderTemplate 把 `@name` 换掉；encode=true 时按 encodeURIComponent 编码。
+// renderTemplate 替换 `@name`；encode=true 时按 encodeURIComponent 编码
 //
-// 变量名前面不能紧贴标识符字符（JS 侧是 `(?<![A-Za-z0-9_])@`），
-// 所以 `mail@host` 里的 @host 不算变量。
+// 变量名前不能紧贴标识符字符（JS 侧是 `(?<![A-Za-z0-9_])@`），`mail@host` 里的 @host 不算变量
 func renderTemplate(template string, variables map[string]any, encode bool) (string, error) {
 	var builder strings.Builder
 	builder.Grow(len(template))
@@ -318,7 +305,7 @@ func renderTemplate(template string, variables map[string]any, encode bool) (str
 	return builder.String(), nil
 }
 
-// exactVarName 判断整个字符串是否恰好是 `@name`。
+// exactVarName 判断整个字符串是否恰好是 `@name`
 func exactVarName(value string) (string, bool) {
 	if len(value) < 2 || value[0] != '@' || !isIdentStart(value[1]) {
 		return "", false
@@ -331,8 +318,7 @@ func exactVarName(value string) (string, bool) {
 	return value[1:], true
 }
 
-// renderValue 渲染请求体里的值：整串恰为 @var 时**原样返回**（不编码），
-// 对象/数组递归，其余原样。
+// renderValue 渲染请求体里的值：整串恰为 @var 时原样返回且不编码，对象与数组递归
 func renderValue(value any, variables map[string]any) (any, error) {
 	switch typed := value.(type) {
 	case string:
@@ -372,7 +358,7 @@ func renderValue(value any, variables map[string]any) (any, error) {
 	return value, nil
 }
 
-// renderMap 渲染 headers / query 这类「键和值都要过一遍模板」的表。
+// renderMap 渲染 headers / query 这类键和值都要过模板的表
 func renderMap(input map[string]any, variables map[string]any) (map[string]string, error) {
 	out := make(map[string]string, len(input))
 	for key, value := range input {
@@ -389,11 +375,9 @@ func renderMap(input map[string]any, variables map[string]any) (map[string]strin
 	return out, nil
 }
 
-// jsStringValue 复刻 JS 的 String(x)。
+// jsStringValue 复刻 JS 的 String(x)
 //
-//   - null → "null"（注意与 renderTemplate 的「null → 空串」不同）；
-//   - 数组 → 元素用逗号连（String([1,2]) === "1,2"）；
-//   - 对象 → "[object Object]"。
+// null 得 "null"（与 renderTemplate 的 null 转空串不同），数组用逗号连接，对象得 "[object Object]"
 func jsStringValue(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -419,7 +403,7 @@ func jsStringValue(value any) string {
 	return fmt.Sprint(value)
 }
 
-// jsStringOrEmpty 复刻 `value == null ? ” : String(value)`。
+// jsStringOrEmpty 复刻 `value == null ? ” : String(value)`
 func jsStringOrEmpty(value any) string {
 	if value == nil {
 		return ""
@@ -427,7 +411,7 @@ func jsStringOrEmpty(value any) string {
 	return jsStringValue(value)
 }
 
-// stringValue 取配置里的字符串字段（缺省给空串）。
+// stringValue 取配置里的字符串字段（缺省给空串）
 func stringValue(value any) string {
 	if value == nil {
 		return ""
@@ -438,14 +422,10 @@ func stringValue(value any) string {
 	return strings.TrimSpace(jsStringValue(value))
 }
 
-// ---------------------------------------------------------------------------
-// 请求执行
-// ---------------------------------------------------------------------------
-
-// apiRequestTimeout 是单次 API 规则请求的上限（与 Node 的 20s 一致）。
+// apiRequestTimeout 是单次 API 规则请求的上限
 const apiRequestTimeout = 20 * time.Second
 
-// preparedRequest 是渲染完的一次请求。
+// preparedRequest 是渲染完的一次请求
 type preparedRequest struct {
 	Method      string
 	URL         string
@@ -454,7 +434,7 @@ type preparedRequest struct {
 	ContentType string
 }
 
-// prepareRequest 渲染并校验请求模板。
+// prepareRequest 渲染并校验请求模板
 func prepareRequest(
 	config *APIRequest,
 	variables map[string]any,
@@ -549,7 +529,7 @@ func prepareRequest(
 	return prepared, nil
 }
 
-// executeRequest 发请求并解析 JSON 响应。
+// executeRequest 发请求并解析 JSON 响应
 func executeRequest(ctx context.Context, prepared *preparedRequest) (any, error) {
 	result := webfetch.Fetch(ctx, prepared.URL, webfetch.Options{
 		Headers:     prepared.Headers,
@@ -568,11 +548,7 @@ func executeRequest(ctx context.Context, prepared *preparedRequest) (any, error)
 	return document, nil
 }
 
-// ---------------------------------------------------------------------------
-// 搜索
-// ---------------------------------------------------------------------------
-
-// APISearch 执行 API 搜索。
+// APISearch 执行 API 搜索
 func APISearch(ctx context.Context, rule *Rule, keyword string) ([]SearchItem, error) {
 	config := rule.SearchAPIConfig
 	if config == nil {
@@ -616,7 +592,7 @@ func APISearch(ctx context.Context, rule *Rule, keyword string) ([]SearchItem, e
 		if name == "" || source == "" {
 			continue
 		}
-		// 对齐上游：模板是**普通替换**（@source 可以紧跟字母），来源值 URL 编码。
+		// 对齐上游：模板走普通替换，@source 后可以紧跟字母；来源值做 URL 编码
 		src := source
 		if template != "" {
 			src = strings.ReplaceAll(template, "@source", netutil.EncodeURIComponent(source))
@@ -626,7 +602,7 @@ func APISearch(ctx context.Context, rule *Rule, keyword string) ([]SearchItem, e
 	return results, nil
 }
 
-// firstStringValue 读一个 JSONPath 首值并转成字符串（没匹配到给空串）。
+// firstStringValue 读一个 JSONPath 首值并转成字符串，没匹配到给空串
 func firstStringValue(document any, expression string) (string, error) {
 	value, found, err := jsonPathReadFirst(document, expression)
 	if err != nil {
@@ -638,11 +614,7 @@ func firstStringValue(document any, expression string) (string, error) {
 	return stringValue(value), nil
 }
 
-// ---------------------------------------------------------------------------
-// 选集
-// ---------------------------------------------------------------------------
-
-// APIChapters 执行 API 选集，返回线路列表。
+// APIChapters 执行 API 选集，返回线路列表
 func APIChapters(ctx context.Context, rule *Rule, source string) ([]Road, error) {
 	config := rule.ChapterAPIConfig
 	if config == nil {
@@ -671,7 +643,7 @@ func APIChapters(ctx context.Context, rule *Rule, source string) ([]Road, error)
 		if err != nil {
 			return nil, err
 		}
-		// JS 里只有 undefined（没匹配到）才算失败；匹配到 null 是合法的。
+		// 只有未匹配到（JS 的 undefined）算失败，匹配到 null 合法
 		if !found {
 			return nil, formatErrorf("章节响应变量 %s 未匹配到值: %s", name, stringValue(path))
 		}
@@ -685,7 +657,7 @@ func APIChapters(ctx context.Context, rule *Rule, source string) ([]Road, error)
 	return parseNested(document, config, rootVariables, rule.BaseURL)
 }
 
-// resolveEpisodeURL 按 episodePage 模板拼播放页地址。
+// resolveEpisodeURL 按 episodePage 模板拼播放页地址
 func resolveEpisodeURL(
 	config *APIChapterConfig,
 	rootVariables map[string]any,
@@ -701,7 +673,7 @@ func resolveEpisodeURL(
 	if pageURL == "" {
 		return "", &formatError{message: "播放页地址模板不能为空"}
 	}
-	// 上游语义：0/1 基索引都提供；@episodeUrl 是 episodeUrlPath 提取的原值。
+	// 上游语义：0 基与 1 基索引都提供；@episodeUrl 是 episodeUrlPath 提取的原值
 	variables := make(map[string]any, len(rootVariables)+5)
 	for key, value := range rootVariables {
 		variables[key] = value
@@ -734,7 +706,7 @@ func resolveEpisodeURL(
 	return normalizeEpisodeURL(baseURL, serializeURL(parsed)), nil
 }
 
-// parseNested 解析 `format: nested`（JSONPath 结构化）。
+// parseNested 解析 `format: nested`（JSONPath 结构化）
 func parseNested(
 	document any,
 	config *APIChapterConfig,
@@ -809,7 +781,7 @@ func parseNested(
 	return roads, nil
 }
 
-// parseDelimited 解析 `format: delimited`（苹果 CMS `$$$` / `#` / `$` 分隔串）。
+// parseDelimited 解析 `format: delimited`（苹果 CMS `$$$` / `#` / `$` 分隔串）
 func parseDelimited(
 	document any,
 	config *APIChapterConfig,

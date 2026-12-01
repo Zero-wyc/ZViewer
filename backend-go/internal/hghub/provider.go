@@ -1,10 +1,9 @@
 package hghub
 
-// 能力调用层：把 ZViewer 的三个入口（搜片 / 详情选集 / 播放解析）翻译成 HPP 的
-// media + search + resolver 调用，并把返回值转成前端能直接用的形状。
+// 能力调用层：把搜片、详情选集、播放解析三个入口翻译成 HPP 的
+// media、search、resolver 调用，并把返回值转成前端能直接用的形状
 //
-// 这里只做「形状归一 + 少量兜底」，不做业务判断：季集匹配、换源、进度都不在
-// 这一层，保持与 kazumi/cms 的执行器同构。
+// 这里只做形状归一与少量默认，不做业务判断：季集匹配、换源、进度都不在这一层
 
 import (
 	"context"
@@ -13,16 +12,16 @@ import (
 	"strings"
 )
 
-// Source 是来源库门面要的一条插件信息。
+// Source 是来源库门面要的一条插件信息
 type Source struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 }
 
-// Sources 列出启用的**数据源**插件（解析器不是内容来源，不进这个清单）。
+// Sources 列出启用的数据源插件，解析器不是内容来源
 //
-// 门面的「N 个源」与点片下拉都读它：解析器混进来会让用户以为多了一个能搜片的站。
+// 门面的源数量与点片下拉都读它，解析器混进来会让用户以为多了一个能搜片的站
 func (s *Service) Sources() ([]Source, error) {
 	plugins, err := s.List()
 	if err != nil {
@@ -38,7 +37,7 @@ func (s *Service) Sources() ([]Source, error) {
 	return out, nil
 }
 
-// requirePlugin 取一个启用插件，缺失时给出可读错误。
+// requirePlugin 取一个启用插件，缺失时给出可读错误
 func (s *Service) requirePlugin(id string) (*Plugin, error) {
 	plugin, err := s.Get(id)
 	if err != nil {
@@ -50,7 +49,7 @@ func (s *Service) requirePlugin(id string) (*Plugin, error) {
 	return plugin, nil
 }
 
-// Search 调一个插件的 search.search。
+// Search 调一个插件的 search.search
 func (s *Service) Search(ctx context.Context, pluginID, keyword string, limit int) ([]SearchResult, error) {
 	plugin, err := s.requirePlugin(pluginID)
 	if err != nil {
@@ -90,7 +89,7 @@ func (s *Service) Search(ctx context.Context, pluginID, keyword string, limit in
 	return out, nil
 }
 
-// Detail 调 media.getDetail。
+// Detail 调 media.getDetail
 func (s *Service) Detail(ctx context.Context, pluginID, mediaID string) (*MediaDetail, error) {
 	plugin, err := s.requirePlugin(pluginID)
 	if err != nil {
@@ -130,7 +129,7 @@ func (s *Service) Detail(ctx context.Context, pluginID, mediaID string) (*MediaD
 			Kind:     rawPlaylist.Kind,
 			Episodes: make([]Episode, 0, len(rawPlaylist.Episodes)),
 		}
-		// next 显式给 null 表示没有更多；键缺失也当没有。
+		// next 为 null 或键缺失都表示没有更多
 		if next := decodeCursor(rawPlaylist.Next); next != "" {
 			playlist.Next = next
 		}
@@ -159,7 +158,7 @@ func (s *Service) Detail(ctx context.Context, pluginID, mediaID string) (*MediaD
 	return detail, nil
 }
 
-// Episodes 调 media.listEpisodes（分集没一次给完时用）。
+// Episodes 调 media.listEpisodes，分集没一次给完时用
 func (s *Service) Episodes(ctx context.Context, pluginID, mediaID, playlistID, cursor string) ([]Episode, string, error) {
 	plugin, err := s.requirePlugin(pluginID)
 	if err != nil {
@@ -204,7 +203,7 @@ func (s *Service) Episodes(ctx context.Context, pluginID, mediaID, playlistID, c
 	return out, decodeCursor(page.Next), nil
 }
 
-// ResolveRequest 是一次点播解析请求。
+// ResolveRequest 是一次点播解析请求
 type ResolveRequest struct {
 	PluginID   string
 	MediaID    string
@@ -215,7 +214,7 @@ type ResolveRequest struct {
 	MaxHeight  int
 }
 
-// Resolve 调 media.resolvePlayback。
+// Resolve 调 media.resolvePlayback
 func (s *Service) Resolve(ctx context.Context, request ResolveRequest) (*PlaybackInfo, error) {
 	plugin, err := s.requirePlugin(request.PluginID)
 	if err != nil {
@@ -246,7 +245,7 @@ func (s *Service) Resolve(ctx context.Context, request ResolveRequest) (*Playbac
 	return parsePlayback(payload)
 }
 
-// ResolvePageRequest 是解析器调用请求。
+// ResolvePageRequest 是解析器调用请求
 type ResolvePageRequest struct {
 	ResolverID string
 	URL        string
@@ -256,10 +255,9 @@ type ResolvePageRequest struct {
 	MaxHeight  int
 }
 
-// ResolvePage 把播放页交给解析器插件（HPP 06 §3）。
+// ResolvePage 把播放页交给解析器插件（HPP 06 §3）
 //
-// 没指定解析器时按 meta.matches 自动挑：命中多个用 id 序第一个，与协议里
-// 「让用户选」的体验差距在多插件命中时才出现，一期先给确定性行为。
+// 未指定解析器时按 meta.matches 自动挑，命中多个取 id 序第一个
 func (s *Service) ResolvePage(ctx context.Context, request ResolvePageRequest) (*PlaybackInfo, error) {
 	pageURL := strings.TrimSpace(request.URL)
 	if pageURL == "" {
@@ -308,7 +306,7 @@ func (s *Service) ResolvePage(ctx context.Context, request ResolvePageRequest) (
 	return parsePlayback(payload)
 }
 
-// findResolver 按主机名匹配解析器。
+// findResolver 按主机名匹配解析器
 func (s *Service) findResolver(pageURL string) (*Plugin, error) {
 	host := hostOf(pageURL)
 	if host == "" {
@@ -331,7 +329,7 @@ func (s *Service) findResolver(pageURL string) (*Plugin, error) {
 	return nil, nil
 }
 
-// parsePlayback 把插件返回的播放信息归一。
+// parsePlayback 把插件返回的播放信息归一
 func parsePlayback(payload json.RawMessage) (*PlaybackInfo, error) {
 	var raw rawPlayback
 	if err := json.Unmarshal(payload, &raw); err != nil {
@@ -382,7 +380,7 @@ func parsePlayback(payload json.RawMessage) (*PlaybackInfo, error) {
 	return info, nil
 }
 
-// inferFormat 从地址推断容器格式（协议要求 media 流声明 format）。
+// inferFormat 从地址推断容器格式，协议要求 media 流声明 format
 func inferFormat(rawURL string) string {
 	lower := strings.ToLower(rawURL)
 	if index := strings.IndexAny(lower, "?#"); index >= 0 {
@@ -398,7 +396,7 @@ func inferFormat(rawURL string) string {
 	}
 }
 
-// resolveReason 归一解析原因（协议只认 play / preload / refresh）。
+// resolveReason 归一解析原因，协议只认 play、preload、refresh
 func resolveReason(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "preload", "refresh":
@@ -408,7 +406,7 @@ func resolveReason(value string) string {
 	}
 }
 
-// matchHostPattern 实现 HPP 的主机模式：精确、*.domain、*。
+// matchHostPattern 实现 HPP 的主机模式：精确、*.domain、*
 func matchHostPattern(pattern, host string) bool {
 	pattern = strings.ToLower(strings.TrimSpace(pattern))
 	host = strings.ToLower(strings.TrimSpace(host))
@@ -425,7 +423,7 @@ func matchHostPattern(pattern, host string) bool {
 	return pattern == host
 }
 
-// hostOf 取 URL 的主机名。
+// hostOf 取 URL 的主机名
 func hostOf(rawURL string) string {
 	trimmed := strings.TrimSpace(rawURL)
 	index := strings.Index(trimmed, "://")
@@ -445,7 +443,7 @@ func hostOf(rawURL string) string {
 	return strings.Trim(rest, "[]")
 }
 
-// decodeCursor 解析分页游标：null / 缺失 / 空串都表示「没有下一页」。
+// decodeCursor 解析分页游标，null、缺失、空串都表示没有下一页
 func decodeCursor(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -457,7 +455,7 @@ func decodeCursor(raw json.RawMessage) string {
 	return strings.TrimSpace(text)
 }
 
-// firstNonEmpty 返回第一个非空字符串。
+// firstNonEmpty 返回第一个非空字符串
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -467,7 +465,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// imageRef 兼容协议的两种图片写法：纯地址，或 { url, headers }。
+// imageRef 兼容协议的两种图片写法：纯地址，或 { url, headers }
 type imageRef struct {
 	URL string
 }
@@ -495,7 +493,7 @@ func (i *imageRef) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// rawMediaItem / rawDetail / rawPlaylist / rawEpisode / rawPlayback 是协议原始形状。
+// rawMediaItem、rawDetail、rawPlaylist、rawEpisode、rawPlayback 是协议原始形状
 type rawMediaItem struct {
 	ID          string   `json:"id"`
 	Title       string   `json:"title"`
@@ -555,7 +553,7 @@ type rawStream struct {
 	External   *ExternalTarget   `json:"external"`
 }
 
-// String 便于日志输出。
+// String 便于日志输出
 func (s *Service) String() string {
 	return fmt.Sprintf("hghub(root=%s)", s.store.Root())
 }

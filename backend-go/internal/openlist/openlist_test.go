@@ -2,10 +2,10 @@ package openlist
 
 import "testing"
 
-// TestNormalizeServerURL 锁死 /dav 补全与协议补全规则。
+// TestNormalizeServerURL 验证 /dav 与协议补全规则
 //
-// 这两条不是洁癖：挂载表里存的是规范化后的地址，匹配不上就永远取不到凭证，
-// 表现为「NAS 密码明明是对的，影片流却提示认证失败」。
+// 挂载表存的是规范化后的地址，匹配不上就取不到凭证，
+// 表现为密码明明是对的，影片流却提示认证失败
 func TestNormalizeServerURL(t *testing.T) {
 	cases := map[string]string{
 		"192.168.1.5:5244":            "http://192.168.1.5:5244/dav",
@@ -36,11 +36,9 @@ func TestToAPIBaseURL(t *testing.T) {
 	}
 }
 
-// TestHashPasswordMatchesNode 与 Node 的 hashAlistPassword 对拍。
+// TestHashPasswordMatchesNode 固定 sha256(password+salt) 的黄金值
 //
-// 黄金值由 backend/src/services/openlist-client.ts 在
-// ALIST_PASSWORD_SALT 下生成。哈希值会**落库**（新版挂载存的就是它），
-// salt 或编码变了会让所有已保存的挂载密码立刻失效。
+// 哈希值会落库，salt 或编码变化会让所有已保存的挂载密码立刻失效
 func TestHashPasswordMatchesNode(t *testing.T) {
 	cases := map[string]string{
 		"admin":    "6fcb57cd10b2c11d765dcf16148d99130afd895082af83725ee8bb181b1d2b0f",

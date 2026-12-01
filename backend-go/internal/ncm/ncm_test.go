@@ -10,14 +10,14 @@ import (
 	"testing"
 )
 
-// funcCaller 把函数适配成 caller（单测用）。
+// funcCaller 把函数适配成 caller，单测用
 type funcCaller func(ctx context.Context, call Call) (*upstreamResult, error)
 
 func (f funcCaller) Do(ctx context.Context, call Call) (*upstreamResult, error) {
 	return f(ctx, call)
 }
 
-// newTestService 构造一个上游被替换掉的服务。
+// newTestService 构造一个上游被替换掉的服务
 func newTestService(fake caller) *Service {
 	service := NewService(nil)
 	service.api = newAPIWith(fake)
@@ -25,7 +25,7 @@ func newTestService(fake caller) *Service {
 }
 
 func TestCookieHelpers(t *testing.T) {
-	// 空串被滤掉；"bad" 这种没有 = 的项 Node 也会保留（只做 length>0 与 trim 判断）
+	// 空串被滤掉，没有 = 的项（如 bad）原样保留
 	raw := `["MUSIC_U=abc; Path=/; HttpOnly","__csrf=xyz","","bad"]`
 	if got := ToCookieHeader(raw); got != "MUSIC_U=abc; __csrf=xyz; bad" {
 		t.Errorf("ToCookieHeader = %q", got)
@@ -39,7 +39,7 @@ func TestCookieHelpers(t *testing.T) {
 		t.Errorf("ParseStoredCookies 长度 = %d，期望 4", len(parsed))
 	}
 
-	// 同名后写胜出，且顺序按首次出现（与 JS 的 Map 一致）
+	// 同名后写胜出，顺序按首次出现
 	merged := MergeCookies(
 		[]string{"A=1; Path=/", "B=2"},
 		[]string{"A=9; Path=/new", "C=3"},
@@ -87,7 +87,7 @@ func TestExtractProfile(t *testing.T) {
 		t.Errorf("data.profile 未识别: %+v", got)
 	}
 
-	// 昵称与头像都为空 → nil
+	// 昵称与头像都为空时返回 nil
 	empty := map[string]any{"profile": map[string]any{"nickname": "", "avatarUrl": ""}}
 	if got := ExtractProfile(empty); got != nil {
 		t.Errorf("空资料应返回 nil，实际 %+v", got)
@@ -117,11 +117,11 @@ func TestQualityLevels(t *testing.T) {
 }
 
 func TestParseFlacSampleRate(t *testing.T) {
-	// 44100 Hz 的 STREAMINFO 片段：前 8 字节是 'fLaC' + 块头，
-	// 之后 10 字节块/帧尺寸，再 3 字节含 20-bit 采样率。
+	// 44100 Hz 的 STREAMINFO 片段：前 8 字节是 fLaC 与块头，
+	// 之后 10 字节块/帧尺寸，再 3 字节含 20-bit 采样率
 	buf := make([]byte, 64)
 	copy(buf[0:4], "fLaC")
-	buf[4] = 0x00 // 块类型 0 = STREAMINFO
+	buf[4] = 0x00 // 块类型 0 即 STREAMINFO
 	buf[18] = 0x0A
 	buf[19] = 0xC4
 	buf[20] = 0x40 // 0x0AC440 >> 4 = 44100
@@ -137,7 +137,7 @@ func TestParseFlacSampleRate(t *testing.T) {
 	if got := parseFlacSampleRate(buf[:20]); got != 0 {
 		t.Errorf("长度不足应返回 0，实际 %d", got)
 	}
-	// 块类型非 STREAMINFO（buf[4] 低 7 位 != 0）
+	// 块类型非 STREAMINFO，buf[4] 低 7 位不为 0
 	other := append([]byte{}, buf...)
 	other[4] = 0x01
 	if got := parseFlacSampleRate(other); got != 0 {
@@ -164,10 +164,9 @@ func TestValidateAudioURL(t *testing.T) {
 	}
 }
 
-// TestForwardPassesParams 覆盖转发层最容易被改坏的两件事：
-// 客户端传的登录态必须被丢弃、其余参数原样到达路由表。
+// TestForwardPassesParams 覆盖两件事：客户端传的登录态必须丢弃，其余参数原样到达路由表
 func TestForwardPassesParams(t *testing.T) {
-	// /echo 只在测试里存在：原样把参数表当成上游参数，便于断言。
+	// /echo 只在测试里存在，把参数表原样当成上游参数
 	routes["/echo"] = route{crypto: cryptoAPI, build: func(p params) (string, map[string]any) {
 		out := make(map[string]any, len(p))
 		for key, value := range p {
@@ -208,7 +207,7 @@ func TestForwardPassesParams(t *testing.T) {
 		t.Errorf("其余参数应保留，实际 %v", data)
 	}
 
-	// POST body 里的 cookie / noCookie 也要剥掉
+	// POST body 里的 cookie 与 noCookie 也要剥掉
 	seen = nil
 	recorder = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodPost, "/api/music/ncm/echo", bytes.NewBufferString(`{"cookie":"evil","noCookie":1,"a":2}`))
@@ -230,7 +229,7 @@ func TestForwardPassesParams(t *testing.T) {
 	}
 }
 
-// lastCallPayload 取出响应体里的回显结构。
+// lastCallPayload 取出响应体里的回显结构
 func lastCallPayload(t *testing.T, calls []Call, recorder *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	if len(calls) == 0 {
@@ -267,7 +266,7 @@ func TestForwardUnknownPath(t *testing.T) {
 }
 
 func TestResolveSongURLAlongChain(t *testing.T) {
-	// 试听片段（freeTrialInfo 非空）必须被跳过，继续降级到 exhigh。
+	// 试听片段（freeTrialInfo 非空）跳过，继续降级到 exhigh
 	service := newTestService(funcCaller(func(_ context.Context, call Call) (*upstreamResult, error) {
 		level, _ := call.Data["level"].(string)
 		if level == "lossless" {
@@ -283,7 +282,7 @@ func TestResolveSongURLAlongChain(t *testing.T) {
 }
 
 func TestResolveSongURLLegacyFallback(t *testing.T) {
-	// v1 拿不到 data → 必须回退老接口，并补写 level。
+	// v1 拿不到 data 时回退老接口，并补写 level
 	service := newTestService(funcCaller(func(_ context.Context, call Call) (*upstreamResult, error) {
 		if _, legacy := call.Data["br"]; legacy {
 			return &upstreamResult{Body: []byte(`{"data":[{"url":"https://m801.music.126.net/legacy.mp3","br":320000,"type":"mp3"}]}`)}, nil

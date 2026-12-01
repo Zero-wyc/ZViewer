@@ -10,15 +10,14 @@ import (
 	"strings"
 )
 
-// 追番：关注列表（app 端接口）与番剧集数（pgc season）。
+// 追番：关注列表（app 端接口）与番剧集数（pgc season）
 //
-// 对应 bilibili-bangumi.routes.ts。原 web 接口 x/space/bangumi/follow/list
-// 已返回 -400，只能改用 app 端 `app.bilibili.com/x/v2/space/bangumi`。
+// web 接口 x/space/bangumi/follow/list 已返回 -400，只能走 app.bilibili.com/x/v2/space/bangumi
 
-// ErrNoBiliMid 表示既没有 Cookie 里的 DedeUserID、也没能通过 nav 取到 mid。
+// ErrNoBiliMid 表示 Cookie 与 nav 都没能给出 mid
 var ErrNoBiliMid = errors.New("无法获取 B站 用户 ID")
 
-// BangumiItem 是关注番剧条目。
+// BangumiItem 是关注番剧条目
 type BangumiItem struct {
 	SeasonID int64  `json:"seasonId"`
 	Title    string `json:"title"`
@@ -27,22 +26,22 @@ type BangumiItem struct {
 	Total    int64  `json:"total"`
 }
 
-// BangumiEpisode 是番剧的一集。
+// BangumiEpisode 是番剧的一集
 type BangumiEpisode struct {
 	Bvid  string `json:"bvid"`
 	Cid   int64  `json:"cid"`
 	Title string `json:"title"`
-	// Index 是展示用的集号，B站 有时给 "1" 有时给 1，原样透传。
+	// Index 是展示用集号，B站 有时给 "1" 有时给 1，原样透传
 	Index any `json:"index"`
 }
 
-// FollowingBangumi 取关注的番剧列表。
+// FollowingBangumi 取关注的番剧列表
 func (s *Service) FollowingBangumi(ctx context.Context, userID, cookie string, pn, ps int) ([]BangumiItem, error) {
 	if cookie == "" {
 		return nil, ErrBiliNotLoggedIn
 	}
 
-	// mid 优先取 Cookie 里的 DedeUserID；没有就查缓存、再退到 nav。
+	// mid 依次取 Cookie、用户信息缓存、nav
 	mid := ExtractMid(cookie)
 	if mid == "" {
 		if cached, ok := s.Caches.GetUserInfo(userID); ok && cached.Mid > 0 {
@@ -107,10 +106,10 @@ func (s *Service) FollowingBangumi(ctx context.Context, userID, cookie string, p
 	return items, nil
 }
 
-// ErrBangumiInfo 表示 pgc season 载荷里没有 result（对应 Node 的抛错文案）。
+// ErrBangumiInfo 表示 pgc season 载荷里没有 result
 var ErrBangumiInfo = errors.New("获取番剧信息失败")
 
-// rawSeasonEpisode 是 pgc season 里的一集（原始字段）。
+// rawSeasonEpisode 是 pgc season 里的一集，字段保持上游原样
 type rawSeasonEpisode struct {
 	ID          int64           `json:"id"`
 	Bvid        string          `json:"bvid"`
@@ -122,7 +121,7 @@ type rawSeasonEpisode struct {
 	Index       json.RawMessage `json:"index"`
 }
 
-// rawSeason 是 pgc/view/web/season 的 result 载荷。
+// rawSeason 是 pgc/view/web/season 的 result 载荷
 type rawSeason struct {
 	SeasonID    json.RawMessage    `json:"season_id"`
 	Title       string             `json:"title"`
@@ -136,10 +135,9 @@ type rawSeason struct {
 	} `json:"section"`
 }
 
-// fetchSeason 拉取 pgc season 载荷。
+// fetchSeason 拉取 pgc season 载荷
 //
-// pgc 的载荷在**顶层 result**；旧实现兼容的 data.result 也一并认。
-// found=false 表示两处都没拿到（Node 侧是 `undefined`）。
+// 载荷在顶层 result，也接受 data.result；两处都没有时 found=false
 func (s *Service) fetchSeason(ctx context.Context, cookie, seasonID string) (*rawSeason, bool, error) {
 	env, err := s.Client.Fetch(ctx,
 		"https://api.bilibili.com/pgc/view/web/season?season_id="+encodeComponent(seasonID),
@@ -168,8 +166,7 @@ func (s *Service) fetchSeason(ctx context.Context, cookie, seasonID string) (*ra
 	return &season, true, nil
 }
 
-// episodeDisplayTitle 复刻
-// `[title_format, long_title].filter(Boolean).join(' ') || long_title || title || ”`。
+// episodeDisplayTitle 拼接 title_format 与 long_title，都为空的回落到 title
 func episodeDisplayTitle(ep rawSeasonEpisode) string {
 	parts := make([]string, 0, 2)
 	if ep.TitleFormat != "" {
@@ -188,9 +185,9 @@ func episodeDisplayTitle(ep rawSeasonEpisode) string {
 	return title
 }
 
-// episodeDisplayIndex 复刻 `ep.title || ep.index || idx + 1`。
+// episodeDisplayIndex 依次取 title、index、序号
 //
-// JS 里 0 与空串都是 falsy，因此 index 为 0 时会继续落到序号。
+// index 为 0 或空串时落到序号，与 JS 的 falsy 判定一致
 func episodeDisplayIndex(ep rawSeasonEpisode, idx int) any {
 	if ep.Title != "" {
 		return ep.Title
@@ -217,11 +214,9 @@ func episodeDisplayIndex(ep rawSeasonEpisode, idx int) any {
 	return idx + 1
 }
 
-// BangumiEpisodes 取指定番剧的集数列表（/api/stream/bilibili/bangumi-episodes 用）。
+// BangumiEpisodes 取指定番剧的集数列表（/api/stream/bilibili/bangumi-episodes）
 //
-// 分集选取与 Node 路由一致：`result.episodes || result.main_section?.episodes || []`，
-// 随后「为空再拍平 section」。**注意空数组在 JS 里是 truthy**，所以 episodes 是空数组时
-// 不回落 main_section，而是直接走 section 拍平那一步。
+// 只在 episodes 为 nil 时才取 main_section，空数组不回落，直接拍平 section
 func (s *Service) BangumiEpisodes(ctx context.Context, cookie, seasonID string) ([]BangumiEpisode, error) {
 	season, found, err := s.fetchSeason(ctx, cookie, seasonID)
 	if err != nil {
@@ -253,7 +248,7 @@ func (s *Service) BangumiEpisodes(ctx context.Context, cookie, seasonID string) 
 	return items, nil
 }
 
-// BangumiSeasonEpisode 是动漫源用的分集（比路由 DTO 多 aid）。
+// BangumiSeasonEpisode 是动漫源用的分集，比路由 DTO 多 aid
 type BangumiSeasonEpisode struct {
 	Bvid  string
 	Cid   int64
@@ -262,7 +257,7 @@ type BangumiSeasonEpisode struct {
 	Index any
 }
 
-// BangumiSeasonInfo 是 pgc season 的季信息 + 分集。
+// BangumiSeasonInfo 是 pgc season 的季信息与分集
 type BangumiSeasonInfo struct {
 	SeasonID int64
 	Title    string
@@ -270,11 +265,9 @@ type BangumiSeasonInfo struct {
 	Episodes []BangumiSeasonEpisode
 }
 
-// BangumiSeason 取番剧季信息（services/anime/providers/bilibiliBangumi 用）。
+// BangumiSeason 取番剧季信息（services/anime/providers/bilibiliBangumi 用）
 //
-// 分集选取与 **anime provider** 一致，且和路由那版**语义不同**：
-// 这里三步都要求「非空」才采用（`if (result.episodes && result.episodes.length > 0)`），
-// 路由那版是 `||` 短路。两处不能合并，改一处会让另一处回归。
+// 三步都要求非空才采用，与 BangumiEpisodes 的 || 短路语义不同，两处不能合并
 func (s *Service) BangumiSeason(ctx context.Context, cookie, seasonID string) (*BangumiSeasonInfo, error) {
 	season, found, err := s.fetchSeason(ctx, cookie, seasonID)
 	if err != nil {
@@ -314,7 +307,7 @@ func (s *Service) BangumiSeason(ctx context.Context, cookie, seasonID string) (*
 	return info, nil
 }
 
-// seasonIDNumber 复刻 `Number(result.season_id) || 0`。
+// seasonIDNumber 按 Number(result.season_id) || 0 解析，非数字回 0
 func seasonIDNumber(raw json.RawMessage) int64 {
 	if len(raw) == 0 || string(raw) == "null" {
 		return 0
@@ -330,20 +323,19 @@ func seasonIDNumber(raw json.RawMessage) int64 {
 	return parseIntLoose(text)
 }
 
-// BangumiSearchResult 是番剧搜索的一条结果（动漫源内部结构）。
+// BangumiSearchResult 是番剧搜索的一条结果（动漫源内部结构）
 type BangumiSearchResult struct {
 	SeasonID int64
 	Title    string
 	Cover    string
-	// Description 为 nil 表示上游没有这个字段（Node 侧是 undefined，整键消失）。
+	// Description 为 nil 表示上游没有这个字段，序列化时整键消失
 	Description *string
 	Link        string
 }
 
-// SearchBangumi 用 WBI 签名搜索番剧（media_bangumi）。
+// SearchBangumi 用 WBI 签名搜索番剧（media_bangumi）
 //
-// 搜索接口已强制 WBI，未签名会返回 HTML 错误页而不是 JSON，
-// 因此必须走 wbi/search/type 并同步签名。
+// 未签名会返回 HTML 错误页而非 JSON，必须走 wbi/search/type
 func (s *Service) SearchBangumi(ctx context.Context, keyword, cookie string) ([]BangumiSearchResult, error) {
 	imgKey, subKey, err := s.WBI.Keys(ctx, cookie)
 	if err != nil {
@@ -362,7 +354,7 @@ func (s *Service) SearchBangumi(ctx context.Context, keyword, cookie string) ([]
 		return nil, err
 	}
 
-	// `data.result` 是数组（不是 data.result.result）。
+	// data.result 是数组，不是 data.result.result
 	var payload struct {
 		Result []struct {
 			SeasonID    json.RawMessage `json:"season_id"`
@@ -399,7 +391,7 @@ func (s *Service) SearchBangumi(ctx context.Context, keyword, cookie string) ([]
 	return results, nil
 }
 
-// parseIntLoose 对应 JS 的 Number(x)：非法值一律当 0。
+// parseIntLoose 按 JS 的 Number(x) 解析，非法值当 0
 func parseIntLoose(raw string) int64 {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

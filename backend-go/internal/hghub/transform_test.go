@@ -7,7 +7,7 @@ import (
 	"github.com/dop251/goja"
 )
 
-// demoPlugin 是一份最小 HPP 插件（形状对齐 HGhub 文档 01 §1.1）。
+// demoPlugin 是一份最小 HPP 插件，形状对齐 HGhub 文档 01 §1.1
 const demoPlugin = `
 export const meta = {
   id: "demo",
@@ -53,10 +53,10 @@ export default function (hg) {
 }
 `
 
-// TestTransformProducesRunnableModule 验证转换产物在 goja 里可取到 meta 与工厂函数。
+// TestTransformProducesRunnableModule 验证转换产物在 goja 里能取到 meta 与工厂函数
 //
-// 这是整条链路的地基：goja 不认 `export`，转换一旦走形（导出被改名、IIFE 变成
-// 局部变量），运行时拿到的就是 undefined，后面所有能力都会静默失效。
+// goja 不认 export，转换一旦走形（导出被改名、IIFE 变成局部变量），运行时拿到的
+// 就是 undefined，后面所有能力都会静默失效
 func TestTransformProducesRunnableModule(t *testing.T) {
 	code, err := transformPluginSource(demoPlugin)
 	if err != nil {
@@ -73,7 +73,7 @@ func TestTransformProducesRunnableModule(t *testing.T) {
 		t.Fatalf("没有拿到全局 %s", hppGlobalName)
 	}
 
-	// meta 必须是普通对象，且不依赖工厂函数就能读到。
+	// meta 不依赖工厂函数就能读到
 	metaValue := exported.ToObject(vm).Get("meta")
 	if goja.IsUndefined(metaValue) {
 		t.Fatalf("导出里没有 meta")
@@ -90,7 +90,7 @@ func TestTransformProducesRunnableModule(t *testing.T) {
 		t.Fatalf("meta 字段不对: %+v", meta)
 	}
 
-	// 默认导出必须是函数：工厂接收 hg，返回插件对象。
+	// 默认导出是接收 hg 的工厂函数
 	factory, ok := goja.AssertFunction(exported.ToObject(vm).Get("default"))
 	if !ok {
 		t.Fatalf("default 不是函数")
@@ -104,7 +104,7 @@ func TestTransformProducesRunnableModule(t *testing.T) {
 		t.Fatalf("工厂没有返回插件对象")
 	}
 
-	// 能力命名空间要能取到方法；async 结果在 goja 里由 job queue 就地结算。
+	// 能力方法可调用，async 结果由 job queue 就地结算
 	searchNS := pluginValue.ToObject(vm).Get("search")
 	if searchNS == nil || goja.IsUndefined(searchNS) {
 		t.Fatalf("插件对象缺少 search 能力")
@@ -119,7 +119,7 @@ func TestTransformProducesRunnableModule(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search 调用失败: %v", err)
 	}
-	// async 函数返回 Promise，goja 在 RunString/job queue 结算后可直接取状态。
+	// async 返回 Promise，job queue 结算后可直接取状态
 	promise, ok := result.Export().(*goja.Promise)
 	if !ok {
 		t.Fatalf("search 没有返回 Promise，实际是 %T", result.Export())

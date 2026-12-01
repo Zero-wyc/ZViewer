@@ -22,18 +22,17 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// Kazumi 的 HTML 抓取与 XPath 解析层，对应 services/kazumi/scraper.ts。
+// Kazumi 的 HTML 抓取与 XPath 解析层
 //
-// Node 侧的链路是 htmlparser2（容错解析）→ 序列化成 XML → xmldom → xpath 查询。
-// Go 侧直接用 x/net/html 建树 + antchfx/xpath 查询，省掉两次序列化；
-// 两者都是「容错解析 + XPath 1.0」，对规则里实际用到的语法等价。
+// 用 x/net/html 建树后交给 antchfx/xpath 查询，省掉旧实现里序列化成 XML 的步骤
+// 解析宽松、XPath 1.0，规则用到的语法与原实现等价
 
 const defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-// htmlAccept 是抓页面用的 Accept 头（与 Node 逐字一致）。
+// htmlAccept 是抓页面用的 Accept 头
 const htmlAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
 
-// requestErrorSuffix 拼出 Node 文案里的 ` (错误)` 尾巴。
+// requestErrorSuffix 拼在错误文案尾部，形如 ` (错误)`
 func requestErrorSuffix(result *webfetch.Result) string {
 	if result == nil || result.Error == "" {
 		return ""
@@ -41,7 +40,7 @@ func requestErrorSuffix(result *webfetch.Result) string {
 	return " (" + result.Error + ")"
 }
 
-// fetchHTML 抓取页面文本。
+// fetchHTML 抓取页面文本
 func fetchHTML(ctx context.Context, rawURL, userAgent, referer string) (string, error) {
 	headers := map[string]string{
 		"User-Agent": firstNonEmpty(userAgent, defaultUserAgent),
@@ -66,16 +65,14 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// ---------------------------------------------------------------------------
 // XPath
-// ---------------------------------------------------------------------------
 
-// xpathDoc 是一份已解析的 HTML 文档。
+// xpathDoc 是一份已解析的 HTML 文档
 type xpathDoc struct {
 	root *html.Node
 }
 
-// parseHTMLDocument 用 x/net/html 容错解析页面。
+// parseHTMLDocument 用 x/net/html 解析页面，标签残缺也能出树
 func parseHTMLDocument(markup string) (*xpathDoc, error) {
 	node, err := htmlquery.Parse(strings.NewReader(markup))
 	if err != nil {
@@ -84,13 +81,12 @@ func parseHTMLDocument(markup string) (*xpathDoc, error) {
 	return &xpathDoc{root: node}, nil
 }
 
-// xpathCache 复用已编译的表达式。
+// xpathCache 复用已编译的表达式
 //
-// 规则会对**每一行**结果重复求值同一条表达式（20 条结果 × 3 条表达式），
-// 每次重编译是纯浪费。表达式来自规则文件，数量有界。
+// 同一条表达式会对每行结果重复求值，表达式来自规则文件，数量有界
 var xpathCache sync.Map // map[string]*xpath.Expr
 
-// compileXPath 编译表达式；失败返回 nil（调用方按「没有匹配」处理）。
+// compileXPath 编译表达式；失败返回 nil，调用方按没有匹配处理
 func compileXPath(expression string) *xpath.Expr {
 	if cached, ok := xpathCache.Load(expression); ok {
 		compiled, _ := cached.(*xpath.Expr)
@@ -98,7 +94,7 @@ func compileXPath(expression string) *xpath.Expr {
 	}
 	compiled, err := xpath.Compile(expression)
 	if err != nil {
-		// 规则里的表达式可能来自社区，非法表达式只影响这一条规则。
+		// 表达式来自社区规则，非法只影响这一条
 		xpathCache.Store(expression, (*xpath.Expr)(nil))
 		return nil
 	}
@@ -106,13 +102,13 @@ func compileXPath(expression string) *xpath.Expr {
 	return compiled
 }
 
-// xvalue 是一次 XPath 求值结果：要么是节点，要么是标量（字符串/数字/布尔）。
+// xvalue 是一次 XPath 求值结果：要么是节点，要么是标量（字符串/数字/布尔）
 type xvalue struct {
 	node   *html.Node
 	scalar string
 }
 
-// text 对应 Node 的 extractText：节点取 textContent，标量取字符串形式。
+// text 取节点的 textContent，标量取字符串形式
 func (v xvalue) text() string {
 	if v.node != nil {
 		return strings.TrimSpace(textContent(v.node))
@@ -120,7 +116,7 @@ func (v xvalue) text() string {
 	return strings.TrimSpace(v.scalar)
 }
 
-// attr 取属性值；没有该属性或值为空串时返回 false（对齐 `getAttribute(x) || undefined`）。
+// attr 取属性值；属性不存在或值为空串时返回 false，对齐 `getAttribute(x) || undefined`
 func (v xvalue) attr(name string) (string, bool) {
 	if v.node == nil || v.node.Type != html.ElementNode {
 		return "", false
@@ -133,11 +129,9 @@ func (v xvalue) attr(name string) (string, bool) {
 	return "", false
 }
 
-// textContent 复刻 DOM 的 textContent：只拼文本节点，**注释不算**。
+// textContent 复刻 DOM 的 textContent：拼接后代文本节点，注释与处理指令不计入
 //
-// textContent 不是「所有后代节点的 Data」——注释与处理指令都不计入，
-// 只有「选中的节点本身就是注释」时才返回注释内容。这条错一次，页面上
-// 带 `<!-- 注解 -->` 的片名就会多出几个字。
+// 只有选中的节点本身是注释时才返回注释内容；弄错会让带注释的片名多出几个字
 func textContent(node *html.Node) string {
 	if node.Type == html.TextNode || node.Type == html.CommentNode {
 		return node.Data
@@ -154,15 +148,13 @@ func textContent(node *html.Node) string {
 	return builder.String()
 }
 
-// selectXPath 在 scope 子树里求值表达式。
+// selectXPath 在 scope 子树里求值表达式
 //
-// 绝对路径（以单个 `/` 开头）必须回到文档根——XPath 里 `/` 就是从根算起的，
-// Node 侧靠 xmldom 的 ownerDocument 天然满足。这条不能省：ezdmw 的
-// chapterResult 是 `/self::*[@class='line_button1']/following-sibling::...`，
-// 在上下文节点上求值会「意外修好」这条规则、与 Node 行为不一致。
+// 与浏览器的解析行为一致；
+// ezdmw 的 chapterResult 正是这种写法，落到上下文节点上求值会得出不同结果
 //
-// `//x` 故意不走绝对分支：Node 的 toRelativeXPath 会先把它改写成 `.//x`，
-// 语义始终是「当前子树」，Go 里让 navigator 的根落在 scope 上即可等价。
+// 要先改写成 `.//x`，语义是当前子树
+// Go 里把 navigator 的根落在 scope 上即可等价
 func (d *xpathDoc) selectXPath(scope *html.Node, expression string) []xvalue {
 	trimmed := strings.TrimSpace(expression)
 	if trimmed == "" {
@@ -182,14 +174,14 @@ func (d *xpathDoc) selectXPath(scope *html.Node, expression string) []xvalue {
 	return flattenXPathValue(compiled.Evaluate(htmlquery.CreateXPathNavigator(target)))
 }
 
-// flattenXPathValue 把求值结果摊平成一串 xvalue。
+// flattenXPathValue 把求值结果摊平成一串 xvalue
 func flattenXPathValue(value any) []xvalue {
 	switch v := value.(type) {
 	case *xpath.NodeIterator:
 		values := make([]xvalue, 0, 8)
 		for v.MoveNext() {
 			navigator := v.Current()
-			// 属性轴取不到 html.Node，按标量处理（textContent 语义等价）。
+			// 属性轴取不到 html.Node，按标量处理，textContent 语义等价
 			if navigator.NodeType() == xpath.AttributeNode {
 				values = append(values, xvalue{scalar: navigator.Value()})
 				continue
@@ -212,26 +204,21 @@ func flattenXPathValue(value any) []xvalue {
 	return nil
 }
 
-// formatNumber 复刻 JS 的数字转字符串（1 → "1"，1.5 → "1.5"）。
+// formatNumber 复刻 JS 的数字转字符串：1 得 "1"，1.5 得 "1.5"
 func formatNumber(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
-// ---------------------------------------------------------------------------
-// URL 归一化
-// ---------------------------------------------------------------------------
-
-// schemePattern 判断是否已是绝对地址（与 anisubs 的同名正则一致）。
+// schemePattern 判断是否已是绝对地址，与 anisubs 的同名正则一致
 var schemePattern = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
 
-// normalizeEpisodeURL 对齐上游 episode_url.dart 的 normalizeEpisodeUrl。
+// normalizeEpisodeURL 对齐上游 episode_url.dart 的 normalizeEpisodeUrl
 //
-// 相对路径（含裸 id）基于 baseURL 补全；同站地址的协议统一到 baseURL 声明的
-// 协议；去掉 path 尾斜杠（根路径保留）与默认端口。幂等。
+// 相对路径（含裸 id）按 baseURL 补全，同站地址的协议统一到 baseURL 声明的协议，
+// 去掉 path 尾斜杠（根路径保留）与默认端口。幂等
 //
-// 与 Node 的差别只在「序列化」：JS 用 WHATWG URL.toString()，会把非 ASCII
-// 百分号编码、空 path 补成 `/`、默认端口去掉。Go 的 url.String() 都不做，
-// 所以这里自己拼一遍——否则同一部番在两侧会得出两个不同的 id。
+// 与 WHATWG URL.toString() 的差别只在序列化：它会编码非 ASCII
+// 补成 `/`、去掉默认端口，Go 的 url.String() 都不做，所以自己拼一遍，否则两侧 id 不同
 func normalizeEpisodeURL(baseURL, raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -246,7 +233,7 @@ func normalizeEpisodeURL(baseURL, raw string) string {
 		}
 	}
 	if resolved == nil {
-		// 解析不出主机名：原样返回（Node 同样是 `return trimmed`）。
+		// 解析不出主机名时原样返回
 		return trimmed
 	}
 
@@ -270,7 +257,7 @@ func normalizeEpisodeURL(baseURL, raw string) string {
 	return serializeURL(resolved)
 }
 
-// parseHTTPURL 解析 http/https 绝对地址；不满足时返回 nil。
+// parseHTTPURL 解析 http/https 绝对地址；不满足时返回 nil
 func parseHTTPURL(raw string) *url.URL {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -287,23 +274,20 @@ func parseHTTPURL(raw string) *url.URL {
 	return parsed
 }
 
-// sameHostPort 判断主机与**显式**端口是否相同。
+// sameHostPort 判断主机与显式端口是否相同
 //
-// 必须用 `u.Port()`（没写就是空串），不能用「有效端口」：WHATWG 的
-// URL 解析会把默认端口丢掉，所以 `http://a.com` 与 `https://a.com` 的
-// port 都是空 —— Node 的 `resolved.host === base.host && port === port`
-// 正是这个语义。按有效端口比（80 vs 443）会漏掉「同站换协议」这一支。
+// 用 u.Port() 而非有效端口：WHATWG 解析会丢掉默认端口，`http://a.com` 与 `https://a.com`
+// 的 port 都是空串；按有效端口比 80 与 443 会漏掉同站换协议这一支
 func sameHostPort(left, right *url.URL) bool {
 	return strings.EqualFold(left.Hostname(), right.Hostname()) && left.Port() == right.Port()
 }
 
-// queryEscapeExtra 是 WHATWG query 百分号编码集合里需要转义的 ASCII。
+// queryEscapeExtra 是 WHATWG query 编码集合里需要转义的 ASCII
 //
-// 语法 `"` `#` `<` `>` 与空格必须编码；`'` 只对特殊协议编码，这里一并编码
-// （规则里的查询值极少带单引号）。
+// 语法要求 " # < > 与空格必须编码；' 只对特殊协议编码，这里一并编码，规则里的查询值极少带单引号
 const queryEscapeExtra = " \"#<>'"
 
-// serializeURL 按 WHATWG URL.toString() 的可见规则拼字符串。
+// serializeURL 按 WHATWG URL.toString() 的可见规则拼字符串
 func serializeURL(target *url.URL) string {
 	if target.Scheme == "" || target.Host == "" {
 		return target.String()
@@ -338,7 +322,7 @@ func isDefaultPort(scheme, port string) bool {
 	return (scheme == "http" && port == "80") || (scheme == "https" && port == "443")
 }
 
-// escapeQuery 把查询串里需要编码的字符转成 %XX（已编码的 % 保持原样）。
+// escapeQuery 把查询串里需要编码的字符转成 %XX（已编码的 % 保持原样）
 func escapeQuery(raw string) string {
 	var builder strings.Builder
 	builder.Grow(len(raw))
@@ -346,7 +330,7 @@ func escapeQuery(raw string) string {
 		c := raw[i]
 		switch {
 		case c == '%':
-			// 保留已有的百分号编码，避免二次编码成 %25。
+			// 保留已有的百分号编码，不再编成 %25
 			builder.WriteByte(c)
 		case c > 0x7e || c < 0x21 || strings.IndexByte(queryEscapeExtra, c) >= 0:
 			builder.WriteString("%")
@@ -358,7 +342,7 @@ func escapeQuery(raw string) string {
 	return builder.String()
 }
 
-// absoluteURL 把相对地址补成绝对地址（对应 anisubs 的 toAbsoluteUrl）。
+// absoluteURL 把相对地址补成绝对地址，对应 anisubs 的 toAbsoluteUrl
 func absoluteURL(rawURL, baseURL string) string {
 	if rawURL == "" {
 		return rawURL
@@ -377,7 +361,7 @@ func absoluteURL(rawURL, baseURL string) string {
 	return serializeURL(base.ResolveReference(reference))
 }
 
-// originOf 取 origin（对应 anisubs 的 resolveBaseUrl）。
+// originOf 取 origin，对应 anisubs 的 resolveBaseUrl
 func originOf(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
@@ -386,11 +370,10 @@ func originOf(rawURL string) string {
 	return strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host)
 }
 
-// mediaURLFromQuery 从跳板地址的 query 里提取真实媒体地址。
+// mediaURLFromQuery 从跳板地址的 query 里提取真实媒体地址
 //
-// 很多站的「解码器跳板」（如 giriGiriLove 的 addons/aplyer/atom.php）会把
-// 真实地址原样（percent-encoded）放在 url/data/vkey 之类的参数里，播放器
-// 页面只是加载它；这里直接认出来，省一次页面抓取与播放器逆向。
+// 不少站的解码器跳板（giriGiriLove 的 addons/aplyer/atom.php）把真实地址 percent-encoded
+// 放进 url/data/vkey 之类的参数，直接认出来可以省掉一次页面抓取
 func mediaURLFromQuery(jumpURL, base string) (*resolvedVideo, bool) {
 	parsed, err := url.Parse(jumpURL)
 	if err != nil {
@@ -401,7 +384,7 @@ func mediaURLFromQuery(jumpURL, base string) (*resolvedVideo, bool) {
 			continue
 		}
 		candidate := strings.TrimSpace(value[0])
-		// 参数可能被双层编码（%25xx）与单层编码混用，各试一次。
+		// 参数可能单层与双层编码（%25xx）混用，各试一次
 		for _, decoded := range []string{
 			candidate,
 			firstNonEmpty(decodeQueryOnce(candidate), candidate),
@@ -416,7 +399,7 @@ func mediaURLFromQuery(jumpURL, base string) (*resolvedVideo, bool) {
 	return nil, false
 }
 
-// decodeQueryOnce 解一层 percent-encoding；失败返回空串。
+// decodeQueryOnce 解一层 percent-encoding；失败返回空串
 func decodeQueryOnce(value string) string {
 	decoded, err := url.QueryUnescape(value)
 	if err != nil {
@@ -425,14 +408,9 @@ func decodeQueryOnce(value string) string {
 	return decoded
 }
 
-// ---------------------------------------------------------------------------
-// 播放地址解析
-// ---------------------------------------------------------------------------
-
-// mediaURLPatterns 是页面里「看起来就是视频地址」的正则，按优先级尝试。
+// mediaURLPatterns 是页面里看起来像视频地址的正则，按优先级尝试
 //
-// 全部带 (?i)：JS 侧是 /gi。`[^"'\s]` 里不能出现引号，否则会把整段 JS
-// 当成 URL。
+// 全部带 (?i)，JS 侧是 /gi；`[^"'\s]` 不能收引号，否则会把整段 JS 当成 URL
 var mediaURLPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(https?://[^"'\s]+?\.m3u8[^"'\s]*)`),
 	regexp.MustCompile(`(?i)(https?://[^"'\s]+?\.mp4[^"'\s]*)`),
@@ -440,29 +418,28 @@ var mediaURLPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)["'](https?://[^"'\s]+?/[^"'\s]*?(?:\.m3u8|\.mp4|\.flv)[^"'\s]*)["']`),
 }
 
-// bootstrapPattern 匹配 HHJX 一类播放器内联的引导参数。
+// bootstrapPattern 匹配 HHJX 一类播放器内联的引导参数
 var bootstrapPattern = regexp.MustCompile(`(?i)window\.__HHJX_BOOTSTRAP__\s*=\s*(\{[^<]+\})\s*;`)
 
-// playerAaaaPattern 匹配苹果 CMS 播放页内嵌的 player_aaaa 配置。
+// playerAaaaPattern 匹配苹果 CMS 播放页内嵌的 player_aaaa 配置
 var playerAaaaPattern = regexp.MustCompile(`(?is)player_aaaa\s*=\s*(\{.*?\})\s*</script>`)
 
-// iframeSrcPattern 取第一个 iframe 的 src。
+// iframeSrcPattern 取第一个 iframe 的 src
 var iframeSrcPattern = regexp.MustCompile(`(?i)<iframe[^>]+src=["']([^"']+)["']`)
 
-// playerConfigPatterns 匹配 DPlayer 一类播放器配置里的 url 字段。
+// playerConfigPatterns 匹配 DPlayer 一类播放器配置里的 url 字段
 var playerConfigPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)["']url["']\s*[:=]\s*["'](https?://[^"']+)["']`),
 	regexp.MustCompile(`(?i)video\s*:\s*\{[^}]*url\s*:\s*["'](https?://[^"']+)["']`),
 	regexp.MustCompile(`(?i)player\([^{]*\{[^}]*url\s*:\s*["'](https?://[^"']+)["']`),
 }
 
-// jsUnescapePattern 匹配 JS unescape 认识的两种转义：`%uXXXX` 与 `%XX`。
-// 很多苹果 CMS 站（7sefun/LMM 等）的 encrypt=2 地址是 base64 解出来的
-// **百分号编码**（`%68%74%74%70...`），只认 `%uXXXX` 会把整个地址原样放行，
-// 因缺 http:// 前缀被判无效，播放解析直接失败。
+// jsUnescapePattern 匹配 JS unescape 认识的两种转义：`%uXXXX` 与 `%XX`
+// 不少苹果 CMS 站（7sefun/LMM 等）的 encrypt=2 地址是 base64 解出的百分号编码
+// （`%68%74%74%70...`），只认 `%uXXXX` 会原样放行，缺 http:// 前缀后判为无效
 var jsUnescapePattern = regexp.MustCompile(`%u([0-9A-Fa-f]{4})|%([0-9A-Fa-f]{2})`)
 
-// findMediaURL 在页面里找第一个可用的视频地址。
+// findMediaURL 在页面里找第一个可用的视频地址
 func findMediaURL(markup string) string {
 	for _, pattern := range mediaURLPatterns {
 		if match := pattern.FindStringSubmatch(markup); match != nil && len(match) > 1 {
@@ -472,10 +449,9 @@ func findMediaURL(markup string) string {
 	return ""
 }
 
-// resolveBootstrapPlayer 解析 HHJX 一类在页面里公开引导参数的播放器。
+// resolveBootstrapPlayer 解析 HHJX 一类在页面里公开引导参数的播放器
 //
-// 返回空串表示「这页不是这种播放器」或「解析不出」（youku 那一类还需要
-// 浏览器环境的 CNA/JSONP，后端静态拿不到）。
+// 返回空串表示不是这种播放器或解析不出；youku 那一类要浏览器环境的 CNA/JSONP，静态拿不到
 func resolveBootstrapPlayer(ctx context.Context, playerURL, markup, userAgent string) string {
 	match := bootstrapPattern.FindStringSubmatch(markup)
 	if match == nil || len(match) < 2 {
@@ -497,7 +473,7 @@ func resolveBootstrapPlayer(ctx context.Context, playerURL, markup, userAgent st
 		return ""
 	}
 
-	// `new URL('/api/parse', playerUrl).href`：换掉 path、保留 origin。
+	// `new URL('/api/parse', playerUrl).href`：换掉 path，保留 origin
 	origin := originOf(playerURL)
 	endpoint := origin + "/api/parse"
 
@@ -547,7 +523,7 @@ func resolveBootstrapPlayer(ctx context.Context, playerURL, markup, userAgent st
 	return resolvedURL
 }
 
-// resolveIframeVideoURL 递归解析 iframe 里的播放器（最多 3 层）。
+// resolveIframeVideoURL 递归解析 iframe 里的播放器，最多 3 层
 func resolveIframeVideoURL(ctx context.Context, iframeURL, referer, userAgent string, depth int) string {
 	if depth > 2 {
 		return ""
@@ -571,12 +547,10 @@ func resolveIframeVideoURL(ctx context.Context, iframeURL, referer, userAgent st
 	return resolveIframeVideoURL(ctx, nested, iframeURL, userAgent, depth+1)
 }
 
-// decodeJSUnescape 按 JS `unescape` 语义还原转义。
+// decodeJSUnescape 按 JS `unescape` 语义还原转义
 //
-// 与 unescape 的一致点：`%uXXXX` → 码点 XXXX，`%XX` → Latin-1 单字节 XX，
-// 其余原样保留。实现走字节流而不是字符串流：解码结果要拼进 URL，%XX 按
-// 原始字节保留（UTF-8 百分号编码序列不会被二次编码破坏），%uXXXX 按 rune
-// 写回。非法 hex 保持原样，容忍 Node「尽力解码」的产物。
+// `%uXXXX` 转码点，`%XX` 转 Latin-1 单字节，其余原样保留。走字节流：%XX 按原始字节保留，
+// 避免 UTF-8 百分号编码序列被破坏，%uXXXX 按 rune 写回；非法 hex 保持原样
 func decodeJSUnescape(value string) string {
 	matches := jsUnescapePattern.FindAllStringSubmatchIndex(value, -1)
 	if matches == nil {
@@ -597,28 +571,28 @@ func decodeJSUnescape(value string) string {
 			continue
 		}
 		if m[2] >= 0 {
-			// %uXXXX：unicode 码点。
+			// %uXXXX 是 unicode 码点
 			out = utf8.AppendRune(out, rune(code))
 			continue
 		}
-		// %XX：Latin-1 单字节。
+		// %XX 是 Latin-1 单字节
 		out = append(out, byte(code))
 	}
 	out = append(out, value[cursor:]...)
 	return string(out)
 }
 
-// resolvePlayerAaaa 解析苹果 CMS 播放页内嵌的 player_aaaa 配置。
+// resolvePlayerAaaa 解析苹果 CMS 播放页内嵌的 player_aaaa 配置
 //
-// encrypt 0=明文（由外层正则覆盖）/ 1=base64 / 2=unescape(base64)；
-// encrypt 3 是各站私有变体（要它自己的播放器 JS 才能还原），交给后续回退链。
+// encrypt：0 明文（由外层正则覆盖），1 base64，2 unescape(base64)；3 是各站私有变体，
+// 要它自己的播放器 JS 才能还原，留给后续回退链
 func resolvePlayerAaaa(markup string) string {
 	match := playerAaaaPattern.FindStringSubmatch(markup)
 	if match == nil || len(match) < 2 {
 		return ""
 	}
 	var config map[string]any
-	// 页面里的 JSON 常把 `/` 转义成 `\/`，JS 侧同样先替换再解析。
+	// 页面里的 JSON 常把 / 转义成 \/，JS 侧同样先替换再解析
 	raw := strings.ReplaceAll(match[1], `\/`, "/")
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
 		return ""
@@ -636,15 +610,14 @@ func resolvePlayerAaaa(markup string) string {
 		encrypt = value
 	}
 
-	// 百分号编码（%68%74... / %2F）在各站真实出现，且会破坏 base64 解码：
-	// 先按 JS unescape 语义归一，明文 https:// 不含 % 不受影响。
+	// 百分号编码（%68%74... / %2F）会破坏 base64 解码，先按 JS unescape 语义归一；
+	// 明文 https:// 不含 % 不受影响
 	unescaped := decodeJSUnescape(rawURL)
 	if looksLikeMediaHTTP(unescaped) {
 		return unescaped
 	}
 
-	// Node 的 Buffer.from(x, 'base64') 对非法输入是「尽力解码」，
-	// 这里对 padding 不齐的输入也尽力补齐后解一次。
+	// Buffer.from 对非法 base64 尽力解码，这里对 padding 不齐的输入补齐后再试一次
 	tryBase64 := func(value string) []byte {
 		decoded, err := base64.StdEncoding.DecodeString(value)
 		if err == nil {
@@ -660,14 +633,14 @@ func resolvePlayerAaaa(markup string) string {
 
 	switch encrypt {
 	case 1:
-		// 1=base64；部分站会偷懒直接存 percent-encoded 原文（上面已兜住）。
+		// 1 是 base64；部分站直接存 percent-encoded 原文，上面已处理
 		text := string(tryBase64(unescaped))
 		if looksLikeMediaHTTP(text) {
 			return text
 		}
 	case 2:
-		// 2=unescape(base64)；个别站（mgnacg）存的是 URL-encoded 的 base64，
-		// unescape 归一后才能解出真字节。
+		// 2 是 unescape(base64)；个别站（mgnacg）存 URL-encoded 的 base64，
+		// unescape 归一后才能解出真字节
 		if text := string(tryBase64(unescaped)); looksLikeMediaHTTP(decodeJSUnescape(text)) {
 			return decodeJSUnescape(text)
 		}
@@ -678,34 +651,33 @@ func resolvePlayerAaaa(markup string) string {
 	return ""
 }
 
-// looksLikeMediaHTTP 判断解出的地址是不是可直接取用的 http(s) 媒体/播放地址。
+// looksLikeMediaHTTP 判断解出的地址是不是可直接取用的 http(s) 媒体/播放地址
 func looksLikeMediaHTTP(value string) bool {
 	return strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://")
 }
 
-// resolvedVideo 是播放地址解析结果。
+// resolvedVideo 是播放地址解析结果
 type resolvedVideo struct {
 	URL    string
 	Format string
 }
 
-// resolveVideoURL 解析剧集页面的真实视频地址。
+// resolveVideoURL 解析剧集页面的真实视频地址
 //
-// 回退链：直接正则匹配 → player_aaaa 配置 → 播放器配置 url 字段 → iframe 嵌套递归。
+// 回退链：直接正则匹配、player_aaaa 配置、播放器配置 url 字段、iframe 嵌套递归
 func resolveVideoURL(ctx context.Context, episodeURL string, rule *Rule) (*resolvedVideo, error) {
 	return resolveVideoURLDepth(ctx, episodeURL, rule, 0)
 }
 
-// playPageRedirectDepth 允许跟随的「播放器跳板页」层数。
-// 很多 CMS 站的 player_aaaa 解出的不是媒体地址，而是自家播放器跳板
-// （如 7sefun → lmm85.com/play/...、moonci → next.xifanacg.com/...），
-// 跳板页里才是真正的 m3u8；再深一层就是需要私有播放器 JS 的 token 型，
-// 跟了也解不出来，所以限两层。
+// playPageRedirectDepth 是允许跟随的播放器跳板页层数
+//
+// 不少 CMS 站的 player_aaaa 解出的是自家播放器跳板（7sefun 到 lmm85.com/play/...，
+// moonci 到 next.xifanacg.com/...），跳板页里才是 m3u8；再深一层要私有播放器 JS 的 token，
+// 跟了也解不出，所以限两层
 const playPageRedirectDepth = 2
 
 func resolveVideoURLDepth(ctx context.Context, episodeURL string, rule *Rule, depth int) (*resolvedVideo, error) {
-	// 剧集地址本身就是跳板（giriGiriLove 的 atom.php?url=...mp4 直接作为
-	// episodeUrl 下发），真实媒体地址就在它的 query 里。
+	// 剧集地址本身就是跳板（giriGiriLove 直接下发 atom.php?url=...mp4），真实地址在它的 query 里
 	if decoded, ok := mediaURLFromQuery(episodeURL, originOf(episodeURL)); ok {
 		return decoded, nil
 	}
@@ -721,15 +693,14 @@ func resolveVideoURLDepth(ctx context.Context, episodeURL string, rule *Rule, de
 		return &resolvedVideo{URL: absolute, Format: string(anisubs.DetectMediaFormat(absolute))}
 	}
 
-	// 命中的地址若仍不是媒体文件而是跳板播放页，递归再解析一层。
+	// 命中地址若不是媒体文件而是跳板播放页，递归再解析一层
 	follow := func(rawURL string) *resolvedVideo {
 		resolved := resolve(rawURL)
 		if resolved.Format != string(anisubs.FormatUnknown) || depth >= playPageRedirectDepth {
 			return resolved
 		}
-		// 跳板地址自身的 query 里常直接带着真实媒体地址
-		// （giriGiriLove 的 atom.php?url=https%3A%2F%2F...01.mp4 这种），
-		// 不用再抓一遍页面。
+		// 跳板地址的 query 常直接带着真实地址（giriGiriLove 的 atom.php?url=https%3A%2F%2F...01.mp4），
+		// 不必再抓一遍页面
 		if nested, ok := mediaURLFromQuery(resolved.URL, base); ok {
 			return nested
 		}
@@ -758,7 +729,7 @@ func resolveVideoURLDepth(ctx context.Context, episodeURL string, rule *Rule, de
 		if userAgent == "" {
 			userAgent = defaultUserAgent
 		}
-		// iframe 抓取失败在 Node 侧是被吞掉的（`catch {}`），不影响整体结论。
+		// iframe 抓取失败时忽略，不影响整体结论
 		if nested := resolveIframeVideoURL(ctx, iframeURL, episodeURL, userAgent, 0); nested != "" {
 			return &resolvedVideo{
 				URL:    nested,
@@ -769,5 +740,5 @@ func resolveVideoURLDepth(ctx context.Context, episodeURL string, rule *Rule, de
 	return nil, nil
 }
 
-// errEmptyEpisodeURL 表示请求里没带剧集页地址。
+// errEmptyEpisodeURL 表示请求里没带剧集页地址
 var errEmptyEpisodeURL = errors.New("缺少剧集页面地址")

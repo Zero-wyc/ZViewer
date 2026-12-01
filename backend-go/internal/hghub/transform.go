@@ -1,17 +1,13 @@
 package hghub
 
-// HPP 插件源码转换。
+// HPP 插件源码转换
 //
-// HPP 插件是 ES 模块（`export const meta` + `export default`），而 goja 不支持
-// ES Module（parser 里没有 module 语法），所以导入时先用 esbuild 把源码转成
-// IIFE 并挂到全局 `__hpp` 上，运行时再从这个对象里取导出。
+// 插件是 ES 模块，goja 不支持 module 语法，导入时用 esbuild 转成 IIFE
+// 并挂到全局 __hpp
 //
-// 用 esbuild 而不自己写正则替换：插件是第三方代码，顶层语法五花八门
-// （`export { meta }`、`const meta = {...}; export default`、类字段、可选链），
-// 手写重写器一定会漏。esbuild 是纯 Go，不启子进程，符合「不引入 Node」的约束。
+// 第三方插件顶层语法五花八门，手写正则重写会漏；esbuild 是纯 Go，不启子进程
 //
-// Target 定在 ES2017：goja 支持 async/await（ES2017）与大部分 ES2020 语法，
-// 但 `??=`、类私有字段这类新语法支持不完全，让 esbuild 顺手降级更省事。
+// Target 定在 ES2017：goja 对 ??=、类私有字段等新语法支持不完全
 
 import (
 	"fmt"
@@ -20,12 +16,11 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 )
 
-// hppGlobalName 是转换后导出对象的全局名。
+// hppGlobalName 是转换后导出对象的全局名
 const hppGlobalName = "__hpp"
 
-// transformPluginSource 把 ESM 插件源码转成可在 goja 里直接跑的 IIFE。
-//
-// 返回值是转换后的脚本；语法错误会带回 esbuild 的定位信息，导入界面直接展示。
+// transformPluginSource 把 ESM 插件源码转成可在 goja 里直接跑的 IIFE，
+// 语法错误带回 esbuild 的定位信息供导入界面展示
 func transformPluginSource(source string) (string, error) {
 	trimmed := strings.TrimSpace(source)
 	if trimmed == "" {

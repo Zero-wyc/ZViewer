@@ -15,41 +15,41 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// 巴哈姆特动画疯弹幕源，对应 providers/bahamut.ts。
+// 巴哈姆特动画疯弹幕源。
 //
 // 全程抓 HTML（站点没有公开 API）：搜索页 → 作品页 → 弹幕接口。
-// 正则一律用 `['"]` 字符类兼容单双引号——站点的引号风格会随版本变。
+// 正则一律用 `['"]` 字符类兼容单双引号，站点的引号风格会随版本变
 
 const (
 	bahamutUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-	// 巴哈姆特在台湾，大陆访问延迟高，10s 经常不够。
+	// 站点在台湾，大陆访问延迟高，10s 经常不够
 	bahamutTimeout = 25 * time.Second
-	// 只对超时/网络层错误重试一次；HTTP 4xx/5xx 直接报错。
+	// 只对超时/网络层错误重试一次；HTTP 4xx/5xx 直接报错
 	bahamutMaxRetries = 1
 )
 
 var (
-	// themeListPattern 是搜索结果的条目分界。
+	// themeListPattern 是搜索结果的条目分界
 	themeListPattern = regexp.MustCompile(`(?i)class=['"]theme-list-main['"]`)
-	// animeRefPattern 从条目里取作品 sn。
+	// animeRefPattern 从条目里取作品 sn
 	animeRefPattern = regexp.MustCompile(`animeRef\.php\?sn=(\d+)`)
-	// altPattern 取标题（img 的 alt）。
+	// altPattern 取标题（img 的 alt）
 	altPattern = regexp.MustCompile(`alt=['"]([^'"]+)['"]`)
-	// themeNamePattern 取标题（theme-name 文本）。
+	// themeNamePattern 取标题（theme-name 文本）
 	themeNamePattern = regexp.MustCompile(`class=['"]theme-name['"]>([^<]+)<`)
-	// coverPattern 取封面：懒加载属性优先。
+	// coverPattern 取封面：懒加载属性优先
 	coverPattern = regexp.MustCompile(`data-src=['"]([^'"]+)['"]`)
-	// imgSrcPattern 是封面的兜底。
+	// imgSrcPattern 是封面的默认
 	imgSrcPattern = regexp.MustCompile(`<img[^>]*src=['"]([^'"]+)['"]`)
-	// episodePattern 取作品页里的分集链接。
+	// episodePattern 取作品页里的分集链接
 	episodePattern = regexp.MustCompile(`<a[^>]*data-ani-video-sn=['"](\d+)['"][^>]*>([^<]+)</a>`)
-	// animeVideoPattern 取作品页里的首个视频 sn。
+	// animeVideoPattern 取作品页里的首个视频 sn
 	animeVideoPattern = regexp.MustCompile(`animeVideo\.php\?sn=(\d+)`)
-	// numericEntityPattern 匹配 `&#123;`。
+	// numericEntityPattern 匹配 `&#123;`
 	numericEntityPattern = regexp.MustCompile(`&#(\d+);`)
 )
 
-// htmlEntityReplacer 处理命名实体（顺序无关，Replacer 一次扫描）。
+// htmlEntityReplacer 处理命名实体，一次扫描，顺序无关
 var htmlEntityReplacer = strings.NewReplacer(
 	"&amp;", "&",
 	"&lt;", "<",
@@ -58,7 +58,7 @@ var htmlEntityReplacer = strings.NewReplacer(
 	"&#39;", "'",
 )
 
-// decodeHTMLEntities 解码标题里的常见实体。
+// decodeHTMLEntities 解码标题里的常见实体
 func decodeHTMLEntities(input string) string {
 	decoded := htmlEntityReplacer.Replace(input)
 	return numericEntityPattern.ReplaceAllStringFunc(decoded, func(entity string) string {
@@ -70,7 +70,7 @@ func decodeHTMLEntities(input string) string {
 	})
 }
 
-// normalizeBahamutCover 补全封面地址；空值返回 nil。
+// normalizeBahamutCover 补全封面地址；空值返回 nil
 func normalizeBahamutCover(raw string) *string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -85,7 +85,7 @@ func normalizeBahamutCover(raw string) *string {
 	return strPtr(trimmed)
 }
 
-// bahamutFetchError 把网络层失败翻译成带阶段语义的文案。
+// bahamutNetworkError 把网络层失败翻译成带阶段语义的文案
 func bahamutNetworkError(stage, url, message string) error {
 	if strings.HasPrefix(message, "请求超时") {
 		return fmt.Errorf("巴哈姆特%s超时（%ds）：%s", stage, int(bahamutTimeout/time.Second), url)
@@ -93,7 +93,7 @@ func bahamutNetworkError(stage, url, message string) error {
 	return fmt.Errorf("巴哈姆特%s网络错误：%s", stage, message)
 }
 
-// fetchBahamutHTML 抓页面，超时/网络错误重试一次。
+// fetchBahamutHTML 抓页面，超时/网络错误重试一次
 func fetchBahamutHTML(ctx context.Context, url string) (string, error) {
 	var lastErr string
 	for attempt := 0; attempt <= bahamutMaxRetries; attempt++ {
@@ -106,7 +106,7 @@ func fetchBahamutHTML(ctx context.Context, url string) (string, error) {
 				"Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
 			},
 		})
-		// 网络层失败（Status 0）：重试一次，仍失败再抛。
+		// 网络层失败（Status 0）重试一次，仍失败再抛
 		if result.Status == 0 {
 			lastErr = result.Error
 			if attempt < bahamutMaxRetries {
@@ -120,7 +120,7 @@ func fetchBahamutHTML(ctx context.Context, url string) (string, error) {
 			return "", bahamutNetworkError("请求页面", url, lastErr)
 		}
 		if !result.OK {
-			// HTTP 状态码错误不重试。
+			// HTTP 状态码错误不重试
 			return "", fmt.Errorf("巴哈姆特请求失败 [HTTP %d]：%s", result.Status, url)
 		}
 		if result.Error != "" {
@@ -131,14 +131,14 @@ func fetchBahamutHTML(ctx context.Context, url string) (string, error) {
 	return "", bahamutNetworkError("请求页面", url, lastErr)
 }
 
-// bahamutSearchItem 是搜索结果条目。
+// bahamutSearchItem 是搜索结果条目
 type bahamutSearchItem struct {
 	SN    string
 	Title string
 	Cover *string
 }
 
-// parseBahamutSearchBlock 解析单个 theme-list-main 区块。
+// parseBahamutSearchBlock 解析单个 theme-list-main 区块
 func parseBahamutSearchBlock(block string) (bahamutSearchItem, bool) {
 	snMatch := animeRefPattern.FindStringSubmatch(block)
 	if len(snMatch) != 2 {
@@ -166,7 +166,7 @@ func parseBahamutSearchBlock(block string) (bahamutSearchItem, bool) {
 	}, true
 }
 
-// searchBahamutByKeyword 抓搜索页并解析。
+// searchBahamutByKeyword 抓搜索页并解析
 func searchBahamutByKeyword(ctx context.Context, keyword string) ([]bahamutSearchItem, error) {
 	markup, err := fetchBahamutHTML(ctx,
 		"https://ani.gamer.com.tw/search.php?keyword="+netutil.EncodeURIComponent(keyword))
@@ -198,8 +198,8 @@ func searchBahamutByKeyword(ctx context.Context, keyword string) ([]bahamutSearc
 	return results, nil
 }
 
-// searchBahamutFallback 是页面结构变更时的兜底：
-// 直接扫所有 animeRef 链接，取它前后各 500 字节当上下文再解析标题/封面。
+// searchBahamutFallback 是页面结构变更时的退路：
+// 扫所有 animeRef 链接，取前后各 500 字节当上下文再解析标题与封面
 func searchBahamutFallback(markup string) []bahamutSearchItem {
 	results := make([]bahamutSearchItem, 0, 20)
 	seen := make(map[string]bool, 20)
@@ -225,7 +225,7 @@ func searchBahamutFallback(markup string) []bahamutSearchItem {
 		if !ok {
 			continue
 		}
-		// 上下文里可能先出现别的 sn，以当前这条为准。
+		// 上下文里可能先出现别的 sn，以当前这条为准
 		item.SN = sn
 		results = append(results, item)
 		if len(results) >= 20 {
@@ -235,13 +235,13 @@ func searchBahamutFallback(markup string) []bahamutSearchItem {
 	return results
 }
 
-// bahamutEpisode 是作品页里的一集。
+// bahamutEpisode 是作品页里的一集
 type bahamutEpisode struct {
 	SN    string
 	Label string
 }
 
-// getBahamutEpisodes 抓作品页解析分集。
+// getBahamutEpisodes 抓作品页解析分集
 func getBahamutEpisodes(ctx context.Context, sn string) ([]bahamutEpisode, error) {
 	markup, err := fetchBahamutHTML(ctx, "https://ani.gamer.com.tw/animeRef.php?sn="+sn)
 	if err != nil {
@@ -268,7 +268,7 @@ func getBahamutEpisodes(ctx context.Context, sn string) ([]bahamutEpisode, error
 	return episodes, nil
 }
 
-// parseIntPrefix 复刻 JS 的 parseInt：只吃开头的合法数字，后面有什么都不管。
+// parseIntPrefix 复刻 JS 的 parseInt：只吃开头的合法数字，后面有什么都不管
 func parseIntPrefix(raw string, base int) (int64, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -296,7 +296,7 @@ func parseIntPrefix(raw string, base int) (int64, bool) {
 	return value, true
 }
 
-// parseBahamutColor 把颜色归一化成 0xRRGGBB。
+// parseBahamutColor 把颜色归一化成 0xRRGGBB
 func parseBahamutColor(value any) int {
 	switch typed := value.(type) {
 	case float64:
@@ -326,7 +326,7 @@ func parseBahamutColor(value any) int {
 	return 0xffffff
 }
 
-// mapBahamutSize 把 1/2/3 档位映射成像素字号。
+// mapBahamutSize 把 1/2/3 档位映射成像素字号
 func mapBahamutSize(value any) int {
 	number, ok := value.(float64)
 	if !ok {
@@ -343,7 +343,7 @@ func mapBahamutSize(value any) int {
 	return 25
 }
 
-// getBahamutDanmaku 调弹幕接口。
+// getBahamutDanmaku 调弹幕接口
 func getBahamutDanmaku(ctx context.Context, sn string) ([]Item, error) {
 	const target = "https://ani.gamer.com.tw/ajax/danmuGet.php"
 	form := "sn=" + netutil.EncodeURIComponent(sn)
@@ -366,7 +366,7 @@ func getBahamutDanmaku(ctx context.Context, sn string) ([]Item, error) {
 		return nil, fmt.Errorf("巴哈姆特弹幕接口返回失败 [HTTP %d]", result.Status)
 	}
 
-	// 接口直接返回数组；也兼容 { data: [] } 的老格式。
+	// 接口直接返回数组，也兼容 { data: [] } 的老格式
 	var raw any
 	if err := json.Unmarshal([]byte(result.Body), &raw); err != nil {
 		return nil, fmt.Errorf("巴哈姆特弹幕接口响应解析失败：%v", err)
@@ -392,7 +392,7 @@ func getBahamutDanmaku(ctx context.Context, sn string) ([]Item, error) {
 			continue
 		}
 
-		// 巴哈姆特的时间是毫秒。
+		// 巴哈姆特的时间是毫秒
 		timeMs := float64(0)
 		switch typed := object["time"].(type) {
 		case float64:
@@ -420,7 +420,7 @@ func getBahamutDanmaku(ctx context.Context, sn string) ([]Item, error) {
 	return items, nil
 }
 
-// bahamutItemID 取弹幕 id；缺失时与 Node 一样现造一个（这段只影响无 id 的弹幕）。
+// bahamutItemID 取弹幕 id，缺失时现造一个
 func bahamutItemID(raw any) string {
 	switch typed := raw.(type) {
 	case float64:
@@ -433,7 +433,7 @@ func bahamutItemID(raw any) string {
 	return fmt.Sprintf("%d-%s", time.Now().UnixMilli(), randomSuffix())
 }
 
-// randomSuffix 复刻 Math.random().toString(36).slice(2, 8)。
+// randomSuffix 生成 6 位 36 进制随机串，等价 Math.random().toString(36).slice(2, 8)
 func randomSuffix() string {
 	const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz"
 	buffer := make([]byte, 6)
@@ -443,7 +443,7 @@ func randomSuffix() string {
 	return string(buffer)
 }
 
-// bahamutProvider 是巴哈姆特弹幕源。
+// bahamutProvider 是巴哈姆特弹幕源
 type bahamutProvider struct{}
 
 func (p *bahamutProvider) Name() string { return "巴哈姆特动画疯" }
@@ -495,7 +495,7 @@ func (p *bahamutProvider) Danmaku(ctx context.Context, episode Episode, _ Contex
 	return getBahamutDanmaku(ctx, sn)
 }
 
-// onlyDigits 复刻 `identifier.replace(/\D/g, ”)`。
+// onlyDigits 只保留输入里的数字字符，等价 JS 的 identifier.replace(/\D/g)
 func onlyDigits(input string) string {
 	var builder strings.Builder
 	for _, char := range input {

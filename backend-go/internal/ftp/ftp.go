@@ -1,15 +1,7 @@
-// Package ftp 实现流媒体代理所需的 FTP/FTPS 客户端。
+// Package ftp 实现流媒体代理所需的 FTP/FTPS 客户端：列目录、单文件 stat、按偏移取流
 //
-// 只覆盖三件事：列目录、单文件 stat、按偏移取流。对接口径以 Node 侧
-// basic-ftp 6.0.1 为准（见 backend/src/services/ftp.ts）：
-//
-//   - 登录后先 FEAT，支持 MLST 就用 MLSD，否则回退 LIST -a / LIST；
-//   - stat 优先 SIZE + MDTM（各一次往返），失败才回退 CWD + LIST 全目录扫描；
-//   - 分段读取用 REST 偏移，服务端从偏移处一直发到文件尾（截断由 HTTP 层负责）。
-//
-// 为什么不引第三方库：basic-ftp 的等价能力只需要「命令行协议 + 被动模式
-// 数据连接」，自己写约 500 行，换来零外部依赖（本项目 Go 侧一直坚持
-// 纯 Go + 最少依赖，modernc.org/sqlite 已经是为了这个原则选的）。
+// 登录后先 FEAT，有 MLST 用 MLSD，否则回退 LIST；stat 优先 SIZE+MDTM，失败回退 CWD+LIST
+// 分段读取依赖 REST 偏移，协议与被动模式数据连接只用标准库实现
 package ftp
 
 import (
@@ -30,38 +22,31 @@ import (
 	"zviewer/backend/internal/proxy"
 )
 
-// DefaultPort 是 FTP 默认端口（ftps 隐式 TLS 同理，显式 TLS 也走 21）。
+// DefaultPort 是 FTP 默认端口，隐式与显式 TLS 同样走 21
 const DefaultPort = 21
 
-// opTimeout 与 Node 侧 withTimeout 的 10s 一致：一次 stat/列目录必须在
-// 这个时间内完成，否则报「FTP 连接 超时」。流传输不受此限制。
+// opTimeout 是一次 stat 或列目录的上限，超时报「FTP 连接 超时」
+// 流传输不受此限制
 const opTimeout = 10 * time.Second
 
-// streamIdleTimeout 是流传输期间「多久收不到数据就放弃」。
-//
-// Node 侧把数据 socket 的 timeout 设成 ftp.timeout（30s），但流传输
-// 期间控制 socket 不设限。这里取 60s：比 30s 宽松，避免慢速 FTP
-// （尤其是跨境线路）因为一个 chunk 晚到就被判死。
+// streamIdleTimeout 是流传输期间无数据的放弃时限，取 60s 以容忍慢速线路
 const streamIdleTimeout = 60 * time.Second
 
-// closeGrace 是「关闭流时读 226 收尾响应」的等待上限。
-//
-// 正常读完文件时 226 早已在缓冲区里，毫秒级返回；客户端中途断开时
-// 服务端可能不发收尾响应，必须有个短超时，不能沿用 opTimeout(10s)。
+// closeGrace 是关闭流时等待 226 收尾响应的上限，不能沿用 opTimeout
 const closeGrace = 2 * time.Second
 
-// maxListingBytes 是目录列举的读取上限（防恶意/异常服务器把内存打满）。
+// maxListingBytes 是目录列举的读取上限，防止异常服务器打满内存
 const maxListingBytes = 4 << 20
 
-// Params 是一次 FTP 操作所需的连接参数。
+// Params 是一次 FTP 操作所需的连接参数
 type Params struct {
-	// ServerURL 可以是 ftp://host、ftps://host 或裸主机名。
+	// ServerURL 可以是 ftp://host、ftps://host 或裸主机名
 	ServerURL string
-	// Path 是操作目标路径（stat 时是文件路径，列目录时是目录）。
+	// Path 是操作目标路径，stat 时是文件，列目录时是目录
 	Path     string
 	Username string
 	Password string
-	// Port 为 0 时用 DefaultPort。
+	// Port 为 0 时用 DefaultPort
 	Port int
 }
 
@@ -72,25 +57,24 @@ func (p Params) port() int {
 	return DefaultPort
 }
 
-// 目录项类型。取值与 Node 侧 file.type === 1 ? 'file' : 'directory' 对齐：
-// 只有普通文件是 "file"，目录/符号链接/未知一律 "directory"。
+// 目录项类型：只有普通文件是 file，目录、符号链接、未知一律 directory
 const (
 	TypeDirectory = "directory"
 	TypeFile      = "file"
 )
 
-// Entry 是一个目录项。
+// Entry 是一个目录项
 type Entry struct {
 	Name string
 	Path string
 	Type string
-	// Size 恒有值（拿不到时是 0，与 Node 的 FileInfo.size 默认值一致）。
+	// Size 恒有值，拿不到时是 0
 	Size int64
-	// LastModified 为零值时表示源站没给时间（老式 LIST 无法可靠解析）。
+	// LastModified 为零值表示源站没给时间，老式 LIST 无法可靠解析
 	LastModified time.Time
 }
 
-// FileInfo 是单文件 stat 结果。
+// FileInfo 是单文件 stat 结果
 type FileInfo struct {
 	Name         string
 	Path         string
@@ -98,10 +82,7 @@ type FileInfo struct {
 	LastModified time.Time
 }
 
-// Error 是面向用户的 FTP 错误。
-//
-// Code 只用于日志与内部分流，**不下发到 HTTP 响应**——Node 的 FTP 路由
-// 只返回 message，没有 code 字段。
+// Error 是面向用户的 FTP 错误，Code 只用于日志与内部分流，不下发到 HTTP
 type Error struct {
 	Message string
 	Code    string
@@ -109,7 +90,6 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-// 错误分类。
 const (
 	CodeUnreachable = "UNREACHABLE"
 	CodeAuthFailed  = "AUTH_FAILED"
@@ -121,27 +101,22 @@ func newError(message, code string) *Error {
 	return &Error{Message: message, Code: code}
 }
 
-// ==================== 控制连接 ====================
-
 type reply struct {
 	code int
-	// message 是完整响应文本：单行即该行（"530 Login incorrect."），
-	// 多行则含首尾行、以 \n 连接。与 basic-ftp 的 res.message 一致。
+	// message 是完整响应文本：单行即该行，多行含首尾行并以 \n 连接
 	message string
 }
 
 type client struct {
 	ctrl net.Conn
 	r    *bufio.Reader
-	// host 是控制连接的对端 IP：数据连接的目标（basic-ftp 默认强制
-	// 用控制连接地址，防 FTP bounce 与 NAT 场景下的私有地址错配）。
+	// host 是控制连接的对端 IP，也是数据连接的目标，避免 FTP bounce 与 NAT 下私有地址错配
 	host string
-	// supportsMLSD 由 FEAT 是否声明 MLST 决定（RFC 3659：有 MLST 就有 MLSD）。
+	// supportsMLSD 由 FEAT 是否声明 MLST 决定（RFC 3659：有 MLST 就有 MLSD）
 	supportsMLSD bool
-	// poolKey 非空表示这条连接来自（且可归还给）控制连接池。
+	// poolKey 非空表示这条连接来自控制连接池，也可以归还
 	poolKey string
-	// dirty 表示本次会话改过工作目录（SIZE 失败回退目录扫描）。这类
-	// 连接不能再复用：后续用相对路径 RETR 会被带偏到错误目录。
+	// dirty 表示本次会话改过工作目录，这类连接不能复用：后续相对路径 RETR 会被带偏
 	dirty bool
 }
 
@@ -152,11 +127,8 @@ func (c *client) close() {
 	}
 }
 
-// release 把「状态干净」的控制连接放回池里，供下一次 Range 请求复用。
-//
-// 只有取流路径会调用：一次 RETR 结束后控制连接上只剩 226 已读走，
-// 没有未读响应，可以安全地交给下一个请求。stat/列目录路径仍走 close，
-// 因为目录扫描会改 CWD，留着反而容易让相对路径错位。
+// release 把状态干净的控制连接放回池中供下次 Range 复用
+// stat 与列目录会改动 CWD 或留下未读响应，直接关闭
 func (c *client) release() {
 	if c.ctrl == nil {
 		return
@@ -168,10 +140,7 @@ func (c *client) release() {
 	idleConns.put(c.poolKey, c)
 }
 
-// alive 用 NOOP 探活。
-//
-// 空闲连接可能已被服务端 RST（NAT 超时、连接数限制），盲目复用会让下一个
-// 播放请求立刻失败。探活失败就丢弃重连，代价只是一次多出来的 dial。
+// alive 用 NOOP 探活，避免复用已被服务端 RST 的空闲连接
 func (c *client) alive() bool {
 	if c.ctrl == nil {
 		return false
@@ -189,7 +158,7 @@ func (c *client) alive() bool {
 	return true
 }
 
-// readLine 读一行（去 CRLF）。
+// readLine 读一行，去掉 CRLF
 func (c *client) readLine() (string, error) {
 	line, err := c.r.ReadString('\n')
 	if err != nil {
@@ -201,7 +170,7 @@ func (c *client) readLine() (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
-// readReply 读一个完整响应（多行响应读到同 token 的结束行）。
+// readReply 读一个完整响应，多行响应读到同 token 的结束行
 func (c *client) readReply() (*reply, error) {
 	line, err := c.readLine()
 	if err != nil {
@@ -232,7 +201,7 @@ func (c *client) readReply() (*reply, error) {
 	return &reply{code: code, message: line}, nil
 }
 
-// send 写一条命令。
+// send 写一条命令
 func (c *client) send(command string) error {
 	if strings.ContainsAny(command, "\r\n\x00") {
 		return errors.New("FTP 命令包含非法字符")
@@ -244,7 +213,7 @@ func (c *client) send(command string) error {
 	return nil
 }
 
-// request 发命令并读响应；4xx/5xx 转成 Error（文案即服务端原文）。
+// request 发命令并读响应，4xx/5xx 转成 Error，文案即服务端原文
 func (c *client) request(command string) (*reply, error) {
 	if err := c.send(command); err != nil {
 		return nil, err
@@ -260,8 +229,7 @@ func (c *client) request(command string) (*reply, error) {
 	return res, nil
 }
 
-// requestIgnoring 忽略服务端错误码（对应 basic-ftp 的 sendIgnoringError）：
-// 传输层错误照常返回，业务错误直接吞掉。
+// requestIgnoring 忽略服务端错误码：传输层错误照常返回，业务错误直接吞掉
 func (c *client) requestIgnoring(command string) *reply {
 	res, err := c.request(command)
 	if err != nil {
@@ -270,7 +238,7 @@ func (c *client) requestIgnoring(command string) *reply {
 	return res
 }
 
-// codeFromReply 把 FTP 返回码映射成错误分类。
+// codeFromReply 把 FTP 返回码映射成错误分类
 func codeFromReply(code int) string {
 	switch code {
 	case 530, 532:
@@ -281,7 +249,7 @@ func codeFromReply(code int) string {
 	return CodeUnreachable
 }
 
-// translate 把网络层错误翻译成面向用户的文案。
+// translate 把网络层错误翻译成面向用户的文案
 func (c *client) translate(err error) error {
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
@@ -290,13 +258,8 @@ func (c *client) translate(err error) error {
 	return newError(err.Error(), CodeUnreachable)
 }
 
-// ==================== 建连与登录 ====================
-
-// parseServerURL 拆出主机与是否 FTPS。
-//
-// 与 Node 的 parseServerUrl 有一处刻意的差异：Node 用
-// `serverUrl.replace(/^ftp/i, ”)`，会把 ftp.example.com 变成
-// example.com（真·DNS 解析失败）；这里按 scheme 前缀或裸主机正确处理。
+// parseServerURL 拆出主机与是否 FTPS
+// 按 scheme 判断，不能用 ^ftp 正则替换，否则 ftp.example.com 会被截成 example.com
 func parseServerURL(serverURL string) (host string, secure bool) {
 	trimmed := strings.TrimSpace(serverURL)
 	lower := strings.ToLower(trimmed)
@@ -311,20 +274,17 @@ func parseServerURL(serverURL string) (host string, secure bool) {
 	return trimmed, false
 }
 
-// 控制连接池参数。
+// 控制连接池参数
 const (
-	// ctrlPoolMaxIdle 是单挂载（server+user+port）保留的空闲连接上限。
-	// 播放器通常只并发 1~2 条 Range 请求，4 条足够覆盖 seek 抖动，
-	// 又不至于把「FTP 每用户最大连接数」这种常见限制撞满。
+	// ctrlPoolMaxIdle 是单挂载保留的空闲连接上限，覆盖 seek 抖动又不撞每用户连接数限制
 	ctrlPoolMaxIdle = 4
-	// ctrlPoolTTL 是空闲连接的可复用时长。浏览器连续取分片的间隔通常
-	// 远小于此值；停顿更久说明用户已暂停，让服务端回收更稳妥。
+	// ctrlPoolTTL 是空闲连接的可复用时长，停顿更久说明用户已暂停，让服务端回收
 	ctrlPoolTTL = 20 * time.Second
-	// noopTimeout 是复用前的探活超时：够快失败，避免把播放卡在探活上。
+	// noopTimeout 是复用前的探活超时，够快失败，避免把播放卡在探活上
 	noopTimeout = 1500 * time.Millisecond
 )
 
-// ctrlPool 按「服务器+账号+端口」缓存空闲控制连接。
+// ctrlPool 按服务器、账号、端口缓存空闲控制连接
 type ctrlPool struct {
 	mu   sync.Mutex
 	idle map[string][]pooledConn
@@ -337,8 +297,8 @@ type pooledConn struct {
 
 var idleConns = &ctrlPool{idle: make(map[string][]pooledConn)}
 
-// poolKey 以「账号」为维度而不是「挂载」：同一台 FTP 的多个挂载共用账号时
-// 可以互相复用，账号不同则必须隔离（服务端按登录会话计连接数）。
+// poolKey 以账号为维度而不是挂载：同账号的多个挂载可互相复用，账号不同必须隔离
+// 服务端按登录会话计连接数
 func poolKey(p Params) string {
 	return p.ServerURL + "\x00" + p.Username + "\x00" + strconv.Itoa(p.port())
 }
@@ -359,8 +319,7 @@ func (p *ctrlPool) take(key string) *client {
 			last.c.close()
 			continue
 		}
-		// 探活在锁外做：一次 NOOP 最长 1.5s，持锁会把同账号的其他
-		// 播放请求一起堵住。
+		// 探活在锁外做：一次 NOOP 最长 1.5s，持锁会把同账号的其他播放请求一起堵住
 		if last.c.alive() {
 			return last.c
 		}
@@ -379,11 +338,8 @@ func (p *ctrlPool) put(key string, c *client) {
 	p.mu.Unlock()
 }
 
-// dial 建立控制连接并完成登录与默认设置。
-//
-// 优先复用池里的空闲连接：浏览器播放一个文件会连续发几十个 8MiB 分片
-// Range，每片都重新 TCP+登录在公网 FTP 上是秒级浪费（跨境线路单次握手
-// 常 100~400ms）。复用失败（探活不过）就退回新建。
+// dial 建立控制连接并完成登录与默认设置，优先复用池中探活通过的空闲连接
+// 播放一个文件会连续发起几十条分片请求，重连的登录开销在公网 FTP 上很可观
 func dial(ctx context.Context, params Params) (*client, error) {
 	key := poolKey(params)
 	if c := idleConns.take(key); c != nil {
@@ -418,7 +374,7 @@ func dial(ctx context.Context, params Params) (*client, error) {
 	return c, nil
 }
 
-// handshake 走完「欢迎语 → 可选 AUTH TLS → 登录 → 默认设置」。
+// handshake 走完欢迎语、可选 AUTH TLS、登录与默认设置
 func (c *client) handshake(ctx context.Context, params Params, secure bool) error {
 	_ = c.ctrl.SetReadDeadline(time.Now().Add(opTimeout))
 	welcome, err := c.readReply()
@@ -443,7 +399,7 @@ func (c *client) handshake(ctx context.Context, params Params, secure bool) erro
 		c.r = bufio.NewReader(tlsConn)
 	}
 
-	// 登录前先开 UTF-8：用户名/密码里可能有非 ASCII 字符。
+	// 登录前先开 UTF-8，用户名/密码里可能有非 ASCII 字符
 	c.requestIgnoring("OPTS UTF8 ON")
 
 	username := params.Username
@@ -464,7 +420,7 @@ func (c *client) handshake(ctx context.Context, params Params, secure bool) erro
 		}
 	}
 
-	// FEAT 决定用 MLSD 还是 LIST（失败按「不支持」处理，不阻塞）。
+	// FEAT 决定用 MLSD 还是 LIST，失败按不支持处理，不阻塞登录
 	if feat := c.requestIgnoring("FEAT"); feat != nil && feat.code < 400 {
 		c.supportsMLSD = parseFeatures(feat.message)["MLST"]
 	}
@@ -479,7 +435,7 @@ func (c *client) handshake(ctx context.Context, params Params, secure bool) erro
 	return nil
 }
 
-// parseFeatures 解析 FEAT 的多行响应（首尾是状态行，中间每条一行）。
+// parseFeatures 解析 FEAT 的多行响应，首尾是状态行，中间每条一行
 func parseFeatures(message string) map[string]bool {
 	features := make(map[string]bool)
 	lines := strings.Split(message, "\n")
@@ -496,12 +452,7 @@ func parseFeatures(message string) map[string]bool {
 	return features
 }
 
-// ==================== 数据连接 ====================
-
-// enterPassive 打开被动模式数据连接。
-//
-// 先试 EPSV（IPv6 与穿透友好），被拒再回退 PASV——与 basic-ftp 的
-// _enterFirstCompatibleMode 顺序一致。
+// enterPassive 打开被动模式数据连接，先 EPSV，被拒再回退 PASV
 func (c *client) enterPassive() (net.Conn, error) {
 	if res, err := c.request("EPSV"); err == nil {
 		port, parseErr := parseEPSVPort(res.message)
@@ -517,7 +468,7 @@ func (c *client) enterPassive() (net.Conn, error) {
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	// 忽略 PASV 回报的主机：basic-ftp 默认同样强制用控制连接地址。
+	// 忽略 PASV 回报的主机，强制用控制连接地址
 	return c.dialData(net.JoinHostPort(c.host, strconv.Itoa(port)))
 }
 
@@ -556,12 +507,8 @@ func parsePASVAddress(message string) (string, int, error) {
 	return strings.ReplaceAll(m[1], ",", "."), (high&255)*256 + (low & 255), nil
 }
 
-// ==================== 目录列举 ====================
-
-// listCandidates 返回本轮可尝试的列举命令。
-//
-// 注意 basic-ftp 会把命中的候选记在 client 上复用；我们的 client 是
-// 「一次操作一条连接」的生命周期，所以每次都从第一个开始试。
+// listCandidates 返回本轮可尝试的列举命令
+// client 一次操作一条连接，不记住命中的候选，每次从第一个开始试
 func (c *client) listCandidates() []string {
 	if c.supportsMLSD {
 		return []string{"MLSD", "LIST -a", "LIST"}
@@ -569,7 +516,7 @@ func (c *client) listCandidates() []string {
 	return []string{"LIST -a", "LIST"}
 }
 
-// list 尝试候选命令列当前目录，返回原始文本。
+// list 尝试候选命令列当前目录，返回原始文本
 func (c *client) list() (string, error) {
 	var lastErr error
 	for _, candidate := range c.listCandidates() {
@@ -579,7 +526,7 @@ func (c *client) list() (string, error) {
 		}
 		lastErr = err
 		var ftpErr *Error
-		// 只有「服务端明确拒绝」才换下一条命令；网络错误直接失败。
+		// 只有服务端明确拒绝才换下一条命令，网络错误直接失败
 		if !errors.As(err, &ftpErr) || ftpErr.Code == CodeTimeout {
 			return "", err
 		}
@@ -587,7 +534,7 @@ func (c *client) list() (string, error) {
 	return "", lastErr
 }
 
-// listRaw 执行一条目录列举命令并读完数据连接。
+// listRaw 执行一条目录列举命令并读完数据连接
 func (c *client) listRaw(command string) (string, error) {
 	dataConn, err := c.enterPassive()
 	if err != nil {
@@ -607,7 +554,7 @@ func (c *client) listRaw(command string) (string, error) {
 		return "", newError(res.message, codeFromReply(res.code))
 	}
 	if res.code != 125 && res.code != 150 {
-		// 200/226：服务器直接报告「已完成」，目录为空
+		// 200/226 表示服务器直接报告已完成，目录为空
 		return "", nil
 	}
 
@@ -615,7 +562,7 @@ func (c *client) listRaw(command string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// 收尾响应：成功是 226（或 250），失败要报出去
+	// 收尾响应：成功是 226 或 250，失败要报出去
 	_ = c.ctrl.SetReadDeadline(time.Now().Add(opTimeout))
 	final, err := c.readReply()
 	if err != nil {
@@ -639,10 +586,9 @@ func readLimited(reader io.Reader, limit int64) (string, error) {
 	return string(buf), nil
 }
 
-// ListDir 列出目录，返回带绝对路径的目录项。
+// ListDir 列出目录，返回带绝对路径的目录项
 func ListDir(ctx context.Context, params Params, targetPath string) ([]Entry, error) {
-	// 目录选择与 Node 的 listFTPDirectory 一致：
-	// 显式 targetPath 优先，其次挂载 path，最后根目录。
+	// 目录选择：显式 targetPath 优先，其次挂载 path，最后根目录
 	dir := targetPath
 	if dir == "" {
 		dir = params.Path
@@ -691,8 +637,7 @@ func ListDir(ctx context.Context, params Params, targetPath string) ([]Entry, er
 	return entries, nil
 }
 
-// absolute 复刻 basic-ftp 的 protectWhitespace：路径以空格开头时，
-// 裸命令会被服务器当成「无参数」，必须先拼上当前工作目录。
+// absolute 处理空格开头的路径：裸命令会被服务器当成无参数，必须先拼上当前工作目录
 func (c *client) absolute(path string) (string, error) {
 	if !strings.HasPrefix(path, " ") {
 		return path, nil
@@ -713,12 +658,8 @@ func (c *client) absolute(path string) (string, error) {
 	return pwd + path, nil
 }
 
-// ==================== stat ====================
-
-// Stat 取单文件信息：优先 SIZE + MDTM，失败回退 CWD + LIST。
-//
-// SIZE/MDTM 各一次往返，而 LIST 要扫整个目录——视频 seek 时每个 Range
-// 请求都会 stat 一次，高延迟 FTP 下这个差别就是秒级的手感差异。
+// Stat 取单文件信息，优先 SIZE+MDTM，失败回退 CWD+LIST
+// seek 时每个 Range 都会 stat，一次往返与扫整个目录的差别在高延迟线路上很明显
 func Stat(ctx context.Context, params Params) (FileInfo, error) {
 	var info FileInfo
 	err := withClient(ctx, params, func(c *client) error {
@@ -766,7 +707,7 @@ func Stat(ctx context.Context, params Params) (FileInfo, error) {
 	return info, nil
 }
 
-// fileSize 执行 SIZE；返回错误表示服务器不支持或文件不存在。
+// fileSize 执行 SIZE，返回错误表示服务器不支持或文件不存在
 func (c *client) fileSize(path string) (int64, error) {
 	command, err := c.absolute(path)
 	if err != nil {
@@ -788,7 +729,7 @@ func (c *client) fileSize(path string) (int64, error) {
 	return size, nil
 }
 
-// lastModified 执行 MDTM（RFC 3659 的 YYYYMMDDHHMMSS[.sss]）。
+// lastModified 执行 MDTM，返回 RFC 3659 的 YYYYMMDDHHMMSS[.sss]
 func (c *client) lastModified(path string) (time.Time, error) {
 	command, err := c.absolute(path)
 	if err != nil {
@@ -819,8 +760,7 @@ func parentDir(path string) string {
 	return trimmed[:idx]
 }
 
-// withClient 完成「建连 → 执行 → 断开」的完整生命周期（每次操作一条连接，
-// 与 Node 的 statFTPFile / listFTPDirectory 一致）。
+// withClient 完成建连、执行、断开的完整生命周期，每次操作一条连接
 func withClient(ctx context.Context, params Params, fn func(*client) error) error {
 	opCtx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
@@ -832,15 +772,9 @@ func withClient(ctx context.Context, params Params, fn func(*client) error) erro
 	return fn(c)
 }
 
-// ==================== 取流 ====================
-
-// OpenStream 从 offset 处打开文件流。
-//
-// 返回的 ReadCloser 同时持有控制连接与数据连接，Close 时一并释放；
-// 读到 EOF 时会尝试读掉服务端的 226 收尾响应（否则控制连接会留下
-// 「未读响应」，QUIT 之类的后续命令会读到错位的结果）。
-//
-// 与 Node 一致：不做 end 截断，服务端从 offset 一直发到文件尾。
+// OpenStream 从 offset 处打开文件流，ReadCloser 同时持有控制连接与数据连接
+// 读到 EOF 会读掉 226 收尾响应，否则后续命令会读到错位响应
+// 不做 end 截断，由 HTTP 层负责
 func OpenStream(ctx context.Context, params Params, offset int64) (io.ReadCloser, error) {
 	c, err := dial(ctx, params)
 	if err != nil {
@@ -854,10 +788,8 @@ func OpenStream(ctx context.Context, params Params, offset int64) (io.ReadCloser
 	return body, nil
 }
 
-// OpenedStream 是一次「stat 与取流合并」的结果。
-//
-// 与 OpenStream 的区别：Size 是这条连接上现取的（或缓存命中的），
-// 上层据此写 Content-Length/Content-Range；Start/End 是最终生效的区间。
+// OpenedStream 是 stat 与取流合并的结果
+// Size 供上层写 Content-Length，Start/End 是最终生效的区间
 type OpenedStream struct {
 	Body   io.ReadCloser
 	Size   int64
@@ -866,11 +798,7 @@ type OpenedStream struct {
 	Ranged bool
 }
 
-// Open 用一条控制连接完成「stat + RETR」，供播放路径使用。
-//
-// 首播的两次上游往返就省在这里：旧实现是 Stat（dial+SIZE+QUIT）一次、
-// OpenStream（dial+登录+RETR）再一次，公网 FTP 上等于两遍 TCP 与登录握手。
-// 缓存命中时仍要建连（数据连接必须新建），但同样只有一次登录。
+// Open 用一条控制连接完成 stat 与 RETR，省掉首播的两次登录握手
 func Open(
 	ctx context.Context,
 	params Params,
@@ -891,14 +819,13 @@ func Open(
 		c.close()
 		return nil, err
 	}
-	// 建连与 stat 阶段结束：后续传输由 streamIdleTimeout 兜底，
-	// 不再受 opTimeout（10s）限制。
+	// 建连与 stat 阶段结束，后续传输由 streamIdleTimeout 管，不再受 opTimeout 限制
 	cancel()
 
 	start, end := int64(0), info.Size-1
 	ranged := false
 	if strings.TrimSpace(rangeHeader) != "" && info.Size > 0 {
-		// 与 WebDAV 一致：非法/越界 Range 退化成全量，不报 416。
+		// 非法或越界 Range 退化成全量，不报 416
 		if r, rerr := proxy.ParseRangeHeader(rangeHeader, info.Size, maxChunk); rerr == nil && r != nil {
 			start, end, ranged = r.Start, r.End, true
 		}
@@ -912,14 +839,11 @@ func Open(
 	return &OpenedStream{Body: body, Size: info.Size, Start: start, End: end, Ranged: ranged}, nil
 }
 
-// resolveForStream 取文件属性（优先缓存）。retrTarget 是 RETR 应该使用的路径。
-//
-// 回退到目录扫描时 RETR 只能用文件名：那条分支已经把 CWD 切到父目录，
-// 再发相对路径会变成「父目录/父目录/文件」。
+// resolveForStream 取文件属性，优先缓存，retrTarget 是 RETR 应使用的路径
+// 回退目录扫描时只能用文件名，该分支已把 CWD 切到父目录
 func (c *client) resolveForStream(params Params, cache *StatCache) (FileInfo, string, error) {
 	key := cacheKey(params)
-	// 只有绝对路径能直接拿来 RETR：相对路径在复用的连接上依赖 CWD，
-	// 各次会话未必一致，宁可不走缓存多查一次。
+	// 只有绝对路径能直接拿来 RETR：相对路径在复用的连接上依赖 CWD，各次会话未必一致
 	absolute := strings.HasPrefix(params.Path, "/")
 	if cache != nil && absolute {
 		if info, ok := cache.get(key); ok {
@@ -936,8 +860,7 @@ func (c *client) resolveForStream(params Params, cache *StatCache) (FileInfo, st
 	return info, retrTarget, nil
 }
 
-// statForStream 只做首播必需的事：SIZE。不查 MDTM（播放用不到时间戳，
-// 多一次往返纯属浪费），SIZE 不支持时才回退目录扫描。
+// statForStream 只做首播必需的 SIZE，不查 MDTM，SIZE 不支持时才回退目录扫描
 func (c *client) statForStream(params Params) (FileInfo, string, error) {
 	filename := lastSegment(params.Path)
 	if size, err := c.fileSize(params.Path); err == nil {
@@ -970,9 +893,7 @@ func (c *client) statForStream(params Params) (FileInfo, string, error) {
 	return FileInfo{}, "", newError("FTP 文件不存在", CodeNotFound)
 }
 
-// openData 在已登录的控制连接上开一条数据连接并开始 RETR。
-//
-// 失败时只清数据连接，控制连接由调用方决定关闭或归还。
+// openData 在已登录的控制连接上开数据连接并发起 RETR，失败只清数据连接
 func (c *client) openData(target string, offset int64) (io.ReadCloser, error) {
 	dataConn, err := c.enterPassive()
 	if err != nil {
@@ -1015,7 +936,7 @@ func (c *client) openData(target string, offset int64) (io.ReadCloser, error) {
 type stream struct {
 	data net.Conn
 	ctrl *client
-	// finished 保证收尾响应只读一次（Read 与 Close 都可能触发）。
+	// finished 保证收尾响应只读一次，Read 与 Close 都可能触发
 	finished bool
 }
 
@@ -1034,15 +955,13 @@ func (s *stream) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// finish 读掉 226 收尾响应并释放控制连接。
-// finish 读掉 226 收尾响应并归还控制连接。
+// finish 读掉 226 收尾响应并归还控制连接
 func (s *stream) finish() {
 	if s.finished {
 		return
 	}
 	s.finished = true
-	// 收尾响应可能因为客户端提前断开数据连接而永远不来（服务端回 426
-	// 或干脆不发）：短超时兜底，避免 handler 退出时被拖住 10s。
+	// 收尾响应可能因客户端提前断开数据连接而永远不来，用短超时避免 handler 退出被拖住 10s
 	_ = s.ctrl.ctrl.SetReadDeadline(time.Now().Add(closeGrace))
 	if _, err := s.ctrl.readReply(); err != nil {
 		s.ctrl.close()
@@ -1057,9 +976,7 @@ func (s *stream) Close() error {
 	return nil
 }
 
-// ==================== 目录列举解析 ====================
-
-// 内部的文件类型枚举，对应 basic-ftp 的 FileType。
+// 内部的文件类型枚举
 const (
 	kindUnknown = iota
 	kindFile
@@ -1076,7 +993,7 @@ type rawEntry struct {
 	uniqueID string
 }
 
-// displayType 复刻 Node 的 `item.type === 1 ? 'file' : 'directory'`。
+// displayType 只有普通文件返回 file，其余一律 directory
 func (r rawEntry) displayType() string {
 	if r.kind == kindFile {
 		return TypeFile
@@ -1107,8 +1024,7 @@ var (
 		`(.*)`)
 )
 
-// parseListing 复刻 basic-ftp 的 parseList：用**最后一行**判定格式，
-// 再用同一个解析器处理全部行。
+// parseListing 用最后一行判定格式，再用同一个解析器处理全部行
 func parseListing(rawList string) ([]rawEntry, error) {
 	lines := make([]string, 0, 16)
 	for _, line := range strings.Split(strings.ReplaceAll(rawList, "\r\n", "\n"), "\n") {
@@ -1143,7 +1059,7 @@ func parseListing(rawList string) ([]rawEntry, error) {
 			entries = append(entries, *item)
 		}
 	}
-	// MLSD 的符号链接可能指向目录外的路径，带 "/" 的条目不属于本目录
+	// MLSD 的符号链接可能指向目录外的路径，带 / 的条目不属于本目录
 	if isMLSDLine(last) {
 		filtered := entries[:0]
 		for _, item := range entries {
@@ -1167,7 +1083,7 @@ func isMLSDLine(line string) bool {
 	if strings.HasPrefix(line, " ") {
 		return true
 	}
-	// ^\S+=\S+;
+	// 事实行形如 key=value;key=value;
 	if idx := strings.Index(line, " "); idx > 0 {
 		facts := line[:idx]
 		return strings.Contains(facts, "=") && strings.HasSuffix(facts, ";")
@@ -1274,7 +1190,7 @@ func parseMLSDLine(line string) *rawEntry {
 			case value == "OS.unix=symlink":
 				item.kind = kindSymbolicLink
 			case value == "cdir", value == "pdir":
-				// 当前目录 / 父目录，不进入列表
+				// 当前目录与父目录，不进入列表
 				return nil
 			default:
 				item.kind = kindUnknown
@@ -1284,7 +1200,7 @@ func parseMLSDLine(line string) *rawEntry {
 	return item
 }
 
-// parseMLSxDate 解析 RFC 3659 时间（YYYYMMDDHHMMSS[.sss]，UTC）。
+// parseMLSxDate 解析 RFC 3659 时间（YYYYMMDDHHMMSS[.sss]，UTC）
 func parseMLSxDate(fact string) (time.Time, error) {
 	value := strings.TrimSpace(fact)
 	if len(value) < 14 {
@@ -1311,12 +1227,8 @@ func parseMLSxDate(fact string) (time.Time, error) {
 	), nil
 }
 
-// ==================== 缓存 ====================
-
-// StatCache 缓存单文件 stat（30s / 200 条）。
-//
-// 视频 seek 时每个 Range 请求都要 stat 一次（一次完整登录 + SIZE），
-// 而文件大小在播放期间不会变。文件被替换时最多 30s 后自愈。
+// StatCache 缓存单文件 stat，30s、200 条
+// 播放期间文件大小不变，最多 30s 自愈
 type StatCache struct {
 	mu    sync.Mutex
 	items map[string]statItem
@@ -1332,12 +1244,12 @@ const (
 	statCacheCap = 200
 )
 
-// NewStatCache 构造 stat 缓存。
+// NewStatCache 构造 stat 缓存
 func NewStatCache() *StatCache {
 	return &StatCache{items: make(map[string]statItem, 32)}
 }
 
-// StatCached 走缓存的 Stat。
+// StatCached 走缓存的 Stat
 func StatCached(ctx context.Context, params Params, cache *StatCache) (FileInfo, error) {
 	key := cacheKey(params)
 	if cache != nil {
@@ -1379,7 +1291,7 @@ func (c *StatCache) set(key string, info FileInfo) {
 				delete(c.items, k)
 			}
 		}
-		// 还有满的说明全是新鲜条目：整表清空（与 Node 的处理一致）
+		// 全是新鲜条目时整表清空
 		if len(c.items) >= statCacheCap {
 			c.items = make(map[string]statItem, 32)
 		}
@@ -1387,10 +1299,8 @@ func (c *StatCache) set(key string, info FileInfo) {
 	c.items[key] = statItem{info: info, at: now}
 }
 
-// DirCache 缓存目录列举（60s / 300 条）。
-//
-// 浏览界面反复进出目录，每次都重开一条 FTP 连接（登录 + LIST）太贵。
-// 只有 browse 用缓存，mounts/test 必须直连（陈旧缓存会把「连不上」测成通过）。
+// DirCache 缓存目录列举，60s、300 条
+// 只有浏览走缓存，mounts/test 必须直连，否则陈旧缓存会把连不上测成通过
 type DirCache struct {
 	mu    sync.Mutex
 	items map[string]dirItem
@@ -1407,15 +1317,12 @@ const (
 	dirCacheCap = 300
 )
 
-// NewDirCache 构造目录缓存。
+// NewDirCache 构造目录缓存
 func NewDirCache() *DirCache {
 	return &DirCache{items: make(map[string]dirItem, 32)}
 }
 
-// ListDirCached 走缓存的 ListDir。
-//
-// 缓存 key 里的目录取「显式 targetPath，否则挂载 path，最后 /」，
-// 与 Node 的 listFTPDirectoryCached 一致。
+// ListDirCached 走缓存的 ListDir，key 取显式 targetPath，否则挂载 path
 func ListDirCached(ctx context.Context, params Params, targetPath string, cache *DirCache) ([]Entry, error) {
 	dir := targetPath
 	if dir == "" {
@@ -1451,7 +1358,7 @@ func (c *DirCache) get(key string) ([]Entry, bool) {
 		delete(c.items, key)
 		return nil, false
 	}
-	// LRU：命中后挪到队尾
+	// 命中后挪到队尾
 	c.touch(key)
 	return item.entries, true
 }
@@ -1480,15 +1387,13 @@ func (c *DirCache) touch(key string) {
 	c.order = append(c.order, key)
 }
 
-// cacheKey 复刻 Node 的 `${serverUrl}|${port || 21}|${username || ”}|${path}`。
+// cacheKey 按 serverUrl、port、username、path 生成缓存键
 func cacheKey(params Params) string {
 	return fmt.Sprintf("%s|%d|%s|%s", params.ServerURL, params.port(), params.Username, params.Path)
 }
 
-// NormalizeMountPath 给挂载路径补前导斜杠。
-//
-// basic-ftp 的 cd 会把无前导 / 的路径解释成「相对登录目录」，行为因服务器
-// 而异；统一补 / 保证绝对语义（Node 的 mountToParams 同样这么处理）。
+// NormalizeMountPath 给挂载路径补前导斜杠
+// 无前导 / 的路径会被当成相对登录目录，行为因服务器而异
 func NormalizeMountPath(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

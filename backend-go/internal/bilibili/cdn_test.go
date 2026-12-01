@@ -8,18 +8,16 @@ import (
 	"testing"
 )
 
-// resetProbeCache 清空探测结果缓存（测试间隔离）。
+// resetProbeCache 清空探测结果缓存
 func resetProbeCache() {
 	probeCache.mu.Lock()
 	defer probeCache.mu.Unlock()
 	probeCache.items = make(map[string]probeCacheEntry)
 }
 
-// TestCheckURLReachableCachesProbe 验证同一签名地址在短时间只探测一次。
+// TestCheckURLReachableCachesProbe 验证同一地址在短时间内只探测一次
 //
-// 同一首歌在一个会话里会被解析多次（首次播放、歌词页背景、直链失效自愈），
-// 每次解析都对音视频主备地址各 HEAD 一次。地址往往完全相同，重复探测纯粹
-// 白耗 B站 CDN 的签名额度，因此必须有结果缓存。
+// 一次解析会对主备地址各 HEAD 一次，重复地址不该重复探测
 func TestCheckURLReachableCachesProbe(t *testing.T) {
 	resetProbeCache()
 	var hits int32
@@ -47,7 +45,7 @@ func TestCheckURLReachableCachesProbe(t *testing.T) {
 	}
 }
 
-// TestCheckURLReachableCachesFailure 验证失败结果同样被缓存（避免坏地址反复探测）。
+// TestCheckURLReachableCachesFailure 验证失败结果同样被缓存
 func TestCheckURLReachableCachesFailure(t *testing.T) {
 	resetProbeCache()
 	var hits int32
@@ -69,7 +67,7 @@ func TestCheckURLReachableCachesFailure(t *testing.T) {
 	}
 }
 
-// TestProbeCacheTrimsWhenFull 验证缓存超量时不会无限增长。
+// TestProbeCacheTrimsWhenFull 验证缓存超量时会裁剪
 func TestProbeCacheTrimsWhenFull(t *testing.T) {
 	resetProbeCache()
 	for i := 0; i < probeCacheMax+32; i++ {
@@ -83,7 +81,7 @@ func TestProbeCacheTrimsWhenFull(t *testing.T) {
 	}
 }
 
-// TestIsMcdnURL 验证 mcdn 域名识别：只认 mcdn P2P 节点，不误伤形近域名。
+// TestIsMcdnURL 验证只认 mcdn P2P 节点，形近域名不算
 func TestIsMcdnURL(t *testing.T) {
 	cases := []struct {
 		name string
@@ -104,7 +102,7 @@ func TestIsMcdnURL(t *testing.T) {
 	}
 }
 
-// TestOrderTrackCandidates 验证「非 mcdn 优先」是稳定分区：只挪 mcdn，其余保持原序。
+// TestOrderTrackCandidates 验证非 mcdn 优先且排序稳定，只挪 mcdn
 func TestOrderTrackCandidates(t *testing.T) {
 	const (
 		mcdn1  = "https://a.mcdn.bilivideo.cn:8082/v1.m4s"
@@ -124,22 +122,21 @@ func TestOrderTrackCandidates(t *testing.T) {
 		}
 	}
 
-	// 全非 mcdn：顺序必须原样保留，不能因为分区被打乱。
+	// 全非 mcdn 时顺序原样保留
 	got = orderTrackCandidates(direct, []string{upos1, upos2})
 	if got[0] != direct || got[1] != upos1 || got[2] != upos2 {
 		t.Fatalf("全非 mcdn 时顺序被改变: %v", got)
 	}
 
-	// 空输入不产生空串候选。
+	// 空输入不产生空串候选
 	if got := orderTrackCandidates("", nil); len(got) != 0 {
 		t.Fatalf("空输入应返回空切片，实际 %v", got)
 	}
 }
 
-// TestPickTrackURLPrefersNonMcdn 验证跳过探测时不会把 mcdn 死链下发给客户端。
+// TestPickTrackURLPrefersNonMcdn 验证跳过探测时不会把 mcdn 死链下发给客户端
 //
-// 这是 CLI 房主直链的真实故障场景：baseUrl 落在 mcdn 上，skipCdnCheck 直接把
-// 它交给播放器，用户点开即 502。
+// baseUrl 落在 mcdn 上时播放器直接 502，CLI 房主直链就是这样挂的
 func TestPickTrackURLPrefersNonMcdn(t *testing.T) {
 	track := &DashMediaTrack{
 		BaseURL:   "https://xy1.mcdn.bilivideo.cn:8082/video.m4s",
@@ -149,7 +146,7 @@ func TestPickTrackURLPrefersNonMcdn(t *testing.T) {
 		t.Fatalf("应优先选非 mcdn 候选，实际 %q", got)
 	}
 
-	// 全部是 mcdn 时退回第一个（总比没有地址强）。
+	// 全是 mcdn 时退回第一个
 	onlyMcdn := &DashMediaTrack{
 		BaseURL:   "https://a.mcdn.bilivideo.cn:8082/video.m4s",
 		BackupURL: []string{"https://b.mcdn.bilivideo.cn:8082/video.m4s"},
@@ -158,7 +155,7 @@ func TestPickTrackURLPrefersNonMcdn(t *testing.T) {
 		t.Fatalf("全 mcdn 时应退回 baseUrl，实际 %q", got)
 	}
 
-	// http 地址仍要升级成 https（HTTPS 页面里的 Mixed Content 会被浏览器拦截）。
+	// http 地址要升级成 https，否则被 Mixed Content 拦截
 	httpTrack := &DashMediaTrack{BaseURL: "http://upos-sz-mirrorcos.bilivideo.com/video.m4s"}
 	if got := PickTrackURL(httpTrack); got != "https://upos-sz-mirrorcos.bilivideo.com/video.m4s" {
 		t.Fatalf("http 地址应升级为 https，实际 %q", got)
@@ -169,8 +166,7 @@ func TestPickTrackURLPrefersNonMcdn(t *testing.T) {
 	}
 }
 
-// TestFindReachableMediaURLStillProbes 验证排序改动没有破坏探测主流程：
-// 非 mcdn 候选可达时仍能被选中（mcdn 延迟只影响优先级，不影响结论）。
+// TestFindReachableMediaURLStillProbes 验证排序不影响可达性结论
 func TestFindReachableMediaURLStillProbes(t *testing.T) {
 	resetProbeCache()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -187,9 +183,9 @@ func TestFindReachableMediaURLStillProbes(t *testing.T) {
 	}
 }
 
-// TestTrackCandidateURLs 验证下发给客户端的候选表：去重、https 升级、非 mcdn 优先。
+// TestTrackCandidateURLs 验证候选表去重、https 升级、非 mcdn 优先
 //
-// 这张表是「CLI 代理失败换节点」的数据来源，丢一条就少一个可用节点。
+// 这张表是 CLI 代理换节点的数据来源，丢一条就少一个可用节点
 func TestTrackCandidateURLs(t *testing.T) {
 	track := &DashMediaTrack{
 		BaseURL: "http://a.mcdn.bilivideo.cn:8082/v.m4s",
@@ -204,8 +200,7 @@ func TestTrackCandidateURLs(t *testing.T) {
 	want := []string{
 		"https://upos-sz-mirrorcos.bilivideo.com/v.m4s",
 		"https://upos-sz-mirrorali.bilivideo.com/v.m4s",
-		// mcdn 不在 https 白名单内，保留原协议：它只作为代理回退候选，
-		// 由 CLI（Go 侧）发起请求，不经过浏览器，不受 Mixed Content 限制。
+		// mcdn 不在 https 白名单内，保留原协议；它只作代理回退，由 CLI 直接请求
 		"http://a.mcdn.bilivideo.cn:8082/v.m4s",
 	}
 	if len(got) != len(want) {

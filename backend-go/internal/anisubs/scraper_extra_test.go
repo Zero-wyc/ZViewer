@@ -2,9 +2,9 @@ package anisubs
 
 import "testing"
 
-// ani-subs 的订阅里存在 `.nav-tabs a[href^=#playlist]` 这种未加引号的属性值，
-// 浏览器 querySelectorAll 能吃，cascadia 会直接解析失败返回空集。
-// 这是「规则看起来完全对得上页面，却一个剧集都提取不出来」的根因。
+// ani-subs 的订阅里存在 .nav-tabs a[href^=#playlist] 这种未加引号的属性值，
+// 浏览器 querySelectorAll 能吃，cascadia 会解析失败返回空集
+// 这是规则看起来对得上页面、却一个剧集都提取不出来的根因
 func TestNormalizeSelector(t *testing.T) {
 	cases := map[string]string{
 		`.nav-tabs a[href^=#playlist]`:      `.nav-tabs a[href^="#playlist"]`,
@@ -23,8 +23,8 @@ func TestNormalizeSelector(t *testing.T) {
 	}
 }
 
-// MacCMS 播放页把地址放在 player_aaaa 里；规则正则带 `^` 锚定整行，
-// 作用在整页 HTML 上必然失配。这里固定住三种 encrypt 语义。
+// MacCMS 播放页把地址放在 player_aaaa 里，规则正则锚定整行，作用在整页
+// HTML 上必然失配；这里固定住三种 encrypt 语义
 func TestParsePlayerConfig(t *testing.T) {
 	config := &MatchVideo{}
 
@@ -60,7 +60,7 @@ func TestParsePlayerConfig(t *testing.T) {
 	})
 
 	// 站点自定义加密串（樱花动漫的 MCZY-、热播之家的 encrypt=3 hex）不能
-	// 拼成相对路径：那样会得到一个永远 404 的假地址，比解析失败更难排查。
+	// 拼成相对路径，否则会得到一个永远 404 的假地址
 	t.Run("拒绝自定义加密串", func(t *testing.T) {
 		for _, body := range []string{
 			`{"url":"MCZY-e9e9F_CCKeiXYnCeeN-5LdWQCuqgjQ90","encrypt":0}`,

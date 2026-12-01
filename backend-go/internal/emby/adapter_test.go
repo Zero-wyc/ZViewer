@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Emby 侧的行为必须与改造前逐字节一致：/emby 前缀 + X-Emby-Token 双头。
+// Emby 的约定是 /emby 前缀加 X-Emby-Token 双头
 func TestItemsKeepEmbyConventions(t *testing.T) {
 	var gotPath, gotToken, gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,8 +55,8 @@ func TestDirectURLKeepsEmbyConventions(t *testing.T) {
 	}
 }
 
-// Emby 没有 /Users/Me（它会把 "Me" 当 GUID 解析，回 500），所以协议里
-// 不声明该路由：Me() 必须直接走 /Users，少一次必然失败的往返。
+// Emby 没有 /Users/Me：它把 "Me" 当 GUID 解析并回 500，协议里不声明该路由，
+// Me() 直接走 /Users
 func TestMeSkipsUnsupportedUsersMe(t *testing.T) {
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -14,21 +14,21 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// qrLoginPaths 是扫码登录的三个接口。
+// qrLoginPaths 是扫码登录的三个接口
 //
-// 它们**必须在无 cookie 的干净上下文里调用**：网易云以请求携带的 cookie
-// 判定当前登录态，注入旧凭据（尤其是已过期的 MUSIC_U）会让二维码轮询异常
-// （800 循环）导致扫码无效。check 成功（803）响应的 Set-Cookie 仍会正常落库。
+// 必须在无 cookie 的上下文里调用：网易云按请求 cookie 判定登录态，
+// 注入过期凭据（尤其是 MUSIC_U）会让二维码轮询陷入 800 循环导致扫码无效；
+// check 成功（803）响应的 Set-Cookie 仍会正常落库
 var qrLoginPaths = map[string]struct{}{
 	"/login/qr/key":    {},
 	"/login/qr/create": {},
 	"/login/qr/check":  {},
 }
 
-// Forward 是 `/api/music/ncm/*` 的通用入口。
+// Forward 是 /api/music/ncm/* 的通用入口
 //
-// rest 是去掉 `/api/music/ncm` 前缀后的剩余路径（含 query，以 "/" 开头）。
-// userID 是可选鉴权解出的当前用户（游客为 0）。
+// rest 是去掉 /api/music/ncm 前缀后的剩余路径，含 query，以 "/" 开头
+// userID 是鉴权解出的当前用户，游客为 0
 func (s *Service) Forward(w http.ResponseWriter, r *http.Request, rest string, userID int64) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		httpx.JSON(w, http.StatusMethodNotAllowed, map[string]any{
@@ -49,7 +49,7 @@ func (s *Service) Forward(w http.ResponseWriter, r *http.Request, rest string, u
 	if err != nil {
 		query = url.Values{}
 	}
-	// 客户端传的登录态一律丢弃：cookie 只能由服务端按凭证注入。
+	// 客户端传的登录态一律丢弃，cookie 只能由服务端按凭证注入
 	query.Del("cookie")
 	query.Del("noCookie")
 	p := paramsFromQuery(query)
@@ -75,7 +75,7 @@ func (s *Service) Forward(w http.ResponseWriter, r *http.Request, rest string, u
 		return
 	}
 
-	// 登录态 cookie 变化时持久化（仅正式用户；游客 userId=0 不落库）
+	// 登录态 cookie 变化时持久化，游客 userId=0 不落库
 	if userID > 0 && len(result.Cookies) > 0 && HasLoginCookies(result.Cookies) {
 		existing := []string(nil)
 		if credential != nil {
@@ -93,7 +93,7 @@ func (s *Service) Forward(w http.ResponseWriter, r *http.Request, rest string, u
 	httpx.JSON(w, http.StatusOK, result.Body)
 }
 
-// CloudUpload 是 `/api/music/cloud/upload`：把 multipart 文件流交给云盘上传链。
+// CloudUpload 把 multipart 文件流交给云盘上传链
 func (s *Service) CloudUpload(w http.ResponseWriter, r *http.Request, userID int64) {
 	credential, err := s.LoadCredential(r.Context(), userID)
 	if err != nil {
@@ -119,7 +119,7 @@ func (s *Service) CloudUpload(w http.ResponseWriter, r *http.Request, userID int
 		return
 	}
 
-	// 上传链路可能刷新登录态 cookie，与通用入口同样落库
+	// 上传链路可能刷新登录态 cookie，同样落库
 	if userID > 0 && len(result.Cookies) > 0 && HasLoginCookies(result.Cookies) {
 		existing := ParseStoredCookies(credential.Cookies)
 		if err := s.persistCookies(r.Context(), userID, MergeCookies(existing, result.Cookies), result.Body); err != nil {
@@ -134,16 +134,16 @@ func (s *Service) CloudUpload(w http.ResponseWriter, r *http.Request, userID int
 	httpx.JSON(w, http.StatusOK, result.Body)
 }
 
-// Call 按对外路径调一次网易云接口（业务编排层用，如登录状态、音质解析）。
+// Call 按对外路径调一次网易云接口，供登录状态、音质解析等业务编排使用
 func (s *Service) Call(ctx context.Context, path, cookieHeader string) (*Result, error) {
 	ncmPath, p := parseQueryPath(path)
 	return s.api.call(ctx, ncmPath, p, cookieHeader)
 }
 
-// writeInvokeError 把调用错误翻成对前端稳定的响应形状。
+// writeInvokeError 把调用错误翻成对前端稳定的响应形状
 //
-// 前端对这三类是有分支的：未知接口看到 404 会走降级、未登录的 401 会提示扫码、
-// 其余一律按「网易云不可用」重试，所以码值和文案都要固定。
+// 前端按三类分支：404 走降级，401 提示扫码，其余按网易云不可用重试，
+// 码值和文案都要固定
 func writeInvokeError(w http.ResponseWriter, path string, err error) {
 	var detail *apiError
 	switch {
@@ -159,12 +159,12 @@ func writeInvokeError(w http.ResponseWriter, path string, err error) {
 	}
 }
 
-// PersistCredential 落库凭证并同步账号资料缓存（供 cookie 登录端点复用）。
+// PersistCredential 落库凭证并同步账号资料缓存，供 cookie 登录端点复用
 func (s *Service) PersistCredential(ctx context.Context, userID int64, cookies []string, body any) error {
 	return s.persistCookies(ctx, userID, cookies, body)
 }
 
-// persistCookies 落库凭证并同步账号资料缓存。
+// persistCookies 落库凭证并同步账号资料缓存
 func (s *Service) persistCookies(ctx context.Context, userID int64, cookies []string, body any) error {
 	encoded, err := json.Marshal(cookies)
 	if err != nil {
@@ -173,7 +173,7 @@ func (s *Service) persistCookies(ctx context.Context, userID int64, cookies []st
 	return s.Creds.Save(ctx, userID, string(encoded), ProfilePatch(ExtractProfile(body)))
 }
 
-// ProfilePatch 把 profile 转成落库补丁（nil 字段表示「不改」）。
+// ProfilePatch 把 profile 转成落库补丁，nil 字段表示不改
 func ProfilePatch(profile *Profile) store.NcmProfilePatch {
 	if profile == nil {
 		return store.NcmProfilePatch{}
@@ -186,9 +186,9 @@ func ProfilePatch(profile *Profile) store.NcmProfilePatch {
 	}
 }
 
-// readRequestBody 读出 POST body 里的键值（超过 1 MB 的部分截断）。
+// readRequestBody 读出 POST body 里的键值，超过 1 MB 的部分截断
 //
-// 只有 POST 才有 body；解析失败或非对象返回 nil，由上游按缺参报错。
+// 解析失败或非对象返回 nil，由上游按缺参报错
 func readRequestBody(r *http.Request) map[string]any {
 	if r.Method != http.MethodPost || r.Body == nil {
 		return nil

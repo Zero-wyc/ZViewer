@@ -2,11 +2,10 @@ package webdav
 
 import "testing"
 
-// NormalizePath 必须与 JS 的 encodeURIComponent 逐字节一致。
+// NormalizePath 必须与 JS 的 encodeURIComponent 逐字节一致
 //
-// 这条断言的价值在于「编码集合差异」：Go 的 url.PathEscape 会保留
-// $&+,;=:@ 却转义 !*'()，JS 恰好相反。文件名带这些字符时，两端请求的
-// 就不是同一个 URL——在真实 NAS 上表现为「Node 能播、Go 404」。
+// Go 的 url.PathEscape 保留 $&+,;=:@ 却转义 !*'()，JS 恰好相反；
+// 文件名带这些字符时两端请求的不是同一个 URL
 func TestNormalizePathMatchesEncodeURIComponent(t *testing.T) {
 	cases := []struct {
 		name string
@@ -31,9 +30,9 @@ func TestNormalizePathMatchesEncodeURIComponent(t *testing.T) {
 	}
 }
 
-// hrefToPath 要剥掉 serverUrl 的 path 前缀。
+// hrefToPath 要剥掉 serverUrl 的 path 前缀
 //
-// 不剥的话前端把 path 回传上来会变成 /dav/dav/folder1，PROPFIND 直接 404。
+// 不剥的话前端回传 path 会变成 /dav/dav/folder1，PROPFIND 直接 404
 func TestHrefToPathStripsServerPrefix(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -58,8 +57,8 @@ func TestHrefToPathStripsServerPrefix(t *testing.T) {
 	}
 }
 
-// Latin1RoundTrip 复刻「历史乱码修复」的逆变换：
-// UTF-8 字节按 Latin-1 重新解释（！ → ï¼\x81）。
+// Latin1RoundTrip 复刻乱码修复的逆变换：
+// UTF-8 字节按 Latin-1 重新解释（！ → ï¼\x81）
 func TestLatin1RoundTrip(t *testing.T) {
 	got, ok := Latin1RoundTrip("！")
 	if !ok {
@@ -78,7 +77,7 @@ func TestLatin1RoundTrip(t *testing.T) {
 	}
 }
 
-// DirectURL 只是拼接，不做编码以外的任何处理。
+// DirectURL 只是拼接，不做编码以外的处理
 func TestDirectURL(t *testing.T) {
 	got := DirectURL("http://host:5244/dav/", "/movies/a b.mkv")
 	want := "http://host:5244/dav/movies/a%20b.mkv"
@@ -87,7 +86,7 @@ func TestDirectURL(t *testing.T) {
 	}
 }
 
-// StatusForCode 与 mapMountErrorCodeToStatus 必须一致。
+// StatusForCode 的状态码映射必须与既有接口一致
 func TestStatusForCode(t *testing.T) {
 	cases := map[string]int{
 		CodeAuthFailed:  401,

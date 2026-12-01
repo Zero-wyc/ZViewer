@@ -7,10 +7,9 @@ import (
 	"testing"
 )
 
-// TestSelectDashSourcesCarriesBackups 验证 DASH 选取结果把候选表一起带出来。
+// TestSelectDashSourcesCarriesBackups 验证 DASH 选取结果带出候选表
 //
-// 这张表最终会经 NDJSON 下发到前端、再登记给 CLI。/proxy 换节点全靠它，
-// 少带一次就是「502 无节点可换」。
+// 候选表经 NDJSON 下发前端并登记给 CLI，/proxy 换节点依赖它
 func TestSelectDashSourcesCarriesBackups(t *testing.T) {
 	playURL := &PlayURLResult{
 		BestVideo: &DashMediaTrack{
@@ -25,7 +24,7 @@ func TestSelectDashSourcesCarriesBackups(t *testing.T) {
 		},
 	}
 
-	// skipCdnCheck：房主直链路径，不探测但按「非 mcdn 优先」挑主地址。
+	// skipCdnCheck 是房主直链路径：不探测，按非 mcdn 优先挑主地址
 	sel := selectDashSources(context.Background(), playURL, true)
 	if sel.VideoURL != "https://upos-sz-mirrorcos.bilivideo.com/v.m4s" {
 		t.Fatalf("视频主地址 = %q，期望非 mcdn 的 upos 节点", sel.VideoURL)
@@ -41,10 +40,9 @@ func TestSelectDashSourcesCarriesBackups(t *testing.T) {
 	}
 }
 
-// TestResolveResultBackupJSONKeys 钉住下发给前端的字段名。
+// TestResolveResultBackupJSONKeys 钉住下发给前端的字段名
 //
-// 前端按 videoBackupUrls / audioBackupUrls 取值，字段名一旦改动就是静默失效：
-// 解析正常、播放正常，只是没有回退候选——线上很难发现。
+// 前端按 videoBackupUrls、audioBackupUrls 取值，改名不会报错，只是丢失回退候选
 func TestResolveResultBackupJSONKeys(t *testing.T) {
 	payload, err := json.Marshal(ResolveResult{
 		VideoURL:        "https://a.example/v.m4s",
@@ -64,7 +62,7 @@ func TestResolveResultBackupJSONKeys(t *testing.T) {
 		}
 	}
 
-	// 空候选不应出现空数组（omitempty），否则前端会多走一次无意义的登记。
+	// 空候选不应出现 BackupUrls 字段（omitempty）
 	empty, err := json.Marshal(ResolveResult{VideoURL: "https://a.example/v.m4s"})
 	if err != nil {
 		t.Fatalf("序列化失败: %v", err)

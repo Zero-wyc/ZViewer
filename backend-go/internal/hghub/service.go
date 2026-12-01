@@ -1,10 +1,9 @@
 package hghub
 
-// 插件注册表（对齐 HPP 01 §5：同 id 覆盖、启用停用、移除）。
+// 插件注册表，对齐 HPP 01 §5：同 id 覆盖、启用停用、移除
 //
-// 与 kazumi/anisubs 的「规则地址列表」不同，HPP 的单位是**插件包**：一个 id
-// 一个目录，覆盖即整包替换。所以这里的清单不是从 dataSourceConfig 读，而是
-// 扫插件目录；配置里只留一个总开关（见 crawler_libraries 的门面）。
+// HPP 的单位是插件包，一个 id 一个目录，覆盖即整包替换，所以清单扫描插件目录，
+// 配置里只留一个总开关
 
 import (
 	"context"
@@ -15,10 +14,10 @@ import (
 	"sync"
 )
 
-// maxPluginBytes 是单个插件文件上限（HPP 01 §1：2 MiB）。
+// maxPluginBytes 是单个插件文件上限，2 MiB（HPP 01 §1）
 const maxPluginBytes = 2 << 20
 
-// Plugin 是一份已安装插件的内存视图。
+// Plugin 是一份已安装插件的内存视图
 type Plugin struct {
 	Meta    Meta
 	Record  InstallRecord
@@ -28,7 +27,7 @@ type Plugin struct {
 
 	cache programCache
 
-	// client 是插件的 HTTP 客户端：Cookie 罐按插件隔离，跨调用复用。
+	// client 是插件的 HTTP 客户端，Cookie 罐按插件隔离并跨调用复用
 	clientMu sync.Mutex
 	client   *httpClient
 
@@ -38,7 +37,7 @@ type Plugin struct {
 	capLoaded    bool
 }
 
-// Capabilities 返回插件实现的能力清单（首次调用会真的执行一次工厂函数）。
+// Capabilities 返回插件实现的能力清单，首次调用会执行一次工厂函数
 func (p *Plugin) Capabilities(ctx context.Context, store *Store, appVersion string) (map[string][]string, error) {
 	p.capMu.Lock()
 	if p.capLoaded {
@@ -57,7 +56,7 @@ func (p *Plugin) Capabilities(ctx context.Context, store *Store, appVersion stri
 	return capabilities, err
 }
 
-// Service 是 HPP 插件注册表。
+// Service 是 HPP 插件注册表
 type Service struct {
 	store      *Store
 	appVersion string
@@ -67,7 +66,7 @@ type Service struct {
 	loaded  bool
 }
 
-// NewService 构造服务。root 是插件根目录（为空表示不可用）。
+// NewService 构造服务，root 为空表示插件库不可用
 func NewService(root, appVersion string) *Service {
 	return &Service{
 		store:      NewStore(root),
@@ -76,13 +75,13 @@ func NewService(root, appVersion string) *Service {
 	}
 }
 
-// Root 返回插件根目录。
+// Root 返回插件根目录
 func (s *Service) Root() string { return s.store.Root() }
 
-// Available 表示插件库是否可用（配置目录缺失时不可用）。
+// Available 表示插件库是否可用，配置目录缺失时不可用
 func (s *Service) Available() bool { return s.store.available() }
 
-// refresh 重新扫描插件目录，按 UpdatedAt 决定是否丢弃编译缓存。
+// refresh 重新扫描插件目录，按 UpdatedAt 与版本决定是否丢弃编译缓存
 func (s *Service) refresh() error {
 	if !s.store.available() {
 		return nil
@@ -97,8 +96,8 @@ func (s *Service) refresh() error {
 		if recordErr != nil {
 			continue
 		}
-		// 复用编译缓存的条件：时间戳与版本都没变。只比时间戳会在
-		//「同一时刻同版本覆盖」时留下旧 meta（实测踩过）。
+		// 复用编译缓存要求时间戳与版本都没变；只比时间戳会在同一时刻
+		// 同版本覆盖时留下旧 meta
 		if existing, ok := s.plugins[id]; ok &&
 			existing.Record.UpdatedAt == record.UpdatedAt &&
 			existing.Meta.Version == record.Meta.Version {
@@ -124,7 +123,7 @@ func (s *Service) refresh() error {
 	return nil
 }
 
-// ensureLoaded 首次访问时扫描目录。
+// ensureLoaded 首次访问时扫描目录
 func (s *Service) ensureLoaded() error {
 	if s.loaded {
 		return nil
@@ -132,7 +131,7 @@ func (s *Service) ensureLoaded() error {
 	return s.refresh()
 }
 
-// Reload 丢弃内存视图（导入 / 删除后调用）。
+// Reload 丢弃内存视图，导入或删除后调用
 func (s *Service) Reload() {
 	s.mu.Lock()
 	s.plugins = map[string]*Plugin{}
@@ -140,7 +139,7 @@ func (s *Service) Reload() {
 	s.mu.Unlock()
 }
 
-// List 返回全部已安装插件（含停用的，顺序按 id 稳定）。
+// List 返回全部已安装插件，含停用的，顺序按 id 稳定
 func (s *Service) List() ([]*Plugin, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -155,7 +154,7 @@ func (s *Service) List() ([]*Plugin, error) {
 	return out, nil
 }
 
-// Get 取一个启用的插件；停用或不存在返回 nil。
+// Get 取一个启用的插件，停用或不存在返回 nil
 func (s *Service) Get(id string) (*Plugin, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,7 +168,7 @@ func (s *Service) Get(id string) (*Plugin, error) {
 	return plugin, nil
 }
 
-// GetAny 取插件（不过滤启用状态），用于插件管理界面。
+// GetAny 取插件并不过滤启用状态，用于插件管理界面
 func (s *Service) GetAny(id string) (*Plugin, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -179,14 +178,14 @@ func (s *Service) GetAny(id string) (*Plugin, error) {
 	return s.plugins[strings.TrimSpace(id)], nil
 }
 
-// ImportResult 是一次导入的结果。
+// ImportResult 是一次导入的结果
 type ImportResult struct {
 	Plugin       *Plugin
 	Capabilities map[string][]string
 	Warnings     []string
 }
 
-// Preview 只解析元信息，不落盘（导入前的干跑）。
+// Preview 只解析元信息，不落盘，用于导入前的干跑
 func Preview(source string) (Meta, error) {
 	meta, _, err := readPluginMeta(source)
 	if err != nil {
@@ -195,9 +194,9 @@ func Preview(source string) (Meta, error) {
 	return meta, nil
 }
 
-// Import 安装（或覆盖）一个插件。
+// Import 安装或覆盖一个插件
 //
-// 覆盖语义按协议：同版本直接覆盖，低版本也允许（用户自己选的），用户数据保留。
+// 覆盖语义按协议：同版本直接覆盖，低版本也允许（用户自己选的），用户数据保留
 func (s *Service) Import(ctx context.Context, source, sourceURL string) (*ImportResult, error) {
 	if !s.store.available() {
 		return nil, newError(CodeInternal, "插件目录不可用")
@@ -217,8 +216,8 @@ func (s *Service) Import(ctx context.Context, source, sourceURL string) (*Import
 	}
 	_ = record
 
-	// 必须重扫：只删内存条目而不重建，loaded 仍是 true，下一次 GetAny 会命中
-	// 「缓存里没有 + 不重扫 = 不存在」的死角，第二次导入直接报「读不回来」。
+	// 必须重扫：只删内存条目而 loaded 仍为 true，下次 GetAny 会命中
+	// 缓存没有且不重扫的死角，第二次导入直接报读不回来
 	s.mu.Lock()
 	refreshErr := s.refresh()
 	s.mu.Unlock()
@@ -234,7 +233,7 @@ func (s *Service) Import(ctx context.Context, source, sourceURL string) (*Import
 	result := &ImportResult{Plugin: plugin}
 	capabilities, capErr := plugin.Capabilities(ctx, s.store, s.appVersion)
 	if capErr != nil {
-		// 初始化失败不回滚：文件保留，用户能看到原因并重试（协议 01 §3）。
+		// 初始化失败不回滚：文件保留，用户能看到原因并重试（协议 01 §3）
 		result.Warnings = append(result.Warnings, "插件初始化失败："+capErr.Error())
 	} else {
 		result.Capabilities = capabilities
@@ -250,7 +249,7 @@ func (s *Service) Import(ctx context.Context, source, sourceURL string) (*Import
 	return result, nil
 }
 
-// SetEnabled 启用 / 停用插件。
+// SetEnabled 启用或停用插件
 func (s *Service) SetEnabled(id string, enabled bool) error {
 	if err := s.store.SetEnabled(id, enabled); err != nil {
 		return err
@@ -264,7 +263,7 @@ func (s *Service) SetEnabled(id string, enabled bool) error {
 	return nil
 }
 
-// Remove 删除插件及其存储 / 设置。
+// Remove 删除插件及其存储与设置
 func (s *Service) Remove(id string) error {
 	if err := s.store.Remove(id); err != nil {
 		return err
@@ -275,7 +274,7 @@ func (s *Service) Remove(id string) error {
 	return nil
 }
 
-// SetSettings 保存用户为该插件设置的值。
+// SetSettings 保存用户为该插件设置的值
 func (s *Service) SetSettings(id string, values map[string]any) error {
 	if _, err := s.GetAny(id); err != nil {
 		return err
@@ -283,12 +282,12 @@ func (s *Service) SetSettings(id string, values map[string]any) error {
 	return s.store.SettingsFor(id).Save(values)
 }
 
-// Settings 读用户为该插件设置的值。
+// Settings 读用户为该插件设置的值
 func (s *Service) Settings(id string) (map[string]any, error) {
 	return s.store.SettingsFor(id).Load()
 }
 
-// newPluginHost 按当前设置拼一次调用的运行环境。
+// newPluginHost 按当前设置拼一次调用的运行环境
 func newPluginHost(plugin *Plugin, store *Store, appVersion string) *pluginHost {
 	settings, _ := store.SettingsFor(plugin.Meta.ID).Load()
 	return &pluginHost{
@@ -302,7 +301,7 @@ func newPluginHost(plugin *Plugin, store *Store, appVersion string) *pluginHost 
 	}
 }
 
-// pluginClient 取插件的 HTTP 客户端（懒创建，保证 Cookie 罐跨调用复用）。
+// pluginClient 取插件的 HTTP 客户端，懒创建以保证 Cookie 罐跨调用复用
 func pluginClient(plugin *Plugin) *httpClient {
 	plugin.clientMu.Lock()
 	defer plugin.clientMu.Unlock()
@@ -312,7 +311,7 @@ func pluginClient(plugin *Plugin) *httpClient {
 	return plugin.client
 }
 
-// fetchPluginSource 下载插件源码（URL 导入）。
+// FetchSource 下载插件源码，用于 URL 导入
 func FetchSource(ctx context.Context, rawURL string) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(rawURL), nil)
 	if err != nil {

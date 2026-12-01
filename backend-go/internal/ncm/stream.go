@@ -15,9 +15,9 @@ import (
 	"zviewer/backend/internal/ttlcache"
 )
 
-// qualityChain 是音质降级链（从高到低）。
+// qualityChain 是音质降级链，从高到低
 //
-// 与 spec 一致：后端默认 exhigh，VIP 可播时向上尝试 lossless。
+// 后端默认 exhigh，VIP 可播时向上尝试 lossless
 const (
 	qualityLossless = "lossless"
 	qualityExhigh   = "exhigh"
@@ -27,7 +27,7 @@ const (
 
 var qualityChain = []string{qualityLossless, qualityExhigh, qualityHigher, qualityStandard}
 
-// QualityLevels 按请求档位取降级链切片（未知名质从链头开始）。
+// QualityLevels 按请求档位取降级链切片，未知名质从链头开始
 func QualityLevels(requested string) []string {
 	for index, level := range qualityChain {
 		if level == requested {
@@ -37,7 +37,7 @@ func QualityLevels(requested string) []string {
 	return qualityChain
 }
 
-// levelToBR 是 `/song/url/v1` 不可用时回退老接口 `/song/url` 的音质映射（br 参数制）。
+// levelToBR 是回退老接口 /song/url 时的音质到 br 映射
 var levelToBR = map[string]int64{
 	qualityLossless: 999000,
 	qualityExhigh:   320000,
@@ -45,11 +45,10 @@ var levelToBR = map[string]int64{
 	qualityStandard: 128000,
 }
 
-// ResolveSongURLAlongChain 沿降级链解析歌曲直链数据（`/stream` 与 `/song-quality` 共用）。
+// ResolveSongURLAlongChain 沿降级链解析歌曲直链数据，/stream 与 /song-quality 共用
 //
-// v1 路由失败（依赖残缺 404 / 网络抛错）时回退老接口 `/song/url`；
-// freeTrialInfo 非空（试听片段）与「不可用」同等对待，继续降级。
-// 返回的 lastData 供错误分类用（试听标记 → VIP_REQUIRED）。
+// v1 失败时回退老接口 /song/url；freeTrialInfo 非空（试听片段）视为不可用继续降级
+// lastData 供错误分类，试听标记映射为 VIP_REQUIRED
 func (s *Service) ResolveSongURLAlongChain(
 	ctx context.Context,
 	songID int64,
@@ -76,11 +75,9 @@ func (s *Service) ResolveSongURLAlongChain(
 	return resolved, lastData
 }
 
-// resolveSongURLLegacy 走老接口 `/song/url`（br 参数制）。
+// resolveSongURLLegacy 走老接口 /song/url，参数用 br
 //
-// 场景：新版 `/song/url/v1` 拿不到可用地址（上游限流、接口调整）时兜底。
-// 老接口响应没有 level 字段，按请求档位补写，让调用方的降级链/缓存逻辑与
-// v1 响应同构。
+// 老接口响应没有 level 字段，按请求档位补写，使调用方的降级链与缓存逻辑同构
 func (s *Service) resolveSongURLLegacy(
 	ctx context.Context,
 	songID int64,
@@ -104,7 +101,7 @@ func (s *Service) resolveSongURLLegacy(
 	return data
 }
 
-// extractSongURLData 取 `/song/url*` 响应里的 data[0]。
+// extractSongURLData 取 /song/url* 响应里的 data[0]
 func extractSongURLData(body any) map[string]any {
 	root, ok := body.(map[string]any)
 	if !ok {
@@ -121,17 +118,16 @@ func extractSongURLData(body any) map[string]any {
 	return first
 }
 
-// 直链缓存 / 音质元数据缓存（15 分钟，500 条）。
+// 直链缓存与音质元数据缓存，15 分钟、500 条
 //
-// 直链签名本身有效期约 20-30 分钟；解析完把 CDN 直链交给 `<audio>` 直连，
-// 服务器不再承担音频流量。多条观众的同一首歌共享同一份解析结果
-// （解析接口自身有频控）。
+// 直链签名有效期约 20-30 分钟；解析完由 <audio> 直连 CDN，服务器不承担音频流量
+// 同一首歌的多位观众共享同一份解析结果，解析接口自身有频控
 const (
 	streamCacheTTLMs = 15 * 60 * 1000
 	streamCacheMax   = 500
 )
 
-// SongQualityMeta 是 `/song-quality` 的元数据。
+// SongQualityMeta 是 /song-quality 的元数据
 type SongQualityMeta struct {
 	SR    int64  `json:"sr"`
 	BR    int64  `json:"br"`
@@ -140,16 +136,16 @@ type SongQualityMeta struct {
 }
 
 var (
-	// DirectURLCache 是「songId+level+凭证归属 → CDN 直链」。
+	// DirectURLCache 是「songId+level+凭证归属 → CDN 直链」
 	DirectURLCache = ttlcache.New[string](streamCacheTTLMs, streamCacheMax)
-	// QualityMetaCache 是「songId+level+凭证归属 → 音质元数据」。
+	// QualityMetaCache 是「songId+level+凭证归属 → 音质元数据」
 	QualityMetaCache = ttlcache.New[SongQualityMeta](streamCacheTTLMs, streamCacheMax)
 )
 
-// ResolveFlacSampleRate 兜底探测 FLAC 采样率。
+// ResolveFlacSampleRate 探测 FLAC 的真实采样率
 //
-// 上游 `/song/url/v1` 的 data[0] 未必带 sr 字段；对 flac 解析首部
-// STREAMINFO 块（采样率 20 bit）拿真实值。只请求 CDN 首部 64KB，失败静默返回 0。
+// 上游 /song/url/v1 的 data[0] 未必带 sr，这里解析首部 STREAMINFO 块；
+// 只请求 CDN 首部 64KB，失败返回 0
 func ResolveFlacSampleRate(ctx context.Context, audioURL string) int64 {
 	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -175,10 +171,10 @@ func ResolveFlacSampleRate(ctx context.Context, audioURL string) int64 {
 	return parseFlacSampleRate(buf)
 }
 
-// parseFlacSampleRate 从 FLAC 首部解析采样率（20 bit，大端）。
+// parseFlacSampleRate 从 FLAC 首部解析采样率，20 bit 大端
 //
-// 布局：'fLaC'(4B) + 块头(4B，块类型 0=STREAMINFO) + 数据；
-// STREAMINFO 数据前 10 字节是块/帧尺寸字段，第 10-12 字节是采样率。
+// 布局：fLaC(4B) + 块头(4B，块类型 0 为 STREAMINFO) + 数据；
+// STREAMINFO 前 10 字节是块与帧尺寸字段，第 10-12 字节是采样率
 func parseFlacSampleRate(buf []byte) int64 {
 	if len(buf) < 44 || string(buf[0:4]) != "fLaC" {
 		return 0
@@ -194,13 +190,13 @@ func parseFlacSampleRate(buf []byte) int64 {
 	return 0
 }
 
-// IsNcmAudioHost 校验直链是否位于网易云音频 CDN（防 SSRF）。
+// IsNcmAudioHost 校验直链是否位于网易云音频 CDN，用于防 SSRF
 func IsNcmAudioHost(hostname string) bool {
 	host := strings.ToLower(hostname)
 	return host == "music.126.net" || strings.HasSuffix(host, ".music.126.net")
 }
 
-// httpURLToHTTPS 把 http 直链改写成 https（`<audio>` 在 https 页面上会被 mixed content 拦）。
+// httpURLToHTTPS 把 http 直链改写成 https，https 页面上的 <audio> 会被 mixed content 拦截
 func httpURLToHTTPS(raw string) string {
 	if strings.HasPrefix(strings.ToLower(raw), "http://") {
 		return "https://" + raw[len("http://"):]
@@ -208,11 +204,10 @@ func httpURLToHTTPS(raw string) string {
 	return raw
 }
 
-// ValidateAudioURL 解析并校验直链，返回改写后的 https 地址。
+// ValidateAudioURL 解析并校验直链，返回改写后的 https 地址
 //
-// 域名不在白名单时返回 ok=false（路由层回 502 RESOLVE_FAILED）：
-// 直链由上游给，但转发前必须自己核一遍，否则一个被污染的响应就能把服务器
-// 变成任意地址的下载器。
+// 域名不在白名单时返回 ok=false，路由层回 502 RESOLVE_FAILED；
+// 直链来自上游，转发前必须自校验，否则被污染的响应能把服务器变成任意地址下载器
 func ValidateAudioURL(raw string) (string, bool) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -225,10 +220,10 @@ func ValidateAudioURL(raw string) (string, bool) {
 	return httpURLToHTTPS(raw), true
 }
 
-// 音频流转发缓冲区（与 serverFiles 的 STREAM_HIGH_WATER_MARK 一致）。
+// 音频流转发缓冲区，与 serverFiles 的 STREAM_HIGH_WATER_MARK 一致
 const audioStreamBuffer = 1024 * 1024
 
-// ProxyAudio 流式转发音频：透传 Range，转发 206/200 与长度类响应头。
+// ProxyAudio 流式转发音频，透传 Range 与 206/200、长度类响应头
 func ProxyAudio(w http.ResponseWriter, r *http.Request, audioURL string) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -249,7 +244,7 @@ func ProxyAudio(w http.ResponseWriter, r *http.Request, audioURL string) {
 	upstream, err := http.DefaultClient.Do(req)
 	if err != nil {
 		if r.Context().Err() != nil {
-			// 客户端已断连：不算错误，直接收尾
+			// 客户端已断连，直接收尾
 			return
 		}
 		log.Printf("[ncm] 音频流上游请求失败: %v", err)
@@ -261,7 +256,7 @@ func ProxyAudio(w http.ResponseWriter, r *http.Request, audioURL string) {
 	defer upstream.Body.Close()
 
 	header := w.Header()
-	// 上游非 2xx：透传状态码与长度类头（如 416 的 Content-Range 语义）
+	// 上游非 2xx 时透传状态码与长度类头，如 416 的 Content-Range
 	if upstream.StatusCode < 200 || upstream.StatusCode >= 300 {
 		for _, name := range []string{"Content-Range", "Accept-Ranges", "Content-Length"} {
 			if value := upstream.Header.Get(name); value != "" {
@@ -293,7 +288,7 @@ func ProxyAudio(w http.ResponseWriter, r *http.Request, audioURL string) {
 
 	w.WriteHeader(upstream.StatusCode)
 
-	// 大缓冲：音频分片吞吐高，默认 32KB 会让 io.Copy 变成瓶颈
+	// 音频分片吞吐高，默认 32KB 缓冲会让 io.Copy 成为瓶颈
 	buf := make([]byte, audioStreamBuffer)
 	if _, err := io.CopyBuffer(w, upstream.Body, buf); err != nil {
 		if r.Context().Err() == nil {

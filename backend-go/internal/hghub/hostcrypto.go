@@ -1,13 +1,11 @@
 package hghub
 
-// hg.crypto / hg.codec 的实现（HPP 04 §7、§8）。
+// hg.crypto 与 hg.codec 的实现（HPP 04 §7、§8）
 //
-// 上游经常要求 md5 签名、AES 解封面、RSA 加密登录密码。goja 没有 crypto/atob
-// 之外的密码学能力，插件又不该各自打包 JS 实现（体积 + 常数时间问题），所以
-// 由宿主用 Go 标准库提供。
+// 上游常要求 md5 签名、AES 解封面、RSA 加密登录密码，由宿主用 Go 标准库提供，
+// 插件不必各自打包 JS 实现
 //
-// 字节交换走 Uint8Array：Go 侧统一用 bytesFromJS / newBytesValue 转换，避免
-// 插件里 `hg.crypto.digest(...)` 的返回值拿不到 .length。
+// 字节交换统一走 Uint8Array，Go 侧用 bytesFromJS 与 newBytesValue 转换
 
 import (
 	"crypto/aes"
@@ -32,10 +30,10 @@ import (
 	"golang.org/x/net/html/charset"
 )
 
-// maxRandomBytes 是 randomBytes 的上限（HPP 04 §7）。
+// maxRandomBytes 是 randomBytes 的上限（HPP 04 §7）
 const maxRandomBytes = 65536
 
-// installCrypto 挂载 hg.crypto。
+// installCrypto 挂载 hg.crypto
 func installCrypto(vm *goja.Runtime, target *goja.Object) {
 	namespace := vm.NewObject()
 
@@ -138,7 +136,7 @@ func installCrypto(vm *goja.Runtime, target *goja.Object) {
 	_ = target.Set("crypto", namespace)
 }
 
-// installCodec 挂载 hg.codec。
+// installCodec 挂载 hg.codec
 func installCodec(vm *goja.Runtime, target *goja.Object) {
 	namespace := vm.NewObject()
 
@@ -221,7 +219,7 @@ func installCodec(vm *goja.Runtime, target *goja.Object) {
 	_ = target.Set("codec", namespace)
 }
 
-// newHasher 按名字构造摘要器。
+// newHasher 按名字构造摘要器
 func newHasher(algorithm string) (hash.Hash, bool) {
 	switch algorithm {
 	case "md5":
@@ -237,7 +235,7 @@ func newHasher(algorithm string) (hash.Hash, bool) {
 	}
 }
 
-// aesRun 执行一次 AES 加解密。
+// aesRun 执行一次 AES 加解密
 func aesRun(vm *goja.Runtime, paramsValue, dataValue goja.Value, encrypt bool) ([]byte, error) {
 	params, err := objectToMap(vm, paramsValue)
 	if err != nil {
@@ -328,7 +326,7 @@ func aesRun(vm *goja.Runtime, paramsValue, dataValue goja.Value, encrypt bool) (
 	}
 }
 
-// rsaEncrypt 用公钥加密（部分上游要求前端 RSA 加密密码）。
+// rsaEncrypt 用公钥加密，部分上游要求前端 RSA 加密密码
 func rsaEncrypt(params map[string]any, data []byte) ([]byte, error) {
 	publicKey := strings.TrimSpace(stringValue(params["publicKey"]))
 	if publicKey == "" {
@@ -365,7 +363,7 @@ func rsaEncrypt(params map[string]any, data []byte) ([]byte, error) {
 	}
 }
 
-// pkcs7Pad 按需补位；padding 为 none 时原样返回。
+// pkcs7Pad 按需补位，padding 为 none 时原样返回
 func pkcs7Pad(data []byte, blockSize int, padding string) []byte {
 	if padding == "none" {
 		return data
@@ -380,7 +378,7 @@ func pkcs7Pad(data []byte, blockSize int, padding string) []byte {
 	return out
 }
 
-// pkcs7Unpad 去掉补位；padding 为 none 时原样返回。
+// pkcs7Unpad 去掉补位，padding 为 none 时原样返回
 func pkcs7Unpad(data []byte, padding string) ([]byte, error) {
 	if padding == "none" {
 		return data, nil
@@ -395,7 +393,7 @@ func pkcs7Unpad(data []byte, padding string) ([]byte, error) {
 	return data[:len(data)-length], nil
 }
 
-// base64Decode 同时接受标准与 URL 安全字母表，允许缺省补位。
+// base64Decode 同时接受标准与 URL 安全字母表，允许缺省补位
 func base64Decode(text string) ([]byte, error) {
 	trimmed := strings.TrimSpace(text)
 	trimmed = strings.ReplaceAll(trimmed, "\n", "")
@@ -413,10 +411,9 @@ func base64Decode(text string) ([]byte, error) {
 	return nil, fmt.Errorf("不是合法的 base64")
 }
 
-// bytesFromJS 把 JS 值转成 []byte。
+// bytesFromJS 把 JS 值转成 []byte
 //
-// 兼容三种常见来源：Uint8Array（Export 可能给 []byte 也可能给数组）、
-// 普通数组（[1,2,3]）与字符串（按 UTF-8）。
+// 兼容 Uint8Array（Export 可能是 []byte 或数组）、普通数组与字符串（按 UTF-8）
 func bytesFromJS(vm *goja.Runtime, value goja.Value) ([]byte, error) {
 	if value == nil || goja.IsUndefined(value) || goja.IsNull(value) {
 		return nil, nil
@@ -443,13 +440,13 @@ func bytesFromJS(vm *goja.Runtime, value goja.Value) ([]byte, error) {
 	return out, nil
 }
 
-// bytesFromJSNoErr 是 bytesFromJS 的宽松版（aad 这类可选参数）。
+// bytesFromJSNoErr 是 bytesFromJS 的宽松版，用于 aad 这类可选参数
 func bytesFromJSNoErr(vm *goja.Runtime, value any) []byte {
 	out, _ := bytesFromJS(vm, toValue(vm, value))
 	return out
 }
 
-// newBytesValue 把 []byte 包成 JS 的 Uint8Array。
+// newBytesValue 把 []byte 包成 JS 的 Uint8Array
 func newBytesValue(vm *goja.Runtime, data []byte) goja.Value {
 	values := make([]any, len(data))
 	for index, item := range data {
@@ -466,7 +463,7 @@ func newBytesValue(vm *goja.Runtime, data []byte) goja.Value {
 	return object
 }
 
-// objectToMap 把 JS 对象转成 Go map；非对象返回空表。
+// objectToMap 把 JS 对象转成 Go map，非对象返回空表
 func objectToMap(vm *goja.Runtime, value goja.Value) (map[string]any, error) {
 	if value == nil || goja.IsUndefined(value) || goja.IsNull(value) {
 		return map[string]any{}, nil
@@ -478,7 +475,7 @@ func objectToMap(vm *goja.Runtime, value goja.Value) (map[string]any, error) {
 	return map[string]any{}, nil
 }
 
-// toValue 把 Go 值包回 goja 值。
+// toValue 把 Go 值包回 goja 值
 func toValue(vm *goja.Runtime, value any) goja.Value {
 	if value == nil {
 		return goja.Null()
@@ -486,7 +483,7 @@ func toValue(vm *goja.Runtime, value any) goja.Value {
 	return vm.ToValue(value)
 }
 
-// stringValue 取 map 里的字符串字段。
+// stringValue 取 map 里的字符串字段
 func stringValue(value any) string {
 	if text, ok := value.(string); ok {
 		return text

@@ -17,11 +17,7 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// ===========================================================================
-// 工具
-// ===========================================================================
-
-// stubTransport 按「host+path」路由返回固定文本，并记录查询串与请求体。
+// stubTransport 按 host+path 路由返回固定文本，并记录查询串与请求体
 type stubTransport struct {
 	routes map[string]string
 	query  map[string]string
@@ -69,9 +65,7 @@ func withStubHTTP(t *testing.T, routes map[string]string) *stubTransport {
 	return stub
 }
 
-// ===========================================================================
-// 纯函数（期望值全部来自 Node 侧同函数的实际输出）
-// ===========================================================================
+// 纯函数，期望值取自旧实现的实际输出
 
 func TestExtractEpisodeNumber(t *testing.T) {
 	cases := []struct {
@@ -81,7 +75,7 @@ func TestExtractEpisodeNumber(t *testing.T) {
 		{title: "第1集", want: 1},
 		{title: "第 12 话", want: 12},
 		{title: "第1.5话", want: 1.5},
-		// 数字兜底：这是与 anisubs.ExtractEpisodeNumber 的关键差别。
+		// 与 anisubs.ExtractEpisodeNumber 的差别：没有「第N集」时退回纯数字
 		{title: "EP12", want: 12},
 		{title: "OVA", want: 0},
 		{title: "第十二集", want: 0},
@@ -145,7 +139,7 @@ func TestJSONPathRead(t *testing.T) {
 		want       int
 	}{
 		{expression: "$.data.list[*].id", want: 2},
-		// 数字下标**不生效**（见下面的专门断言）。
+		// 数字下标不生效，见下方专门断言
 		{expression: "$.data.list[0].title", want: 0},
 		{expression: "$['data']['list'][1]['id']", want: 0},
 		{expression: "$.data.list[*].missing", want: 0},
@@ -163,9 +157,8 @@ func TestJSONPathRead(t *testing.T) {
 		})
 	}
 
-	// `[n]` 撞上数组时会先「按元素展开」，随后 index 作用于对象被跳过 ——
-	// Node 的 readTokens 就是这样（注释写着「标准语义」，实际只认 `[*]`）。
-	// 规则里也确实只用 `[*]`；这里锁住它，免得以后「顺手修好」破坏一致性。
+	// 随后 index 作用于对象被跳过
+	// 规则里只用 `[*]`，锁住这个行为以免与上游走偏
 	if values, _ := jsonPathRead(document, "$.data.list[0].id"); len(values) != 0 {
 		t.Errorf("数组下标应不生效，得到 %v", values)
 	}
@@ -178,7 +171,7 @@ func TestJSONPathRead(t *testing.T) {
 		t.Errorf("id 列表 = %v，期望 [11 12]", values)
 	}
 
-	// `[*]` 作用于对象时按键名排序（Go 的 map 无序，只能给稳定结果）。
+	// `[*]` 作用于对象时按键名排序，Go 的 map 无序，只能这样给出稳定结果
 	wildcard, err := jsonPathRead(map[string]any{"b": float64(2), "a": float64(1)}, "$[*]")
 	if err != nil {
 		t.Fatalf("解析失败: %v", err)
@@ -225,7 +218,7 @@ func TestRenderTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("渲染失败: %v", err)
 	}
-	// encodeURIComponent 语义：空格给 %20，不给 +。
+	// encodeURIComponent 语义：空格给 %20 而不是 +
 	if got != "https://a.com/s?wd=%E5%AD%A4%E7%8B%AC%20%E6%91%87%E6%BB%9A" {
 		t.Errorf("渲染结果 = %q", got)
 	}
@@ -238,7 +231,7 @@ func TestRenderTemplate(t *testing.T) {
 		t.Errorf("数字/null 渲染 = %q，期望 \"7-\"", got)
 	}
 
-	// 紧跟在标识符字符后面的 @ 不算变量（JS 是 (?<![A-Za-z0-9_])@）。
+	// 紧跟在标识符字符后的 @ 不算变量，JS 侧是 (?<![A-Za-z0-9_])@
 	got, err = renderTemplate("mail@host", variables, false)
 	if err != nil {
 		t.Fatalf("渲染失败: %v", err)
@@ -263,7 +256,7 @@ func TestRenderValueKeepsRawScalar(t *testing.T) {
 		t.Fatalf("渲染失败: %v", err)
 	}
 	object := rendered.(map[string]any)
-	// 整串恰为 @var 时原样返回：数字仍是数字，不带引号。
+	// 整串恰为 @var 时原样返回，数字仍是数字，不带引号
 	if object["page"].(float64) != 1 || object["ok"].(bool) != true {
 		t.Errorf("标量被改写了：%v", object)
 	}
@@ -272,9 +265,7 @@ func TestRenderValueKeepsRawScalar(t *testing.T) {
 	}
 }
 
-// ===========================================================================
 // XPath
-// ===========================================================================
 
 const sampleHTML = `<html><body>
 <div class="x">
@@ -307,13 +298,13 @@ func TestSelectXPath(t *testing.T) {
 		t.Errorf("starts-with 断言命中 %d 个，期望 1", len(got))
 	}
 
-	// 嵌套文本：textContent 要把后代文本拼起来。
+	// 嵌套文本：textContent 要拼上后代文本
 	nodes := document.selectXPath(nil, "//div[@class='x']/a[2]")
 	if len(nodes) != 1 || nodes[0].text() != "BC" {
 		t.Errorf("嵌套文本 = %v，期望 BC", nodes)
 	}
 
-	// 注释不计入 textContent（空白照算，所以用紧凑片段断言）。
+	// 注释不计入 textContent，空白照算，所以用紧凑片段断言
 	compact, err := parseHTMLDocument(`<div id="t">前缀<!-- 注释 -->后缀</div>`)
 	if err != nil {
 		t.Fatalf("解析 HTML 失败: %v", err)
@@ -322,19 +313,19 @@ func TestSelectXPath(t *testing.T) {
 		t.Errorf("带注释的文本 = %v，期望 前缀后缀", nodes)
 	}
 
-	// text() 选的是文本节点。
+	// text() 选的是文本节点
 	texts := document.selectXPath(nil, "//div[@class='y']/text()")
 	if len(texts) != 1 || texts[0].text() != "Y" {
 		t.Errorf("text() = %v，期望 [Y]", texts)
 	}
 
-	// 属性轴取出来是标量。
+	// 属性轴取出的是标量
 	attrs := document.selectXPath(nil, "//a/@href")
 	if len(attrs) != 2 || attrs[0].text() != "/a" {
 		t.Errorf("属性轴 = %v，期望 [/a /b]", attrs)
 	}
 
-	// 非法表达式只影响这一条，返回空（Node 侧同样是 catch 后 []）。
+	// 非法表达式只影响这一条，返回 nil
 	if got := document.selectXPath(nil, "//div["); got != nil {
 		t.Errorf("非法表达式应返回 nil，得到 %v", got)
 	}
@@ -347,11 +338,11 @@ func TestSelectXPathAbsoluteStaysAtRoot(t *testing.T) {
 		t.Fatalf("准备上下文失败")
 	}
 
-	// `//a` 是相对子树（Node 的 toRelativeXPath 会改写成 `.//a`）。
+	// `//a` 是相对子树，要改写成 `.//a`
 	if got := document.selectXPath(scopes[0].node, "//a"); len(got) != 2 {
 		t.Errorf("`//a` 相对命中 %d 个，期望 2", len(got))
 	}
-	// 单个 `/` 开头是绝对路径：从文档根算，落在上下文节点上是错的。
+	// 单个 `/` 开头是绝对路径，从文档根求值，不落在上下文节点上
 	if got := document.selectXPath(scopes[0].node, "/self::*[@class='x']"); len(got) != 0 {
 		t.Errorf("/self::* 在上下文节点上求值命中 %d 个，应为 0（Node 同样为 0）", len(got))
 	}
@@ -371,10 +362,6 @@ func TestExtractAttrSemantics(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// 播放页解析
-// ===========================================================================
-
 func TestResolvePlayerAaaa(t *testing.T) {
 	plain := base64.StdEncoding.EncodeToString([]byte("https://cdn.example.com/a.m3u8"))
 	escaped := base64.StdEncoding.EncodeToString([]byte("https://cdn.example.com/b%u002Em3u8"))
@@ -385,16 +372,15 @@ func TestResolvePlayerAaaa(t *testing.T) {
 	if got := resolvePlayerAaaa(`<script>player_aaaa = {"url":"` + escaped + `","encrypt":2} </script>`); got != "https://cdn.example.com/b.m3u8" {
 		t.Errorf("encrypt=2 解出 %q", got)
 	}
-	// encrypt=0（明文）：player_aaaa.url 是最权威的地址，明文直接返回
-	// （此前只靠外层正则再扫一遍页面，页面改版时反而丢地址）。
+	// encrypt=0 是明文，player_aaaa.url 即最终地址，不必再扫页面
 	if got := resolvePlayerAaaa(`<script>player_aaaa = {"url":"https://cdn.example.com/c.m3u8","encrypt":0} </script>`); got != "https://cdn.example.com/c.m3u8" {
 		t.Errorf("encrypt=0 应直接解出明文地址，得到 %q", got)
 	}
-	// encrypt=1 但内容其实是 percent-encoded 明文（moonci 形态）。
+	// encrypt=1 但内容是 percent-encoded 明文（moonci 形态）
 	if got := resolvePlayerAaaa(`<script>player_aaaa = {"url":"https%3A%2F%2Fcdn.example.com%2Fd.m3u8","encrypt":1} </script>`); got != "https://cdn.example.com/d.m3u8" {
 		t.Errorf("encrypt=1 percent-encoded 明文应解出 %q，得到 %q", "https://cdn.example.com/d.m3u8", got)
 	}
-	// encrypt=2 且内容是 URL-encoded 的 base64（mgnacg 形态）。
+	// encrypt=2 且内容是 URL-encoded 的 base64（mgnacg 形态）
 	if got := resolvePlayerAaaa(`<script>player_aaaa = {"url":"` + "aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vYWIvZS5tM3U4" + `","encrypt":2} </script>`); got != "https://cdn.example.com/ab/e.m3u8" {
 		t.Errorf("encrypt=2 URL-encoded base64 应解出，得到 %q", got)
 	}
@@ -441,7 +427,7 @@ func TestResolveVideoURLChain(t *testing.T) {
 		})
 	}
 
-	// bootstrap 的 POST 体要把 t/key 原样带过去（数字不能变字符串）。
+	// bootstrap 的 POST 体要原样带上 t/key，数字不能变成字符串
 	body := stub.body["a.example.com/api/parse"]
 	if !strings.Contains(body, `"t":1730000000`) || !strings.Contains(body, `"key":"k"`) {
 		t.Errorf("bootstrap 请求体 = %s", body)
@@ -455,10 +441,6 @@ func TestResolveVideoURLChain(t *testing.T) {
 		t.Errorf("没有可播地址时应返回 nil，得到 %+v", result)
 	}
 }
-
-// ===========================================================================
-// 规则加载
-// ===========================================================================
 
 func TestBuildIndexedRuleURL(t *testing.T) {
 	cases := []struct {
@@ -486,7 +468,7 @@ func TestExpandRuleSource(t *testing.T) {
 		"rules.example.com/index.json":  `[{"name":"alpha"},{"name":"beta"},{"name":"bad name!"},{"name":123}]`,
 		"rules.example.com/single.json": `{"name":"gamma","baseURL":"https://g.example/","searchURL":"https://g.example/s?wd=@keyword"}`,
 		"rules.example.com/empty.json":  `[{"noname":1}]`,
-		// 官方仓库地址会走 GitHub 加速前缀，key 里带着完整原地址。
+		// 官方仓库地址走 GitHub 加速前缀，key 里带着完整原地址
 		"gh-proxy.com/https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json": `[{"name":"alpha"}]`,
 	})
 
@@ -502,7 +484,7 @@ func TestExpandRuleSource(t *testing.T) {
 		t.Errorf("展开结果 = %v，期望 %v", urls, want)
 	}
 
-	// 非数组（规则文件本身）原样返回。
+	// 非数组即规则文件本身，原样返回
 	urls, err = expandRuleSource(context.Background(), "https://rules.example.com/single.json")
 	if err != nil || len(urls) != 1 || urls[0] != "https://rules.example.com/single.json" {
 		t.Errorf("单规则展开 = %v/%v", urls, err)
@@ -512,7 +494,7 @@ func TestExpandRuleSource(t *testing.T) {
 		t.Error("没有合法规则名时应报错")
 	}
 
-	// 仓库主页 → 索引 → 逐条规则。
+	// 仓库主页先展开成索引，再展开成逐条规则
 	urls, err = expandRuleSource(context.Background(), "https://github.com/Predidit/KazumiRules.git/")
 	if err != nil {
 		t.Fatalf("仓库展开失败: %v", err)
@@ -533,7 +515,7 @@ func TestFetchRuleValidation(t *testing.T) {
 	if _, err := fetchRule(context.Background(), "https://rules.example.com/ok.json"); err != nil {
 		t.Errorf("正常规则不该报错: %v", err)
 	}
-	// apiLevel 9：searchURL 为空但配了 api 搜索，合法。
+	// apiLevel 9：searchURL 为空但配了 api 搜索，合法
 	if _, err := fetchRule(context.Background(), "https://rules.example.com/api.json"); err != nil {
 		t.Errorf("API 规则不该报错: %v", err)
 	}
@@ -544,10 +526,6 @@ func TestFetchRuleValidation(t *testing.T) {
 		t.Error("非 JSON 应报错")
 	}
 }
-
-// ===========================================================================
-// 注册表
-// ===========================================================================
 
 const settingsDDL = `CREATE TABLE "system_settings" (
 	"id" integer PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -596,7 +574,7 @@ func TestRuleURLsDefaults(t *testing.T) {
 	if got := ruleURLs(nil); len(got) != len(defaultRules) {
 		t.Errorf("nil 配置应给默认规则，得到 %v", got)
 	}
-	// 空数组同样回落默认规则（Node 的 `length > 0` 判断）。
+	// 空数组同样回落默认规则，判断条件是 `length > 0`
 	if got := ruleURLs(json.RawMessage(`{"kazumiRules":[]}`)); len(got) != len(defaultRules) {
 		t.Errorf("空数组应给默认规则，得到 %v", got)
 	}
@@ -619,7 +597,7 @@ func TestServiceRegistryKeepsIndexOnFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("列数据源失败: %v", err)
 	}
-	// 坏规则跳过，但下标照常推进 → kazumi_2 而不是 kazumi_1。
+	// 坏规则跳过但下标照常推进，得到 kazumi_2 而非 kazumi_1
 	want := []Source{{ID: "kazumi_0", Name: "alpha"}, {ID: "kazumi_2", Name: "gamma"}}
 	if len(sources) != len(want) {
 		t.Fatalf("数据源 = %+v，期望 %+v", sources, want)
@@ -638,15 +616,10 @@ func TestServiceRegistryKeepsIndexOnFailure(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// API 规则
-// ===========================================================================
-
 func TestPrepareRequest(t *testing.T) {
 	variables := map[string]any{"keyword": "中 文"}
 
-	// 只有 URL 模板、没有额外 query：整条查询串原样保留，
-	// 模板里的 @keyword 按 encodeURIComponent 编成 %20。
+	// 没有额外 query 时整条查询串原样保留，@keyword 按 encodeURIComponent 编成 %20
 	prepared, err := prepareRequest(&APIRequest{
 		Method: "GET",
 		URL:    "https://api.example.com/search?kd=@keyword",
@@ -664,8 +637,7 @@ func TestPrepareRequest(t *testing.T) {
 		t.Errorf("请求头 = %v", prepared.Headers)
 	}
 
-	// 有额外 query 时会整条重编码（Node 的 searchParams.set 同样会把
-	// 已有的 %20 变成 +）——那是 URLSearchParams 的表单语义，不是 bug。
+	// URLSearchParams 同样把 %20 变成 +，那是表单语义
 	prepared, err = prepareRequest(&APIRequest{
 		Method: "GET",
 		URL:    "https://api.example.com/search?kd=@keyword",
@@ -773,7 +745,7 @@ func TestParseNested(t *testing.T) {
 	if len(roads[0].URLs) != 2 || roads[0].URLs[0] != want[0] || roads[0].URLs[1] != want[1] {
 		t.Errorf("播放页 = %v，期望 %v", roads[0].URLs, want)
 	}
-	// 没有集名时按序号补。
+	// 没有集名时按序号补
 	if roads[0].Titles[1] != "第2集" {
 		t.Errorf("补位集名 = %q，期望 第2集", roads[0].Titles[1])
 	}
@@ -801,7 +773,7 @@ func TestParseDelimited(t *testing.T) {
 	if roads[0].URLs[0] != "https://a.com/e1" {
 		t.Errorf("第一集地址 = %q", roads[0].URLs[0])
 	}
-	// 第二线路的「坏的没有分隔符」被跳过，只剩一集。
+	// 第二线路里没有分隔符的条目被跳过，只剩一集
 	if roads[1].Name != "线路乙" || len(roads[1].URLs) != 1 || roads[1].URLs[0] != "https://a.com/e3" {
 		t.Errorf("第二线路 = %+v", roads[1])
 	}
@@ -816,7 +788,7 @@ func TestParseDelimited(t *testing.T) {
 }
 
 func TestProviderPlaybackURLDirectFormat(t *testing.T) {
-	// 媒体地址直接落在 playbackParams 里时不该再抓页面。
+	// 媒体地址直接落在 playbackParams 里时不再抓页面
 	provider := newProvider("kazumi_0", &Rule{Name: "x", BaseURL: "https://a.com/", UserAgent: "UA/1"})
 	result, err := provider.PlaybackURL(context.Background(), Episode{
 		PlaybackParams: map[string]any{"episodeUrl": "https://cdn.example.com/a.m3u8"},

@@ -2,8 +2,7 @@ package anisubs
 
 import "testing"
 
-// 官方 css1 的 API 型源：id 是数字，且详情地址要靠 linkTemplate 拼。
-// 旧代码把 id 硬断言成 string（整源 0 结果），也没实现 linkTemplate（详情页 404）。
+// 官方 css1 的 API 型源：id 是数字，详情地址要靠 linkTemplate 拼
 func TestParseSearchResultsJSONPathNumericIDAndTemplate(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -83,7 +82,7 @@ func TestParseSearchResultsJSONPathNumericIDAndTemplate(t *testing.T) {
 	}
 }
 
-// 没有模板时数字 id 也要保留（旧代码会整条丢掉）。
+// 没有模板时数字 id 也要保留
 func TestParseSearchResultsJSONPathNumericIDWithoutTemplate(t *testing.T) {
 	config := &SearchConfig{
 		SubjectFormatID: "json-path-indexed",
@@ -101,7 +100,7 @@ func TestParseSearchResultsJSONPathNumericIDWithoutTemplate(t *testing.T) {
 	}
 }
 
-// 已经给完整地址的值不应该被模板二次拼接。
+// 已经给完整地址的值不应该被模板二次拼接
 func TestParseSearchResultsJSONPathAbsoluteLinkSkipsTemplate(t *testing.T) {
 	config := &SearchConfig{
 		SubjectFormatID: "json-path-indexed",

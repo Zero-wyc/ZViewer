@@ -10,32 +10,23 @@ import (
 	"time"
 )
 
-// B站 直播解析。
+// B站 直播解析，与点播链路（resolver.go、playurl.go）分开：无 cid、无分 P，取流走 api.live.bilibili.com
 //
-// 与点播解析（resolver.go / playurl.go）完全分开：直播没有 cid / 分 P / 清晰度
-// qn 之外的元数据，取流走 api.live.bilibili.com，响应结构也另成一套。
-//
-// 关键差异（实测 2026-11）：
-//   - 直播间地址是 live.bilibili.com/<room_id>（另有 /blanc/、/h5/ 前缀）；
-//   - 房间信息 /room/v1/Room/get_info 给出标题、主播 uid、开播状态、封面；
-//   - 取流 /xlive/web-room/v2/index/getRoomPlayInfo 同时给 http_stream(flv) 与
-//     http_hls(ts/fmp4) 两套，同一清晰度可能只有 HEVC 轨道；
-//   - 直播 CDN 强制校验 Referer 为 live.bilibili.com，浏览器直连拿不到数据，
-//     必须走服务器代理（前端按 format=flv/hls + bilivideo.com 域名自动走代理）。
+// 取流接口同时给 http_stream（flv）与 http_hls（ts/fmp4），同一清晰度可能只有 HEVC 轨道
+// 直播 CDN 强制校验 Referer 为 live.bilibili.com，浏览器直连拿不到数据，必须走服务端代理
 
-// liveAPIBase 是直播开放接口域名。
+// liveAPIBase 是直播开放接口域名
 const liveAPIBase = "https://api.live.bilibili.com"
 
-// liveReferer 是直播接口/CDN 要求的 Referer。
+// liveReferer 是直播接口与 CDN 要求的 Referer
 const liveReferer = "https://live.bilibili.com"
 
-// liveRoomPattern 匹配直播间路径。
+// liveRoomPattern 匹配直播间路径
 //
-// 只认「路径首段就是房间号」以及 /blanc/、/h5/、/blackboard/ 三个已知前缀。
-// 不做「任意数字」兜底：那样 www.bilibili.com/video/123 之类会被误判成直播间。
+// 只认路径首段的房间号与 blanc、h5、blackboard 三个前缀，避免 /video/123 之类被误判
 var liveRoomPattern = regexp.MustCompile(`(?i)^/(?:(?:blanc|h5|blackboard)/)?(\d{1,10})(?:/|$)`)
 
-// LiveRoomID 从直播间链接中提取房间号，无法识别返回 0。
+// LiveRoomID 从直播间链接中提取房间号，无法识别返回 0
 func LiveRoomID(input string) int64 {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
@@ -60,12 +51,12 @@ func LiveRoomID(input string) int64 {
 	return id
 }
 
-// LiveRoomURL 是房间号对应的规范链接。
+// LiveRoomURL 是房间号对应的规范链接
 func LiveRoomURL(roomID int64) string {
 	return fmt.Sprintf("https://live.bilibili.com/%d", roomID)
 }
 
-// LiveRoom 是直播间基础信息。
+// LiveRoom 是直播间基础信息
 type LiveRoom struct {
 	RoomID     int64  `json:"roomId"`
 	ShortID    int64  `json:"shortId,omitempty"`
@@ -76,39 +67,38 @@ type LiveRoom struct {
 	Keyframe   string `json:"keyframe,omitempty"`
 	Area       string `json:"area,omitempty"`
 	ParentArea string `json:"parentArea,omitempty"`
-	// LiveStatus：0=未开播，1=直播中，2=轮播。
+	// LiveStatus：0=未开播，1=直播中，2=轮播
 	LiveStatus int    `json:"liveStatus"`
 	LiveTime   string `json:"liveTime,omitempty"`
 	Online     int64  `json:"online,omitempty"`
 	Notice     string `json:"notice,omitempty"`
 }
 
-// LiveQuality 是一条可用清晰度。
+// LiveQuality 是一条可用清晰度
 type LiveQuality struct {
 	ID    int    `json:"id"`
 	Label string `json:"label"`
 }
 
-// LiveResolveResult 是一次直播解析结果。
+// LiveResolveResult 是一次直播解析结果
 //
-// VideoURL 是可直接拉流的地址（FLV 为长连接、HLS 为 m3u8），带 expires
-// 签名；未开播时为空。Format 取值 flv / hls，与前端播放引擎选择对齐。
+// VideoURL 是可直接拉流的地址（FLV 长连接、HLS m3u8），带 expires 签名，未开播时为空
 type LiveResolveResult struct {
 	Room *LiveRoom
-	// Format：flv | hls。
+	// Format 取值 flv 或 hls
 	Format string
-	// Protocol：http_stream | http_hls（原始协议名，排障用）。
+	// Protocol 是原始协议名 http_stream 或 http_hls，排障用
 	Protocol string
-	// Codec：avc | hevc（决定浏览器能否硬解）。
+	// Codec 取值 avc 或 hevc，决定浏览器能否硬解
 	Codec     string
 	VideoURL  string
 	CurrentQn int
 	Qualities []LiveQuality
-	// ExpiresAt 是签名过期时间（Unix 秒），解析不到时为 0。
+	// ExpiresAt 是签名过期时间（Unix 秒），解析不到时为 0
 	ExpiresAt int64
 }
 
-// 直播响应结构。字段名与接口逐字对应，未使用的字段一律不声明。
+// 直播响应结构，字段名与接口逐字对应，未使用的字段不声明
 type rawLiveRoomInfo struct {
 	RoomID      int64  `json:"room_id"`
 	ShortID     int64  `json:"short_id"`
@@ -159,7 +149,7 @@ type rawLivePlayURL struct {
 	} `json:"playurl_info"`
 }
 
-// GetLiveRoom 取直播间基础信息（含主播昵称，昵称取不到时回退 uid）。
+// GetLiveRoom 取直播间基础信息，昵称接口失败时 Uname 为空
 func (s *Service) GetLiveRoom(ctx context.Context, roomID int64, cookie string) (*LiveRoom, error) {
 	apiURL := fmt.Sprintf("%s/room/v1/Room/get_info?room_id=%d", liveAPIBase, roomID)
 	env, err := s.Client.Fetch(ctx, apiURL, FetchOptions{
@@ -195,7 +185,7 @@ func (s *Service) GetLiveRoom(ctx context.Context, roomID int64, cookie string) 
 	return room, nil
 }
 
-// liveUname 取主播昵称；失败不影响主流程（标题里已有人能看懂的信息）。
+// liveUname 取主播昵称，失败返回空串
 func (s *Service) liveUname(ctx context.Context, uid int64, cookie string) string {
 	if uid <= 0 {
 		return ""
@@ -215,7 +205,7 @@ func (s *Service) liveUname(ctx context.Context, uid int64, cookie string) strin
 	return strings.TrimSpace(raw.Info.Uname)
 }
 
-// liveCandidate 是一条可选流。
+// liveCandidate 是一条可选流
 type liveCandidate struct {
 	protocol string
 	format   string
@@ -224,11 +214,10 @@ type liveCandidate struct {
 	url      string
 }
 
-// liveCandidateRank 越小越优先。
+// liveCandidateRank 越小越优先
 //
-// 排序把「浏览器能不能放」放在「清晰度高低」之前：
-// FLV+AVC 是唯一在全部桌面浏览器都稳定可播的组合；HEVC 依赖设备解码能力，
-// 只能在没有 AVC 轨时兜底（B站 部分直播间只推 HEVC）。
+// 浏览器可播性排在清晰度之前：FLV+AVC 在桌面浏览器最稳；HEVC 依赖设备解码，
+// 只用于没有 AVC 轨的直播间（B站 部分房间只推 HEVC）
 func liveCandidateRank(c liveCandidate) int {
 	switch {
 	case c.protocol == "http_stream" && c.format == "flv" && c.codec == "avc":
@@ -246,10 +235,10 @@ func liveCandidateRank(c liveCandidate) int {
 	}
 }
 
-// ResolveLive 解析直播间取流地址。
+// ResolveLive 解析直播间取流地址
 //
-// qn 为期望清晰度（0 表示交给服务端给最优）；B站 会把超出账号权限的请求
-// 降级到允许的最高档，因此实际值以响应里的 current_qn 为准。
+// qn 为期望清晰度，0 表示交给服务端给最优；超出账号权限时 B站 会降级到允许的最高档，
+// 实际值以响应里的 current_qn 为准
 func (s *Service) ResolveLive(ctx context.Context, roomID int64, qn int, cookie string) (*LiveResolveResult, error) {
 	room, err := s.GetLiveRoom(ctx, roomID, cookie)
 	if err != nil {
@@ -257,7 +246,7 @@ func (s *Service) ResolveLive(ctx context.Context, roomID int64, qn int, cookie 
 	}
 	result := &LiveResolveResult{Room: room}
 	if room.LiveStatus != 1 {
-		// 未开播：不取流（接口此时也只会给空 playurl）。调用方据此提示。
+		// 未开播时不取流，接口此时只给空 playurl
 		return result, nil
 	}
 
@@ -278,7 +267,7 @@ func (s *Service) ResolveLive(ctx context.Context, roomID int64, qn int, cookie 
 			best = c
 			continue
 		}
-		// 同优先级时取清晰度更高的（qn 已经过降序排列，这里只兜底）。
+		// 同优先级时取 qn 更高的
 		if liveCandidateRank(c) == liveCandidateRank(best) && c.qn > best.qn {
 			best = c
 		}
@@ -296,7 +285,7 @@ func (s *Service) ResolveLive(ctx context.Context, roomID int64, qn int, cookie 
 	return result, nil
 }
 
-// livePlayURL 请求一次取流接口。
+// livePlayURL 请求一次取流接口
 func (s *Service) livePlayURL(ctx context.Context, roomID int64, qn int, cookie string) (*rawLivePlayURL, error) {
 	if qn <= 0 {
 		qn = 10000
@@ -319,7 +308,7 @@ func (s *Service) livePlayURL(ctx context.Context, roomID int64, qn int, cookie 
 	return &raw, nil
 }
 
-// liveQualityOptions 汇总可用清晰度（去重后按 qn 降序）。
+// liveQualityOptions 汇总可用清晰度，去重后按 qn 降序
 func liveQualityOptions(raw *rawLivePlayURL) []LiveQuality {
 	if raw == nil || raw.PlayurlInfo == nil || raw.PlayurlInfo.Playurl == nil {
 		return nil
@@ -350,7 +339,7 @@ func liveQualityOptions(raw *rawLivePlayURL) []LiveQuality {
 		}
 		out = append(out, LiveQuality{ID: qn, Label: label})
 	}
-	// 降序：原画在前
+	// qn 降序，原画在前
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0 && out[j].ID > out[j-1].ID; j-- {
 			out[j], out[j-1] = out[j-1], out[j]
@@ -359,7 +348,7 @@ func liveQualityOptions(raw *rawLivePlayURL) []LiveQuality {
 	return out
 }
 
-// liveCandidates 展开全部可用流（按 qn 降序）。
+// liveCandidates 展开全部可用流，按 qn 降序
 func liveCandidates(raw *rawLivePlayURL) []liveCandidate {
 	if raw == nil || raw.PlayurlInfo == nil || raw.PlayurlInfo.Playurl == nil {
 		return nil
@@ -403,7 +392,7 @@ func liveCandidates(raw *rawLivePlayURL) []liveCandidate {
 	return out
 }
 
-// liveURLExpiresAt 解析签名过期时间（expires / deadline 参数，Unix 秒）。
+// liveURLExpiresAt 解析 expires、deadline 参数，Unix 秒
 func liveURLExpiresAt(raw string) int64 {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -420,7 +409,7 @@ func liveURLExpiresAt(raw string) int64 {
 	return 0
 }
 
-// LiveExpired 判断取流地址是否已过期（留 60s 余量，避免播出中途失效）。
+// LiveExpired 判断取流地址是否已过期，留 60s 余量避免播出中途失效
 func LiveExpired(expiresAt int64, now time.Time) bool {
 	if expiresAt <= 0 {
 		return false

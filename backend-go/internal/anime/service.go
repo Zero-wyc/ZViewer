@@ -10,20 +10,18 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 动漫源注册表，对应 services/anime/index.ts。
+// 动漫源注册表
 //
-// 内置源只有 B站番剧；RSS 与第三方源来自
-// system_settings.dataSourceConfig（rssSources / thirdPartySources）。
-// 配置一变（JSON 内容不同）就整表重建——Node 侧用 JSON.stringify 做指纹，
-// 这里直接用原始 JSON 字节，语义等价且不用先反序列化再序列化。
+// 内置源只有 B站番剧，RSS 与第三方源来自 system_settings.dataSourceConfig
+// 配置 JSON 一变就整表重建，用原始字节做指纹
 
-// SourceInfo 是 /sources 下发的一条。
+// SourceInfo 是 /sources 下发的一条
 type SourceInfo struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
-// Service 是动漫源注册表。
+// Service 是动漫源注册表
 type Service struct {
 	settings *store.Settings
 	bilibili *bilibili.Service
@@ -34,7 +32,7 @@ type Service struct {
 	hash      string
 }
 
-// NewService 构造服务。
+// NewService 构造服务
 func NewService(settings *store.Settings, bili *bilibili.Service) *Service {
 	return &Service{
 		settings:  settings,
@@ -43,14 +41,14 @@ func NewService(settings *store.Settings, bili *bilibili.Service) *Service {
 	}
 }
 
-// rssSourceEntry 是配置里的一个 RSS 源。
+// rssSourceEntry 是配置里的一个 RSS 源
 type rssSourceEntry struct {
 	ID   any    `json:"id"`
 	Name string `json:"name"`
 	URL  string `json:"url"`
 }
 
-// thirdPartySourceEntry 是配置里的一个第三方源。
+// thirdPartySourceEntry 是配置里的一个第三方源
 type thirdPartySourceEntry struct {
 	ID        any                  `json:"id"`
 	Name      string               `json:"name"`
@@ -58,13 +56,13 @@ type thirdPartySourceEntry struct {
 	Endpoints *ThirdPartyEndpoints `json:"endpoints"`
 }
 
-// dataSourceConfig 是 settings 里与动漫源相关的那部分。
+// dataSourceConfig 是 settings 里与动漫源相关的那部分
 type dataSourceConfig struct {
 	RSSSources        []rssSourceEntry        `json:"rssSources"`
 	ThirdPartySources []thirdPartySourceEntry `json:"thirdPartySources"`
 }
 
-// load 读取配置并按需重建注册表。
+// load 读取配置并按需重建注册表
 func (s *Service) load(ctx context.Context) (map[string]Provider, []string) {
 	settings, err := s.settings.Get(ctx)
 	if err != nil {
@@ -95,7 +93,7 @@ func (s *Service) load(ctx context.Context) (map[string]Provider, []string) {
 	providers := make(map[string]Provider, len(config.RSSSources)+len(config.ThirdPartySources)+1)
 	order := make([]string, 0, len(config.RSSSources)+len(config.ThirdPartySources)+1)
 
-	// 内置源永远排第一，其余按配置顺序。
+	// 内置源永远排第一，其余按配置顺序
 	providers[BilibiliSourceID] = newBilibiliProvider(s.bilibili)
 	order = append(order, BilibiliSourceID)
 
@@ -142,7 +140,7 @@ func (s *Service) load(ctx context.Context) (map[string]Provider, []string) {
 	return providers, order
 }
 
-// List 列出所有数据源（顺序即配置顺序）。
+// List 列出所有数据源，顺序即配置顺序
 func (s *Service) List(ctx context.Context) ([]SourceInfo, error) {
 	providers, order := s.load(ctx)
 	sources := make([]SourceInfo, 0, len(order))
@@ -152,7 +150,7 @@ func (s *Service) List(ctx context.Context) ([]SourceInfo, error) {
 	return sources, nil
 }
 
-// Get 按 id 取数据源；未知 id 返回 nil（路由层回 400「未知的番剧数据源」）。
+// Get 按 id 取数据源，未知 id 返回 nil，路由层据此回 400「未知的番剧数据源」
 func (s *Service) Get(ctx context.Context, id string) Provider {
 	providers, _ := s.load(ctx)
 	return providers[id]

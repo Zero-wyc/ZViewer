@@ -2,8 +2,8 @@ package anisubs
 
 import "testing"
 
-// 官方订阅仓库同时发布单源文件（裸的 MediaSource，没有订阅外壳）。
-// 推荐位会直接给这些地址，解码与 id 必须撑得住「一次只订一个源」。
+// 官方订阅仓库同时发布单源文件（裸的 MediaSource，没有订阅外壳）
+// 推荐位会直接给这些地址，解码与 id 必须支持只订一个源
 func TestSingleSourceSubscription(t *testing.T) {
 	const body = `{"id":"er-k-dongman","factoryId":"web-selector","version":2,` +
 		`"arguments":{"name":"2k动漫","searchConfig":{"searchUrl":"https://example.com/search?q={keyword}"}}}`
@@ -33,7 +33,7 @@ func TestSingleSourceSubscription(t *testing.T) {
 	}
 }
 
-// 正常订阅不受影响：老 id 不能变，否则已加入房间的影片会失联。
+// 正常订阅的老 id 不能变，否则已加入房间的影片会失联
 func TestSubscriptionIDsUnchanged(t *testing.T) {
 	const body = `{"schemaVersion":2,"mediaSources":[` +
 		`{"factoryId":"web-selector","version":2,"arguments":{"name":"TvTFun",` +

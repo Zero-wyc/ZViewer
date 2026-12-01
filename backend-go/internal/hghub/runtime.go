@@ -1,14 +1,11 @@
 package hghub
 
-// HPP 插件运行时。
+// HPP 插件运行时
 //
-// 一次能力调用 = 一个全新的 goja runtime + eventloop：
-//   - 转换后的脚本与编译产物缓存复用（不重复 parse）；
-//   - 工厂函数每次重新执行（hg 与 runtime 绑定，协议本就要求「只在被调用时运行」）；
-//   - 超时用 Interrupt 硬中断，卡在永不 settle 的 Promise 上也靠它兜底。
+// 一次能力调用用全新的 goja runtime + eventloop：编译产物跨调用复用，
+// 工厂函数每次重跑（hg 与 runtime 绑定），超时用 Interrupt 硬中断
 //
-// 为什么不做「常驻 runtime」：插件之间状态隔离、并发调用不共享可变状态、崩溃只
-// 影响一次请求。代价是每次调用多几十微秒的 runtime 初始化，对影视源可以忽略。
+// 不做常驻 runtime：插件之间状态隔离，并发调用不共享可变状态，崩溃只影响一次请求
 
 import (
 	"context"
@@ -28,20 +25,20 @@ import (
 	"github.com/dop251/goja_nodejs/eventloop"
 )
 
-// 调用预算（秒）。插件可以在 meta.timeouts 里放宽，但不会超过上限。
+// 调用预算，单位秒；插件可在 meta.timeouts 放宽，但不超过上限
 const (
 	defaultReadTimeoutSec     = 25
 	defaultPlaybackTimeoutSec = 45
 	maxTimeoutSec             = 120
 )
 
-// callTarget 指定要调用哪个能力的哪个方法。
+// callTarget 指定要调用哪个能力的哪个方法
 type callTarget struct {
 	Namespace string
 	Method    string
 }
 
-// pluginHost 持有插件的运行期依赖（HTTP 客户端、存储、设置）。
+// pluginHost 持有插件的运行期依赖（HTTP 客户端、存储、设置）
 type pluginHost struct {
 	meta       Meta
 	code       string
@@ -52,20 +49,20 @@ type pluginHost struct {
 	appVersion string
 }
 
-// programCache 缓存一份编译产物：goja.Program 可跨 runtime 复用，
-// 每次调用重新 Compile 会让首帧慢上十几毫秒。
+// programCache 缓存编译产物，goja.Program 可跨 runtime 复用，
+// 免去每次调用的 Compile 开销
 type programCache struct {
 	mu      sync.Mutex
 	program *goja.Program
 }
 
-// callResult 是一次调用的结果。
+// callResult 是一次调用的结果
 type callResult struct {
 	payload json.RawMessage
 	err     error
 }
 
-// ensureProgram 编译并缓存脚本。
+// ensureProgram 编译并缓存脚本
 func (host *pluginHost) ensureProgram() (*goja.Program, error) {
 	if host.cache == nil {
 		host.cache = &programCache{}
@@ -83,7 +80,7 @@ func (host *pluginHost) ensureProgram() (*goja.Program, error) {
 	return program, nil
 }
 
-// timeoutFor 取该次调用的预算。
+// timeoutFor 取该次调用的预算
 func (host *pluginHost) timeoutFor(target callTarget) time.Duration {
 	seconds := float64(defaultReadTimeoutSec)
 	if target.Namespace == "media" && target.Method == "resolvePlayback" {
@@ -107,7 +104,7 @@ func (host *pluginHost) timeoutFor(target callTarget) time.Duration {
 	return time.Duration(seconds * float64(time.Second))
 }
 
-// call 执行一次能力方法调用，返回插件返回值的 JSON。
+// call 执行一次能力方法调用，返回插件返回值的 JSON
 func (host *pluginHost) call(ctx context.Context, target callTarget, params map[string]any) (json.RawMessage, error) {
 	program, err := host.ensureProgram()
 	if err != nil {
@@ -172,7 +169,7 @@ func (host *pluginHost) call(ctx context.Context, target callTarget, params map[
 	}
 }
 
-// describe 返回插件实现了哪些能力（用于导入时校验与界面展示）。
+// describe 返回插件实现了哪些能力，用于导入校验与界面展示
 func (host *pluginHost) describe(ctx context.Context) (map[string][]string, error) {
 	program, err := host.ensureProgram()
 	if err != nil {
@@ -237,7 +234,7 @@ func (host *pluginHost) describe(ctx context.Context) (map[string][]string, erro
 	}
 }
 
-// install 注册沙箱全局与 hg 对象。
+// install 注册沙箱全局与 hg 对象
 func (host *pluginHost) install(
 	vm *goja.Runtime,
 	loop *eventloop.EventLoop,
@@ -245,7 +242,7 @@ func (host *pluginHost) install(
 	params map[string]any,
 	finish func(callResult),
 ) error {
-	// 日志：统一加插件前缀，方便定位是哪个源在报错。
+	// 日志统一加插件前缀，便于定位是哪个源在报错
 	logger := func(level string, args []goja.Value) {
 		parts := make([]string, 0, len(args))
 		for _, arg := range args {
@@ -263,14 +260,13 @@ func (host *pluginHost) install(
 	}
 	_ = vm.Set("console", console)
 
-	// 定时器：goja 没有 setTimeout，但插件常用它做轻量等待。
+	// goja 没有 setTimeout，插件常用它做轻量等待
 	installTimers(vm, loop)
 
-	// 文本编解码（UTF-8）。
+	// 文本编解码（UTF-8）
 	installTextCodec(vm)
 
-	// 协议要求 hg.http 之外的模块在工厂函数期间不可用；这里不做阶段限制——
-	// 宿主自己的调用时机已经保证「只有被调用时才跑」，多校验一层收益很低。
+	// 协议要求 hg.http 之外的模块在工厂函数期间不可用，这里依赖调用时机而不做阶段限制
 	hg := vm.NewObject()
 	host.installEnv(vm, hg)
 	host.installEndpoint(vm, hg)
@@ -289,7 +285,7 @@ func (host *pluginHost) install(
 		"method":    target.Method,
 	})
 
-	// 参数与 ctx：参数用 JSON 传，避免 Go 值在 JS 里的形状差异。
+	// 参数用 JSON 传，避免 Go 值在 JS 里的形状差异
 	_ = vm.Set("__hppParams", params)
 	_ = vm.Set("__hppCtx", map[string]any{
 		"signal":   signalStub(vm),
@@ -323,7 +319,7 @@ func (host *pluginHost) install(
 	return nil
 }
 
-// installEnv 挂载 hg.env。
+// installEnv 挂载 hg.env
 func (host *pluginHost) installEnv(vm *goja.Runtime, hg *goja.Object) {
 	env := vm.NewObject()
 	_ = env.Set("protocol", "1.0.0")
@@ -337,19 +333,19 @@ func (host *pluginHost) installEnv(vm *goja.Runtime, hg *goja.Object) {
 	_ = env.Set("plugin", pluginInfo)
 	_ = env.Set("platform", currentPlatform())
 	_ = env.Set("locale", "zh-CN")
-	// 不声明任何可选特性：webview / transform.segment / format.dash 都还没实现，
-	// 插件会因此走降级分支，比声明了却跑不通更安全。
+	// 不声明可选特性：webview、transform.segment、format.dash 未实现，
+	// 插件走降级分支比声明了却跑不通更安全
 	_ = env.Set("features", []string{})
 	media := vm.NewObject()
-	// 播放引擎是 videojs（HLS + progressive），HEVC/AV1 依赖浏览器解码能力，
-	// 保守只声明 h264，避免插件据此挑一条我们放不了的流。
+	// 播放引擎是 videojs（HLS + progressive），HEVC/AV1 依赖浏览器解码，
+	// 只声明 h264，避免插件据此挑一条放不了的流
 	_ = media.Set("codecs", []string{"h264"})
 	_ = media.Set("formats", []string{"hls", "progressive"})
 	_ = env.Set("media", media)
 	_ = hg.Set("env", env)
 }
 
-// installEndpoint 挂载 hg.endpoint。一期不支持多站点线路，current 恒为 null。
+// installEndpoint 挂载 hg.endpoint，一期不支持多站点线路，current 恒为 null
 func (host *pluginHost) installEndpoint(vm *goja.Runtime, hg *goja.Object) {
 	endpoint := vm.NewObject()
 	_ = endpoint.Set("current", goja.Null())
@@ -359,7 +355,7 @@ func (host *pluginHost) installEndpoint(vm *goja.Runtime, hg *goja.Object) {
 	_ = hg.Set("endpoint", endpoint)
 }
 
-// installSettings 挂载 hg.settings（只读）。
+// installSettings 挂载只读的 hg.settings
 func (host *pluginHost) installSettings(vm *goja.Runtime, hg *goja.Object) {
 	defaults := map[string]any{}
 	for _, field := range host.meta.Settings {
@@ -396,10 +392,9 @@ func (host *pluginHost) installSettings(vm *goja.Runtime, hg *goja.Object) {
 	_ = hg.Set("settings", namespace)
 }
 
-// installStorage 挂载 hg.storage（异步）。
+// installStorage 挂载异步的 hg.storage
 //
-// 写盘是同步的 Go 调用，直接结算 Promise——协议只要求「await 之后数据已持久化」，
-// 不强求真正的异步 I/O。
+// 写盘是同步 Go 调用，直接结算 Promise；协议只要求 await 之后数据已持久化
 func (host *pluginHost) installStorage(vm *goja.Runtime, hg *goja.Object) {
 	namespace := vm.NewObject()
 
@@ -483,12 +478,11 @@ func (host *pluginHost) installStorage(vm *goja.Runtime, hg *goja.Object) {
 	_ = hg.Set("storage", namespace)
 }
 
-// installCookies 挂载 hg.cookies，供插件在反爬挑战页里写入 Cookie。
+// installCookies 挂载 hg.cookies，供插件在反爬挑战页里写入 Cookie
 //
-// aowu 等插件遇到 fl_js_validator 页面时会解析出 document.cookie 并调用
-// hg.cookies.set({url, cookie:{name,value,...}})。以前宿主没挂这个命名空间，
-// 插件直接 TypeError，搜索/详情/播放全失败。Cookie 写进插件自己的 jar，
-// 后续 hg.http.fetch 会自动带上——无需插件再手动拼 Cookie 请求头。
+// aowu 等插件解析 fl_js_validator 页面的 document.cookie 后调用
+// hg.cookies.set({url, cookie:{name,value,...}})，Cookie 写进插件自己的 jar，
+// 后续 hg.http.fetch 会自动带上
 func (host *pluginHost) installCookies(vm *goja.Runtime, hg *goja.Object) {
 	namespace := vm.NewObject()
 	settle := func(run func() (any, error)) goja.Value {
@@ -502,7 +496,7 @@ func (host *pluginHost) installCookies(vm *goja.Runtime, hg *goja.Object) {
 		return vm.ToValue(promise)
 	}
 
-	// jar 取不到时给出明确错误，不要让插件拿到 undefined 再抛 TypeError。
+	// jar 缺失时直接报错，避免插件拿到 undefined 再抛 TypeError
 	jarOf := func() (*cookiejar.Jar, error) {
 		if host.client == nil || host.client.jar == nil {
 			return nil, fmt.Errorf("Cookie 存储未初始化")
@@ -605,7 +599,7 @@ func (host *pluginHost) installCookies(vm *goja.Runtime, hg *goja.Object) {
 			if path == "" {
 				path = "/"
 			}
-			// cookiejar 用 MaxAge<0 的过期 cookie 覆盖同 name/path 的条目。
+			// 用 MaxAge<0 的过期 cookie 覆盖同 name/path 的条目
 			jar.SetCookies(parsed, []*http.Cookie{{
 				Name: name, Path: path, MaxAge: -1,
 				Expires: time.Unix(0, 0),
@@ -619,7 +613,7 @@ func (host *pluginHost) installCookies(vm *goja.Runtime, hg *goja.Object) {
 			if host.client == nil {
 				return nil, fmt.Errorf("Cookie 存储未初始化")
 			}
-			// cookiejar.Jar 没有 Clear；换一个新罐，并同步更新客户端引用。
+			// cookiejar.Jar 没有 Clear，换一个新 jar 并同步更新客户端引用
 			fresh, _ := cookiejar.New(nil)
 			host.client.jar = fresh
 			host.client.client.Jar = fresh
@@ -630,7 +624,7 @@ func (host *pluginHost) installCookies(vm *goja.Runtime, hg *goja.Object) {
 	_ = hg.Set("cookies", namespace)
 }
 
-// cookieBool 把 JS 布尔值转成 Go bool（objectToMap 导出后可能是 bool/float64）。
+// cookieBool 把 JS 布尔值转成 Go bool，导出后可能是 bool 或 float64
 func cookieBool(value any) bool {
 	switch typed := value.(type) {
 	case bool:
@@ -641,7 +635,7 @@ func cookieBool(value any) bool {
 	return false
 }
 
-// installHTTP 挂载 hg.http.fetch。
+// installHTTP 挂载 hg.http.fetch
 func (host *pluginHost) installHTTP(vm *goja.Runtime, loop *eventloop.EventLoop, hg *goja.Object) {
 	namespace := vm.NewObject()
 	_ = namespace.Set("fetch", func(call goja.FunctionCall) goja.Value {
@@ -668,7 +662,7 @@ func (host *pluginHost) installHTTP(vm *goja.Runtime, loop *eventloop.EventLoop,
 	_ = hg.Set("http", namespace)
 }
 
-// parseFetchRequest 把 JS 请求对象归一成 Go 结构。
+// parseFetchRequest 把 JS 请求对象归一成 Go 结构
 func parseFetchRequest(vm *goja.Runtime, value goja.Value, allowHTTP bool) (fetchRequest, error) {
 	raw, err := objectToMap(vm, value)
 	if err != nil {
@@ -698,7 +692,7 @@ func parseFetchRequest(vm *goja.Runtime, value goja.Value, allowHTTP bool) (fetc
 		}
 	}
 
-	// query：拼到 URL 上（值为 undefined 的键已被 JS 侧丢掉）。
+	// query 拼到 URL 上，值为 undefined 的键已由 JS 侧丢掉
 	if query, ok := raw["query"].(map[string]any); ok && len(query) > 0 {
 		parsed, parseErr := url.Parse(request.URL)
 		if parseErr != nil {
@@ -772,7 +766,7 @@ func parseFetchRequest(vm *goja.Runtime, value goja.Value, allowHTTP bool) (fetc
 	return request, nil
 }
 
-// buildFetchResponse 构造 fetch 的返回值（HPP 04 §2.2）。
+// buildFetchResponse 构造 fetch 的返回值（HPP 04 §2.2）
 func buildFetchResponse(vm *goja.Runtime, result *fetchResult, responseType, textCharset string) *goja.Object {
 	object := vm.NewObject()
 	_ = object.Set("status", result.Status)
@@ -790,12 +784,12 @@ func buildFetchResponse(vm *goja.Runtime, result *fetchResult, responseType, tex
 	case "bytes":
 		_ = object.Set("data", newBytesValue(vm, result.Body))
 	case "json":
-		// 不能用 json.Decoder.UseNumber()：json.Number 的底层是 string，goja 会把它
-		// 当字符串灌进 JS，插件算出来的数字全变成 "2024" 这种值（实测 year 就踩了）。
+		// 不能用 json.Decoder.UseNumber()：json.Number 底层是 string，goja 会把它
+		// 当字符串灌进 JS，插件算出的数字全变成 "2024" 这种值
 		var decoded any
 		if err := json.Unmarshal([]byte(result.decodeText(textCharset)), &decoded); err != nil {
-			// JSON 解析失败按协议抛 UPSTREAM_CHANGED，但这里已经拿到响应对象了，
-			// 用 data=null + 显式标记让调用方自己判断，比静默空值更好排查。
+			// JSON 解析失败时给 data=null 与 jsonError，让调用方自行判断，
+			// 比静默空值更好排查
 			_ = object.Set("data", goja.Null())
 			_ = object.Set("jsonError", "响应不是合法 JSON")
 			return object
@@ -807,7 +801,7 @@ func buildFetchResponse(vm *goja.Runtime, result *fetchResult, responseType, tex
 	return object
 }
 
-// installPluginError 提供 hg.PluginError（插件抛错时带 code）。
+// installPluginError 提供 hg.PluginError，插件抛错时带 code
 func installPluginError(vm *goja.Runtime, hg *goja.Object) {
 	constructor, err := vm.RunString(`
 		(class PluginError extends Error {
@@ -829,9 +823,9 @@ func installPluginError(vm *goja.Runtime, hg *goja.Object) {
 	_ = hg.Set("PluginError", constructor)
 }
 
-// signalStub 提供一个最小 AbortSignal。
+// signalStub 提供一个最小 AbortSignal
 //
-// 取消靠外层超时中断，这里只满足插件对 signal 的读取与监听调用。
+// 取消靠外层超时中断，这里只满足插件对 signal 的读取与监听调用
 func signalStub(vm *goja.Runtime) *goja.Object {
 	object := vm.NewObject()
 	_ = object.Set("aborted", false)
@@ -842,7 +836,7 @@ func signalStub(vm *goja.Runtime) *goja.Object {
 	return object
 }
 
-// installTimers 用 time.AfterFunc + RunOnLoop 模拟 setTimeout。
+// installTimers 用 time.AfterFunc + RunOnLoop 模拟 setTimeout
 func installTimers(vm *goja.Runtime, loop *eventloop.EventLoop) {
 	timers := map[int64]*time.Timer{}
 	var sequence int64
@@ -887,7 +881,7 @@ func installTimers(vm *goja.Runtime, loop *eventloop.EventLoop) {
 	})
 }
 
-// installTextCodec 提供 TextEncoder / TextDecoder（UTF-8）。
+// installTextCodec 提供 TextEncoder / TextDecoder（UTF-8）
 func installTextCodec(vm *goja.Runtime) {
 	_ = vm.Set("TextEncoder", func(call goja.ConstructorCall) *goja.Object {
 		target := call.This
@@ -911,7 +905,7 @@ func installTextCodec(vm *goja.Runtime) {
 	})
 }
 
-// currentPlatform 把 GOOS 映射成协议里的平台名。
+// currentPlatform 把 GOOS 映射成协议里的平台名
 func currentPlatform() string {
 	switch runtime.GOOS {
 	case "windows":
@@ -929,7 +923,7 @@ func currentPlatform() string {
 	}
 }
 
-// stringifyLogValue 把日志参数转成一行文本。
+// stringifyLogValue 把日志参数转成一行文本
 func stringifyLogValue(value goja.Value) string {
 	if value == nil || goja.IsUndefined(value) || goja.IsNull(value) {
 		return ""
@@ -943,7 +937,7 @@ func stringifyLogValue(value goja.Value) string {
 	return fmt.Sprint(value.Export())
 }
 
-// toFloat 把任意数字值转成 float64。
+// toFloat 把任意数字值转成 float64
 func toFloat(value any) float64 {
 	switch typed := value.(type) {
 	case float64:

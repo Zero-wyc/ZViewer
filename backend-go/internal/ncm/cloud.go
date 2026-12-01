@@ -19,10 +19,10 @@ import (
 	"github.com/dhowden/tag"
 )
 
-// 云盘上传的几个固定值，全部照抄 Node 版 module/cloud.js 与 plugins/songUpload.js。
+// 云盘上传的固定值
 //
-// bucket 是网易云私有云盘的存储桶名（不是用户可见的「我的云盘」）；bitrate 只是
-// 上报字段，不影响转码结果，写成 999000 是客户端的历史约定。
+// bucket 是网易云私有云盘的存储桶名，不是用户可见的「我的云盘」；
+// bitrate 只是上报字段，不影响转码结果，999000 是客户端约定值
 const (
 	cloudBucket      = "jd-musicrep-privatecloud-audio-public"
 	cloudBitrate     = "999000"
@@ -30,21 +30,21 @@ const (
 	cloudMaxWait     = 10 * time.Minute
 )
 
-// lbsEndpoint 是上传节点查询地址（变量是为了单测能指向本地桩）。
+// lbsEndpoint 是上传节点查询地址，变量形式便于单测指向本地桩
 var lbsEndpoint = "https://wanproxy.127.net/lbs"
 
-// upload 是 `/cloud`：把浏览器上传的音频存进网易云音乐云盘。
+// upload 把浏览器上传的音频存进网易云音乐云盘（/cloud）
 //
-// 与 Node 版同样的五步链路（缺一步都不行）：
+// 五步链路，缺一步都不行：
 //
-//  1. /api/cloud/upload/check      —— 用 md5 判重，返回 needUpload 与 songId
-//  2. /api/nos/token/alloc         —— 拿 resourceId（回填云盘信息要用）
-//  3. /api/nos/token/alloc + NOS   —— 真正传文件（仅在 needUpload 时）
-//  4. /api/upload/cloud/info/v2    —— 写歌曲名/歌手/专辑
-//  5. /api/cloud/pub/v2            —— 发布到云盘
+//  1. /api/cloud/upload/check     用 md5 判重，返回 needUpload 与 songId
+//  2. /api/nos/token/alloc        拿 resourceId，回填云盘信息要用
+//  3. /api/nos/token/alloc + NOS  真正传文件，仅在 needUpload 时
+//  4. /api/upload/cloud/info/v2   写歌曲名、歌手、专辑
+//  5. /api/cloud/pub/v2           发布到云盘
 //
-// 文件先落到临时文件：md5、ID3 元数据、上传三处都要读同一份字节，而 multipart
-// 的 part 只能顺序读一次。上传完成后必删。
+// 文件先落临时文件：md5、ID3 元数据与上传三处都要读同一份字节，
+// multipart part 只能顺序读一次
 func (a *api) upload(ctx context.Context, cookie, contentType string, body io.Reader) (*Result, error) {
 	file, err := receiveCloudFile(contentType, body)
 	if err != nil {
@@ -75,8 +75,7 @@ func (a *api) upload(ctx context.Context, cookie, contentType string, body io.Re
 	}
 	songID := textField(check, "songId")
 
-	// resourceId 走单独一次 alloc（bucket 留空），与 Node 完全一致；
-	// 真正的上传凭证在下面用带 bucket 的 alloc 再取一次。
+	// resourceId 用 bucket 留空的 alloc，真正的上传凭证用带 bucket 的 alloc 再取一次
 	alloc, allocCookies, err := a.callJSON(ctx, "/api/nos/token/alloc", cryptoEapi, map[string]any{
 		"bucket":      "",
 		"ext":         fileExtension(file.name),
@@ -144,8 +143,7 @@ func (a *api) upload(ctx context.Context, cookie, contentType string, body io.Re
 		return nil, &apiError{Status: http.StatusBadGateway, Code: 502, Message: "发布到云盘失败"}
 	}
 
-	// Node 版返回的是 `{...check, ...pub}`：前端只看 code，其余字段（songId 等）
-	// 以发布结果为准。
+	// 返回 {...check, ...pub}：前端只看 code，songId 等字段以发布结果为准
 	merged := make(map[string]any, len(check)+len(pub))
 	for key, value := range check {
 		merged[key] = value
@@ -159,10 +157,10 @@ func (a *api) upload(ctx context.Context, cookie, contentType string, body io.Re
 	return &Result{Body: merged, Cookies: cookies}, nil
 }
 
-// uploadToNOS 把文件本体传到网易云对象存储，返回中途刷新的 Set-Cookie。
+// uploadToNOS 把文件本体传到网易云对象存储，返回中途刷新的 Set-Cookie
 //
-// objectKey 里的 "/" 必须**先**换成 %2F 再拼 URL（Node 就是这么做的）：换成
-// url.PathEscape 会把 % 二次编码，签名路径就对不上了。
+// objectKey 里的 "/" 先换成 %2F 再拼 URL；用 url.PathEscape 会把 % 二次编码，
+// 签名路径对不上
 func (a *api) uploadToNOS(ctx context.Context, file *receivedFile, cookie string) ([]string, error) {
 	alloc, cookies, err := a.callJSON(ctx, "/api/nos/token/alloc", cryptoWeapi, map[string]any{
 		"bucket":      cloudBucket,
@@ -217,7 +215,7 @@ func (a *api) uploadToNOS(ctx context.Context, file *receivedFile, cookie string
 	return cookies, nil
 }
 
-// uploadNode 取一个可用的上传节点（网易的 LBS 接口）。
+// uploadNode 从网易 LBS 接口取一个可用上传节点
 func (a *api) uploadNode(ctx context.Context) (string, error) {
 	endpoint := lbsEndpoint + "?version=1.0&bucketname=" + url.QueryEscape(cloudBucket)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -238,7 +236,7 @@ func (a *api) uploadNode(ctx context.Context) (string, error) {
 	return parsed.Upload[0], nil
 }
 
-// receivedFile 是落盘后的上传文件。
+// receivedFile 是落盘后的上传文件
 type receivedFile struct {
 	path string
 	name string
@@ -247,13 +245,12 @@ type receivedFile struct {
 	md5  string
 }
 
-// remove 删除临时文件（失败无副作用，只是留个垃圾）。
+// remove 删除临时文件，失败只留下垃圾文件
 func (f *receivedFile) remove() { _ = os.Remove(f.path) }
 
-// receiveCloudFile 从 multipart 里取出第一个文件，边写临时文件边算 md5。
+// receiveCloudFile 从 multipart 里取出第一个文件，边写临时文件边算 md5
 //
-// 文件名不需要 Node 那种 latin1→utf8 的修补：Go 的 multipart 按原始字节解码，
-// 中文名到这里已经是正确的 UTF-8。
+// Go 的 multipart 按原始字节解码文件名，中文名到这里已是 UTF-8，无需额外修补
 func receiveCloudFile(contentType string, body io.Reader) (*receivedFile, error) {
 	_, parameters, err := mime.ParseMediaType(contentType)
 	if err != nil || parameters["boundary"] == "" {
@@ -309,7 +306,7 @@ func receiveCloudFile(contentType string, body io.Reader) (*receivedFile, error)
 	return received, nil
 }
 
-// callJSON 调一次上游并把响应解成 map，同时带回 Set-Cookie 供凭证落库。
+// callJSON 调一次上游并把响应解成 map，同时带回 Set-Cookie 供凭证落库
 func (a *api) callJSON(
 	ctx context.Context,
 	path string,
@@ -333,7 +330,7 @@ func (a *api) callJSON(
 	return parsed, result.Cookies, nil
 }
 
-// readAudioTags 读 ID3/FLAC/MP4 里的标题、歌手、专辑（读不到就返回空串）。
+// readAudioTags 读 ID3/FLAC/MP4 里的标题、歌手、专辑，读不到返回空串
 func readAudioTags(path string) (title, artist, album string) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -347,7 +344,7 @@ func readAudioTags(path string) (title, artist, album string) {
 	return strings.TrimSpace(meta.Title()), strings.TrimSpace(meta.Artist()), strings.TrimSpace(meta.Album())
 }
 
-// fileExtension 取小写后缀（Node 的 getFileExtension）。
+// fileExtension 取小写后缀，取不到时为 mp3
 func fileExtension(name string) string {
 	index := strings.LastIndexByte(name, '.')
 	if index < 0 || index == len(name)-1 {
@@ -356,7 +353,7 @@ func fileExtension(name string) string {
 	return strings.ToLower(name[index+1:])
 }
 
-// sanitizeFilename 去掉后缀、空白，并把点换成下划线（Node 的 sanitizeFilename）。
+// sanitizeFilename 去掉后缀与空白，并把点换成下划线
 func sanitizeFilename(name string) string {
 	if strings.TrimSpace(name) == "" {
 		return "unknown"
@@ -372,7 +369,7 @@ func sanitizeFilename(name string) string {
 	return name
 }
 
-// nestedString 取 map["a"]["b"] 的字符串值。
+// nestedString 取 map["a"]["b"] 的字符串值
 func nestedString(root map[string]any, keys ...string) string {
 	current := root
 	for index, key := range keys {
@@ -388,7 +385,7 @@ func nestedString(root map[string]any, keys ...string) string {
 	return ""
 }
 
-// textField 取字符串字段（数字也转成字符串：songId 有时是 number）。
+// textField 取字符串字段，数字也转成字符串，songId 有时是 number
 func textField(root map[string]any, key string) string {
 	switch value := root[key].(type) {
 	case string:
@@ -402,7 +399,7 @@ func textField(root map[string]any, key string) string {
 	}
 }
 
-// numberField 取整型字段，缺失时返回兜底值。
+// numberField 取整型字段，缺失时返回默认值
 func numberField(root map[string]any, key string, fallback int) int {
 	switch value := root[key].(type) {
 	case float64:
@@ -415,7 +412,7 @@ func numberField(root map[string]any, key string, fallback int) int {
 	return fallback
 }
 
-// upstreamMsg 取上游的错误文案。
+// upstreamMsg 依次取上游 msg、message、error，缺失时用默认值
 func upstreamMsg(root map[string]any, fallback string) string {
 	for _, key := range []string{"msg", "message", "error"} {
 		if value, ok := root[key].(string); ok && value != "" {

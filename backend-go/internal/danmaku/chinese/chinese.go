@@ -7,27 +7,22 @@ import (
 	"sync"
 )
 
-// 简繁转换，对应 services/danmaku/chinese-convert.ts。
-//
-// Node 侧用 opencc-js。这里有个容易看漏的结构：`ConverterFactory` 把
-// **每个字典组编译成一棵 Trie**（组内多份词表 merge 进同一棵），组与组之间
-// 才是「依次过一遍」的多趟转换：
+// 简繁转换，按字典组多趟执行，组内多份词表合并成一棵 Trie 后跑最长匹配。
 //
 //	toTraditional: [STCharacters + STPhrases] → [TWVariants]
 //	toSimplified : [TWVariantsRev + TWVariantsRevPhrases] → [TSCharacters + TSPhrases]
 //
-// 组内合并是有语义的：`周杰伦 → 周杰倫`、`面条 → 麪條`、`乾隆`（繁→简时不许
-// 变成「干隆」）全靠「长词优先」。要是把 STCharacters 和 STPhrases 拆成两趟，
-// 逐字那一趟会先把 `杰→傑`、`发→發` 改掉，词条就再也匹配不上了——实测确实
-// 会得到 `周傑倫`、`頭發` 这种半对半错的结果。
+// 组内必须合并：周杰伦→周杰倫、面条→麪條、乾隆（繁→简不能变成「干隆」）都依赖
+// 长词优先。拆成两趟会先逐字改掉 杰→傑、发→發，词条再也匹配不上，结果是
+// 周傑倫、頭發 这类半对半错。
 //
-// 词典由 `scripts/gen-opencc-data.js` 从 node_modules 里的 opencc-js 原样导出。
-// 别自己手编对照表：难就难在「哪些词不该逐字转」，那正是词表里写死的特例。
+// 词表由 scripts/gen-opencc-data.js 从 opencc-js 导出，不要手编：难点在于哪些词
+// 不该逐字转，那正是词表里写死的特例
 
 //go:embed data/*.tsv
 var dataFS embed.FS
 
-// 词典分组（文件名 -> 转换方向）。顺序与 opencc-js 的 preset 一致。
+// 词典分组（文件名 -> 转换方向），顺序与 opencc-js 的 preset 一致
 const (
 	// 简 → 繁
 	dictSTCharacters = "data/s2t-0-st-characters.tsv"
@@ -41,7 +36,7 @@ const (
 	dictTSPhrases            = "data/t2s-3-ts-phrases.tsv"
 )
 
-// dictionary 是一份「最长匹配」词典。
+// dictionary 是一份「最长匹配」词典
 type dictionary struct {
 	table  map[string]string
 	maxLen int // 最长词条的字数（用于限制回退比较的长度）
@@ -49,9 +44,8 @@ type dictionary struct {
 
 // apply 对文本跑一遍最长匹配替换（对应 opencc-js 的 Trie.convert）。
 //
-// 逐字推进：在当前位置尝试尽可能长的词条，命中就整段替换，否则原样输出一个字。
-// 与「正则全局替换」的区别是：替换后的文本**不会**被同一份词典再次扫描，
-// 所以不会出现 A→B、B→C 的链式错乱。
+// 逐字推进，在当前位置尝试尽可能长的词条，命中就整段替换，否则原样输出一个字。
+// 替换后的文本不会被同一份词典再次扫描，所以不会出现 A→B、B→C 的链式错乱
 func (d *dictionary) apply(text string) string {
 	if text == "" || len(d.table) == 0 {
 		return text
@@ -84,10 +78,9 @@ func (d *dictionary) apply(text string) string {
 	return builder.String()
 }
 
-// loadGroup 把一组词表合并成**一棵** Trie（对应 opencc-js 的 loadDictGroup）。
+// loadGroup 把一组词表合并成一份词典。
 //
-// 后加载的覆盖先加载的：同一个键出现在两份词表里时，与 opencc-js 的
-// `addWord` 覆写行为一致。
+// 后加载的覆盖先加载的，同键冲突时与 opencc-js 的 addWord 覆写行为一致
 func loadGroup(names ...string) *dictionary {
 	merged := &dictionary{table: make(map[string]string, 4096), maxLen: 1}
 	for _, name := range names {
@@ -102,22 +95,22 @@ func loadGroup(names ...string) *dictionary {
 	return merged
 }
 
-// loadDictionary 读取一份内置词典。
+// loadDictionary 读取一份内置词典
 func loadDictionary(name string) *dictionary {
 	raw, err := dataFS.ReadFile(name)
 	if err != nil {
-		// embed 的文件一定存在；真缺了说明构建产物不对，早点炸掉比静默降级好。
+		// embed 的文件一定存在，缺失说明构建产物不对，直接 panic
 		panic(fmt.Sprintf("简繁词典缺失: %s (%v)", name, err))
 	}
 	return parseDictionary(string(raw))
 }
 
-// parseDictionary 把 TSV 文本解析成词典（单独抽出来便于测 CRLF 检出）。
+// parseDictionary 把 TSV 文本解析成词典（单独抽出便于测 CRLF）
 func parseDictionary(content string) *dictionary {
 	table := make(map[string]string, 4096)
 	maxLen := 1
 	for _, line := range strings.Split(content, "\n") {
-		// 防御 CRLF 检出：value 尾部带 \r 会让转换结果里多出一个回车。
+		// 去掉行尾 \r，否则转换结果里会多出一个回车
 		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue
@@ -135,7 +128,7 @@ func parseDictionary(content string) *dictionary {
 }
 
 var (
-	// 词典总量约 1MB（STPhrases 就占 980KB），首次用到才加载。
+	// 词典总量约 1MB（STPhrases 占 980KB），首次用到才加载
 	s2tOnce  sync.Once
 	s2tChain []*dictionary
 
@@ -163,7 +156,7 @@ func simplifiedChain() []*dictionary {
 	return t2sChain
 }
 
-// convert 依次过每一份词典（等价于 opencc-js 的 ConverterFactory）。
+// convert 依次过每一份词典（等价于 opencc-js 的 ConverterFactory）
 func convert(text string, chain []*dictionary) string {
 	for _, dict := range chain {
 		text = dict.apply(text)
@@ -171,7 +164,7 @@ func convert(text string, chain []*dictionary) string {
 	return text
 }
 
-// ToTraditional 把简体中文转成繁体（台湾用词）。
+// ToTraditional 把简体中文转成繁体（台湾用词）
 func ToTraditional(input string) string {
 	if input == "" {
 		return input
@@ -179,7 +172,7 @@ func ToTraditional(input string) string {
 	return convert(input, traditionalChain())
 }
 
-// ToSimplified 把繁体中文转成简体。
+// ToSimplified 把繁体中文转成简体
 func ToSimplified(input string) string {
 	if input == "" {
 		return input
@@ -187,7 +180,7 @@ func ToSimplified(input string) string {
 	return convert(input, simplifiedChain())
 }
 
-// containsChinese 判断是否含中文字符。
+// containsChinese 判断是否含中文字符
 func containsChinese(input string) bool {
 	for _, char := range input {
 		if char >= 0x4e00 && char <= 0x9fff {
@@ -197,7 +190,7 @@ func containsChinese(input string) bool {
 	return false
 }
 
-// IsSimplifiedChinese 判断是否含简体独有字（转换后有差异即认为有简体）。
+// IsSimplifiedChinese 判断是否含简体独有字（转换后有差异即认为有简体）
 func IsSimplifiedChinese(input string) bool {
 	if input == "" || !containsChinese(input) {
 		return false
@@ -205,7 +198,7 @@ func IsSimplifiedChinese(input string) bool {
 	return ToTraditional(input) != input
 }
 
-// IsTraditionalChinese 判断是否为繁体。
+// IsTraditionalChinese 判断是否为繁体
 func IsTraditionalChinese(input string) bool {
 	if input == "" || !containsChinese(input) {
 		return false

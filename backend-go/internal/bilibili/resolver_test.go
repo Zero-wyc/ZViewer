@@ -19,8 +19,7 @@ func TestExtractBvid(t *testing.T) {
 	}
 }
 
-// TestExtractBangumiID 覆盖识别顺序：BV/av 优先，避免标题里带 ep1 的普通视频
-// 被当成番剧去解析。
+// TestExtractBangumiID 覆盖识别顺序，BV/av 优先，避免带 ep1 的普通视频被当番剧
 func TestExtractBangumiID(t *testing.T) {
 	cases := []struct {
 		input    string
@@ -32,9 +31,9 @@ func TestExtractBangumiID(t *testing.T) {
 		{input: "https://www.bilibili.com/bangumi/play/ss45612", wantSsid: 45612},
 		{input: "ep829609", wantEp: 829609},
 		{input: "ss45612", wantSsid: 45612},
-		// BV 优先：即使串里带 ep123，也归 UGC
+		// BV 优先，串里带 ep123 也归 UGC
 		{input: "https://www.bilibili.com/video/BV1GJ411x7h7?ep123", wantNil: true},
-		// 前接字母数字不算：step1 / sleep2 不应被误认
+		// 前接字母数字不算，step1、sleep2 不误认
 		{input: "https://example.com/step1", wantNil: true},
 		{input: "https://example.com/sleep2", wantNil: true},
 		{input: "https://www.bilibili.com/video/BV1GJ411x7h7", wantNil: true},
@@ -57,9 +56,8 @@ func TestExtractBangumiID(t *testing.T) {
 	}
 }
 
-// TestCurrentPageDuration 覆盖「多 P 视频必须用当前分集时长」这条：
-// 用总时长会让 MPD 的 mediaPresentationDuration 远超实际文件，
-// dash.js seek 到超范围位置永远拿不到 segment。
+// TestCurrentPageDuration 覆盖多 P 视频取当前分集时长
+// 用总时长会让 MPD 超出实际文件，dash.js seek 拿不到 segment
 func TestCurrentPageDuration(t *testing.T) {
 	info := &VideoInfo{
 		Cid:      300,
@@ -73,11 +71,11 @@ func TestCurrentPageDuration(t *testing.T) {
 	if got := currentPageDuration(info, 200); got != 240 {
 		t.Fatalf("currentPageDuration = %d, 期望 240", got)
 	}
-	// 不传 cid 时用 info.cid（第 3 P）
+	// 不传 cid 时用 info.cid，即第 3 P
 	if got := currentPageDuration(info, 0); got != 300 {
 		t.Fatalf("currentPageDuration(0) = %d, 期望 300", got)
 	}
-	// cid 不在 pages 里（异常数据）时回退第一 P
+	// cid 不在 pages 里时回退第一 P
 	if got := currentPageDuration(info, 999); got != 176 {
 		t.Fatalf("未知 cid 应回退第一 P，实际 %d", got)
 	}
@@ -99,7 +97,7 @@ func TestNarrowAcceptQualityForMP4(t *testing.T) {
 	if len(narrowed) != 2 || narrowed[0].ID != 64 || narrowed[1].ID != 32 {
 		t.Fatalf("MP4 收窄失败: %+v", narrowed)
 	}
-	// 全被滤掉时给 480P/360P 兜底，前端至少要有选项
+	// 全被滤掉时给 480P 与 360P，前端至少要有选项
 	empty := narrowAcceptQualityForMP4([]Quality{{ID: 120, Label: "4K 超清"}})
 	if len(empty) != 2 || empty[0].ID != 32 || empty[1].ID != 16 {
 		t.Fatalf("MP4 兜底失败: %+v", empty)
@@ -115,21 +113,21 @@ func TestFilterQualitiesByVip(t *testing.T) {
 		{ID: 32, Label: "480P"},
 	}
 
-	// 会员：全留
+	// 会员全留
 	if got := FilterQualitiesByVip(list, true, true); len(got) != 5 {
 		t.Fatalf("会员应保留全部，实际 %d", len(got))
 	}
-	// 已登录非会员：剔除会员专属档
+	// 已登录非会员剔除会员专属档
 	nonVip := FilterQualitiesByVip(list, false, true)
 	if len(nonVip) != 3 || nonVip[0].ID != 80 {
 		t.Fatalf("非会员过滤失败: %+v", nonVip)
 	}
-	// 未登录：只留 ≤480P
+	// 未登录只留 ≤480P
 	anonymous := FilterQualitiesByVip(list, false, false)
 	if len(anonymous) != 1 || anonymous[0].ID != 32 {
 		t.Fatalf("未登录过滤失败: %+v", anonymous)
 	}
-	// 未登录且列表里没有低清晰度 → 兜底 480P/360P
+	// 未登录且列表里没有低清晰度时给 480P 与 360P
 	fallback := FilterQualitiesByVip([]Quality{{ID: 80, Label: "1080P"}}, false, false)
 	if len(fallback) != 2 || fallback[0].ID != 32 {
 		t.Fatalf("未登录兜底失败: %+v", fallback)
@@ -141,7 +139,7 @@ func TestComputeFnval(t *testing.T) {
 	if got := ComputeFnval(false, 80, "", false); got != fnvalDASH {
 		t.Fatalf("非会员 fnval = %d, 期望 %d", got, fnvalDASH)
 	}
-	// 会员：DASH | HDR | 4K
+	// 会员额外开 HDR 与 4K 位
 	if got := ComputeFnval(true, 80, "", false); got != fnvalDASH|fnvalHDR|fnval4K {
 		t.Fatalf("会员 fnval = %d", got)
 	}
@@ -149,7 +147,7 @@ func TestComputeFnval(t *testing.T) {
 	if got := ComputeFnval(true, Qn8K, "", false); got&fnval8K == 0 {
 		t.Fatalf("8K 位未开启: %d", got)
 	}
-	// 杜比视界默认关闭（浏览器无法解码，暴露即黑屏）
+	// 杜比视界默认关闭，浏览器无法解码会黑屏
 	if got := ComputeFnval(true, QnDolbyVision, "", false); got&fnvalDolbyVision != 0 {
 		t.Fatalf("杜比视界位默认不应开启: %d", got)
 	}
@@ -174,10 +172,9 @@ func TestGetDefaultQn(t *testing.T) {
 	}
 }
 
-// TestMp4TargetQn 覆盖 MP4 直链的 qn 取值。
+// TestMp4TargetQn 覆盖 MP4 直链的 qn 取值
 //
-// 回归点：匿名默认值曾经沿用 GetDefaultQn（480P），而 MP4 对未登录也能给 720P，
-// 结果是「MP4 模式只能 480P / 偶尔 360P」。匿名未指定时必须顶到 MP4MaxQn。
+// 匿名未指定时必须取 MP4MaxQn，沿用 GetDefaultQn 会只剩 480P 甚至 360P
 func TestMp4TargetQn(t *testing.T) {
 	cases := []struct {
 		name             string

@@ -14,11 +14,10 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// 夹具比对：上游地址是硬编码的，没法起假站对拍；改成「同一份夹具 + Node 侧
-// 生成的期望输出」。expected.json 由 scripts/gen-danmaku-fixtures.js 用 Node
-// 的 provider 跑出来的，Go 侧只负责证明自己解析出一样的东西。
+// 夹具比对：上游地址硬编码，无法起假站，用同一份夹具对照 expected.json
+// expected.json 由 scripts/gen-danmaku-fixtures.js 用旧版 provider 生成
 
-// fixtureTransport 按「host + path」返回 testdata 里的夹具。
+// fixtureTransport 按「host + path」返回 testdata 里的夹具
 type fixtureTransport struct {
 	files map[string]string
 }
@@ -55,7 +54,7 @@ func withFixtures(t *testing.T, routes map[string]string) {
 	t.Cleanup(restore)
 }
 
-// loadExpected 读取 Node 侧生成的期望输出。
+// loadExpected 读取期望输出
 func loadExpected(t *testing.T) map[string]json.RawMessage {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", "expected.json"))
@@ -79,7 +78,7 @@ func loadExpected(t *testing.T) map[string]json.RawMessage {
 	return result
 }
 
-// assertSameJSON 比较两份 JSON 的语义（不看键顺序）。
+// assertSameJSON 比较两份 JSON 的语义（不看键顺序）
 func assertSameJSON(t *testing.T, name string, got any, want json.RawMessage) {
 	t.Helper()
 	gotRaw, err := json.Marshal(got)
@@ -226,12 +225,8 @@ func TestDandanplayDanmakuFixture(t *testing.T) {
 	assertSameJSON(t, "dandanplay-danmaku", items, expected["dandanplay-danmaku"])
 }
 
-// ===========================================================================
-// 纯函数
-// ===========================================================================
-
 func TestParseIntPrefix(t *testing.T) {
-	// JS 的 parseInt 只吃开头合法的数字，后面的垃圾不管。
+	// JS 的 parseInt 只吃开头合法的数字，后面的垃圾不管
 	cases := []struct {
 		raw    string
 		base   int
@@ -289,8 +284,8 @@ func TestExtractSeasonID(t *testing.T) {
 }
 
 func TestDandanSignature(t *testing.T) {
-	// 期望值来自 Node：base64(sha256(appId + "1700000000" + path + appSecret))，
-	// 用的是内置凭证解出来的真实值（这里只放哈希，不放密钥）。
+	// 期望值 = base64(sha256(appId + "1700000000" + path + appSecret))，
+	// 用的是内置凭证解出来的真实值，这里只放哈希
 	got := buildDandanSignature(dandanAppIDForTest(t), dandanAppSecretForTest(t), "1700000000", "/api/v2/search/anime")
 	const want = "w4uI6cFCd87YSZt+A3XusIwWJYiQZ1e3Hp3k7/zNmlI="
 	if got != want {
@@ -298,7 +293,7 @@ func TestDandanSignature(t *testing.T) {
 	}
 }
 
-// dandanAppIDForTest / dandanAppSecretForTest 拿解出来的凭证（拿不到就跳过）。
+// dandanAppIDForTest / dandanAppSecretForTest 拿解出来的凭证（拿不到就跳过）
 func dandanAppIDForTest(t *testing.T) string {
 	t.Helper()
 	id, _, err := loadDandanCredentials()
@@ -322,7 +317,7 @@ func TestDandanCredentialsDecrypt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("凭证解密失败: %v", err)
 	}
-	// 长度与 DevCenter 下发的一致（10 / 32）。
+	// 长度与 DevCenter 下发的一致（10 / 32）
 	if len(id) != 10 {
 		t.Errorf("AppId 长度 = %d，期望 10", len(id))
 	}
@@ -332,7 +327,7 @@ func TestDandanCredentialsDecrypt(t *testing.T) {
 }
 
 func TestMapDandanMode(t *testing.T) {
-	// 弹弹play 的 1=底部、2=顶部，与统一格式**相反**。
+	// 弹弹play 的 1=底部、2=顶部，与统一格式相反
 	cases := map[int]int{0: 0, 1: 2, 2: 1, 3: 0, 9: 0}
 	for raw, want := range cases {
 		if got := mapDandanMode(raw); got != want {
@@ -346,12 +341,12 @@ func TestParseCommentParams(t *testing.T) {
 	if mode != 2 || size != 18 || color != 255 {
 		t.Errorf("解析结果 mode=%d size=%d color=%d", mode, size, color)
 	}
-	// 缺失 p 的整条回默认值。
+	// 缺失 p 的整条回默认值
 	timeSeconds, mode, size, color := parseCommentParams(nil)
 	if timeSeconds != 0 || mode != 0 || size != 25 || color != 0xffffff {
 		t.Errorf("默认值 = %v/%d/%d/%d", timeSeconds, mode, size, color)
 	}
-	// size 为 0 视为非法，回 25。
+	// size 为 0 视为非法，回 25
 	_, _, size, _ = parseCommentParams("1,0,0,0")
 	if size != 25 {
 		t.Errorf("size = %d，期望 25", size)

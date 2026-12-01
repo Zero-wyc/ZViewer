@@ -2,9 +2,7 @@ package chinese
 
 import "testing"
 
-// 期望值全部来自 Node 侧 opencc-js 的实际输出（同一次会话里跑的）：
-//
-//	Converter({from:'cn', to:'tw'}) / Converter({from:'tw', to:'cn'})
+// 期望值取自 opencc-js 的实际输出（from:'cn', to:'tw' / from:'tw', to:'cn'）
 func TestToTraditional(t *testing.T) {
 	cases := []struct {
 		input string
@@ -13,7 +11,7 @@ func TestToTraditional(t *testing.T) {
 		{input: "孤独摇滚", want: "孤獨搖滾"},
 		{input: "进击的巨人", want: "進擊的巨人"},
 		{input: "软件视频", want: "軟件視頻"},
-		// 词典特例：逐字转会得到「干隆」，词组词典把它保住。
+		// 词典特例：逐字转会得到「干隆」
 		{input: "乾隆", want: "乾隆"},
 		{input: "里面", want: "裡面"},
 		{input: "头发", want: "頭髮"},
@@ -21,7 +19,7 @@ func TestToTraditional(t *testing.T) {
 		{input: "后来", want: "後來"},
 		{input: "面条", want: "麵條"},
 		{input: "忧郁的台湾乌龟", want: "憂鬱的臺灣烏龜"},
-		// 非中文原样返回。
+		// 非中文原样返回
 		{input: "リコリス", want: "リコリス"},
 		{input: "ABC123", want: "ABC123"},
 		{input: "", want: ""},
@@ -71,7 +69,7 @@ func TestLanguageDetection(t *testing.T) {
 	}
 }
 
-// 同一份词典连跑两次必须幂等（最长匹配不能出现 A→B→C 的链式替换）。
+// 同一份词典连跑两次必须幂等，不能出现 A→B→C 的链式替换
 func TestConversionIsIdempotent(t *testing.T) {
 	once := ToTraditional("进击的巨人 鬼灭之刃")
 	twice := ToTraditional(once)
@@ -80,7 +78,7 @@ func TestConversionIsIdempotent(t *testing.T) {
 	}
 }
 
-// CRLF 检出（Windows 上 core.autocrlf=true 的默认行为）不能让 value 带上 \r。
+// CRLF 行尾不能进到 value（Windows 上 core.autocrlf=true 会带）
 func TestParseDictionaryToleratesCRLF(t *testing.T) {
 	lf := parseDictionary("周杰伦\t周杰倫\n乾隆\t乾隆\n")
 	crlf := parseDictionary("周杰伦\t周杰倫\r\n乾隆\t乾隆\r\n")

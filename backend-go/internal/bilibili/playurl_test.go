@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// dashVideo 构造一条视频轨。
+// dashVideo 构造一条视频轨
 func dashVideo(id, bandwidth int, codecs string) rawDashMedia {
 	return rawDashMedia{
 		BaseURL:   "https://cdn.example.com/v" + codecs + ".m4s",
@@ -57,8 +57,8 @@ func TestPlayURLWithOptionalFlacAudio(t *testing.T) {
 	}
 }
 
-// TestNormalizeFiltersTracksByQn 覆盖最关键的一条：dash.video 会一次性返回
-// 所有清晰度的轨道，不按 qn 过滤就永远选到最高档——用户选了 480P 却在放 1080P。
+// TestNormalizeFiltersTracksByQn 覆盖按 qn 过滤
+// dash.video 一次返回所有清晰度，不过滤就会永远选到最高档
 func TestNormalizeFiltersTracksByQn(t *testing.T) {
 	data := &rawPlayURLData{
 		Quality:       intPtr(64),
@@ -84,7 +84,7 @@ func TestNormalizeFiltersTracksByQn(t *testing.T) {
 	if result.Format != "dash" {
 		t.Fatalf("format = %s, 期望 dash", result.Format)
 	}
-	// quality=64 由 B站 返回，所以只保留 id=64 的那一条
+	// quality=64 由 B站 返回，只保留 id=64 的轨道
 	if len(result.Video) != 1 || result.Video[0].ID != 64 {
 		t.Fatalf("轨道过滤失败: %+v", result.Video)
 	}
@@ -107,9 +107,8 @@ func TestNormalizeFiltersTracksByQn(t *testing.T) {
 	}
 }
 
-// TestNormalizeEffectiveQnFallsBackToRealTrack 覆盖低权限场景：
-// B站 的 quality 可能高于实际下发的轨道（未登录报 720P 但只给 480P/360P），
-// 此时 currentQn 必须跟着实际轨道走，否则前端显示与实际画面不一致。
+// TestNormalizeEffectiveQnFallsBackToRealTrack 覆盖 quality 高于实际轨道的场景
+// 未登录时报 720P 却只下发 480P，currentQn 必须跟着实际轨道走
 func TestNormalizeEffectiveQnFallsBackToRealTrack(t *testing.T) {
 	data := &rawPlayURLData{
 		Quality: intPtr(64), // 声称 720P
@@ -143,7 +142,7 @@ func TestNormalizeCodecPreference(t *testing.T) {
 		}
 	}
 
-	// auto → 优先 AVC（浏览器兼容性最好），即使带宽更低
+	// auto 优先 AVC，即便带宽更低
 	auto, _ := NormalizePlayURLData(makeData(), 80, "")
 	if auto.BestVideo == nil || detectCodec(auto.BestVideo.Codecs) != "avc" {
 		t.Fatalf("auto 应优先 avc，实际 %+v", auto.BestVideo)
@@ -173,13 +172,13 @@ func TestNormalizeHdrDetection(t *testing.T) {
 		}
 	}
 
-	// qn=125 → HLG（B站 HDR 真彩统一用 HLG）
+	// qn=125 判为 HLG，B站 HDR 真彩统一用 HLG
 	hlg, _ := NormalizePlayURLData(makeData(125, "hev1.2.4.L153"), 125, "")
 	if !hlg.IsHDR || hlg.HdrType != HdrHLG {
 		t.Fatalf("qn=125 应判为 hlg，实际 isHdr=%t hdrType=%s", hlg.IsHDR, hlg.HdrType)
 	}
 
-	// qn=126 → 杜比视界
+	// qn=126 判为杜比视界
 	dovi, _ := NormalizePlayURLData(makeData(126, "dvh1.08.07"), 126, "")
 	if !dovi.IsHDR || dovi.HdrType != HdrDolbyVision {
 		t.Fatalf("qn=126 应判为 dolby-vision，实际 isHdr=%t hdrType=%s", dovi.IsHDR, dovi.HdrType)
@@ -233,8 +232,7 @@ func TestNormalizeNilData(t *testing.T) {
 	}
 }
 
-// TestMcdnPortRewrite 覆盖 8082 端口改写：部分网络封该端口，
-// 去掉后走 443 才能连通。
+// TestMcdnPortRewrite 覆盖 8082 端口改写，部分网络封该端口，去掉后走 443
 func TestMcdnPortRewrite(t *testing.T) {
 	got := rewriteMcdnPort("http://xy1x2x3x4.mcdn.bilivideo.cn:8082/video.m4s?e=1")
 	want := "http://xy1x2x3x4.mcdn.bilivideo.cn/video.m4s?e=1"
@@ -256,7 +254,7 @@ func TestIsPermissionError(t *testing.T) {
 		{"B站 API 业务错误 [-403] 大会员专享: url", true},
 		{"B站 API 业务错误 [-10403] 地区限制: url", true},
 		{"无权限播放，可能需要登录或大会员", true},
-		// -101 是「未登录」而不是「无权限」：误判会导致不降级到未签名接口
+		// -101 是未登录而非无权限，误判会导致不降级到未签名接口
 		{"B站 API 业务错误 [-101] 账号未登录: url", false},
 		{"B站 API 请求超时 (10000ms): url", false},
 	}

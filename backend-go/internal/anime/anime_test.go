@@ -16,11 +16,7 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// ===========================================================================
-// 工具
-// ===========================================================================
-
-// textResponse 构造一个 200 文本响应。
+// textResponse 构造一个 200 文本响应
 func textResponse(body string) *http.Response {
 	return &http.Response{
 		StatusCode: http.StatusOK,
@@ -30,7 +26,7 @@ func textResponse(body string) *http.Response {
 	}
 }
 
-// stubTransport 按「host+path」路由返回固定文本。
+// stubTransport 按 host+path 路由返回固定文本
 type stubTransport struct {
 	routes map[string]string
 	query  map[string]string
@@ -43,7 +39,7 @@ func (s *stubTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	key := req.URL.Host + req.URL.Path
 	body, ok := s.routes[key]
 	if !ok {
-		// 允许前缀匹配：模板插值出来的路径（/search/abc）没法预先写死。
+		// 前缀匹配，模板插值出来的路径没法预先写死
 		for prefix, value := range s.routes {
 			if strings.HasPrefix(key, prefix) {
 				body, ok = value, true
@@ -62,7 +58,7 @@ func (s *stubTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return textResponse(body), nil
 }
 
-// withStubHTTP 把包级客户端换成假 transport。
+// withStubHTTP 把包级客户端换成假 transport
 func withStubHTTP(t *testing.T, routes map[string]string) *stubTransport {
 	t.Helper()
 	stub := &stubTransport{routes: routes, query: map[string]string{}}
@@ -71,10 +67,6 @@ func withStubHTTP(t *testing.T, routes map[string]string) *stubTransport {
 	t.Cleanup(func() { httpClient = previous })
 	return stub
 }
-
-// ===========================================================================
-// seasonId 抠取
-// ===========================================================================
 
 func TestExtractSeasonID(t *testing.T) {
 	cases := []struct {
@@ -97,10 +89,6 @@ func TestExtractSeasonID(t *testing.T) {
 		})
 	}
 }
-
-// ===========================================================================
-// RSS
-// ===========================================================================
 
 const sampleRSS = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
@@ -145,7 +133,7 @@ func TestParseRSSItems(t *testing.T) {
 	if first.enclosureURL != "https://cdn.example.com/1.mp4" {
 		t.Errorf("enclosure = %q", first.enclosureURL)
 	}
-	// 没有 link 时用 enclosure 顶上。
+	// 没有 link 时用 enclosure
 	if items[1].link != "https://cdn.example.com/2.mp4" {
 		t.Errorf("第二条 link = %q，期望回落 enclosure", items[1].link)
 	}
@@ -260,7 +248,7 @@ func TestRSSProviderPlaybackURL(t *testing.T) {
 }
 
 func TestRSSFetchErrors(t *testing.T) {
-	// 非 2xx 与空响应各有独立文案。
+	// 非 2xx 与空响应各有独立文案
 	stub := &stubTransport{routes: map[string]string{}}
 	previous := httpClient
 	httpClient = &http.Client{Transport: stub}
@@ -277,10 +265,6 @@ func TestRSSFetchErrors(t *testing.T) {
 		t.Errorf("错误 = %v", err)
 	}
 }
-
-// ===========================================================================
-// 第三方源
-// ===========================================================================
 
 func TestInterpolateURL(t *testing.T) {
 	got := interpolateURL("https://api.example.com/search/{keyword}?page={page}", map[string]string{
@@ -402,12 +386,12 @@ func TestThirdPartyURLTemplateModes(t *testing.T) {
 		BaseURL: "https://api.example.com",
 		Endpoints: ThirdPartyEndpoints{
 			SearchURL: "https://api.example.com/custom/search/{keyword}",
-			// 不含占位的端点 → 走查询串
+			// 不含占位的端点走查询串
 			EpisodesURL: "https://api.example.com/list",
 		},
 	})
 
-	// 模板含 {keyword} → 插进路径，不拼 ?keyword=
+	// 模板含 {keyword} 时插进路径，不拼 ?keyword=
 	if _, err := provider.Search(context.Background(), "abc"); err != nil {
 		t.Fatalf("搜索失败: %v", err)
 	}
@@ -415,7 +399,7 @@ func TestThirdPartyURLTemplateModes(t *testing.T) {
 		t.Errorf("模板含占位时不该拼查询串，实际 query = %q", got)
 	}
 
-	// 不含占位 → 拼 ?id=
+	// 不含占位时拼 ?id=
 	if _, err := provider.Episodes(context.Background(), "abc"); err != nil {
 		t.Fatalf("取分集失败: %v", err)
 	}
@@ -433,10 +417,6 @@ func TestThirdPartyURLTemplateModes(t *testing.T) {
 		t.Errorf("默认端点 query = %q，期望空（id 在路径里）", got)
 	}
 }
-
-// ===========================================================================
-// 注册表
-// ===========================================================================
 
 const settingsDDL = `CREATE TABLE "system_settings" (
 	"id" integer PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -524,11 +504,7 @@ func TestServiceEmptyConfig(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// B站番剧源
-// ===========================================================================
-
-// biliSeasonBody 构造 pgc season 响应。
+// biliSeasonBody 构造 pgc season 响应
 func biliSeasonBody() string {
 	return `{"code":0,"message":"0","result":{
 		"season_id":33378,
@@ -576,7 +552,7 @@ func TestBilibiliEpisodes(t *testing.T) {
 	if episodes[0].PlaybackParams["aid"] != float64(999) {
 		t.Errorf("aid 应透传: %v", episodes[0].PlaybackParams)
 	}
-	// 第二条没有 title/index → 集号回落序号，且没有 aid 键。
+	// 第二条没有 title/index，集号用序号，aid 键不出现
 	if episodes[1].EpisodeNumber != 2 {
 		t.Errorf("第二条集号 = %d，期望 2", episodes[1].EpisodeNumber)
 	}

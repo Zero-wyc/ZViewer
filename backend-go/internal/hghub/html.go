@@ -1,13 +1,12 @@
 package hghub
 
-// hg.html 的实现（HPP 04 §9）。
+// hg.html 的实现（HPP 04 §9）
 //
-// 上游绝大多数只有页面可解析，协议把 HTML 解析放在宿主侧，避免每个插件各自
-// 打包 cheerio。这里用 x/net/html + cascadia（项目已依赖），与爬虫规则引擎的
-// 选择器语义一致，出问题时排查口径也统一。
+// 上游绝大多数只有页面可解析，宿主用 x/net/html + cascadia 提供解析，
+// 选择器语义与爬虫规则引擎一致
 //
-// 节点句柄只在创建它的那次调用内有效——同一次调用里 parent()/children() 返回的
-// 对象必须能互相比较，所以按 *html.Node 缓存句柄对象。
+// 节点句柄只在创建它的那次调用内有效，同一次调用里 parent() 与 children()
+// 返回的对象必须能互相比较，所以按 *html.Node 缓存句柄
 
 import (
 	"strings"
@@ -17,10 +16,10 @@ import (
 	"golang.org/x/net/html"
 )
 
-// maxHTMLBytes 是 hg.html.parse 的输入上限（HPP 04 §9：8 MiB）。
+// maxHTMLBytes 是 hg.html.parse 的输入上限，8 MiB（HPP 04 §9）
 const maxHTMLBytes = 8 << 20
 
-// htmlHost 持有一次调用内的节点句柄缓存。
+// htmlHost 持有一次调用内的节点句柄缓存
 type htmlHost struct {
 	vm    *goja.Runtime
 	nodes map[*html.Node]*goja.Object
@@ -30,7 +29,7 @@ func newHTMLHost(vm *goja.Runtime) *htmlHost {
 	return &htmlHost{vm: vm, nodes: map[*html.Node]*goja.Object{}}
 }
 
-// install 把 hg.html 挂到 hg 对象上。
+// install 把 hg.html 挂到 hg 对象上
 func (h *htmlHost) install(target *goja.Object) {
 	namespace := h.vm.NewObject()
 	_ = namespace.Set("parse", func(call goja.FunctionCall) goja.Value {
@@ -47,7 +46,7 @@ func (h *htmlHost) install(target *goja.Object) {
 	_ = target.Set("html", namespace)
 }
 
-// wrap 把一个 DOM 节点包成 JS 对象（带缓存，保证同一节点同一句柄）。
+// wrap 把一个 DOM 节点包成 JS 对象，带缓存以保证同一节点同一句柄
 func (h *htmlHost) wrap(node *html.Node) *goja.Object {
 	if node == nil {
 		return nil
@@ -72,8 +71,8 @@ func (h *htmlHost) wrap(node *html.Node) *goja.Object {
 		matched := cascadia.QueryAll(node, selector)
 		out := make([]any, 0, len(matched))
 		for _, item := range matched {
-			// cascadia 会把「自身也匹配」算进来，DOM 的 querySelectorAll 不会。
-			// 不排除的话 `div.select("div")` 会多出一个自己。
+			// cascadia 会把自身也匹配算进来，DOM 的 querySelectorAll 不会，
+			// 不排除的话 div.select("div") 会多出一个自己
 			if item == node {
 				continue
 			}
@@ -163,7 +162,7 @@ func (h *htmlHost) wrap(node *html.Node) *goja.Object {
 	return object
 }
 
-// collectText 收集可见文本：跳过 script / style / 注释。
+// collectText 收集可见文本，跳过 script、style 与注释
 func collectText(node *html.Node, builder *strings.Builder) {
 	if node.Type == html.TextNode {
 		builder.WriteString(node.Data)
@@ -180,7 +179,7 @@ func collectText(node *html.Node, builder *strings.Builder) {
 	}
 }
 
-// collapseSpace 折叠连续空白并去掉首尾空白（对齐协议里 text() 的语义）。
+// collapseSpace 折叠连续空白并去掉首尾空白，对齐协议里 text() 的语义
 func collapseSpace(value string) string {
 	fields := strings.Fields(value)
 	return strings.Join(fields, " ")

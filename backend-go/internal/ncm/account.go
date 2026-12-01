@@ -10,7 +10,7 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// LoginStatus 是 `/api/music/login/status` 的响应（字段与前端约定一致）。
+// LoginStatus 是 /api/music/login/status 的响应，字段与前端约定一致
 type LoginStatus struct {
 	LoggedIn  bool    `json:"loggedIn"`
 	Nickname  *string `json:"nickname"`
@@ -19,10 +19,8 @@ type LoginStatus struct {
 	VIPStatus *int64  `json:"vipStatus"`
 }
 
-// GetLoginStatus 查询用户的网易云登录状态。
-//
-// 游客（userId<=0）直接返回未登录；有凭证时按需补全昵称/头像/会员信息。
-// 补全失败不能影响「登录状态」本身，否则音乐面板会整体报错。
+// GetLoginStatus 查询用户的网易云登录状态，游客（userId<=0）返回未登录
+// 资料补全失败只保留登录状态本身，不整体报错
 func (s *Service) GetLoginStatus(ctx context.Context, userID int64) (*LoginStatus, error) {
 	credential, err := s.LoadCredential(ctx, userID)
 	if err != nil {
@@ -41,10 +39,8 @@ func (s *Service) GetLoginStatus(ctx context.Context, userID int64) (*LoginStatu
 	return status, nil
 }
 
-// refreshProfileIfNeeded 用凭证 cookie 实时补全账号资料与会员信息并回写。
-//
-// 触发条件：凭证存在且 vipType 为空/0（买了会员之后存量缓存会被误判成普通用户）。
-// 任何一步失败都只告警、**不落库**——对应 Node 那个被 try/catch 包住的整体逻辑。
+// refreshProfileIfNeeded 用凭证 cookie 补全账号资料与会员信息并回写
+// 仅当 vipType 为空或 0 时触发，失败只告警不落库
 func (s *Service) refreshProfileIfNeeded(ctx context.Context, credential *store.NcmCredential) {
 	if credential.VIPType != nil && *credential.VIPType != 0 {
 		return
@@ -54,7 +50,7 @@ func (s *Service) refreshProfileIfNeeded(ctx context.Context, credential *store.
 		return
 	}
 
-	// 1) /user/account 补昵称/头像/vipType
+	// /user/account 补昵称、头像、vipType
 	profileResp, err := s.Call(ctx, "/user/account", cookieHeader)
 	if err != nil {
 		log.Printf("[ncm] login/status 账号资料补全失败: %v", err)
@@ -63,7 +59,7 @@ func (s *Service) refreshProfileIfNeeded(ctx context.Context, credential *store.
 	profile := ExtractProfile(profileResp.Body)
 	mergeProfileIntoCredential(credential, profile)
 
-	// 2) profile 仍判定不出会员 → /vip/info 三档兜底
+	// profile 判定不出会员时用 /vip/info 补
 	if credential.VIPType == nil || *credential.VIPType == 0 {
 		vipResp, err := s.Call(ctx, "/vip/info?uid="+strconv.FormatInt(credential.UserID, 10), cookieHeader)
 		if err != nil {
@@ -83,12 +79,11 @@ func (s *Service) refreshProfileIfNeeded(ctx context.Context, credential *store.
 	}
 }
 
-// applyVIPInfo 用 /vip/info 的三档会员对象兜底 VIP 判定。
+// applyVIPInfo 用 /vip/info 的三档会员对象判定 VIP
 //
-// 为什么要这一层：`profile.vipType` 对部分黑胶会员不反映实际状态
-// （Hydrogen 走 /vip/info 同因）。三档分别是 associator（黑胶）、
+// profile.vipType 对部分黑胶会员不反映实际状态，改看 associator（黑胶）、
 // musicPackage（音乐包）、redplus（黑胶 PLUS），任一在有效期内就算会员；
-// SVIP 只能从会员图标 URL 里认（接口没有独立字段）。
+// SVIP 只能从图标 URL 认，接口没有独立字段
 func applyVIPInfo(credential *store.NcmCredential, body any, profile *Profile) {
 	root, ok := body.(map[string]any)
 	if !ok {
@@ -138,12 +133,12 @@ func applyVIPInfo(credential *store.NcmCredential, body any, profile *Profile) {
 	}
 }
 
-// isSVIPIcon 判断会员图标 URL 是否指向 SVIP（对应 `icon.toLowerCase().includes('svip')`）。
+// isSVIPIcon 判断会员图标 URL 是否指向 SVIP
 func isSVIPIcon(iconURL string) bool {
 	return strings.Contains(strings.ToLower(iconURL), "svip")
 }
 
-// mergeProfileIntoCredential 用 profile 的非 nil 字段覆盖凭证（对应 JS 的 `??`）。
+// mergeProfileIntoCredential 用 profile 的非 nil 字段覆盖凭证
 func mergeProfileIntoCredential(credential *store.NcmCredential, profile *Profile) {
 	if credential == nil || profile == nil {
 		return
@@ -162,16 +157,15 @@ func mergeProfileIntoCredential(credential *store.NcmCredential, profile *Profil
 	}
 }
 
-// AlbumWithFullSongs 取专辑详情并补齐被截断的歌曲列表。
+// AlbumWithFullSongs 取专辑详情并补齐被截断的歌曲列表
 //
-// 网易云 `/album/{id}` 在带 MUSIC_U 的登录态下会把 songs 截断（例如只给 50 首），
-// 匿名上下文反而给全量；`album.size` 是总数。所以 songs 少于 size 时再用
-// 匿名请求补一次，匿名结果更全就整单采用，否则回退主结果。
+// 带 MUSIC_U 的登录态会给截断的 songs，匿名请求反而给全量，album.size 是总数；
+// songs 少于 size 时再匿名请求一次，匿名更全就整单采用
 //
-// 解析失败返回 (nil, nil)，由路由层回 502。
+// albumID 用 float64：只要求有限且大于 0，1.5 也会原样拼进上游 URL，
+// 输出按 JS 数字字面量，1 不写成 1.0
 //
-// albumID 用 float64：Node 只校验 `Number.isFinite(id) && id > 0`，**不要求整数**，
-// `?id=1.5` 会原样拼进上游 URL。这里同样按 JS 的数字字面量输出（1 不写成 1.0）。
+// 响应不是 JSON 对象时返回 (nil, nil)，由路由层回 502
 func (s *Service) AlbumWithFullSongs(ctx context.Context, albumID float64, cookieHeader string) (any, error) {
 	path := "/album?id=" + strconv.FormatFloat(albumID, 'f', -1, 64)
 	primary, err := s.Call(ctx, path, cookieHeader)
@@ -208,7 +202,7 @@ func (s *Service) AlbumWithFullSongs(ctx context.Context, albumID float64, cooki
 	return body, nil
 }
 
-// int64Or 把 JSON 数值转 int64，类型不符时用兜底值（对应 `typeof x === 'number' ? x : fallback`）。
+// int64Or 把 JSON 数值转 int64，类型不符时用默认值
 func int64Or(value any, fallback int64) int64 {
 	number, ok := toFloat(value)
 	if !ok {

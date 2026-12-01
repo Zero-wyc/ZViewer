@@ -29,7 +29,7 @@ func TestResolveRelativeURL(t *testing.T) {
 	}
 }
 
-// 采集站把 vod_play_url 写成站内相对路径时，点播不能再返回 nil。
+// vod_play_url 是站内相对路径时也要解析出点播地址
 func TestPlaybackURLRelativeLink(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"code":0,"list":[{"vod_id":"7","vod_play_from":"线路一","vod_play_url":"第1集$/20230329/10135/index.m3u8"}]}`)

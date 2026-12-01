@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// mockAlist 模拟 AList 的三个端点：登录、fs/get、文件下载。
+// mockAlist 模拟 AList 的登录、fs/get 与文件下载三个端点
 type mockAlist struct {
 	loginCount  atomic.Int32
 	fsGetCount  atomic.Int32
@@ -85,16 +85,15 @@ func TestFetchFileInfo(t *testing.T) {
 	if mock.loginCount.Load() != 1 {
 		t.Errorf("登录次数应为 1，实际 %d", mock.loginCount.Load())
 	}
-	// 字幕：只取 type==4 且非 .xml；取不存在的路径会 500，会被静默跳过。
+	// 字幕只取 type==4 且非 .xml，取不存在的路径会 500 并被静默跳过
 	if len(info.Subtitles) != 0 {
 		t.Logf("字幕条目: %+v（mock 里字幕路径走的也是 /api/fs/get，会被路径校验挡掉）", info.Subtitles)
 	}
 }
 
-// TestTokenIsReused 验证 token 缓存：多次请求只登录一次。
+// TestTokenIsReused 验证 token 缓存，多次请求只登录一次
 //
-// 这不是省流量的优化——AList 的登录接口有限流，每次 /stream 都登录会把
-// 正常播放打成 429。
+// AList 的登录接口有限流，每次 /stream 都登录会把正常播放打成 429
 func TestTokenIsReused(t *testing.T) {
 	mock := &mockAlist{}
 	srv := httptest.NewServer(mock.handler())
@@ -111,9 +110,9 @@ func TestTokenIsReused(t *testing.T) {
 	}
 }
 
-// TestRelativeRawURLIsAbsolutized 验证相对 raw_url 补全。
+// TestRelativeRawURLIsAbsolutized 验证相对 raw_url 补全
 //
-// AList 未配置 site_url 时会返回 `/d/xxx`，直接交给代理层会被当成非法 URL。
+// AList 未配置 site_url 时返回 /d/xxx，直接交给代理层会被当成非法 URL
 func TestRelativeRawURLIsAbsolutized(t *testing.T) {
 	mock := &mockAlist{rawRelative: true}
 	srv := httptest.NewServer(mock.handler())
@@ -129,7 +128,7 @@ func TestRelativeRawURLIsAbsolutized(t *testing.T) {
 	}
 }
 
-// TestAnonymousSkipsLogin 验证匿名（username 为空）不登录。
+// TestAnonymousSkipsLogin 验证 username 为空时不登录
 func TestAnonymousSkipsLogin(t *testing.T) {
 	mock := &mockAlist{}
 	srv := httptest.NewServer(mock.handler())
@@ -147,7 +146,7 @@ func TestAnonymousSkipsLogin(t *testing.T) {
 	}
 }
 
-// TestAuthFailedMessage 验证认证失败被翻译成可读文案。
+// TestAuthFailedMessage 验证认证失败被翻译成可读文案
 func TestAuthFailedMessage(t *testing.T) {
 	mock := &mockAlist{}
 	srv := httptest.NewServer(mock.handler())
@@ -166,7 +165,7 @@ func TestAuthFailedMessage(t *testing.T) {
 	}
 }
 
-// TestNotFoundMessage 验证路径错误给出明确提示。
+// TestNotFoundMessage 验证路径错误给出明确提示
 func TestNotFoundMessage(t *testing.T) {
 	mock := &mockAlist{}
 	srv := httptest.NewServer(mock.handler())
@@ -185,10 +184,10 @@ func TestNotFoundMessage(t *testing.T) {
 	}
 }
 
-// TestCachedFileInfoSingleFlight 验证并发未命中只打一次上游。
+// TestCachedFileInfoSingleFlight 验证并发未命中只打一次上游
 //
-// 一次播放会产生几十个 Range 请求，多人同时进房更会并发打同一个 key；
-// 没有单飞，上游会瞬间收到几十个 fs/get。
+// 一次播放会产生几十个 Range 请求，多人同时进房会并发打同一个 key；
+// 没有单飞，上游会瞬间收到几十个 fs/get
 func TestCachedFileInfoSingleFlight(t *testing.T) {
 	mock := &mockAlist{}
 	srv := httptest.NewServer(mock.handler())
@@ -207,8 +206,7 @@ func TestCachedFileInfoSingleFlight(t *testing.T) {
 	}
 	wg.Wait()
 
-	// 12 个并发里可能有极少数在前一个刚完成后才进入（此时走缓存），
-	// 所以断言「远小于 12」而不是「恰好 1」。
+	// 12 个并发里可能有少数在前一个完成后才进入并走缓存，所以断言远小于 12
 	if n := mock.fsGetCount.Load(); n > 3 {
 		t.Errorf("单飞失效：fs/get 被调用 %d 次", n)
 	}

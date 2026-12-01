@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestLiveRoomID 覆盖直播间链接的各种形态与不该误判的地址。
+// TestLiveRoomID 覆盖直播间链接的各种形态与不应识别的地址
 func TestLiveRoomID(t *testing.T) {
 	cases := []struct {
 		input string
@@ -19,7 +19,7 @@ func TestLiveRoomID(t *testing.T) {
 		{"https://live.bilibili.com/blanc/21452505", 21452505},
 		{"https://live.bilibili.com/h5/1234/", 1234},
 		{"http://live.bilibili.com/6", 6},
-		// 不该识别为直播间的地址
+		// 不应识别为直播间的地址
 		{"https://www.bilibili.com/video/BV1xx411c7mD", 0},
 		{"https://www.bilibili.com/bangumi/play/ep123", 0},
 		{"https://space.bilibili.com/12345", 0},
@@ -33,7 +33,7 @@ func TestLiveRoomID(t *testing.T) {
 	}
 }
 
-// liveTransport 按请求路径返回房间信息 / 取流响应。
+// liveTransport 按请求路径返回房间信息与取流响应
 type liveTransport struct {
 	roomJSON string
 	playJSON string
@@ -62,7 +62,7 @@ const liveRoomJSON = `{"code":0,"data":{"room_id":32153039,"short_id":0,"uid":22
 "user_cover":"https://i0.hdslb.com/bfs/live/cover.jpg","online":21262,
 "area_name":"聊天电台","parent_area_name":"电台"}}`
 
-// 同一清晰度下同时给 HEVC FLV 与 AVC FLV：必须选 AVC（浏览器硬解兼容性）。
+// 同清晰度下同时给 HEVC 与 AVC FLV，须选 AVC
 const livePlayMixedCodec = `{"code":0,"data":{"playurl_info":{"playurl":{
 "current_qn":10000,
 "g_qn_desc":[{"qn":10000,"desc":"原画"},{"qn":250,"desc":"超清"}],
@@ -79,7 +79,7 @@ const livePlayMixedCodec = `{"code":0,"data":{"playurl_info":{"playurl":{
  ]}]}
 ]}}}}`
 
-// 只推 HEVC 的直播间：没有 AVC 时仍要能取到流（由前端提示解码能力）。
+// 只推 HEVC 的直播间，没有 AVC 时仍要取到流
 const livePlayHevcOnly = `{"code":0,"data":{"playurl_info":{"playurl":{
 "current_qn":10000,
 "g_qn_desc":[{"qn":10000,"desc":"原画"}],
@@ -96,7 +96,7 @@ func newLiveTestService(playJSON string) *Service {
 	return service
 }
 
-// TestResolveLivePrefersAvcFlv 确认同清晰度下优先 AVC FLV，而不是直接拿第一条 HEVC。
+// TestResolveLivePrefersAvcFlv 确认同清晰度下优先 AVC FLV，而不是取第一条 HEVC
 func TestResolveLivePrefersAvcFlv(t *testing.T) {
 	result, err := newLiveTestService(livePlayMixedCodec).ResolveLive(context.Background(), 32153039, 0, "")
 	if err != nil {
@@ -119,7 +119,7 @@ func TestResolveLivePrefersAvcFlv(t *testing.T) {
 	}
 }
 
-// TestResolveLiveFallsBackToHevc 确认没有 AVC 轨时不会返回空流。
+// TestResolveLiveFallsBackToHevc 确认没有 AVC 轨时仍返回 HEVC 流
 func TestResolveLiveFallsBackToHevc(t *testing.T) {
 	result, err := newLiveTestService(livePlayHevcOnly).ResolveLive(context.Background(), 32153039, 0, "")
 	if err != nil {
@@ -130,7 +130,7 @@ func TestResolveLiveFallsBackToHevc(t *testing.T) {
 	}
 }
 
-// TestResolveLiveOfflineSkipsUpstreamPlayURL 确认未开播时直接返回、不再请求取流接口。
+// TestResolveLiveOfflineSkipsUpstreamPlayURL 确认未开播时直接返回，不请求取流接口
 func TestResolveLiveOfflineSkipsUpstreamPlayURL(t *testing.T) {
 	service := NewService(nil)
 	service.Client.SetTransport(liveTransport{
@@ -146,7 +146,7 @@ func TestResolveLiveOfflineSkipsUpstreamPlayURL(t *testing.T) {
 	}
 }
 
-// TestLiveURLExpiresAt 确认签名过期时间解析容错。
+// TestLiveURLExpiresAt 确认 expires、deadline 参数解析
 func TestLiveURLExpiresAt(t *testing.T) {
 	if got := liveURLExpiresAt("https://a.example.com/live.flv?expires=1794415262&pt=web"); got != 1794415262 {
 		t.Fatalf("expires parse = %d", got)

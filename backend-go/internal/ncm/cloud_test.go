@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// cloudStubCaller 按路径返回固定响应，并记录调用顺序。
+// cloudStubCaller 按路径返回固定响应，并记录调用顺序
 type cloudStubCaller struct {
 	mu         sync.Mutex
 	paths      []string
@@ -50,7 +50,7 @@ func (c *cloudStubCaller) Do(_ context.Context, call Call) (*upstreamResult, err
 	return &upstreamResult{Status: 200, Body: []byte(body)}, nil
 }
 
-// cloudUploadBody 构造一个最小 multipart 请求体。
+// cloudUploadBody 构造一个最小 multipart 请求体
 func cloudUploadBody(t *testing.T) (*bytes.Buffer, string) {
 	t.Helper()
 	buffer := &bytes.Buffer{}
@@ -68,8 +68,7 @@ func cloudUploadBody(t *testing.T) (*bytes.Buffer, string) {
 	return buffer, writer.FormDataContentType()
 }
 
-// TestCloudUploadFullFlow 覆盖「需要上传」的完整链路：
-// check → alloc(resourceId) → alloc(上传凭证) → LBS → NOS 上传 → info → pub。
+// TestCloudUploadFullFlow 覆盖需要上传的完整链路：check → alloc → alloc → LBS → NOS → info → pub
 func TestCloudUploadFullFlow(t *testing.T) {
 	var uploadedHeaders http.Header
 	var uploadedLength int
@@ -79,7 +78,7 @@ func TestCloudUploadFullFlow(t *testing.T) {
 			_, _ = w.Write([]byte(`{"upload":["` + "http://" + r.Host + `/nos"]}`))
 			return
 		}
-		// 用 RequestURI 取原始形态：URL.Path 会把 %2F 解码回 "/"
+		// 用 RequestURI 取原始形态，URL.Path 会把 %2F 解码回 /
 		uploadedPath = r.RequestURI
 		uploadedHeaders = r.Header.Clone()
 		raw, _ := io.ReadAll(r.Body)
@@ -109,7 +108,7 @@ func TestCloudUploadFullFlow(t *testing.T) {
 		t.Errorf("songId = %q，期望 456（以发布结果为准）", songID)
 	}
 
-	// 顺序必须与 Node 一致，alloc 出现两次（resourceId 与上传凭证）
+	// 调用顺序固定，alloc 出现两次：resourceId 与上传凭证
 	want := []string{
 		"/api/cloud/upload/check",
 		"/api/nos/token/alloc",
@@ -121,7 +120,7 @@ func TestCloudUploadFullFlow(t *testing.T) {
 		t.Errorf("上游调用顺序 = %v，期望 %v", caller.paths, want)
 	}
 
-	// 上传请求的关键点：objectKey 的 "/" 必须编码成 %2F，且三个头要对得上
+	// objectKey 的 "/" 必须编码成 %2F，三个头要对得上
 	if !strings.Contains(uploadedPath, "/jd-musicrep-privatecloud-audio-public/aa%2Fbb%2Fcc.mp3") {
 		t.Errorf("上传路径 = %q，objectKey 未按 %%2F 编码", uploadedPath)
 	}
@@ -136,8 +135,7 @@ func TestCloudUploadFullFlow(t *testing.T) {
 	}
 }
 
-// TestCloudUploadSkipsUploadWhenExists 覆盖「文件已存在」：check 回 needUpload=false，
-// 不应再取上传凭证、也不该碰存储节点。
+// TestCloudUploadSkipsUploadWhenExists 覆盖文件已存在：needUpload=false 时不取上传凭证、不碰存储节点
 func TestCloudUploadSkipsUploadWhenExists(t *testing.T) {
 	caller := &cloudStubCaller{skipUpload: true}
 	handler := newAPIWith(caller)
@@ -152,7 +150,7 @@ func TestCloudUploadSkipsUploadWhenExists(t *testing.T) {
 	}
 }
 
-// TestCloudUploadRejectsNonMultipart 覆盖参数错误。
+// TestCloudUploadRejectsNonMultipart 覆盖参数错误
 func TestCloudUploadRejectsNonMultipart(t *testing.T) {
 	handler := newAPIWith(&cloudStubCaller{})
 	_, err := handler.upload(context.Background(), "", "application/json", strings.NewReader("{}"))
@@ -162,7 +160,7 @@ func TestCloudUploadRejectsNonMultipart(t *testing.T) {
 	}
 }
 
-// TestFilenameHelpers 对齐 Node 的 getFileExtension / sanitizeFilename。
+// TestFilenameHelpers 覆盖取后缀与文件名清洗两个辅助函数
 func TestFilenameHelpers(t *testing.T) {
 	if got := fileExtension("A.FLAC"); got != "flac" {
 		t.Errorf("fileExtension = %q", got)

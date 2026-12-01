@@ -11,8 +11,8 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// 多订阅时 index 在每个订阅内都从 0 开始。不加订阅级后缀的话，
-// css1/bt1 的同序号源会撞 id，buildProviders 的 seen 表让后者覆盖前者。
+// 多订阅时 index 在每个订阅内都从 0 开始，不加订阅级后缀的话
+// css1/bt1 的同序号源会撞 id，buildProviders 的 seen 表让后者覆盖前者
 func TestBuildProvidersMultipleSubscriptionsKeepAllSources(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := "源A"
@@ -38,7 +38,7 @@ func TestBuildProvidersMultipleSubscriptionsKeepAllSources(t *testing.T) {
 	if providers[0].Provider.Name() != "源A" || providers[1].Provider.Name() != "源B" {
 		t.Fatalf("订阅互相覆盖：%+v", providers)
 	}
-	// provider 内部的 sourceID 也要是新 id，否则搜索结果里的 Source 对不上注册表。
+	// provider 内部的 sourceID 也要是新 id，否则搜索结果里的 Source 对不上注册表
 	for _, provider := range providers {
 		impl, ok := provider.Provider.(*webSelectorProvider)
 		if !ok || impl.sourceID != provider.ID {
@@ -47,7 +47,7 @@ func TestBuildProvidersMultipleSubscriptionsKeepAllSources(t *testing.T) {
 	}
 }
 
-// 只有一个订阅时必须保留历史 id：老影片的 sourceMeta.sourceId 靠它播放。
+// 只有一个订阅时保留历史 id，老影片的 sourceMeta.sourceId 靠它播放
 func TestBuildProvidersSingleSubscriptionKeepsLegacyID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"schemaVersion":2,"mediaSources":[{"factoryId":"web-selector","version":2,"arguments":{"name":"源A","searchConfig":{"searchUrl":"https://example.com/search?q={keyword}"}}}]}`)
@@ -62,7 +62,7 @@ func TestBuildProvidersSingleSubscriptionKeepsLegacyID(t *testing.T) {
 	}
 }
 
-// 多订阅加后缀后，老影片存的 ani_subs_<factory>_<index> 仍能找到源。
+// 多订阅加后缀后，老影片存的 ani_subs_<factory>_<index> 仍能找到源
 func TestGetFallsBackToLegacyID(t *testing.T) {
 	service := &Service{
 		settings: newTestSettings(t, `{}`),
@@ -77,7 +77,7 @@ func TestGetFallsBackToLegacyID(t *testing.T) {
 	if provider == nil {
 		t.Fatal("老 id 应能回退找到 provider")
 	}
-	// 加后缀前同序号源是「后订阅覆盖先订阅」，回退也应取最后一个。
+	// 同序号源后者覆盖前者，回退应取最后一个
 	if provider.Name() != "bt1源" {
 		t.Fatalf("回退取到了错源：%s", provider.Name())
 	}

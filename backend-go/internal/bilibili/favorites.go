@@ -12,12 +12,12 @@ import (
 	"strings"
 )
 
-// 收藏夹：浏览、收藏/取消收藏、收藏状态。
+// 收藏夹：浏览、收藏与取消收藏、收藏状态
 //
-// 对应 bilibili-favorites.routes.ts。收藏夹 id（fid）与用户 mid 是两套值：
-// 默认收藏夹的 id 恰好等于 mid，因此「没传 mediaId」时用 mid 去 list 里找。
+// 收藏夹 id 与用户 mid 是两套值，默认收藏夹的 id 恰好等于 mid
+// 没传 mediaId 时用 mid 在列表里找默认夹
 
-// FavFolder 是收藏夹条目。
+// FavFolder 是收藏夹条目
 type FavFolder struct {
 	ID         int64  `json:"id"`
 	Title      string `json:"title"`
@@ -25,7 +25,7 @@ type FavFolder struct {
 	Cover      string `json:"cover"`
 }
 
-// FavStatus 是「这个视频收在哪个夹」的查询结果。
+// FavStatus 是视频所在的收藏夹查询结果
 type FavStatus struct {
 	Collected   bool
 	FolderID    int64
@@ -33,22 +33,21 @@ type FavStatus struct {
 }
 
 var (
-	// ErrBiliNotLoggedIn 表示用户还没绑定 B站（路由层回 401）。
+	// ErrBiliNotLoggedIn 表示用户还没绑定 B站，路由层回 401
 	ErrBiliNotLoggedIn = errors.New("B站 未登录")
-	// ErrCredentialExpired 表示凭证在但 nav 拿不到 mid（路由层回 401）。
+	// ErrCredentialExpired 表示凭证存在但 nav 拿不到 mid，路由层回 401
 	ErrCredentialExpired = errors.New("B站 凭证失效")
-	// ErrMissingCSRF 表示 Cookie 里没有 bili_jct，写操作必然失败。
+	// ErrMissingCSRF 表示 Cookie 里没有 bili_jct，写操作无法进行
 	ErrMissingCSRF = errors.New("B站 凭证缺少 csrf")
-	// ErrFolderMissing 表示目标收藏夹不存在（取消收藏时按「尚未收藏」处理）。
+	// ErrFolderMissing 表示目标收藏夹不存在，取消收藏时按尚未收藏处理
 	ErrFolderMissing = errors.New("收藏夹不存在")
-	// ErrCreateFolder 表示创建收藏夹后没拿到 id。
+	// ErrCreateFolder 表示创建收藏夹后没拿到 id
 	ErrCreateFolder = errors.New("创建收藏夹失败")
 )
 
-// navMid 取当前 Cookie 对应账号的 mid。
+// navMid 取当前 Cookie 对应账号的 mid
 //
-// 用 nav 而不是直接从 Cookie 里抠 DedeUserID：前者能顺带验证凭证是否还有效，
-// 失效时回「B站 凭证失效」，比让后面每个接口各自 -101 更清楚。
+// 走 nav 而不是直接读 Cookie 的 DedeUserID，可顺带校验凭证，失效时回「B站 凭证失效」
 func (s *Service) navMid(ctx context.Context, cookie string) (int64, error) {
 	if cookie == "" {
 		return 0, ErrBiliNotLoggedIn
@@ -63,7 +62,7 @@ func (s *Service) navMid(ctx context.Context, cookie string) (int64, error) {
 	return nav.Mid, nil
 }
 
-// favFolderRow 是 created/list(-all) 的条目（字段随接口不同）。
+// favFolderRaw 是 created/list 与 list-all 的条目，字段随接口不同
 type favFolderRaw struct {
 	ID         int64  `json:"id"`
 	Title      string `json:"title"`
@@ -72,7 +71,7 @@ type favFolderRaw struct {
 	FavState   int    `json:"fav_state"`
 }
 
-// listAllFolders 取用户的全部收藏夹（精简版，无封面）。
+// listAllFolders 取用户的全部收藏夹，精简版不带封面
 func (s *Service) listAllFolders(ctx context.Context, cookie string, mid int64) ([]favFolderRaw, error) {
 	env, err := s.Client.Fetch(ctx,
 		fmt.Sprintf("https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid=%d", mid),
@@ -89,7 +88,7 @@ func (s *Service) listAllFolders(ctx context.Context, cookie string, mid int64) 
 	return payload.List, nil
 }
 
-// FavVideos 取登录用户指定收藏夹（缺省为默认收藏夹）的视频。
+// FavVideos 取登录用户在指定收藏夹的视频，缺省为默认收藏夹
 func (s *Service) FavVideos(ctx context.Context, cookie string, mediaID int64, pn, ps int) (string, []ListItem, *int64, error) {
 	if cookie == "" {
 		return "", nil, nil, ErrBiliNotLoggedIn
@@ -103,7 +102,7 @@ func (s *Service) FavVideos(ctx context.Context, cookie string, mediaID int64, p
 		return "", nil, nil, err
 	}
 
-	// 选择顺序：显式 mediaId 命中 → 默认夹（id == mid）→ 第一个 → 显式 mediaId 兜底。
+	// 依次选显式 mediaId、默认夹（id == mid）、列表第一个、显式 mediaId 作默认
 	var folder *favFolderRaw
 	if mediaID > 0 {
 		for i := range folders {
@@ -193,7 +192,7 @@ func (s *Service) FavVideos(ctx context.Context, cookie string, mediaID int64, p
 	return title, items, total, nil
 }
 
-// pickCount 复刻 `cnt_info?.play ?? stat?.view ?? 0`（点赞/弹幕的字段名不同）。
+// pickCount 按 cnt_info 优先、stat 次之取数，两者的字段名不同
 func pickCount(cntInfo *struct {
 	Play    *int64 `json:"play"`
 	Danmaku *int64 `json:"danmaku"`
@@ -220,10 +219,9 @@ func pickCount(cntInfo *struct {
 	return 0
 }
 
-// FavFolders 取登录用户的收藏夹列表（带封面，左列切换用）。
+// FavFolders 取登录用户的收藏夹列表，带封面，供左列切换
 //
-// 分页版 created/list 的条目带 cover；精简版 created/list-all 没有。
-// ps 上限 20，循环拉全（自建收藏夹数量有限，20 页是防御性截断）。
+// created/list 的条目带 cover，list-all 没有；ps 上限 20，最多翻 20 页
 func (s *Service) FavFolders(ctx context.Context, cookie string) ([]FavFolder, error) {
 	if cookie == "" {
 		return nil, ErrBiliNotLoggedIn
@@ -234,7 +232,7 @@ func (s *Service) FavFolders(ctx context.Context, cookie string) ([]FavFolder, e
 	}
 
 	raw := make([]favFolderRaw, 0, 8)
-	// 初值必须是「无穷大」：Node 是 Number.POSITIVE_INFINITY，第一轮才进得去。
+	// 初值为 MaxInt64，保证第一轮循环能进入
 	total := int64(math.MaxInt64)
 	for pn := 1; pn <= 20 && int64(len(raw)) < total; pn++ {
 		env, err := s.Client.Fetch(ctx,
@@ -281,7 +279,7 @@ func (s *Service) FavFolders(ctx context.Context, cookie string) ([]FavFolder, e
 	return folders, nil
 }
 
-// FavListVideos 取任意公开收藏夹的视频（5 分钟缓存）。
+// FavListVideos 取任意公开收藏夹的视频，缓存 5 分钟
 func (s *Service) FavListVideos(ctx context.Context, cookie string, fid int64, pn, ps int) ([]ListItem, *int64, error) {
 	cacheKey := fmt.Sprintf("%d|%d|%d", fid, pn, ps)
 	if cached, ok := s.Browse.favList.Get(cacheKey); ok {
@@ -349,11 +347,10 @@ func (s *Service) FavListVideos(ctx context.Context, cookie string, fid int64, p
 	return items, total, nil
 }
 
-// FavCollect 收藏 / 取消收藏视频，返回目标收藏夹。
+// FavCollect 收藏或取消收藏视频，返回目标收藏夹
 //
-// 流程：bvid → aid → 定位（或按标题创建）收藏夹 → resource/deal。
-// add_media_ids / del_media_ids 必须是**逗号分隔的纯数字**：传 JSON 数组
-// 字符串（带方括号）会被 B站 解析成非法参数回 -400。
+// 流程是 bvid 转 aid、定位或按标题建夹、再调 resource/deal
+// add_media_ids 与 del_media_ids 必须是逗号分隔的纯数字，带方括号会被判 -400
 func (s *Service) FavCollect(ctx context.Context, cookie, bvid string, mediaID int64, mediaIDIsNumber bool, folderTitle string, remove bool) (int64, string, error) {
 	if cookie == "" {
 		return 0, "", ErrBiliNotLoggedIn
@@ -384,8 +381,7 @@ func (s *Service) FavCollect(ctx context.Context, cookie, bvid string, mediaID i
 	if mediaID > 0 {
 		targetID = mediaID
 	}
-	// mediaId 以数字传入时初始标题留空（随后从夹列表里补真名）；
-	// 以字符串传入（前端「新建夹」场景）先用调用方给的标题。
+	// mediaId 为数字时标题留空，稍后从夹列表补真名；为字符串（新建夹）时先用调用方标题
 	targetTitle := folderTitle
 	if mediaIDIsNumber {
 		targetTitle = ""
@@ -406,7 +402,7 @@ func (s *Service) FavCollect(ctx context.Context, cookie, bvid string, mediaID i
 		if existing != nil {
 			targetID = existing.ID
 		} else if remove {
-			// 取消收藏时目标夹不存在 = 本来就没收藏，别顺手建一个空夹。
+			// 取消收藏时目标夹不存在说明本来就没收藏，不新建空夹
 			return 0, "", ErrFolderMissing
 		} else {
 			created, err := s.postForm(ctx,
@@ -459,7 +455,7 @@ func (s *Service) FavCollect(ctx context.Context, cookie, bvid string, mediaID i
 	return targetID, targetTitle, nil
 }
 
-// FavStatusOf 查询视频是否已收藏（任一自建收藏夹的 fav_state=1 即算）。
+// FavStatusOf 查询视频是否已收藏，任一自建收藏夹 fav_state=1 即算
 func (s *Service) FavStatusOf(ctx context.Context, cookie, bvid string) (*FavStatus, error) {
 	if cookie == "" {
 		return nil, ErrBiliNotLoggedIn
@@ -500,7 +496,7 @@ func (s *Service) FavStatusOf(ctx context.Context, cookie, bvid string) (*FavSta
 	return &FavStatus{}, nil
 }
 
-// stringToInt 把 Cookie 里的 mid 字符串转成数字（解析失败按 0）。
+// stringToInt 把 mid 字符串转成数字，解析失败按 0
 func stringToInt(raw string) int64 {
 	if raw == "" {
 		return 0
@@ -512,10 +508,9 @@ func stringToInt(raw string) int64 {
 	return n
 }
 
-// postForm 发起一次表单 POST 并解析 B站 响应外壳。
+// postForm 发起表单 POST 并解析 B站 响应外壳
 //
-// 写操作**不重试**：收藏/取消收藏重复投递会把刚做出的变更再翻一次，
-// 比失败更难收拾（Node 侧的重试针对的是 412 风控，这里退化为直接报错）。
+// 写操作不重试，重复投递会把收藏状态再翻一次
 func (s *Service) postForm(ctx context.Context, target string, form url.Values, cookie string) (*Envelope, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()

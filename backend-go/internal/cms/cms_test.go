@@ -39,7 +39,7 @@ const settingsDDL = `CREATE TABLE "system_settings" (
 	"updatedAt" datetime NOT NULL DEFAULT (datetime('now'))
 )`
 
-// newTestSettings 建一个只有 settings 行的内存库。
+// newTestSettings 建一个只有 settings 行的内存库
 func newTestSettings(t *testing.T, dataSourceConfig string) *store.Settings {
 	t.Helper()
 	conn, err := sql.Open("sqlite", "file::memory:?_pragma=busy_timeout(5000)")
@@ -60,7 +60,7 @@ func newTestSettings(t *testing.T, dataSourceConfig string) *store.Settings {
 	return store.NewSettings(conn)
 }
 
-// TestIsCMSAPI 覆盖采集接口识别（TVBox 里混着各种 type，先按地址筛一遍）。
+// TestIsCMSAPI 覆盖采集接口识别
 func TestIsCMSAPI(t *testing.T) {
 	cases := map[string]bool{
 		"https://a.com/api.php/provide/vod":              true,
@@ -80,7 +80,7 @@ func TestIsCMSAPI(t *testing.T) {
 	}
 }
 
-// TestExtractSite 覆盖 type 判定与字段清洗。
+// TestExtractSite 覆盖 type 判定与字段清洗
 func TestExtractSite(t *testing.T) {
 	base := func() map[string]any {
 		return map[string]any{
@@ -99,14 +99,14 @@ func TestExtractSite(t *testing.T) {
 		t.Errorf("站点字段错误: %+v", site)
 	}
 
-	// type 为字符串 "1" 时 JS 的 `!== 1` 成立 → 过滤。
+	// type 为字符串 "1" 时应被过滤
 	entry := base()
 	entry["type"] = "1"
 	if _, ok := ExtractSite(entry); ok {
 		t.Error("type 为字符串时应被过滤")
 	}
 
-	// searchable: 0 → false；缺省 → true。
+	// searchable 为 0 得到 false，缺省得到 true
 	entry = base()
 	entry["searchable"] = float64(0)
 	if site, ok := ExtractSite(entry); !ok || site.Searchable {
@@ -125,7 +125,7 @@ func TestExtractSite(t *testing.T) {
 	}
 }
 
-// TestParsePlayGroups 覆盖 vod_play_url 的 $$$ / # 语义。
+// TestParsePlayGroups 覆盖 vod_play_url 的 $$$ 与 # 语义
 func TestParsePlayGroups(t *testing.T) {
 	rawURL := "第1集$https://cdn/a1.m3u8#第2集$https://cdn/a2.m3u8$$$正片$https://cdn/b1.mp4#花絮$https://cdn/b2.mp4"
 	rawFrom := "线路一$$$线路二"
@@ -147,7 +147,7 @@ func TestParsePlayGroups(t *testing.T) {
 		t.Errorf("第二组的 playFromIndex = %d，期望 1", groups[1].Episodes[0].PlaybackParams.PlayFromIndex)
 	}
 
-	// 无组名 → 播放源N；无 '$' 的条目被丢弃；空组被跳过。
+	// 无组名回落为 播放源N，无 '$' 的条目丢弃，空组跳过
 	groups = parsePlayGroups("第1集$https://cdn/a1.mp4#没有地址$$$$$$第3集$https://cdn/a3.mp4", "", "7")
 	if len(groups) != 2 {
 		t.Fatalf("播放组数 = %d，期望 2（空组应跳过）", len(groups))
@@ -163,7 +163,7 @@ func TestParsePlayGroups(t *testing.T) {
 	}
 }
 
-// TestDetectMediaFormat 覆盖带 query/fragment 的地址嗅探。
+// TestDetectMediaFormat 覆盖带 query/fragment 的地址嗅探
 func TestDetectMediaFormat(t *testing.T) {
 	cases := map[string]MediaFormat{
 		"https://x/a.m3u8":             FormatHLS,
@@ -181,14 +181,14 @@ func TestDetectMediaFormat(t *testing.T) {
 	}
 }
 
-// TestDecodeBody 覆盖 UTF-8 / GBK 嗅探。
+// TestDecodeBody 覆盖 UTF-8 / GBK 嗅探
 func TestDecodeBody(t *testing.T) {
 	utf8Body := []byte("站点：测试")
 	if got := decodeBody(utf8Body, "application/json"); got != string(utf8Body) {
 		t.Errorf("UTF-8 被改坏了: %q", got)
 	}
 
-	// "中文" 的 GBK 编码：D6 D0 CE C4
+	// "中文" 的 GBK 编码是 D6 D0 CE C4
 	gbk := []byte{0xD6, 0xD0, 0xCE, 0xC4}
 	if got := decodeBody(gbk, "application/json"); got != "中文" {
 		t.Errorf("GBK 嗅探失败: %q", got)
@@ -198,7 +198,7 @@ func TestDecodeBody(t *testing.T) {
 	}
 }
 
-// cmsMock 起一个假采集站 + 假 TVBox 配置。
+// cmsMock 是假采集站与假 TVBox 配置
 type cmsMock struct {
 	server    *httptest.Server
 	acCalls   atomic.Int32
@@ -210,7 +210,7 @@ func newCMSMock(t *testing.T) *cmsMock {
 	mock := &cmsMock{}
 	mux := http.NewServeMux()
 
-	// TVBox 配置：两个 type 1 站点 + 一个非 CMS 站点。
+	// TVBox 配置：两个 type 1 站点与一个非 CMS 站点
 	mux.HandleFunc("/tvbox.json", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"sites":[
 			{"key":"siteA","name":"站点A","type":1,"api":"%s/cmsA/api.php/provide/vod"},
@@ -224,7 +224,7 @@ func newCMSMock(t *testing.T) *cmsMock {
 			mock.acCalls.Add(1)
 			query := r.URL.Query()
 			ac := query.Get("ac")
-			// 模拟老站：只认 ac=detail。
+			// siteB 只认 ac=detail
 			if site == "siteB" && ac != "detail" {
 				fmt.Fprint(w, `{"code":0,"list":[]}`)
 				return
@@ -240,7 +240,7 @@ func newCMSMock(t *testing.T) *cmsMock {
 				}]}`, ids, site, site, site)
 				return
 			}
-			// 搜索：两个站点返回同名不同备注，用于验证聚合去重。
+			// 两个站点返回同名不同备注，用于验证聚合去重
 			if site == "siteA" {
 				fmt.Fprint(w, `{"code":0,"list":[
 					{"vod_id":"1","vod_name":"Demo Show","vod_pic":"","vod_remarks":""},
@@ -256,7 +256,7 @@ func newCMSMock(t *testing.T) *cmsMock {
 	mux.HandleFunc("/cmsA/api.php/provide/vod", vodHandler("siteA"))
 	mux.HandleFunc("/cmsB/api.php/provide/vod", vodHandler("siteB"))
 
-	// 跳转配置：urls 指向真实配置（相对地址）。
+	// 跳转配置：urls 指向相对地址
 	mux.HandleFunc("/redirect.json", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"urls":[{"url":"/tvbox.json","name":"真实配置"}]}`)
 	})
@@ -266,7 +266,7 @@ func newCMSMock(t *testing.T) *cmsMock {
 	return mock
 }
 
-// TestServiceProvidersAndSearch 覆盖注册表键、聚合去重与老站 ac=detail 兼容。
+// TestServiceProvidersAndSearch 覆盖注册表键、聚合去重与老站 ac=detail 兼容
 func TestServiceProvidersAndSearch(t *testing.T) {
 	mock := newCMSMock(t)
 	settings := newTestSettings(t, fmt.Sprintf(`{"cmsSources":["%s/tvbox.json"]}`, mock.server.URL))
@@ -285,7 +285,7 @@ func TestServiceProvidersAndSearch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SearchAll 失败: %v", err)
 	}
-	// Demo Show 与 demo-show! 归一化后同名 → 合并，保留 siteA 的顺序、补上 siteB 的备注与封面。
+	// Demo Show 与 demo-show! 归一化后同名，合并时保留 siteA 顺序并补上 siteB 的备注与封面
 	if len(results) != 2 {
 		t.Fatalf("聚合结果 = %d，期望 2（同名去重）: %+v", len(results), results)
 	}
@@ -303,7 +303,7 @@ func TestServiceProvidersAndSearch(t *testing.T) {
 	}
 }
 
-// TestProviderDetailAndPlayback 覆盖详情、解析与 Referer 注入。
+// TestProviderDetailAndPlayback 覆盖详情、解析与 Referer 注入
 func TestProviderDetailAndPlayback(t *testing.T) {
 	mock := newCMSMock(t)
 	settings := newTestSettings(t, fmt.Sprintf(`{"cmsSources":["%s/tvbox.json"]}`, mock.server.URL))
@@ -340,7 +340,7 @@ func TestProviderDetailAndPlayback(t *testing.T) {
 		t.Errorf("UA 未注入: %q", playback.Headers["User-Agent"])
 	}
 
-	// 同一参数第二次解析必须走缓存（不再打上游）。
+	// 同一参数第二次解析应命中缓存
 	before := mock.detailHit.Load()
 	again, err := service.Resolve(ctx, provider, PlaybackParams{VodID: "9", PlayFromIndex: 1, EpisodeIndex: 0})
 	if err != nil || again.URL != playback.URL {
@@ -350,13 +350,13 @@ func TestProviderDetailAndPlayback(t *testing.T) {
 		t.Errorf("二次解析未命中缓存（上游请求数 %d → %d）", before, mock.detailHit.Load())
 	}
 
-	// 越界集号 → 解析失败文案。
+	// 越界集号返回「无法解析播放地址」
 	if _, err := service.Resolve(ctx, provider, PlaybackParams{VodID: "9", PlayFromIndex: 0, EpisodeIndex: 99}); err == nil || !strings.Contains(err.Error(), "无法解析播放地址") {
 		t.Errorf("越界集号应回「无法解析播放地址」，实际 %v", err)
 	}
 }
 
-// TestConfigRedirectConfig 覆盖跳转配置（urls → 相对地址）。
+// TestConfigRedirectConfig 覆盖跳转配置（urls → 相对地址）
 func TestConfigRedirectConfig(t *testing.T) {
 	mock := newCMSMock(t)
 	settings := newTestSettings(t, fmt.Sprintf(`{"cmsSources":["%s/redirect.json"]}`, mock.server.URL))
@@ -371,11 +371,11 @@ func TestConfigRedirectConfig(t *testing.T) {
 	}
 }
 
-// TestConfigFailureFallsBackToStale 覆盖「拉不到配置时用过期缓存」。
+// TestConfigFailureFallsBackToStale 覆盖拉取失败时回退过期缓存
 func TestConfigFailureFallsBackToStale(t *testing.T) {
 	var broken atomic.Bool
 	mock := newCMSMock(t)
-	// 包一层：broken 为真时配置接口 500。
+	// broken 为真时代理对配置接口返回 500
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if broken.Load() && r.URL.Path == "/tvbox.json" {
 			http.Error(w, "boom", http.StatusInternalServerError)
@@ -401,17 +401,17 @@ func TestConfigFailureFallsBackToStale(t *testing.T) {
 	}
 
 	broken.Store(true)
-	// 缓存未过期：直接命中，不打上游。
+	// 缓存未过期时直接命中
 	if sites, err := service.LoadConfigSites(ctx, proxy.URL+"/tvbox.json", false); err != nil || len(sites) != 2 {
 		t.Fatalf("缓存命中失败: %v / %d", err, len(sites))
 	}
-	// 强制刷新但上游挂掉 → 回退过期缓存。
+	// 强制刷新但上游失败时回退过期缓存
 	if sites, err := service.LoadConfigSites(ctx, proxy.URL+"/tvbox.json", true); err != nil || len(sites) != 2 {
 		t.Fatalf("过期缓存回退失败: %v / %d", err, len(sites))
 	}
 }
 
-// readAll 读完整响应体（测试辅助）。
+// readAll 读完整响应体
 func readAll(resp *http.Response) string {
 	var builder strings.Builder
 	buffer := make([]byte, 4096)
@@ -427,7 +427,7 @@ func readAll(resp *http.Response) string {
 	return builder.String()
 }
 
-// TestResolveCacheTTLExpires 锁住「过期后重新执行」而不是永远返回旧值。
+// TestResolveCacheTTLExpires 断言过期后重新执行
 func TestResolveCacheTTLExpires(t *testing.T) {
 	cache := newResolveCache[string](1, 4)
 	calls := 0

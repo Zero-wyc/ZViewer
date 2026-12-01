@@ -7,13 +7,13 @@ import (
 	"testing"
 )
 
-// stubCaller 记录调用并返回固定响应。
+// stubCaller 记录调用并返回固定响应
 type stubCaller struct {
 	calls []Call
 	reply string
 }
 
-// Do 实现 caller。
+// Do 实现 caller 接口
 func (s *stubCaller) Do(_ context.Context, call Call) (*upstreamResult, error) {
 	s.calls = append(s.calls, call)
 	body := s.reply
@@ -23,9 +23,9 @@ func (s *stubCaller) Do(_ context.Context, call Call) (*upstreamResult, error) {
 	return &upstreamResult{Status: 200, Body: []byte(body)}, nil
 }
 
-// frontendPaths 是前端实际调用的路径全集（从 frontend/src 提取）。
+// frontendPaths 是前端实际调用的路径全集，从 frontend/src 提取
 //
-// 这份清单是兼容层的验收口径：少一条就意味着某个页面会出现 404。
+// 少一条就会有页面出现 404
 var frontendPaths = []string{
 	"/album", "/album/new", "/album/sublist", "/artist/sublist", "/artists",
 	"/banner", "/cloudsearch", "/comment", "/comment/floor", "/comment/like",
@@ -39,17 +39,16 @@ var frontendPaths = []string{
 	"/user/account", "/user/cloud", "/user/cloud/del", "/user/playlist", "/user/subcount",
 }
 
-// specialPaths 是走专门处理函数（不是表驱动）的路径。
+// specialPaths 是走专门处理函数而非表驱动的路径
 var specialPaths = map[string]bool{
 	"/login/qr/create":    true,
 	"/login/qr/key":       true,
 	"/playlist/track/all": true,
-	// /check/music 不在 frontendPaths 里（只由 api/music.go 调用），列在这里是为了
-	// 说明它同样是「不是拼路径」的专门实现。
+	// /check/music 不在 frontendPaths 里，只由 api/music.go 调用，同样是专门实现
 	"/check/music": true,
 }
 
-// TestEveryFrontendPathRouted 保证前端 44 条路径一条不落地有归属。
+// TestEveryFrontendPathRouted 保证前端 44 条路径都有归属
 func TestEveryFrontendPathRouted(t *testing.T) {
 	for _, path := range frontendPaths {
 		if specialPaths[path] {
@@ -61,7 +60,7 @@ func TestEveryFrontendPathRouted(t *testing.T) {
 	}
 }
 
-// TestNoDanglingRoute 反向检查：表里的每条都能真正产出上游路径。
+// TestNoDanglingRoute 反向检查路由表每一条都能产出上游路径
 func TestNoDanglingRoute(t *testing.T) {
 	for path, spec := range routes {
 		apiPath, _ := spec.build(params{})
@@ -74,7 +73,7 @@ func TestNoDanglingRoute(t *testing.T) {
 	}
 }
 
-// invoke 按浏览器侧的写法调一次分发器。
+// invoke 按浏览器侧的写法调一次分发器
 func invoke(t *testing.T, stub *stubCaller, target string) *Result {
 	t.Helper()
 	path, p := parseQueryPath(target)
@@ -85,7 +84,7 @@ func invoke(t *testing.T, stub *stubCaller, target string) *Result {
 	return result
 }
 
-// TestBannerMapping 校验 banner 的 clientType 映射与通道。
+// TestBannerMapping 校验 banner 的 clientType 映射与通道
 func TestBannerMapping(t *testing.T) {
 	stub := &stubCaller{}
 	invoke(t, stub, "/banner?type=1")
@@ -107,7 +106,7 @@ func TestBannerMapping(t *testing.T) {
 	}
 }
 
-// TestSongDetailMapping 校验 c 参数拼装与类型。
+// TestSongDetailMapping 校验 c 参数拼装与类型
 func TestSongDetailMapping(t *testing.T) {
 	stub := &stubCaller{}
 	invoke(t, stub, "/song/detail?ids=1,2,3")
@@ -116,7 +115,7 @@ func TestSongDetailMapping(t *testing.T) {
 	}
 }
 
-// TestCommentNewCursor 校验三种排序的 cursor 规则。
+// TestCommentNewCursor 校验三种排序的 cursor 规则
 func TestCommentNewCursor(t *testing.T) {
 	cases := []struct {
 		query      string
@@ -146,7 +145,7 @@ func TestCommentNewCursor(t *testing.T) {
 	}
 }
 
-// TestSongURLKeepsLevelAndTypes 校验音质参数与类型（weapi 的参数是 JSON，类型敏感）。
+// TestSongURLKeepsLevelAndTypes 校验音质参数与类型，weapi 的参数是 JSON，类型敏感
 func TestSongURLKeepsLevelAndTypes(t *testing.T) {
 	stub := &stubCaller{}
 	invoke(t, stub, "/song/url/v1?id=123&level=hires")
@@ -162,7 +161,7 @@ func TestSongURLKeepsLevelAndTypes(t *testing.T) {
 	}
 }
 
-// TestQrCreateIsLocal 二维码必须本地生成，不能打到上游（上游没有这个接口）。
+// TestQrCreateIsLocal 二维码必须本地生成，上游没有这个接口
 func TestQrCreateIsLocal(t *testing.T) {
 	stub := &stubCaller{}
 	result := invoke(t, stub, "/login/qr/create?key=abc&qrimg=true")
@@ -181,7 +180,7 @@ func TestQrCreateIsLocal(t *testing.T) {
 	}
 }
 
-// TestQRKeyWrapped 扫码 key 必须包在 data 里（前端读 data.data.unikey）。
+// TestQRKeyWrapped 扫码 key 必须包在 data 里，前端读 data.data.unikey
 func TestQRKeyWrapped(t *testing.T) {
 	stub := &stubCaller{reply: `{"code":200,"unikey":"KEY123"}`}
 	result := invoke(t, stub, "/login/qr/key")
@@ -192,7 +191,7 @@ func TestQRKeyWrapped(t *testing.T) {
 	}
 }
 
-// TestPlaylistTrackAllTwoStage 校验两段式取数：先详情再批量歌曲。
+// TestPlaylistTrackAllTwoStage 校验两段式取数，先详情再批量歌曲
 func TestPlaylistTrackAllTwoStage(t *testing.T) {
 	stub := &stubCaller{reply: `{"code":200,"playlist":{"trackIds":[{"id":11},{"id":22},{"id":33}]},"songs":[]}`}
 	invoke(t, stub, "/playlist/track/all?id=99&limit=2&offset=1")
@@ -210,7 +209,7 @@ func TestPlaylistTrackAllTwoStage(t *testing.T) {
 	}
 }
 
-// TestUnknownPath 未知路径必须返回明确错误（路由层据此回 404）。
+// TestUnknownPath 未知路径必须返回错误，路由层据此回 404
 func TestUnknownPath(t *testing.T) {
 	stub := &stubCaller{}
 	_, err := newAPIWith(stub).call(context.Background(), "/not-a-real-endpoint", params{}, "")
@@ -219,10 +218,9 @@ func TestUnknownPath(t *testing.T) {
 	}
 }
 
-// TestVipInfoMapping 校验会员信息走 web 的 front 段。
+// TestVipInfoMapping 校验会员信息走 web 的 front 段
 //
-// `/api/vip/info` 是不存在的路径（上游 404「接口未找到」），这里把上游路径钉死，
-// 免得以后又被写成裸 /api/vip/info。
+// /api/vip/info 不存在，上游返回 404，这里钉死上游路径
 func TestVipInfoMapping(t *testing.T) {
 	stub := &stubCaller{}
 	invoke(t, stub, "/vip/info?uid=42")
@@ -241,7 +239,7 @@ func TestVipInfoMapping(t *testing.T) {
 	}
 }
 
-// TestCheckMusicPlayable 校验可播时压成 success=true，且 br 是数字。
+// TestCheckMusicPlayable 校验可播时压成 success=true，且 br 是数字
 func TestCheckMusicPlayable(t *testing.T) {
 	stub := &stubCaller{reply: `{"code":200,"data":[{"code":200,"url":"http://m8.music.126.net/a.mp3"}]}`}
 	result := invoke(t, stub, "/check/music?id=347230")
@@ -261,7 +259,7 @@ func TestCheckMusicPlayable(t *testing.T) {
 	}
 }
 
-// TestCheckMusicUnplayable 校验拿不到地址时压成 success=false，并保留上游 code。
+// TestCheckMusicUnplayable 校验拿不到地址时压成 success=false，并保留上游 code
 func TestCheckMusicUnplayable(t *testing.T) {
 	stub := &stubCaller{reply: `{"code":200,"data":[{"code":404,"url":null}]}`}
 	result := invoke(t, stub, "/check/music?id=1")
@@ -277,7 +275,7 @@ func TestCheckMusicUnplayable(t *testing.T) {
 	}
 }
 
-// TestCheckMusicMissingID 缺 id 时不发上游请求，直接回 400。
+// TestCheckMusicMissingID 缺 id 时不发上游请求，直接回 400
 func TestCheckMusicMissingID(t *testing.T) {
 	stub := &stubCaller{}
 	result := invoke(t, stub, "/check/music")

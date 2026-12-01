@@ -8,30 +8,28 @@ import (
 	"fmt"
 )
 
-// ErrNoCredential 表示该用户尚未绑定 B站 账号。
+// ErrNoCredential 表示该用户尚未绑定 B站 账号
 var ErrNoCredential = errors.New("未找到 B站 凭证")
 
-// Credential 是用户已保存的 B站 登录信息。
+// Credential 是用户已保存的 B站 登录信息
 type Credential struct {
 	Cookie       string
 	RefreshToken string
 }
 
-// CredentialStore 读写 "bilibili_credential" 表。
+// CredentialStore 读写 bilibili_credential 表
 //
-// 加密方式沿用 Node 版：base64。这不是安全措施，只是避免明文直接可见；
-// 是否升级到真正的加密由后续单独决定，此处保持字节级兼容——
-// 若改成 DPAPI/AES，Node 版读回时就会解不开。
+// cookie 列存的是 base64，不是加密；换成 AES 等算法会让已存数据读不回来
 type CredentialStore struct {
 	conn *sql.DB
 }
 
-// NewCredentialStore 构造凭证仓库。
+// NewCredentialStore 构造凭证仓库
 func NewCredentialStore(conn *sql.DB) *CredentialStore {
 	return &CredentialStore{conn: conn}
 }
 
-// Get 读取用户凭证，未绑定时返回 ErrNoCredential。
+// Get 读取用户凭证，未绑定时返回 ErrNoCredential
 func (s *CredentialStore) Get(ctx context.Context, userID string) (*Credential, error) {
 	var cookie string
 	var refreshToken sql.NullString
@@ -52,10 +50,9 @@ func (s *CredentialStore) Get(ctx context.Context, userID string) (*Credential, 
 	return cred, nil
 }
 
-// GetCookie 是 Get 的便捷封装：未绑定或读取失败都返回空串。
+// GetCookie 是 Get 的便捷封装，未绑定或读取失败都返回空串
 //
-// 与 Node 版 getUserCookie 一致：解析流程把「没 Cookie」当成匿名态处理，
-// 不该因为读库失败而整体解析失败。
+// 解析流程把无 Cookie 当匿名态，读库失败不应让整体解析失败
 func (s *CredentialStore) GetCookie(ctx context.Context, userID string) string {
 	if userID == "" {
 		return ""
@@ -75,18 +72,16 @@ func decodeBase64(s string) string {
 	return string(decoded)
 }
 
-// encodeBase64 与 Node 的 Buffer.from(text,'utf8').toString('base64') 一致。
+// encodeBase64 按标准 base64 编码 cookie 后入库
 //
-// 这不是加密，只是避免明文直接出现在库里；换成任何"更强的"算法都会让
-// Node 版读回来是乱码（回滚保障就断了）。
+// 不是加密，只是避免明文直接可读；改动会让已存数据读不回来
 func encodeBase64(s string) string {
 	return base64.StdEncoding.EncodeToString([]byte(s))
 }
 
-// Save 写入或更新用户凭证（对应 credential.ts#saveCredential）。
+// Save 写入或更新用户凭证
 //
-// userId 是 varchar 列，Node 侧存的是 String(userId)；这里同样用字符串，
-// 让 "1" 与 1 在 SQLite 的隐式转换里走同一条索引。
+// userId 列是 varchar，用字符串写入才能命中与已有数据相同的索引
 func (s *CredentialStore) Save(ctx context.Context, userID, cookie, refreshToken string) error {
 	encodedCookie := encodeBase64(cookie)
 	var encodedRefresh any
@@ -122,7 +117,7 @@ func (s *CredentialStore) Save(ctx context.Context, userID, cookie, refreshToken
 	return nil
 }
 
-// Clear 删除用户凭证（对应 credential.ts#clearCredential）。
+// Clear 删除用户凭证
 func (s *CredentialStore) Clear(ctx context.Context, userID string) error {
 	if _, err := s.conn.ExecContext(ctx,
 		`DELETE FROM "bilibili_credential" WHERE "userId" = ?`, userID,

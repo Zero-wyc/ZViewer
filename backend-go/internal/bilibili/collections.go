@@ -10,41 +10,38 @@ import (
 	"strings"
 )
 
-// 自定义栏目：合集 / 系列 / 收藏夹链接解析与分页。
+// 自定义栏目：合集、系列、收藏夹的链接解析与分页
 //
-// 对应 bilibili-lists.routes.ts。链接形式（space.bilibili.com）：
-//
-//	合集    /{mid}/lists/{sid}（新版）· /{mid}/channel/collectiondetail?sid={sid}
-//	系列    /{mid}/lists/{sid}（新版）· /{mid}/channel/seriesdetail?sid={sid}
+//	合集    /{mid}/lists/{sid}（新版）、/{mid}/channel/collectiondetail?sid={sid}
+//	系列    /{mid}/lists/{sid}（新版）、/{mid}/channel/seriesdetail?sid={sid}
 //	收藏夹  /{mid}/favlist?fid={fid}
 //
-// /lists/{sid} 本身分不出类型：合集(season)与系列(series)是两个独立命名空间。
-// 判据是 seasons_archives_list 返回的 meta.mid 与链接 mid 是否一致——
-// 一致才是合集，不一致说明这个数字恰好是别的 UP 的合集 id，只能按系列查。
+// /lists/{sid} 本身分不出类型，判据是 seasons_archives_list 的 meta.mid 与链接 mid 是否一致
+// 一致才是合集，否则这个数字是别的 UP 的合集 id，只能按系列查
 
-// LinkKind 是自定义栏目的类型。
+// LinkKind 是自定义栏目的类型
 type LinkKind string
 
 const (
-	// LinkSeason 是合集。
+	// LinkSeason 是合集
 	LinkSeason LinkKind = "season"
-	// LinkSeries 是系列。
+	// LinkSeries 是系列
 	LinkSeries LinkKind = "series"
-	// LinkFavlist 是收藏夹。
+	// LinkFavlist 是收藏夹
 	LinkFavlist LinkKind = "favlist"
 )
 
 var (
-	// ErrInvalidLink 表示短链展开失败（路由层回 400「链接无效」）。
+	// ErrInvalidLink 表示短链展开失败，路由层回 400「链接无效」
 	ErrInvalidLink = errors.New("链接无效")
-	// ErrUnsupportedLink 表示链接不是合集/系列/收藏夹页面。
+	// ErrUnsupportedLink 表示链接不是合集、系列或收藏夹页面
 	ErrUnsupportedLink = errors.New("无法识别的链接")
 
 	spaceLinkPattern = regexp.MustCompile(`^/(\d+)/(favlist|lists(?:/[^/]+)?|channel/(?:collectiondetail|seriesdetail))/?$`)
 	listsSidPattern  = regexp.MustCompile(`^/\d+/lists/(\d+)`)
 )
 
-// LinkMeta 是栏目链接的元信息。
+// LinkMeta 是栏目链接的元信息
 type LinkMeta struct {
 	Kind   LinkKind
 	Mid    int64
@@ -53,7 +50,7 @@ type LinkMeta struct {
 	Total  *int64
 }
 
-// ParseSpaceLink 解析 B站 空间链接 → 类型 + mid + 列表 id。
+// ParseSpaceLink 解析空间链接，得到类型、mid 与列表 id
 func ParseSpaceLink(raw string) (*LinkMeta, bool) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -97,17 +94,17 @@ func ParseSpaceLink(raw string) (*LinkMeta, bool) {
 	case strings.HasPrefix(seg, "channel/seriesdetail"):
 		return &LinkMeta{Kind: LinkSeries, Mid: mid, ListID: sid}, true
 	}
-	// /lists/{sid}：类型未知，先按合集试，失败再按系列（见 LinkMetaOf）。
+	// /lists/{sid} 类型未知，先按合集试，失败再按系列（见 LinkMetaOf）
 	return &LinkMeta{Kind: LinkSeason, Mid: mid, ListID: sid}, true
 }
 
-// ExpandShortLink 展开 b23.tv 短链；非短链原样返回。
+// ExpandShortLink 展开 b23.tv 短链，非短链原样返回
 func (s *Service) ExpandShortLink(ctx context.Context, raw string) (string, error) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return "", ErrInvalidLink
 	}
-	// Node 的 `new URL(raw)` 对相对串/空串直接抛错 → 400「链接无效」。
+	// 相对串与空串直接判无效，与 new URL(raw) 抛错的结果一致
 	if parsed.Scheme == "" || parsed.Host == "" {
 		return "", ErrInvalidLink
 	}
@@ -132,7 +129,7 @@ func (s *Service) ExpandShortLink(ctx context.Context, raw string) (string, erro
 	return final, nil
 }
 
-// LinkMetaOf 解析栏目链接，必要时向 B站 校验类型与标题。
+// LinkMetaOf 解析栏目链接，必要时向 B站 校验类型与标题
 func (s *Service) LinkMetaOf(ctx context.Context, raw, cookie string) (*LinkMeta, error) {
 	expanded, err := s.ExpandShortLink(ctx, raw)
 	if err != nil {
@@ -167,7 +164,7 @@ func (s *Service) LinkMetaOf(ctx context.Context, raw, cookie string) (*LinkMeta
 		return meta, nil
 	}
 
-	// 合集优先：meta.mid 与链接 mid 不一致就按系列再查。
+	// 先按合集查，meta.mid 与链接 mid 不一致再按系列查
 	seasonEnv, seasonErr := s.Client.Fetch(ctx,
 		fmt.Sprintf("https://api.bilibili.com/x/polymer/web-space/seasons_archives_list?mid=%d&season_id=%d&page_num=1&page_size=1", meta.Mid, meta.ListID),
 		FetchOptions{Cookie: cookie})
@@ -217,7 +214,7 @@ func (s *Service) LinkMetaOf(ctx context.Context, raw, cookie string) (*LinkMeta
 		meta.Total = series.Page.Total
 	}
 
-	// 系列标题在另一个接口；取不到不阻塞添加（Node 侧同样 catch 掉）。
+	// 系列标题在另一个接口，取不到不影响添加
 	if titleEnv, titleErr := s.Client.Fetch(ctx,
 		fmt.Sprintf("https://api.bilibili.com/x/series/series?series_id=%d", meta.ListID),
 		FetchOptions{Cookie: cookie}); titleErr == nil {
@@ -233,7 +230,7 @@ func (s *Service) LinkMetaOf(ctx context.Context, raw, cookie string) (*LinkMeta
 	return meta, nil
 }
 
-// CollectionVideos 取合集/系列的分页视频（5 分钟缓存）。
+// CollectionVideos 取合集或系列的分页视频，缓存 5 分钟
 func (s *Service) CollectionVideos(ctx context.Context, cookie string, mid, sid int64, kind LinkKind, pn, ps int) ([]ListItem, *int64, error) {
 	cacheKey := fmt.Sprintf("%s|%d|%d|%d|%d", kind, mid, sid, pn, ps)
 	if cached, ok := s.Browse.collection.Get(cacheKey); ok {
@@ -276,7 +273,7 @@ func (s *Service) CollectionVideos(ctx context.Context, cookie string, mid, sid 
 		if a.Bvid == "" {
 			continue
 		}
-		// 合集/系列接口不给 UP 名字（upName 恒为空串）。
+		// 合集与系列接口不给 UP 名字，upName 恒为空串
 		items = append(items, ListItem{
 			Bvid:     a.Bvid,
 			Title:    a.Title,
@@ -297,7 +294,7 @@ func (s *Service) CollectionVideos(ctx context.Context, cookie string, mid, sid 
 	return items, total, nil
 }
 
-// firstInt 返回第一个非 nil 的指针（对应 JS 的 `a ?? b`）。
+// firstInt 返回第一个非 nil 的指针，对应 JS 的 a ?? b
 func firstInt(values ...*int64) *int64 {
 	for _, v := range values {
 		if v != nil {

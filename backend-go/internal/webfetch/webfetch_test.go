@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// roundTripFunc 让 http.RoundTripper 写成函数。
+// roundTripFunc 让 http.RoundTripper 写成函数
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
@@ -19,7 +19,7 @@ func TestDecodeBody(t *testing.T) {
 	if got := DecodeBody(utf8Body, "application/json"); got != "中文" {
 		t.Errorf("UTF-8 = %q", got)
 	}
-	// GB18030 的「中文」：未声明 charset 时靠嗅探回落。
+	// GB18030 的「中文」，未声明 charset 时靠嗅探
 	gbk := []byte{0xD6, 0xD0, 0xCE, 0xC4}
 	if got := DecodeBody(gbk, "application/json"); got != "中文" {
 		t.Errorf("无声明 GBK = %q，期望嗅探成中文", got)
@@ -51,7 +51,7 @@ func TestFetchStripsAcceptEncoding(t *testing.T) {
 	if !result.OK || result.Body != "ok" {
 		t.Fatalf("结果 = %+v", result)
 	}
-	// 浏览器头里的 br 照抄给 Go 会拿到无法解压的二进制，必须剥掉。
+	// 浏览器头里的 br 照抄给 Go 会拿到无法解压的二进制，必须剥掉
 	if got := seen.Get("Accept-Encoding"); got != "" {
 		t.Errorf("Accept-Encoding = %q，期望被剥掉", got)
 	}
@@ -98,7 +98,7 @@ func TestProxyGitHubURL(t *testing.T) {
 			raw:  "https://api.github.com/repos/a/b",
 			want: "https://gh-proxy.com/https://api.github.com/repos/a/b",
 		},
-		// 非 GitHub 地址原样返回（ani-subs 自定义订阅常挂在自建服务器上）。
+		// 非 GitHub 地址原样返回，ani-subs 自定义订阅常挂在自建服务器上
 		{raw: "https://example.com/sub.json", want: "https://example.com/sub.json"},
 		{raw: "", want: ""},
 	}
@@ -113,9 +113,8 @@ func TestProxyGitHubURL(t *testing.T) {
 
 // TestFetchReportsExitOnTransportFailure 锁住「连不上时错误里带出口」。
 //
-// 这条不是锦上添花：番剧源抓取失败的原始文案只有 wsarecv / connection refused，
-// 用户根本不知道该开代理还是换源。回环地址不会走代理，所以这里的出口只会是
-// 「直连」或环境变量里配的代理。
+// 番剧源抓取失败的原始文案只有 wsarecv / connection refused，用户不知道该开
+// 代理还是换源。回环地址不会走代理，所以出口只会是「直连」或环境变量里的代理
 func TestFetchReportsExitOnTransportFailure(t *testing.T) {
 	restore := SetTransport(nil)
 	defer restore()

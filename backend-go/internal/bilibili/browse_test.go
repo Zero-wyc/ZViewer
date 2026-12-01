@@ -12,7 +12,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// stubTransport 把 B站 上游整体替换成按 URL 路由的假实现。
+// stubTransport 按 URL 路由替换 B站 上游
 type stubTransport struct {
 	routes  map[string]func(*http.Request) string
 	queries map[string]*string
@@ -45,7 +45,7 @@ func jsonResponse(status int, body string) *http.Response {
 	}
 }
 
-// newStubService 构造一个所有上游都走 stub 的 Service。
+// newStubService 构造上游全部走 stub 的 Service
 func newStubService(t *testing.T, routes map[string]func(*http.Request) string) (*Service, *stubTransport) {
 	t.Helper()
 	service := NewService(nil)
@@ -54,10 +54,9 @@ func newStubService(t *testing.T, routes map[string]func(*http.Request) string) 
 	return service, transport
 }
 
-// TestResolveSearchPage 锁住「虚拟页 → (排序分片, 真实页码)」的映射。
+// TestResolveSearchPage 固定虚拟页到排序分片与真实页码的映射
 //
-// 单一排序最多翻 50 页是 B站 接口硬限制，映射错一位就会出现
-// 「第 51 页翻回第 1 页内容」这种看起来像缓存串味的问题。
+// 单一排序最多 50 页是接口硬限制，错一位会把第 51 页翻回第 1 页内容
 func TestResolveSearchPage(t *testing.T) {
 	cases := []struct {
 		page      int
@@ -82,7 +81,7 @@ func TestResolveSearchPage(t *testing.T) {
 	}
 }
 
-// TestParseSpaceLink 覆盖三种链接形态与几处容易误判的输入。
+// TestParseSpaceLink 覆盖三种链接形态与易误判输入
 func TestParseSpaceLink(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -96,7 +95,7 @@ func TestParseSpaceLink(t *testing.T) {
 		{name: "合集-旧版", input: "https://space.bilibili.com/123/channel/collectiondetail?sid=456", wantOK: true, wantKind: LinkSeason, wantMid: 123, wantList: 456},
 		{name: "系列-旧版", input: "https://space.bilibili.com/123/channel/seriesdetail?sid=789", wantOK: true, wantKind: LinkSeries, wantMid: 123, wantList: 789},
 		{name: "收藏夹", input: "https://space.bilibili.com/123/favlist?fid=321&ftype=create", wantOK: true, wantKind: LinkFavlist, wantMid: 123, wantList: 321},
-		// 任意 bilibili.com 子域 + 空间路径都算：Node 只判 host 后缀。
+		// 任意 bilibili.com 子域加空间路径都算，只判 host 后缀
 		{name: "子域", input: "https://www.bilibili.com/123/lists/5", wantOK: true, wantKind: LinkSeason, wantMid: 123, wantList: 5},
 		{name: "非B站", input: "https://example.com/123/lists/456", wantOK: false},
 		{name: "缺fid", input: "https://space.bilibili.com/123/favlist", wantOK: false},
@@ -119,7 +118,7 @@ func TestParseSpaceLink(t *testing.T) {
 	}
 }
 
-// TestQRLoginStatus 锁住扫码状态映射（前端只认 0/1/2/3）。
+// TestQRLoginStatus 覆盖扫码状态映射，前端只认 0/1/2/3
 func TestQRLoginStatus(t *testing.T) {
 	cases := []struct {
 		name string
@@ -141,7 +140,7 @@ func TestQRLoginStatus(t *testing.T) {
 	}
 }
 
-// TestNormalizeImageURL 覆盖协议相对地址与裸路径。
+// TestNormalizeImageURL 覆盖协议相对地址与裸路径
 func TestNormalizeImageURL(t *testing.T) {
 	cases := map[string]string{
 		"//i0.hdslb.com/a.jpg":       "https://i0.hdslb.com/a.jpg",
@@ -157,7 +156,7 @@ func TestNormalizeImageURL(t *testing.T) {
 	}
 }
 
-// TestParseDurationString 覆盖 "mm:ss" 与 "hh:mm:ss" 两种时长格式。
+// TestParseDurationString 覆盖 mm:ss 与 hh:mm:ss 两种格式
 func TestParseDurationString(t *testing.T) {
 	cases := map[string]int{
 		"03:20":   200,
@@ -172,7 +171,7 @@ func TestParseDurationString(t *testing.T) {
 	}
 }
 
-// TestMapReply 覆盖表情归一化与「IP属地：」前缀剥离。
+// TestMapReply 覆盖表情归一化与 IP属地 前缀剥离
 func TestMapReply(t *testing.T) {
 	raw := rawReply{
 		Rpid:   1001,
@@ -211,8 +210,8 @@ func TestMapReply(t *testing.T) {
 	}
 }
 
-// TestFavVideosFolderSelection 锁住收藏夹选择顺序：
-// 显式 mediaId → 默认夹（id == mid）→ 第一个 → 显式 id 兜底。
+// TestFavVideosFolderSelection 固定收藏夹选择顺序
+// 依次是显式 mediaId、默认夹（id == mid）、列表第一个、显式 id
 func TestFavVideosFolderSelection(t *testing.T) {
 	folders := `{"code":0,"data":{"list":[
 		{"id":7,"title":"A"},
@@ -233,8 +232,7 @@ func TestFavVideosFolderSelection(t *testing.T) {
 	}{
 		{name: "默认夹", mediaID: 0, wantTitle: "默认收藏夹", wantQuery: "media_id=42"},
 		{name: "指定夹", mediaID: 9, wantTitle: "B", wantQuery: "media_id=9"},
-		// 列表里找不到显式 mediaId 时，Node 的 `??` 链先回落到「默认夹」，
-		// 再是 list[0]，显式 id 只是最后兜底——这条故意锁住那个顺序。
+		// 显式 mediaId 不在列表里时先回落到默认夹，再是 list[0]，显式 id 排最后
 		{name: "列表外夹", mediaID: 99, wantTitle: "默认收藏夹", wantQuery: "media_id=42"},
 	}
 	for _, tc := range cases {
@@ -268,7 +266,7 @@ func TestFavVideosFolderSelection(t *testing.T) {
 	}
 }
 
-// TestFavVideosWithoutCookie 覆盖未绑定 B站 的 401 分支。
+// TestFavVideosWithoutCookie 覆盖未绑定 B站 的 401 分支
 func TestFavVideosWithoutCookie(t *testing.T) {
 	service, _ := newStubService(t, nil)
 	if _, _, _, err := service.FavVideos(context.Background(), "", 0, 1, 20); err != ErrBiliNotLoggedIn {
@@ -279,10 +277,9 @@ func TestFavVideosWithoutCookie(t *testing.T) {
 	}
 }
 
-// TestFavFoldersStopsWithoutCount 锁住「接口不给 count 时只翻一页」的行为。
+// TestFavFoldersStopsWithoutCount 固定接口不给 count 时只翻一页
 //
-// Node 的 total 初值是 +Infinity，第二行是 `total = count ?? rawList.length`
-// ——没有 count 时 total 变成 0（push 之前取的长度），循环立刻结束。
+// 缺 count 时 total 取翻页前已收集的条数（0），循环立即结束
 func TestFavFoldersStopsWithoutCount(t *testing.T) {
 	pages := 0
 	service, _ := newStubService(t, map[string]func(*http.Request) string{
@@ -307,7 +304,7 @@ func TestFavFoldersStopsWithoutCount(t *testing.T) {
 	}
 }
 
-// TestBangumiEpisodesPayload 覆盖 PGC 顶层 result 与集数映射。
+// TestBangumiEpisodesPayload 覆盖 PGC 顶层 result 与集数映射
 func TestBangumiEpisodesPayload(t *testing.T) {
 	body := `{"code":0,"message":"0","result":{"episodes":[
 		{"bvid":"BV1GJ411x7h7","cid":111,"title":"1","long_title":"开场","title_format":"第1话"},
@@ -331,17 +328,15 @@ func TestBangumiEpisodesPayload(t *testing.T) {
 	if episodes[0].Index != "1" {
 		t.Errorf("第一集 index = %v，期望 %q", episodes[0].Index, "1")
 	}
-	// 第二集 title_format 与 long_title 都为空 → 回落到 title。
 	if episodes[1].Title != "2" {
 		t.Errorf("第二集标题 = %q，期望 %q", episodes[1].Title, "2")
 	}
-	// 第三集 title 是 "3" → index 取 title（Node: ep.title || ep.index || idx+1）。
 	if episodes[2].Index != "3" {
 		t.Errorf("第三集 index = %v，期望 %q", episodes[2].Index, "3")
 	}
 }
 
-// TestFavStatusOmitsEmptyFolder 覆盖「未收藏时只有 collected 键」的语义。
+// TestFavStatusOmitsEmptyFolder 覆盖未收藏时只返回 collected 键
 func TestFavStatusOmitsEmptyFolder(t *testing.T) {
 	service, _ := newStubService(t, map[string]func(*http.Request) string{
 		"/x/web-interface/view": func(*http.Request) string {
@@ -360,7 +355,7 @@ func TestFavStatusOmitsEmptyFolder(t *testing.T) {
 	}
 }
 
-// TestCredentialSaveAndClear 校验凭证写入是 base64（与 Node 互读）且可覆盖。
+// TestCredentialSaveAndClear 校验凭证以 base64 落库且可覆盖
 func TestCredentialSaveAndClear(t *testing.T) {
 	conn, err := sql.Open("sqlite", "file::memory:?_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -394,7 +389,7 @@ func TestCredentialSaveAndClear(t *testing.T) {
 		t.Errorf("落库值 = %q，期望 base64", stored)
 	}
 
-	// 同用户再写一次必须走 UPDATE，不能插入第二行。
+	// 同用户再写一次走 UPDATE，不能插入第二行
 	if err := store.Save(ctx, "7", "SESSDATA=def", ""); err != nil {
 		t.Fatalf("再次 Save 失败: %v", err)
 	}
@@ -422,11 +417,10 @@ func TestCredentialSaveAndClear(t *testing.T) {
 	}
 }
 
-// TestFavCollectCreatesFolder 覆盖「收藏到不存在的夹 → 先建夹再收藏」的写链路。
+// TestFavCollectCreatesFolder 覆盖收藏到不存在的夹时先建夹再收藏
 //
-// 这条路径对拍覆盖不到（需要真实 B站 Cookie），只能靠假上游锁住：
-//   - 建夹用表单 POST，带 title/privacy/csrf；
-//   - deal 的 add_media_ids 是纯数字（带方括号会被 B站 判 -400）。
+// 建夹走表单 POST，带 title、privacy、csrf
+// deal 的 add_media_ids 必须是纯数字，带方括号会被判 -400
 func TestFavCollectCreatesFolder(t *testing.T) {
 	cookie := "SESSDATA=abc; bili_jct=csrf-token; DedeUserID=42"
 	service, transport := newStubService(t, map[string]func(*http.Request) string{
@@ -465,7 +459,7 @@ func TestFavCollectCreatesFolder(t *testing.T) {
 	}
 }
 
-// TestFavCollectMissingFolderOnRemove 锁住「取消收藏时夹不存在 = 尚未收藏」。
+// TestFavCollectMissingFolderOnRemove 覆盖取消收藏时夹不存在视为尚未收藏
 func TestFavCollectMissingFolderOnRemove(t *testing.T) {
 	cookie := "SESSDATA=abc; bili_jct=csrf-token; DedeUserID=42"
 	service, _ := newStubService(t, map[string]func(*http.Request) string{
@@ -483,7 +477,7 @@ func TestFavCollectMissingFolderOnRemove(t *testing.T) {
 	}
 }
 
-// TestFavCollectRequiresCSRF 锁住 csrf 缺失的早退分支。
+// TestFavCollectRequiresCSRF 覆盖 csrf 缺失的早退分支
 func TestFavCollectRequiresCSRF(t *testing.T) {
 	service, _ := newStubService(t, nil)
 	_, _, err := service.FavCollect(context.Background(), "SESSDATA=abc", "BV1GJ411x7h7", 0, false, "Music", false)

@@ -8,8 +8,7 @@ import (
 	"testing"
 )
 
-// 插件调用 hg.cookies.set 的写法取自内置 aowu 插件的反爬分支。
-// 以前宿主没挂 hg.cookies，插件直接 TypeError，整次搜索失败。
+// 插件调用 hg.cookies.set 的写法取自内置 aowu 插件的反爬分支
 const cookiePlugin = `
 export const meta = {
   id: "cookie-source",
@@ -53,7 +52,7 @@ func TestHGCookiesAvailableToPlugin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("导入失败: %v", err)
 	}
-	// 测试插件只实现 search，media 缺失的告警属预期。
+	// 测试插件只实现 search，media 缺失的告警属预期
 	_ = result.Warnings
 
 	results, err := service.Search(context.Background(), result.Plugin.Meta.ID, "test", 5)

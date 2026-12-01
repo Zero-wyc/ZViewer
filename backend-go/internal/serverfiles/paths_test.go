@@ -32,7 +32,7 @@ func TestParsePrefixedPath(t *testing.T) {
 		{"/movies/a.mp4", "uploads", "/movies/a.mp4"},
 		{"", "uploads", ""},
 		{"uploads:", "uploads", "/"},
-		// 非前缀写法不能被当成自定义根（避免 `custom:` 后接非数字也能进）
+		// custom: 后接非数字不算前缀
 		{"custom:x:/a", "uploads", "custom:x:/a"},
 	}
 	for _, c := range cases {
@@ -59,8 +59,7 @@ func TestResolveSafePathKeepsInsideRoot(t *testing.T) {
 		t.Fatalf("abs = %q，期望 %q", abs, want)
 	}
 
-	// 越权：`..` 必须被拦住。这是整个模块的安全底线——
-	// 放过去等于 root 用户能删服务器任意文件。
+	// `..` 必须被拦住，放过去等于 root 用户能删服务器任意文件
 	for _, bad := range []string{
 		"uploads:../../etc/passwd",
 		"uploads:/a/../../outside.txt",
@@ -71,7 +70,7 @@ func TestResolveSafePathKeepsInsideRoot(t *testing.T) {
 		}
 	}
 
-	// 反斜杠也要按分隔符处理（Windows 客户端可能这么传）
+	// 反斜杠也按分隔符处理，Windows 客户端可能这么传
 	abs, _, err = ResolveSafePath(`uploads:\a\b.mp4`, roots)
 	if err != nil {
 		t.Fatalf("反斜杠路径解析失败: %v", err)
@@ -97,7 +96,7 @@ func TestToPrefixedPath(t *testing.T) {
 	}
 }
 
-// buildUpload 构造一个 multipart 请求体（字段顺序与前端一致：targetDir 在前）。
+// buildUpload 构造 multipart 请求体，字段顺序与前端一致：targetDir 在前
 func buildUpload(t *testing.T, targetDir string, files map[string]string) io.Reader {
 	t.Helper()
 	buf := &bytes.Buffer{}
@@ -119,12 +118,11 @@ func buildUpload(t *testing.T, targetDir string, files map[string]string) io.Rea
 	if err := w.Close(); err != nil {
 		t.Fatalf("关闭 writer 失败: %v", err)
 	}
-	// 把 boundary 塞回去：调用方需要 Reader，这里用 Content-Type 无法传递，
-	// 因此返回一个带 boundary 的 reader 由调用方构造。
+	// 调用方拿不到 Content-Type，boundary 只能随 reader 一起返回
 	return &boundaryReader{Reader: buf, boundary: w.Boundary()}
 }
 
-// boundaryReader 把 boundary 一起带出去（测试辅助，不用改函数签名）。
+// boundaryReader 把 boundary 随 reader 一起返回
 type boundaryReader struct {
 	io.Reader
 	boundary string
@@ -139,7 +137,7 @@ func newMultipartReader(t *testing.T, r io.Reader) *multipart.Reader {
 	return multipart.NewReader(br.Reader, br.boundary)
 }
 
-// newTestRegistry 造一个不连库的注册表：直接预热缓存，避免测试依赖 server_folder 表。
+// newTestRegistry 造一个不连库的注册表，直接预热缓存
 func newTestRegistry(roots []RootInfo) *Registry {
 	reg := NewRegistry(nil, roots[0].AbsPath)
 	reg.cache = roots
@@ -176,12 +174,12 @@ func TestReceiveUploadsCreatesDirAndRenamesDuplicate(t *testing.T) {
 	roots := testRoots(t)
 	reg := newTestRegistry(roots)
 
-	// 目标目录不存在：必须递归创建（前端不承诺先建目录）
+	// 目标目录不存在时递归创建
 	body := buildUpload(t, "uploads:/new/deep", map[string]string{"a.mp4": "one"})
 	if _, err := reg.ReceiveUploads(context.Background(), newMultipartReader(t, body)); err != nil {
 		t.Fatalf("首次上传失败: %v", err)
 	}
-	// 同名再传一次：追加序号，绝不覆盖
+	// 同名再传一次追加序号，不覆盖
 	body = buildUpload(t, "uploads:/new/deep", map[string]string{"a.mp4": "two"})
 	files, err := reg.ReceiveUploads(context.Background(), newMultipartReader(t, body))
 	if err != nil {
@@ -205,7 +203,7 @@ func TestReceiveUploadsRejectsReadonlyRoot(t *testing.T) {
 	if err != ErrRootReadonly {
 		t.Fatalf("只读根应当拒绝，得到 %v", err)
 	}
-	// 拒绝后不能在只读目录里留下任何残片
+	// 拒绝后不能在只读目录留下残片
 	if _, statErr := os.Stat(filepath.Join(roots[1].AbsPath, "x")); statErr == nil {
 		t.Fatal("只读根被写入了内容")
 	}
@@ -236,10 +234,9 @@ func TestRepairFilenameStripsPath(t *testing.T) {
 	}
 }
 
-// CompareNames 必须给出拼音序而不是码点序：两者的顺序差别对中文目录名很明显。
+// CompareNames 给出拼音序而非码点序
 func TestCompareNamesChinese(t *testing.T) {
-	// 拼音 a < b，码点上「阿」(U+963F) > 「波」(U+6CE2)。
-	// 也就是说码点序会把「波西米亚」排在「阿凡达」前面，拼音序相反。
+	// 拼音 a < b，但码点上「阿」(U+963F) > 「波」(U+6CE2)
 	if CompareNames("阿凡达", "波西米亚") >= 0 {
 		t.Fatal("按拼音排序时 阿(a) 应排在 波(b) 之前")
 	}
@@ -251,11 +248,9 @@ func TestCompareNamesChinese(t *testing.T) {
 	}
 }
 
-// TestCompareNamesScriptOrder 钉住 CLDR 中文的「汉字优先于拉丁」规则。
+// TestCompareNamesScriptOrder 钉住汉字优先于拉丁的规则
 //
-// x/text 走 CLDR 根规则（拉丁在前），比 Node 的 Intl.Collator('zh-Hans-CN')
-// 正好相反。这条差异在纯 ASCII 目录里看不出来，一旦目录里混了中文标题就会
-// 整段颠倒（中英文剧集列表一眼可见），必须独立断言。
+// x/text 走 CLDR 根规则（拉丁在前），与 ICU 的 zh 规则相反，中英混合目录会整段颠倒
 func TestCompareNamesScriptOrder(t *testing.T) {
 	if CompareNames("阿凡达", "a.mkv") >= 0 {
 		t.Fatal("汉字应排在拉丁字母之前")
@@ -263,14 +258,14 @@ func TestCompareNamesScriptOrder(t *testing.T) {
 	if CompareNames("EP01.ass", "波西米亚") <= 0 {
 		t.Fatal("汉字应排在拉丁字母之前（EP01.ass 与 波西米亚）")
 	}
-	// 标点/数字仍排在汉字之前（ICU 的中文排序并不是「汉字最前」）。
+	// 标点和数字仍排在汉字之前
 	if CompareNames("1.txt", "阿凡达") >= 0 {
 		t.Fatal("数字应排在汉字之前")
 	}
 	if CompareNames("_x", "阿凡达") >= 0 {
 		t.Fatal("符号应排在汉字之前")
 	}
-	// 同一级内不受影响。
+	// 同一级内按字典序
 	if CompareNames("1.txt", "2.txt") >= 0 {
 		t.Fatal("同级内仍应按字典序")
 	}

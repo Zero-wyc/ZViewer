@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// sourcePluginTemplate 是一个会真的发 HTTP 请求的 HPP 数据源插件。
+// sourcePluginTemplate 是一个会真的发 HTTP 请求的 HPP 数据源插件
 const sourcePluginTemplate = `
 export const meta = {
   id: "demo-source",
@@ -57,7 +57,7 @@ export default function (hg) {
 }
 `
 
-// resolverPlugin 模拟「播放页 → 可播地址」的解析器。
+// resolverPlugin 模拟播放页到可播地址的解析器
 const resolverPlugin = `
 export const meta = {
   id: "demo-resolver",
@@ -84,7 +84,7 @@ export default function (hg) {
 }
 `
 
-// newTestServer 起一个假上游：搜索 / 详情 / 取流。
+// newTestServer 起一个假上游，提供搜索、详情与取流
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -141,13 +141,13 @@ func writeJSON(w http.ResponseWriter, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-// newTestService 在临时目录里起一个插件库。
+// newTestService 在临时目录里起一个插件库
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 	return NewService(t.TempDir(), "test")
 }
 
-// TestImportSearchAndResolve 覆盖「导入 → 搜索 → 详情 → 解析播放」整条链路。
+// TestImportSearchAndResolve 覆盖导入、搜索、详情、解析播放整条链路
 func TestImportSearchAndResolve(t *testing.T) {
 	upstream := newTestServer(t)
 	service := newTestService(t)
@@ -175,7 +175,7 @@ func TestImportSearchAndResolve(t *testing.T) {
 	if results[0].Title != "海贼 第一季" {
 		t.Fatalf("搜索结果标题不对: %s", results[0].Title)
 	}
-	// cover 既可能是字符串也可能是 {url}，两种都要能归一。
+	// cover 既可能是字符串也可能是 {url}，两种都要能归一
 	if results[0].Cover != "https://img.test/1.jpg" {
 		t.Fatalf("对象形式封面没有归一: %q", results[0].Cover)
 	}
@@ -194,7 +194,7 @@ func TestImportSearchAndResolve(t *testing.T) {
 		t.Fatalf("next 为 null 时不该有游标: %q", detail.Playlists[0].Next)
 	}
 
-	// hg.storage 必须真的落盘（插件里 getDetail 写了一次）。
+	// hg.storage 必须真的落盘，插件里 getDetail 写过一次
 	raw, err := service.store.StorageFor("demo-source").Get("lastId")
 	if err != nil {
 		t.Fatalf("读存储失败: %v", err)
@@ -222,7 +222,7 @@ func TestImportSearchAndResolve(t *testing.T) {
 	}
 }
 
-// TestResolverPlugin 覆盖解析器插件：按 meta.matches 命中并解析播放页。
+// TestResolverPlugin 覆盖解析器插件，按 meta.matches 命中并解析播放页
 func TestResolverPlugin(t *testing.T) {
 	service := newTestService(t)
 	ctx := context.Background()
@@ -244,13 +244,13 @@ func TestResolverPlugin(t *testing.T) {
 		t.Fatalf("解析地址不对: %s", playback.Streams[0].URL)
 	}
 
-	// 不匹配的主机必须报「没有可用解析器」，而不是乱用一个插件。
+	// 不匹配的主机必须报没有可用解析器，而不是乱用一个插件
 	if _, err := service.ResolvePage(ctx, ResolvePageRequest{URL: "http://other.test/x"}); err == nil {
 		t.Fatalf("不匹配主机时应当报错")
 	}
 }
 
-// TestImportRejectsBadPlugins 校验导入期的拒绝逻辑。
+// TestImportRejectsBadPlugins 校验导入期的拒绝逻辑
 func TestImportRejectsBadPlugins(t *testing.T) {
 	service := newTestService(t)
 	ctx := context.Background()
@@ -272,7 +272,7 @@ func TestImportRejectsBadPlugins(t *testing.T) {
 	}
 }
 
-// TestCallTimeout 验证死循环会被硬中断（不能把后端拖死）。
+// TestCallTimeout 验证死循环会被硬中断，不能把后端拖死
 func TestCallTimeout(t *testing.T) {
 	service := newTestService(t)
 	ctx := context.Background()
@@ -299,7 +299,7 @@ export default function (hg) {
 	}
 }
 
-// TestMatchHostPattern 覆盖解析器的主机匹配规则。
+// TestMatchHostPattern 覆盖解析器的主机匹配规则
 func TestMatchHostPattern(t *testing.T) {
 	cases := []struct {
 		pattern string
@@ -319,8 +319,8 @@ func TestMatchHostPattern(t *testing.T) {
 	}
 }
 
-// TestImportTwiceKeepsRegistry 盯一个真实踩过的坑：第二次导入后内存表没重扫，
-// 会报「插件刚写入却读不回来」——因为 loaded 仍为 true，ensureLoaded 不再扫盘。
+// TestImportTwiceKeepsRegistry 验证第二次导入会重扫：loaded 仍为 true 时
+// ensureLoaded 不再扫盘，会报插件刚写入却读不回来
 func TestImportTwiceKeepsRegistry(t *testing.T) {
 	service := newTestService(t)
 	ctx := context.Background()
@@ -349,7 +349,7 @@ export default function () { return { search: { async search() { return { items:
 		}
 	}
 
-	// 覆盖同一个 id 也要还在，并且用户数据（这里用 storage 代表）不丢。
+	// 覆盖同一个 id 后仍在，用户数据不丢
 	overwritten := strings.Replace(second, `version: "1.0.0"`, `version: "1.1.0"`, 1)
 	if _, err := service.Import(ctx, overwritten, ""); err != nil {
 		t.Fatalf("覆盖导入失败: %v", err)
@@ -362,7 +362,7 @@ export default function () { return { search: { async search() { return { items:
 		t.Fatalf("覆盖后版本没更新: %s", plugin.Meta.Version)
 	}
 
-	// 解析器插件不进 /sources（搜片下拉只列数据源）。
+	// 解析器插件不进 /sources，搜片下拉只列数据源
 	resolver := `
 export const meta = { id: "res-src", name: "解析器", version: "1.0.0", protocol: 1, kind: "resolver", matches: ["*.test"] };
 export default function () { return { resolver: { async resolve() { return { streams: [] }; } } }; }`

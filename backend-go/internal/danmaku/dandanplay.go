@@ -18,32 +18,31 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// 弹弹play 弹幕源，对应 providers/dandanplay.ts 与 providers/dandanplay-credentials.ts。
+// 弹弹play 弹幕源。
 //
 // 2026-06-25 起所有接口都要签名认证（AppId/AppSecret 由 DevCenter 申请）。
-// 凭证跟 Node 一样以 AES-256-CBC 密文内置在源码里，运行时解密——明文不进仓库。
+// 凭证以 AES-256-CBC 密文内置在源码里，运行时解密，明文不进仓库
 
 const (
 	dandanAPIBase = "https://api.dandanplay.net"
-	// 这段 UA 里 `Chrome/537.0.0.0` 是 Node 侧的原始笔误，照抄：请求头变了
-	// 有可能影响对方的风控判定。
+	// UA 里的 Chrome/537.0.0.0 是照抄的原始笔误，不要改：请求头变化可能
+	// 影响对方的风控判定
 	dandanUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/537.0.0.0 Safari/537.36"
 	dandanTimeout   = 10 * time.Second
 
-	// 统一弹幕模式。
+	// 统一弹幕模式
 	modeScroll = 0
 	modeTop    = 1
 	modeBottom = 2
 )
 
-// 凭证密文（与 dandanplay-credentials.ts 逐字相同）。
+// 凭证密文
 const (
 	dandanCipherAppID     = "95s9nfJw9/YvPyAQWqCRAw=="
 	dandanCipherAppSecret = "yYjKsgNaZKOAezPpT4aXfvTY2rTcwjt3OfbthKzFNBw6VBJ5x8lm+sXeX4lapT6M"
 
-	// Node 把密钥/IV 拆成多段再拼接，这里合并成最终字符串，效果相同：
-	// key = [_k1.._k5] = "dandanplayopenplatform2026"，
-	// iv  = [_i1,_i2]   = "zviewerservice"。
+	// 密钥与 IV 直接写成最终字符串：
+	// key = dandanplayopenplatform2026，iv = zviewerservice
 	dandanKeyMaterial = "dandanplayopenplatform2026"
 	dandanIVMaterial  = "zviewerservice"
 )
@@ -55,7 +54,7 @@ var (
 	dandanCredentials error
 )
 
-// loadDandanCredentials 解密内置凭证（只跑一次）。
+// loadDandanCredentials 解密内置凭证（只跑一次）
 func loadDandanCredentials() (string, string, error) {
 	dandanOnce.Do(func() {
 		appID, err := decryptDandanSecret(dandanCipherAppID)
@@ -75,7 +74,7 @@ func loadDandanCredentials() (string, string, error) {
 
 // decryptDandanSecret 解密一段凭证密文（AES-256-CBC + PKCS#7）。
 //
-// 与 Node 的 aes-256-cbc 对齐：key = sha256(keyMaterial)，iv = sha256(ivMaterial)[:16]。
+// key = sha256(keyMaterial)，iv = sha256(ivMaterial)[:16]。
 func decryptDandanSecret(cipherTextBase64 string) (string, error) {
 	keySum := sha256.Sum256([]byte(dandanKeyMaterial))
 	ivSum := sha256.Sum256([]byte(dandanIVMaterial))
@@ -94,7 +93,7 @@ func decryptDandanSecret(cipherTextBase64 string) (string, error) {
 	plain := make([]byte, len(payload))
 	cipher.NewCBCDecrypter(block, ivSum[:aes.BlockSize]).CryptBlocks(plain, payload)
 
-	// 去掉 PKCS#7 填充（Node 的 decipher.final() 做的是同一件事）。
+	// 去掉 PKCS#7 填充
 	padding := int(plain[len(plain)-1])
 	if padding == 0 || padding > aes.BlockSize || padding > len(plain) {
 		return "", errors.New("填充不合法（凭证密文可能已损坏）")
@@ -109,20 +108,20 @@ func decryptDandanSecret(cipherTextBase64 string) (string, error) {
 
 // buildDandanSignature 计算签名：base64(sha256(AppId + Timestamp + Path + AppSecret))。
 //
-// Path 只含路径（带 /api/v2 前缀、不含 query），大小写敏感。
+// Path 只含路径（带 /api/v2 前缀、不含 query），大小写敏感
 func buildDandanSignature(appID, appSecret, timestamp, path string) string {
 	sum := sha256.Sum256([]byte(appID + timestamp + path + appSecret))
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
-// dandanAPIError 是弹弹play 返回的业务错误。
+// dandanAPIError 是弹弹play 返回的业务错误
 type dandanAPIError struct {
 	Message string
 }
 
 func (e *dandanAPIError) Error() string { return e.Message }
 
-// dandanGet 发一次签名请求并解析 JSON。
+// dandanGet 发一次签名请求并解析 JSON
 func dandanGet(ctx context.Context, path string, params map[string]string) (any, error) {
 	appID, appSecret, err := loadDandanCredentials()
 	if err != nil {
@@ -183,7 +182,7 @@ func dandanGet(ctx context.Context, path string, params map[string]string) (any,
 	return document, nil
 }
 
-// dandanErrorDetail 从错误响应里取一条可读信息。
+// dandanErrorDetail 从错误响应里取一条可读信息
 func dandanErrorDetail(body string) string {
 	var payload struct {
 		ErrorMessage string `json:"errorMessage"`
@@ -200,8 +199,8 @@ func dandanErrorDetail(body string) string {
 
 // mapDandanMode 把弹弹play 的 mode 映射到统一格式。
 //
-// 弹弹play：0=滚动, 1=底部, 2=顶部, 3=特殊；统一：0=滚动, 1=顶部, 2=底部。
-// 注意 1 与 2 是**反的**，照抄容易写错。
+// 弹弹play：0=滚动, 1=底部, 2=顶部, 3=特殊；统一格式：0=滚动, 1=顶部, 2=底部。
+// 注意 1 与 2 是反的，容易写错
 func mapDandanMode(rawMode int) int {
 	switch rawMode {
 	case 0:
@@ -253,7 +252,7 @@ func parseCommentParams(p any) (timeSeconds float64, mode, size, color int) {
 	return timeSeconds, mode, size, color
 }
 
-// dandanplayProvider 是弹弹play 弹幕源。
+// dandanplayProvider 是弹弹play 弹幕源
 type dandanplayProvider struct{}
 
 func (p *dandanplayProvider) Name() string { return "弹弹 play" }
@@ -292,7 +291,7 @@ func (p *dandanplayProvider) Search(ctx context.Context, keyword string, _ Conte
 		if cover := stringField(item, "imageUrl"); cover != "" {
 			result.Cover = strPtr(cover)
 		}
-		// description = [typeDescription, started].filter(Boolean).join(' / ')
+		// description 取 typeDescription 与 started 的非空值，用 / 连接
 		parts := make([]string, 0, 2)
 		for _, key := range []string{"typeDescription", "started"} {
 			if value := stringField(item, key); value != "" {
@@ -357,7 +356,7 @@ func (p *dandanplayProvider) Episodes(ctx context.Context, identifier string, _ 
 			}
 		}
 
-		// episodeNumber 可能是数字或字符串，都没有就按序号。
+		// episodeNumber 可能是数字或字符串，都没有就按序号
 		number := float64(index + 1)
 		switch typed := item["episodeNumber"].(type) {
 		case float64:
@@ -428,7 +427,7 @@ func (p *dandanplayProvider) Danmaku(ctx context.Context, episode Episode, _ Con
 	return items, nil
 }
 
-// episodeIDOf 取 playbackParams.episodeId（必须是数字）。
+// episodeIDOf 取 playbackParams.episodeId（必须是数字）
 func episodeIDOf(episode Episode) (int64, bool) {
 	value, present := episode.PlaybackParams["episodeId"]
 	if !present {
@@ -445,7 +444,7 @@ func episodeIDOf(episode Episode) (int64, bool) {
 	return 0, false
 }
 
-// stringField 取对象里的字符串字段（缺失/null 给空串）。
+// stringField 取对象里的字符串字段（缺失/null 给空串）
 func stringField(object map[string]any, key string) string {
 	value, ok := object[key].(string)
 	if !ok {

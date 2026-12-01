@@ -11,13 +11,12 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// RSS provider（ani-subs 变体），对应 provider.ts#createRssProvider。
+// RSS provider，ani-subs 变体
 //
-// 与 services/anime 的 RSS 源是两份实现，且**语义不同**：这里只读
-// `<description>`（不回落 summary/content），搜索结果也不带 cover/extra。
-// 别把两边「统一」掉——前端两个模块分别依赖各自的字段集合。
+// 与 services/anime 的 RSS 源是两份实现，语义也不同：这里只读 `<description>`，不回落
+// summary/content，搜索结果不带 cover/extra。前端两个模块分别依赖各自的字段集合，不能合并
 
-// rssFeedItem 是订阅里的一条。
+// rssFeedItem 是订阅里的一条
 type rssFeedItem struct {
 	title        string
 	link         string
@@ -34,7 +33,7 @@ var (
 	xmlTagPattern    = regexp.MustCompile(`<[^>]+>`)
 )
 
-// decodeXMLEntities 解码常见实体，顺序与 Node 一致。
+// decodeXMLEntities 解码常见 XML 实体
 func decodeXMLEntities(input string) string {
 	replaced := strings.NewReplacer(
 		"&amp;", "&",
@@ -60,12 +59,12 @@ func decodeXMLEntities(input string) string {
 	return replaced
 }
 
-// stripCDATA 去掉 CDATA 包装并去首尾空白。
+// stripCDATA 去掉 CDATA 包装并去首尾空白
 func stripCDATA(input string) string {
 	return strings.TrimSpace(xmlCDATAPattern.ReplaceAllString(input, "$1"))
 }
 
-// extractTextContent 取标签文本（首个匹配），去 CDATA 后解实体。
+// extractTextContent 取标签文本（首个匹配），去 CDATA 后解实体
 func extractTextContent(tagName, xml string) string {
 	pattern := regexp.MustCompile(`(?is)<` + regexp.QuoteMeta(tagName) + `[^>]*>(.*?)</` + regexp.QuoteMeta(tagName) + `>`)
 	match := pattern.FindStringSubmatch(xml)
@@ -75,7 +74,7 @@ func extractTextContent(tagName, xml string) string {
 	return decodeXMLEntities(stripCDATA(strings.TrimSpace(match[1])))
 }
 
-// extractAttribute 取标签属性值（首个匹配），只解实体。
+// extractAttribute 取标签属性值（首个匹配），只解实体
 func extractAttribute(tagName, attr, xml string) string {
 	pattern := regexp.MustCompile(`(?is)<` + regexp.QuoteMeta(tagName) + `[^>]*\s` + regexp.QuoteMeta(attr) + `="([^"]*)"[^>]*>`)
 	match := pattern.FindStringSubmatch(xml)
@@ -85,7 +84,7 @@ func extractAttribute(tagName, attr, xml string) string {
 	return decodeXMLEntities(match[1])
 }
 
-// parseRSSItems 解析 RSS 2.0 的 <item>。
+// parseRSSItems 解析 RSS 2.0 的 <item>
 func parseRSSItems(xml string) []rssFeedItem {
 	items := make([]rssFeedItem, 0, 16)
 	for _, itemXML := range xmlItemPattern.FindAllString(xml, -1) {
@@ -110,7 +109,7 @@ func parseRSSItems(xml string) []rssFeedItem {
 	return items
 }
 
-// parseAtomItems 解析 Atom 的 <entry>。
+// parseAtomItems 解析 Atom 的 <entry>
 func parseAtomItems(xml string) []rssFeedItem {
 	items := make([]rssFeedItem, 0, 16)
 	for _, entryXML := range xmlEntryPattern.FindAllString(xml, -1) {
@@ -132,7 +131,7 @@ func parseAtomItems(xml string) []rssFeedItem {
 	return items
 }
 
-// fetchFeedItems 拉取并解析订阅（带浏览器头）。
+// fetchFeedItems 拉取并解析订阅，带浏览器头
 func fetchFeedItems(ctx context.Context, rawURL string) ([]rssFeedItem, error) {
 	result := webfetch.Fetch(ctx, rawURL, webfetch.Options{
 		Headers: BuildBrowserHeaders(rawURL, nil),
@@ -154,24 +153,24 @@ func fetchFeedItems(ctx context.Context, rawURL string) ([]rssFeedItem, error) {
 	return parseRSSItems(xml), nil
 }
 
-// rssProvider 是订阅里 factoryId=rss 的数据源。
+// rssProvider 是订阅里 factoryId=rss 的数据源
 type rssProvider struct {
 	sourceID string
 	name     string
 	feedURL  string
 }
 
-// NewRSSProvider 构造 RSS 数据源。
+// NewRSSProvider 构造 RSS 数据源
 func NewRSSProvider(sourceID, displayName, feedURL string) Provider {
 	return &rssProvider{sourceID: sourceID, name: displayName, feedURL: feedURL}
 }
 
-// Name 返回展示名。
+// Name 返回展示名
 func (p *rssProvider) Name() string { return p.name }
 
-// Search 在订阅条目里按关键词过滤（标题或描述命中），最多 20 条。
+// Search 在订阅条目里按关键词过滤，标题或描述命中即可，最多 20 条
 func (p *rssProvider) Search(ctx context.Context, keyword string) ([]SearchResult, error) {
-	// 支持 `{keyword}` 占位（如 nyaa.land）。
+	// 支持 `{keyword}` 占位，如 nyaa.land
 	feedURL := p.feedURL
 	if strings.Contains(feedURL, "{keyword}") {
 		feedURL = strings.ReplaceAll(feedURL, "{keyword}", netutil.EncodeURIComponent(keyword))
@@ -200,7 +199,7 @@ func (p *rssProvider) Search(ctx context.Context, keyword string) ([]SearchResul
 	return results, nil
 }
 
-// Episodes 每个订阅条目就是一集。
+// Episodes 把每个订阅条目当作一集
 func (p *rssProvider) Episodes(ctx context.Context, identifier string) ([]Episode, error) {
 	items, err := fetchFeedItems(ctx, p.feedURL)
 	if err != nil {
@@ -224,7 +223,7 @@ func (p *rssProvider) Episodes(ctx context.Context, identifier string) ([]Episod
 	return nil, fmt.Errorf("未找到对应 RSS 条目")
 }
 
-// PlaybackURL 直接返回订阅条目里的媒体地址。
+// PlaybackURL 直接返回订阅条目里的媒体地址
 func (p *rssProvider) PlaybackURL(_ context.Context, episode Episode) (*PlaybackURL, error) {
 	url, _ := episode.PlaybackParams["url"].(string)
 	if url == "" {

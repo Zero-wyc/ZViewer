@@ -6,23 +6,23 @@ import (
 	"log"
 )
 
-// 与 permission.ts 一致的清晰度常量。
+// 清晰度常量
 const (
-	// DefaultQn 非会员默认清晰度：1080P。
+	// DefaultQn 非会员默认清晰度 1080P
 	DefaultQn = 80
-	// VipDefaultQn 会员默认清晰度：4K。
+	// VipDefaultQn 会员默认清晰度 4K
 	VipDefaultQn = 120
-	// QnHDR HDR 真彩（HEVC Main10 / HLG）。
+	// QnHDR HDR 真彩，HEVC Main10 / HLG
 	QnHDR = 125
-	// QnDolbyVision 杜比视界（浏览器基本无法解码）。
+	// QnDolbyVision 杜比视界，浏览器基本无法解码
 	QnDolbyVision = 126
-	// Qn8K 8K。
+	// Qn8K 8K
 	Qn8K = 127
-	// AnonymousMaxQn 未登录 B站 时最高可用的清晰度（480P）。
+	// AnonymousMaxQn 未登录时的最高清晰度 480P
 	AnonymousMaxQn = 32
 )
 
-// fnval 位标志。
+// fnval 位标志
 const (
 	fnvalMP4         = 1
 	fnvalDASH        = 16
@@ -34,23 +34,22 @@ const (
 	fnvalAV1         = 2048
 )
 
-// vipOnlyQns 是大会员专属清晰度。
+// vipOnlyQns 是大会员专属清晰度
 var vipOnlyQns = map[int]bool{112: true, 116: true, 120: true, 125: true, 126: true, 127: true}
 
-// IsVipOnlyQn 判断清晰度是否为大会员专属。
+// IsVipOnlyQn 判断清晰度是否大会员专属
 //
-// 服务端下载等「绕过前端过滤」的场景要用它做二次强校验，
-// 否则前端改个 qn 参数就能下走会员画质。
+// 服务端下载等绕过前端过滤的场景需二次校验，否则改个 qn 参数就能下走会员画质
 func IsVipOnlyQn(qn int) bool { return vipOnlyQns[qn] }
 
-// Quality 是一条可选清晰度。
+// Quality 是一条可选清晰度
 type Quality struct {
 	ID         int    `json:"id"`
 	Label      string `json:"label"`
 	Resolution string `json:"resolution,omitempty"`
 }
 
-// qnQualityMap 是 qn 到标签/分辨率的兜底映射。
+// qnQualityMap 是 qn 到标签、分辨率的默认映射
 var qnQualityMap = map[int]Quality{
 	127: {ID: 127, Label: "8K 超高清", Resolution: "7680x4320"},
 	126: {ID: 126, Label: "杜比视界", Resolution: "3840x2160"},
@@ -65,19 +64,17 @@ var qnQualityMap = map[int]Quality{
 	16:  {ID: 16, Label: "360P", Resolution: "640x360"},
 }
 
-// Service 聚合 B站 解析所需的全部依赖。
-//
-// Node 版靠模块级单例把这些串起来；Go 版显式组合，便于测试时替换缓存与客户端。
+// Service 聚合 B站 解析所需的全部依赖，显式组合以便测试替换缓存与客户端
 type Service struct {
 	Client *Client
 	WBI    *WBIManager
 	Caches *Caches
 	Creds  *CredentialStore
-	// Browse 是一起听「哔哩哔哩」页/收藏夹用到的短 TTL 缓存。
+	// Browse 是浏览页与收藏夹用到的短 TTL 缓存
 	Browse *BrowseCaches
 }
 
-// NewService 构造 B站 解析服务。
+// NewService 构造 B站 解析服务
 func NewService(conn *sql.DB) *Service {
 	client := NewClient()
 	return &Service{
@@ -89,10 +86,9 @@ func NewService(conn *sql.DB) *Service {
 	}
 }
 
-// GetVipStatus 查询 Cookie 对应账号是否为有效大会员。
+// GetVipStatus 查询 Cookie 对应账号是否有效大会员
 //
-// 任何异常都返回 false：VIP 判定只影响「默认清晰度」和「试看标记」，
-// 不应因为它失败就让整个解析中断（真无权限由 playurl 的业务码兜底）。
+// 任何异常返回 false：VIP 判定只影响默认清晰度与试看标记，真实权限由 playurl 业务码决定
 func (s *Service) GetVipStatus(ctx context.Context, cookie string) bool {
 	if cookie == "" {
 		return false
@@ -122,10 +118,9 @@ func (s *Service) GetVipStatus(ctx context.Context, cookie string) bool {
 	return isVip
 }
 
-// FilterQualitiesByVip 按会员状态与登录态过滤可用清晰度。
-//   - 未登录：只留 480P 及以下；
-//   - 已登录非会员：剔除大会员专属档；
-//   - 会员：全留。
+// FilterQualitiesByVip 按会员状态与登录态过滤可用清晰度
+//
+// 未登录只留 480P 及以下；已登录非会员剔除大会员专属档；会员全留
 func FilterQualitiesByVip(list []Quality, isVip, hasCookie bool) []Quality {
 	if isVip {
 		return list
@@ -157,7 +152,7 @@ func FilterQualitiesByVip(list []Quality, isVip, hasCookie bool) []Quality {
 	return filtered
 }
 
-// ComputeFnval 按会员状态与目标 qn 计算 fnval 位标志。
+// ComputeFnval 按会员状态与目标 qn 计算 fnval 位标志
 func ComputeFnval(isVip bool, qn int, codec string, allowDolbyVision bool) int {
 	if !isVip {
 		return fnvalDASH
@@ -175,7 +170,7 @@ func ComputeFnval(isVip bool, qn int, codec string, allowDolbyVision bool) int {
 	return fnval
 }
 
-// GetDefaultQn 按会员状态与登录态给出默认清晰度。
+// GetDefaultQn 按会员状态与登录态给出默认清晰度
 func GetDefaultQn(isVip, hasCookie bool) int {
 	if !hasCookie {
 		return AnonymousMaxQn
@@ -186,19 +181,16 @@ func GetDefaultQn(isVip, hasCookie bool) int {
 	return DefaultQn
 }
 
-// Mp4TargetQn 计算 MP4 直链（fnval=1 + platform=html5）该请求的 qn。
+// Mp4TargetQn 计算 MP4 直链（fnval=1 + platform=html5）请求的 qn
 //
-// 与 DASH 的关键差异：MP4 对**未登录**用户也能给到 720P，而 DASH 的匿名上限是
-// 480P（AnonymousMaxQn）。以前这里直接沿用 GetDefaultQn，匿名就被压到 32，
-// 实测更糟：目标视频没有 480P 档时 B站 会落到 **360P**（quality=16）——
-// 这就是「MP4 模式只能 480P，可它明明能到 720P」的根因。
+// MP4 对未登录用户也能给到 720P，DASH 的匿名上限只有 480P；目标视频没有
+// 480P 档时 B站 会落到 360P，因此匿名按 720P 请求
 //
-// 规则：
-//   - 未显式指定（qn<=0）：未登录直接按 MP4 上限 720P 请求；登录用户取各自默认值；
-//   - 显式指定：尊重用户选择，只做 720P 截断（MP4 硬上限）。
+// 未显式指定（qn<=0）时未登录取 MP4 上限 720P、登录用户取各自默认值；
+// 显式指定时尊重用户选择，只做 720P 截断（MP4 硬上限）
 //
-// 超权限请求不会报错：实测匿名 qn=80 返回 code=0 且 quality=64，B站 静默降级，
-// 所以「要得高一点」是安全的，实际档位以返回的 quality 为准。
+// 超权限请求不报错：实测匿名 qn=80 返回 code=0 且 quality=64，B站 静默降级，
+// 实际档位以返回的 quality 为准
 func Mp4TargetQn(requested int, isVip, hasCookie bool) int {
 	if requested <= 0 {
 		if !hasCookie {

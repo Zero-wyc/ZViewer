@@ -13,24 +13,22 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// CMS 采集源注册表，对应 services/cms/index.ts。
+// resolveCacheTTLMs 是解析结果缓存时长（6 分钟）
 //
-// 源站列表来自 SystemSettings.dataSourceConfig.cmsSources（TVBox 配置 URL 数组），
-// 不内置任何默认源——「默认源」这种东西一旦写死，源站换了就得发版。
-
-// resolveCacheTTLMs 是解析结果缓存时长（6 分钟）。
-//
-// 采集站解析（详情 API + 播放页抓取）较慢，拉长窗口让多人同集共享一次解析；
-// 采集直链普遍只有几分钟时效，6 分钟窗口内复用一般安全。
+// 采集站解析（详情 API + 播放页抓取）较慢，窗口拉长让多人同集共享一次解析；
+// 采集直链普遍只有几分钟时效，6 分钟内复用安全
 const resolveCacheTTLMs = 6 * 60 * 1000
 
-// resolveCacheSize 是解析缓存容量上限。
+// resolveCacheSize 是解析缓存容量上限
 const resolveCacheSize = 500
 
-// aggregatePerSourceLimit 是聚合搜索里单站取几条。
+// aggregatePerSourceLimit 是聚合搜索里单站取的条数
 const aggregatePerSourceLimit = 15
 
-// Service 是 CMS 数据源注册表。
+// Service 是 CMS 数据源注册表
+//
+// 源站列表来自 SystemSettings.dataSourceConfig.cmsSources（TVBox 配置 URL 数组），
+// 不内置任何默认源，源站换了不必发版
 type Service struct {
 	settings *store.Settings
 	loader   *configLoader
@@ -45,14 +43,14 @@ type Service struct {
 	searchInflight map[string]*searchCall
 }
 
-// searchCall 是一次聚合搜索的在飞请求。
+// searchCall 是一次聚合搜索的在飞请求
 type searchCall struct {
 	done    chan struct{}
 	results []AggregateResult
 	err     error
 }
 
-// NewService 构造服务。
+// NewService 构造注册表，配置在首次 Providers 调用时加载
 func NewService(settings *store.Settings) *Service {
 	return &Service{
 		settings:       settings,
@@ -63,12 +61,12 @@ func NewService(settings *store.Settings) *Service {
 	}
 }
 
-// dataSourceConfig 是 settings 里与 CMS 相关的那部分。
+// dataSourceConfig 是 settings 里与 CMS 相关的那部分
 type dataSourceConfig struct {
 	CMSources []string `json:"cmsSources"`
 }
 
-// configURLs 读取并清洗配置 URL 列表（去空白、丢空串）。
+// configURLs 读取并清洗配置 URL 列表，去空白、丢空串
 func configURLs(raw json.RawMessage) []string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
@@ -87,7 +85,7 @@ func configURLs(raw json.RawMessage) []string {
 	return urls
 }
 
-// Providers 返回 provider 有序列表（顺序即配置顺序，聚合搜索依赖它稳定）。
+// Providers 返回 provider 有序列表，顺序即配置顺序，聚合搜索依赖它稳定
 func (s *Service) Providers(ctx context.Context) ([]*Provider, error) {
 	settings, err := s.settings.Get(ctx)
 	if err != nil {
@@ -109,7 +107,7 @@ func (s *Service) Providers(ctx context.Context) ([]*Provider, error) {
 	}
 	s.mu.Unlock()
 
-	// 空表不缓存（Node 侧同样的取舍：配置刚补上时下一次请求要能立刻生效）。
+	// 空表不缓存，配置刚补上时下一次请求要能立刻生效
 	built := make(map[string]*Provider, 16)
 	builtOrder := make([]string, 0, 16)
 	for configIndex, configURL := range urls {
@@ -120,7 +118,7 @@ func (s *Service) Providers(ctx context.Context) ([]*Provider, error) {
 		}
 		for _, site := range sites {
 			key := fmt.Sprintf("cms%d_%s", configIndex, site.Key)
-			// 重复 key（同配置内/跨配置碰撞）时追加序号保证唯一。
+			// 重复 key（同配置内 / 跨配置碰撞）时追加序号保证唯一
 			if _, exists := built[key]; exists {
 				key = key + "_" + strconv.Itoa(len(built))
 			}
@@ -148,7 +146,7 @@ func (s *Service) Providers(ctx context.Context) ([]*Provider, error) {
 	return providers, nil
 }
 
-// Provider 按注册键取单个 provider。
+// Provider 按注册键取单个 provider，找不到时返回 nil
 func (s *Service) Provider(ctx context.Context, key string) (*Provider, error) {
 	providers, err := s.Providers(ctx)
 	if err != nil {
@@ -162,7 +160,7 @@ func (s *Service) Provider(ctx context.Context, key string) (*Provider, error) {
 	return nil, nil
 }
 
-// Sources 列出可用数据源。
+// Sources 列出可用数据源
 func (s *Service) Sources(ctx context.Context) ([]Source, error) {
 	providers, err := s.Providers(ctx)
 	if err != nil {
@@ -175,12 +173,12 @@ func (s *Service) Sources(ctx context.Context) ([]Source, error) {
 	return sources, nil
 }
 
-// LoadConfigSites 直接加载某个 TVBox 配置（管理端 inspect 用）。
+// LoadConfigSites 直接加载某个 TVBox 配置，管理端 inspect 用
 func (s *Service) LoadConfigSites(ctx context.Context, configURL string, forceRefresh bool) ([]Site, error) {
 	return s.loader.Load(ctx, configURL, forceRefresh)
 }
 
-// ClearCache 清空注册表与配置缓存（管理端保存 cmsSources 时调用）。
+// ClearCache 清空注册表与配置缓存，管理端保存 cmsSources 时调用
 func (s *Service) ClearCache() {
 	s.mu.Lock()
 	s.providers = make(map[string]*Provider, 16)
@@ -191,10 +189,10 @@ func (s *Service) ClearCache() {
 	s.resolve = newResolveCache[*PlaybackURL](resolveCacheTTLMs, resolveCacheSize)
 }
 
-// titleNoisePattern 是聚合去重时忽略的空白/标点/符号。
+// titleNoisePattern 是聚合去重时忽略的空白/标点/符号
 var titleNoisePattern = regexp.MustCompile(`[\s\p{P}\p{S}]+`)
 
-// normalizeTitle 标题归一化（小写 + 去空白/标点/符号）。
+// normalizeTitle 标题归一化（小写 + 去空白/标点/符号）
 func normalizeTitle(title string) string {
 	return titleNoisePattern.ReplaceAllString(strings.ToLower(title), "")
 }
@@ -202,7 +200,7 @@ func normalizeTitle(title string) string {
 // SearchAll 聚合搜索全部站点。
 //
 // 并发查询、单站失败不影响整体（allSettled 语义）；按归一化标题去重，
-// 同名影片保留备注更完整的一方（「更新至第x集」这种信息更有价值）。
+// 同名影片保留备注更完整的一方（「更新至第x集」这种信息更有价值）
 func (s *Service) SearchAll(ctx context.Context, keyword string) ([]AggregateResult, error) {
 	providers, err := s.Providers(ctx)
 	if err != nil {
@@ -266,7 +264,7 @@ func (s *Service) SearchAll(ctx context.Context, keyword string) ([]AggregateRes
 	return merged, nil
 }
 
-// SearchAllCoalesced 合并同一关键词的并发聚合搜索（对应路由层的 inflight map）。
+// SearchAllCoalesced 合并同一关键词的并发聚合搜索（对应路由层的 inflight map）
 func (s *Service) SearchAllCoalesced(ctx context.Context, keyword string) ([]AggregateResult, error) {
 	s.inflightMu.Lock()
 	if call, ok := s.searchInflight[keyword]; ok {
@@ -290,8 +288,8 @@ func (s *Service) SearchAllCoalesced(ctx context.Context, keyword string) ([]Agg
 
 // NormalizePlaybackParams 规范化 resolve 请求体（对应路由层的 normalizePlaybackParams）。
 //
-// 注意 vodId 不 trim：Node 是 `String(body?.vodId ?? ”)`，多余空白会原样
-// 进采集接口——看着不合理，但它是既有行为。
+// vodId 不 trim：`String(body?.vodId ?? "")`
+// 进采集接口，看着不合理，但它是既有行为
 func NormalizePlaybackParams(raw map[string]any) PlaybackParams {
 	params := PlaybackParams{VodID: jsString(raw["vodId"])}
 	if value, ok := jsNumber(raw["playFromIndex"]); ok {
@@ -303,7 +301,7 @@ func NormalizePlaybackParams(raw map[string]any) PlaybackParams {
 	return params
 }
 
-// Resolve 解析播放地址（6 分钟缓存 + 单飞）。
+// Resolve 解析播放地址（6 分钟缓存 + 单飞）
 func (s *Service) Resolve(ctx context.Context, provider *Provider, params PlaybackParams) (*PlaybackURL, error) {
 	key := fmt.Sprintf("%s|%s|%d|%d", provider.Site.Key, params.VodID, params.PlayFromIndex, params.EpisodeIndex)
 	result, err := s.resolve.run(key, func() (*PlaybackURL, error) {
@@ -312,7 +310,7 @@ func (s *Service) Resolve(ctx context.Context, provider *Provider, params Playba
 			return nil, err
 		}
 		if result == nil {
-			// 失败不缓存：错误会传播给所有等待者，下一次请求自动重试。
+			// 失败不缓存：错误会传播给所有等待者，下一次请求自动重试
 			return nil, fmt.Errorf("无法解析播放地址")
 		}
 		return result, nil
@@ -321,14 +319,14 @@ func (s *Service) Resolve(ctx context.Context, provider *Provider, params Playba
 		return nil, err
 	}
 	// 拿到的是分享页且没能还原成媒体地址时不驻留缓存：多抓一次页面失败
-	// 可能只是网络抖动，没必要把一个播不了的地址锁住 6 分钟。
+	// 可能只是网络抖动，没必要把一个播不了的地址锁住 6 分钟
 	if result.Format == FormatUnknown {
 		s.resolve.delete(key)
 	}
 	return result, nil
 }
 
-// jsString 复刻 `String(v ?? ”)` 在 JSON 输入上的语义。
+// jsString 复刻 `String(v ?? ”)` 在 JSON 输入上的语义
 func jsString(value any) string {
 	switch v := value.(type) {
 	case nil:
@@ -349,7 +347,7 @@ func jsString(value any) string {
 
 // jsNumber 复刻 `Number(v) || 0`（NaN/0 都落回 0）。
 //
-// JSON 数字解出来是 float64；字符串形态（前端偶尔会传 "1"）按 Number 语义解析。
+// JSON 数字解出来是 float64；字符串形态（前端偶尔会传 "1"）按 Number 语义解析
 func jsNumber(value any) (float64, bool) {
 	switch v := value.(type) {
 	case float64:

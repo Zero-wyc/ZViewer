@@ -14,11 +14,7 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// ===========================================================================
-// 工具
-// ===========================================================================
-
-// stubTransport 按「host+path」路由返回固定文本。
+// stubTransport 按 host+path 路由返回固定文本
 type stubTransport struct {
 	routes map[string]string
 	query  map[string]string
@@ -54,7 +50,7 @@ func (s *stubTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// withStubHTTP 把 webfetch 的客户端换成假 transport。
+// withStubHTTP 把 webfetch 的客户端换成假 transport
 func withStubHTTP(t *testing.T, routes map[string]string) *stubTransport {
 	t.Helper()
 	stub := &stubTransport{routes: routes, query: map[string]string{}}
@@ -63,9 +59,7 @@ func withStubHTTP(t *testing.T, routes map[string]string) *stubTransport {
 	return stub
 }
 
-// ===========================================================================
-// 纯函数（期望值全部来自 Node 侧同函数的实际输出）
-// ===========================================================================
+// 纯函数，期望值取自旧实现的实际输出
 
 func TestExtractEpisodeNumber(t *testing.T) {
 	cases := []struct {
@@ -100,7 +94,7 @@ func TestMatchChannelName(t *testing.T) {
 		{name: "无规则恒真", channel: "任意", pattern: "", want: true},
 		{name: "命名分组", channel: "线路1", pattern: `^(?<ch>线路.+?)(\d+)?$`, want: true},
 		{name: "命名分组不中", channel: "预告", pattern: `^(?<ch>线路.+?)(\d+)?$`, want: false},
-		// `(?!...)` 开头：命中 inner 就排除，不命中再看 rest。
+		// `(?!...)` 开头：命中就排除，不命中再看 rest
 		{name: "负向断言排除", channel: "线路1", pattern: `(?!线路).+`, want: false},
 		{name: "负向断言放行", channel: "预告", pattern: `(?!线路).+`, want: true},
 		{name: "负向断言带 rest 不中", channel: "预告", pattern: `(?!线路)正片`, want: false},
@@ -193,10 +187,6 @@ func TestSelectJSONPath(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// 搜索结果页
-// ===========================================================================
-
 const searchHTML = `<html><body>
 <div class="item"><a href="/s/1"><img data-src="//cdn.example.com/1.jpg"></a><h3>番剧一</h3></div>
 <div class="item"><a href="/s/2">番剧二</a></div>
@@ -211,7 +201,7 @@ func TestParseSearchResultsA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("解析失败: %v", err)
 	}
-	// 第一个 <a> 只有图片、没有文本也没 title/alt → 标题为空，按 Node 语义丢弃。
+	// 标题为空时丢弃
 	if len(results) != 1 {
 		t.Fatalf("结果 = %+v，期望只剩 1 条", results)
 	}
@@ -239,7 +229,7 @@ func TestParseSearchResultsACover(t *testing.T) {
 }
 
 func TestParseSearchResultsKeepsNeighbourPoster(t *testing.T) {
-	// 列表容器里挤着两部番时，不能把隔壁的封面借过来。
+	// 列表容器里挤着两部番时不能借到隔壁的封面
 	html := `<div class="list">
   <div class="item"><a href="/s/1">番剧一</a><img src="https://cdn.example.com/1.jpg"></div>
   <div class="item"><a href="/s/2">番剧二</a></div>
@@ -293,7 +283,7 @@ func TestParseSearchResultsJSONPath(t *testing.T) {
 	if len(results) != 2 {
 		t.Fatalf("结果 = %+v", results)
 	}
-	// 链接是相对地址，按 searchUrl（而不是 rawBaseUrl，这里没配）补全。
+	// 链接是相对地址，按 searchUrl 补全（rawBaseUrl 这里没配）
 	if results[0].URL != "https://a.example.com/a" {
 		t.Errorf("链接 = %q，期望按 searchUrl 解析成 https://a.example.com/a", results[0].URL)
 	}
@@ -311,10 +301,6 @@ func TestParseSearchResultsUnsupportedFormat(t *testing.T) {
 		t.Errorf("错误 = %v", err)
 	}
 }
-
-// ===========================================================================
-// 详情页
-// ===========================================================================
 
 func TestParseEpisodesNoChannel(t *testing.T) {
 	html := `<div class="ep"><a href="/p/1">第 1 集</a><a href="/p/2">第 2 集</a><a href="/p/3">OVA</a></div>`
@@ -361,7 +347,7 @@ func TestParseEpisodesIndexGrouped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("解析失败: %v", err)
 	}
-	// 「预告」被 matchChannelName 过滤掉，只剩一条。
+	// 「预告」被 matchChannelName 过滤掉，只剩一条
 	if len(episodes) != 1 {
 		t.Fatalf("集数 = %d：%+v", len(episodes), episodes)
 	}
@@ -370,12 +356,8 @@ func TestParseEpisodesIndexGrouped(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// 播放地址
-// ===========================================================================
-
 func TestFindVideoURL(t *testing.T) {
-	// 规则来自真实订阅：带 (?!...) 负向先行断言，RE2 编不出来，必须靠 regexp2。
+	// 规则来自真实订阅，带 (?!...) 负向先行断言，RE2 编不出，必须用 regexp2
 	config := &MatchVideo{
 		MatchVideoURL: `(^http(s)?:\/\/(?!.*http).+\.(mp4|m3u8|flv))|(url=(?<v>http(s)?:\/\/.+\.(mp4|m3u8|flv)))`,
 	}
@@ -384,7 +366,7 @@ func TestFindVideoURL(t *testing.T) {
 	if match == nil {
 		t.Fatal("应匹配到播放地址")
 	}
-	// 贪婪匹配到扩展名就停（JS 侧同样如此），查询串不在捕获范围里。
+	// 贪婪匹配到扩展名就停，JS 侧同样，查询串不在捕获范围里
 	if match.URL != "https://cdn.example.com/a.m3u8" {
 		t.Errorf("URL = %q，期望剥掉 url= 前缀", match.URL)
 	}
@@ -401,7 +383,7 @@ func TestFindVideoURL(t *testing.T) {
 }
 
 func TestFindVideoURLDecodesEntities(t *testing.T) {
-	// 捕获组吃到查询串时，&amp; 必须还原（HTML 里 & 总是被转义）。
+	// 捕获组吃到查询串时要还原 &amp;，HTML 里 & 总是被转义
 	config := &MatchVideo{MatchVideoURL: `url=(?<v>https://cdn\.example\.com/[^"']+)`}
 	match := findVideoURL(`<script>u = "url=https://cdn.example.com/a.m3u8&amp;t=1"</script>`, config, "https://a.example.com/play/1")
 	if match == nil {
@@ -433,9 +415,7 @@ func TestFindVideoURLHeaders(t *testing.T) {
 	}
 }
 
-// ===========================================================================
 // provider 全链路（假站点）
-// ===========================================================================
 
 func TestWebSelectorProviderFlow(t *testing.T) {
 	stub := withStubHTTP(t, map[string]string{
@@ -484,7 +464,7 @@ func TestWebSelectorProviderFlow(t *testing.T) {
 		t.Errorf("播放地址 = %+v", playback)
 	}
 
-	// 缺 episodeUrl / 缺 matchVideo 都要有自己的文案。
+	// 缺 episodeUrl 与缺 matchVideo 各有自己的文案
 	if _, err := provider.PlaybackURL(context.Background(), Episode{}); err == nil || err.Error() != "缺少剧集页面地址" {
 		t.Errorf("错误 = %v", err)
 	}
@@ -510,9 +490,7 @@ func TestWebSelectorProviderEmptyKeyword(t *testing.T) {
 	}
 }
 
-// ===========================================================================
 // RSS provider
-// ===========================================================================
 
 const rssXML = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel>
@@ -583,7 +561,7 @@ func TestRSSProviderKeywordPlaceholder(t *testing.T) {
 }
 
 func TestRSSCloudflareBlocked(t *testing.T) {
-	// 403 + server: cloudflare → 专用文案（而不是「请求失败」）。
+	// 403 且 server 为 cloudflare 时给专用文案，而不是「请求失败」
 	restore := webfetch.SetTransport(roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusForbidden,
@@ -601,14 +579,10 @@ func TestRSSCloudflareBlocked(t *testing.T) {
 	}
 }
 
-// roundTripFunc 让 http.RoundTripper 可以写成函数。
+// roundTripFunc 让 http.RoundTripper 可以写成函数
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-// ===========================================================================
-// 订阅与注册表
-// ===========================================================================
 
 func TestDecodeSubscriptionToleratesBOM(t *testing.T) {
 	subscription, err := decodeSubscription("\uFEFF" + `{"exportedMediaSourceDataList":{"mediaSources":[{"factoryId":"rss","arguments":{"name":"A"}}]}}`)
@@ -713,7 +687,7 @@ func TestServiceListAndGet(t *testing.T) {
 }
 
 func TestServiceEmptyConfigHasNoSources(t *testing.T) {
-	// 内置订阅已取消：空配置就是没有任何源，用户要在推荐位显式添加。
+	// 内置订阅已取消，空配置就是没有任何源，用户要在推荐位显式添加
 	withStubHTTP(t, map[string]string{})
 	for _, raw := range []string{``, `{}`, `{"aniSubsSubscriptions":[]}`} {
 		service := NewService(newTestSettings(t, raw))
@@ -731,32 +705,31 @@ func TestDefaultSourceOverride(t *testing.T) {
 		SubjectFormatID: "json-path-indexed",
 	}
 
-	// bt1 是用户显式添加的订阅，不再整份丢弃（虽然条目是 torrent/magnet）。
+	// bt1 是用户显式添加的订阅，不整份丢弃，虽然条目是 torrent/magnet
 	if got := DefaultSourceOverride("https://sub.creamycake.org/v1/bt1.json?x=1", source); got == nil {
 		t.Error("显式添加的 bt1 订阅不该被丢弃")
 	}
 
-	// 自定义订阅不做任何过滤。
+	// 自定义订阅不做任何过滤
 	if got := DefaultSourceOverride("https://custom.example.com/sub.json", source); got == nil {
 		t.Error("自定义订阅不该被丢弃")
 	}
 
-	// 默认订阅里的已知不可用源要丢弃。
+	// 默认订阅里的已知不可用源要丢弃
 	dead := source
 	dead.Arguments.Name = "稀饭动漫"
 	if got := DefaultSourceOverride("https://sub.creamycake.org/v1/css1.json", dead); got != nil {
 		t.Errorf("已知不可用源应丢弃，得到 %+v", got)
 	}
 
-	// girigiri 当初被误判为不可用（Go 版缺 json-path-indexed/linkTemplate），
-	// 补齐解析后必须从黑名单里放行。
+	// girigiri 曾在黑名单里（Go 版缺 json-path-indexed/linkTemplate），补齐解析后必须放行
 	revived := source
 	revived.Arguments.Name = "girigiri愛動漫"
 	if got := DefaultSourceOverride("https://sub.creamycake.org/v1/css1.json", revived); got == nil {
 		t.Error("已恢复的 girigiri愛動漫 不应再被硬编码丢弃")
 	}
 
-	// TvTFun 要补封面选择器并切到 no-channel。
+	// TvTFun 要补封面选择器并切到 no-channel
 	patched := DefaultSourceOverride("https://sub.creamycake.org/v1/css1.json", source)
 	if patched == nil {
 		t.Fatal("TvTFun 应保留")
@@ -769,7 +742,7 @@ func TestDefaultSourceOverride(t *testing.T) {
 		config.SelectorSubjectFormatJSONPathIndexed.SelectCovers != "$.data.videos[*].pic" {
 		t.Errorf("封面选择器未补齐: %+v", config.SelectorSubjectFormatJSONPathIndexed)
 	}
-	// 原对象不能被就地改动。
+	// 原对象不能被就地改动
 	if source.Arguments.SearchConfig.ChannelFormatID != "json-path-indexed" &&
 		source.Arguments.SearchConfig.ChannelFormatID != "" {
 		t.Error("不应就地修改原始订阅对象")

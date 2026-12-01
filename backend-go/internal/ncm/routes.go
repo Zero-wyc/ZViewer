@@ -6,22 +6,20 @@ import (
 	"strings"
 )
 
-// route 描述一条对外 REST 路径到网易云上游的映射。
+// route 描述一条对外 REST 路径到网易云上游的映射
 //
-// crypto 是通道选择（与 Node 版 createOption 的第二个参数一一对应）；
-// build 把入站参数翻成上游路径 + 参数表，值是原始类型（bool/数字/字符串），
-// 因为 weapi/eapi 的参数是 JSON 编码的，类型错了上游会判成非法参数。
+// build 把入站参数翻成上游路径与参数表，值保持原始类型；
+// weapi/eapi 的参数是 JSON 编码的，类型错了上游会判成非法参数
 type route struct {
 	crypto crypto
 	build  func(p params) (string, map[string]any)
 }
 
-// routes 是接口路由表。
+// routes 是接口路由表
 //
-// 键是去掉 /api/music/ncm 前缀后的路径（与 NeteaseCloudMusicApi 的对外路径
-// 完全一致）。新增接口只需在这里加一行，转发层与前端都不用动。
+// 键是去掉 /api/music/ncm 前缀后的路径，与 NeteaseCloudMusicApi 的对外路径一致；
+// 新增接口只需加一行，转发层与前端都不用动
 var routes = map[string]route{
-	// ── 首页 / 推荐 ───────────────────────────────────────
 	"/banner": {crypto: cryptoEapi, build: func(p params) (string, map[string]any) {
 		clientType := map[string]string{"0": "pc", "1": "android", "2": "iphone", "3": "ipad"}[p.S("type", "0")]
 		if clientType == "" {
@@ -53,9 +51,8 @@ var routes = map[string]route{
 		return "/api/discovery/recommend/songs/history/detail", map[string]any{"date": p.S("date")}
 	}},
 
-	// ── 搜索 ─────────────────────────────────────────────
 	"/search": {crypto: cryptoEapi, build: func(p params) (string, map[string]any) {
-		// type=2000 是「听歌识曲」，走语音检索通道，参数名也不一样。
+		// type=2000 是听歌识曲，走语音检索通道，参数名也不同
 		if p.S("type") == "2000" {
 			return "/api/search/voice/get", map[string]any{
 				"keyword": p.S("keywords"),
@@ -94,7 +91,6 @@ var routes = map[string]route{
 		return "/api/hotsearchlist/get", map[string]any{}
 	}},
 
-	// ── 歌曲 / 歌词 / 音质 ────────────────────────────────
 	"/song/detail": {crypto: cryptoWeapi, build: func(p params) (string, map[string]any) {
 		return "/api/v3/song/detail", map[string]any{"c": songDetailC(p.S("ids"))}
 	}},
@@ -126,7 +122,6 @@ var routes = map[string]route{
 		}
 	}},
 
-	// ── 歌单 ─────────────────────────────────────────────
 	"/playlist/detail": {crypto: cryptoEapi, build: func(p params) (string, map[string]any) {
 		return "/api/v6/playlist/detail", map[string]any{
 			"id": p.S("id"),
@@ -142,7 +137,7 @@ var routes = map[string]route{
 		}
 	}},
 	"/playlist/tracks": {crypto: cryptoWeapi, build: func(p params) (string, map[string]any) {
-		// tracks 是逗号分隔的歌曲 id，上游要 JSON 数组字符串。
+		// tracks 是逗号分隔的歌曲 id，上游要 JSON 数组字符串
 		ids := strings.FieldsFunc(p.S("tracks"), func(r rune) bool { return r == ',' })
 		encoded, err := json.Marshal(ids)
 		if err != nil {
@@ -156,7 +151,6 @@ var routes = map[string]route{
 		}
 	}},
 
-	// ── 专辑 / 歌手 / MV / 电台 ───────────────────────────
 	"/album": {crypto: cryptoWeapi, build: func(p params) (string, map[string]any) {
 		return "/api/v1/album/" + p.S("id"), map[string]any{}
 	}},
@@ -193,7 +187,6 @@ var routes = map[string]route{
 		return "/api/toplist", map[string]any{}
 	}},
 
-	// ── 评论 ─────────────────────────────────────────────
 	"/comment": {crypto: cryptoWeapi, build: func(p params) (string, map[string]any) {
 		return "/api/v1/resource/comments/R_SO_4_" + p.S("id"), map[string]any{
 			"rid":        p.S("id"),
@@ -209,7 +202,7 @@ var routes = map[string]route{
 		if sortType == 1 {
 			sortType = 99
 		}
-		// cursor 的取值规则来自 Node 版：推荐/热度按页码重算，时间排序用透传值。
+		// 推荐与热度按页码重算 cursor，时间排序用透传值
 		cursor := ""
 		switch sortType {
 		case 99:
@@ -245,20 +238,19 @@ var routes = map[string]route{
 			"threadId":  threadID(p),
 			"commentId": p.S("cid"),
 		}
-		// 动态（A_EV_2_）没有可拼的 id，前端会直接给 threadId。
+		// 动态（A_EV_2_）没有可拼的 id，改用前端给的 threadId
 		if strings.HasPrefix(data["threadId"].(string), "A_EV_2_") && p.Has("threadId") {
 			data["threadId"] = p.S("threadId")
 		}
 		return "/api/v1/comment/" + action, data
 	}},
 
-	// ── 用户 ─────────────────────────────────────────────
 	"/user/account": {crypto: cryptoWeapi, build: func(params) (string, map[string]any) {
 		return "/api/nuser/account/get", map[string]any{}
 	}},
-	// 会员信息。**必须走 web 的 front 段**：只有它回 associator / musicPackage /
-	// redplus 三档对象（`applyVIPInfo` 依赖），client 段字段集不同；`/api/vip/info`
-	// 是不存在的路径（上游 404「接口未找到」）。匿名调用回 301「用户未登录」。
+	// 会员信息必须走 web 的 front 段：只有它返回 associator / musicPackage /
+	// redplus 三档对象（applyVIPInfo 依赖）；/api/vip/info 不存在，上游 404；
+	// 匿名调用回 301「用户未登录」
 	"/vip/info": {crypto: cryptoWeapi, build: func(p params) (string, map[string]any) {
 		return "/api/music-vip-membership/front/vip/info", map[string]any{"userId": p.S("uid", "0")}
 	}},
@@ -291,7 +283,6 @@ var routes = map[string]route{
 		}
 	}},
 
-	// ── 私人 FM ──────────────────────────────────────────
 	"/personal_fm": {crypto: cryptoWeapi, build: func(params) (string, map[string]any) {
 		return "/api/v1/radio/get", map[string]any{}
 	}},
@@ -310,7 +301,6 @@ var routes = map[string]route{
 		}
 	}},
 
-	// ── 扫码登录 ─────────────────────────────────────────
 	"/login/qr/key": {crypto: cryptoEapi, build: func(params) (string, map[string]any) {
 		return "/api/login/qrcode/unikey", map[string]any{"type": qrClientType}
 	}},

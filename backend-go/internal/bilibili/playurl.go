@@ -11,37 +11,37 @@ import (
 	"strings"
 )
 
-// ErrNoPermission 表示该清晰度/内容无权播放。
+// ErrNoPermission 表示该清晰度或内容无权播放
 var ErrNoPermission = errors.New("无权限播放，可能需要登录或大会员")
 
-// DashMediaTrack 是一条 DASH 轨道。
+// DashMediaTrack 是一条 DASH 轨道
 type DashMediaTrack struct {
 	BaseURL   string   `json:"baseUrl"`
 	BackupURL []string `json:"backupUrl,omitempty"`
 	Bandwidth int64    `json:"bandwidth"`
 	Codecs    string   `json:"codecs"`
 	ID        int      `json:"id"`
-	// Codecid：7=AVC / 12=HEVC / 13=AV1 / 0=音频。
+	// Codecid：7=AVC、12=HEVC、13=AV1、0=音频
 	Codecid   int    `json:"codecid,omitempty"`
 	Width     int    `json:"width,omitempty"`
 	Height    int    `json:"height,omitempty"`
 	FrameRate string `json:"frameRate,omitempty"`
 }
 
-// DurlSegment 是 MP4 直链的一个分段。
+// DurlSegment 是 MP4 直链的一个分段
 type DurlSegment struct {
 	URL    string `json:"url"`
 	Size   int64  `json:"size"`
 	Length int64  `json:"length"`
 }
 
-// HDR 类型取值。
+// HDR 类型取值
 const (
 	HdrHLG         = "hlg"
 	HdrDolbyVision = "dolby-vision"
 )
 
-// PlayURLResult 是一次 playurl 解析的归一化结果。
+// PlayURLResult 是一次 playurl 解析的归一化结果
 type PlayURLResult struct {
 	Format        string           `json:"format"` // dash | mp4
 	Video         []DashMediaTrack `json:"video,omitempty"`
@@ -57,7 +57,7 @@ type PlayURLResult struct {
 	DolbyAudio    *DashMediaTrack  `json:"dolbyAudio,omitempty"`
 }
 
-// rawDashMedia 对应 B站 的轨道结构（兼容 camelCase 与 snake_case）。
+// rawDashMedia 对应 B站 的轨道结构，兼容 camelCase 与 snake_case
 type rawDashMedia struct {
 	BaseURL    string   `json:"baseUrl"`
 	BaseURLAlt string   `json:"base_url"`
@@ -73,8 +73,8 @@ type rawDashMedia struct {
 	FrameAlt   string   `json:"frame_rate"`
 }
 
-// Only decode tracks used by NormalizePlayURLData. Optional Hi-Res metadata
-// may contain a single flac.audio object instead of a track list.
+// Only tracks NormalizePlayURLData consumes; Hi-Res metadata may carry a single
+// flac.audio object instead of a track list, so it is not decoded here
 type rawDash struct {
 	Video []rawDashMedia `json:"video"`
 	Audio []rawDashMedia `json:"audio"`
@@ -84,7 +84,7 @@ type rawDash struct {
 	} `json:"dolby"`
 }
 
-// rawPlayURLData 是 playurl 接口的 data 载荷。
+// rawPlayURLData 是 playurl 接口的 data 载荷
 type rawPlayURLData struct {
 	Durl []struct {
 		URL    string `json:"url"`
@@ -92,16 +92,11 @@ type rawPlayURLData struct {
 		Length int64  `json:"length"`
 	} `json:"durl"`
 	Dash *rawDash `json:"dash"`
-	// Quality 用指针：语义是「B站 实际返回的清晰度」，
-	// 缺失与 0 是两回事，用零值会把缺失误当成 0。
+	// Quality 用指针区分缺失与 0，语义是 B站 实际返回的清晰度
 	Quality       *int  `json:"quality"`
 	AcceptQuality []int `json:"accept_quality"`
-	// AcceptDescription 实测是**字符串数组**（如 ["高清 1080P+","高清 1080P",...]），
-	// 与 accept_quality 按位置一一对应，不是 {qn,desc} 对象数组。
-	//
-	// Node 版把它声明成对象数组，于是 `d.qn` 恒为 undefined、descMap 从不命中，
-	// label 实际一直走 QN_QUALITY_MAP 兜底。Go 版为保持输出逐字段一致，
-	// 同样不启用它（见 buildAcceptQuality 注释）；解析上留 RawMessage 以便将来启用。
+	// AcceptDescription 是字符串数组，与 accept_quality 按位置对应，不是 {qn,desc} 对象
+	// 暂不启用，清晰度名取 QN_QUALITY_MAP（见 buildAcceptQuality）；留 RawMessage 便于后续使用
 	AcceptDescription json.RawMessage    `json:"accept_description"`
 	SupportFormats    []rawSupportFormat `json:"support_formats"`
 }
@@ -113,16 +108,16 @@ type rawSupportFormat struct {
 	Codecs      []string `json:"codecs"`
 }
 
-// GetPlayURLOptions 对应 GetPlayUrlOptions。
+// GetPlayURLOptions 是一次 playurl 请求的参数
 type GetPlayURLOptions struct {
 	Qn       int
 	Codec    string
 	IsVip    bool
-	Fnval    int // >0 时强制使用（MP4 降级用 fnval=1）
+	Fnval    int // 大于 0 时强制使用，MP4 降级传 fnval=1
 	Platform string
 }
 
-// isAvcCodec / isHevcCodec / isAv1Codec 判定编码串前缀。
+// isAvcCodec、isHevcCodec、isAv1Codec 按编码串前缀判定编码
 func isAvcCodec(codecs string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(codecs)), "avc")
 }
@@ -156,10 +151,9 @@ func sortByBandwidthDesc(tracks []DashMediaTrack) []DashMediaTrack {
 	return out
 }
 
-// sortDashTracks 按编码偏好重排轨道。
+// sortDashTracks 按编码偏好重排轨道
 //
-// auto 时默认优先 H.264：浏览器 / 桌面壳的解码器对 AVC 兼容性最好，
-// 选到 HEVC 或 AV1 会出现「有声音没画面」。
+// auto 优先 H.264，浏览器与桌面壳解 HEVC、AV1 会只有声音没有画面
 func sortDashTracks(tracks []DashMediaTrack, codec string) []DashMediaTrack {
 	sorted := sortByBandwidthDesc(tracks)
 	if len(sorted) == 0 {
@@ -181,8 +175,8 @@ func sortDashTracks(tracks []DashMediaTrack, codec string) []DashMediaTrack {
 	return sorted
 }
 
-// rewriteMcdnPort 去掉 mcdn P2P CDN 的 8082 端口。
-// 部分网络环境封 8082，去掉后走默认 443，连通率明显提升。
+// rewriteMcdnPort 去掉 mcdn P2P CDN 的 8082 端口
+// 部分网络封 8082，去掉后走默认 443
 func rewriteMcdnPort(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -227,7 +221,7 @@ func normalizeDashMedia(track rawDashMedia) DashMediaTrack {
 	return out
 }
 
-// detectHDRType 推断视频轨的 HDR 类型。
+// detectHDRType 推断视频轨的 HDR 类型
 func detectHDRType(track *DashMediaTrack, qn int, formats []rawSupportFormat) string {
 	if track == nil {
 		return ""
@@ -247,15 +241,12 @@ func detectHDRType(track *DashMediaTrack, qn int, formats []rawSupportFormat) st
 	return ""
 }
 
-// buildAcceptQuality 构造清晰度列表。
+// buildAcceptQuality 构造清晰度列表
 //
-// label 来源刻意保持与 Node 版一致：只用 QN_QUALITY_MAP（"1080P"），
-// 不用 accept_description 里的 B站 官方文案（"高清 1080P"）。
-// Node 侧因为类型声明写错从未用上那份文案，若 Go 这里"顺手修好"，
-// 前端显示的清晰度名会整体变化——迁移期不求改进，先求逐字段可比。
+// label 只取 QN_QUALITY_MAP（"1080P"），不用 accept_description 里的官方文案（"高清 1080P"）
+// 前端按 label 显示，换成官方文案会整体改变界面上的清晰度名
 //
-// qns 的兜底顺序比 Node 略稳：accept_quality 缺失时用 support_formats，
-// 再缺失才用 [currentQn]。Node 那条路径会产出 undefined，属实际不可达的 bug。
+// qns 优先用 accept_quality，缺失时用 support_formats，再缺失用 [currentQn]
 func buildAcceptQuality(acceptQuality []int, supportFormats []rawSupportFormat, currentQn int) []Quality {
 	var qns []int
 	switch {
@@ -282,12 +273,11 @@ func buildAcceptQuality(acceptQuality []int, supportFormats []rawSupportFormat, 
 	return out
 }
 
-// NormalizePlayURLData 把 playurl 原始载荷归一化为 PlayURLResult。
+// NormalizePlayURLData 把 playurl 原始载荷归一化为 PlayURLResult
 //
-// 三条不能省的规则：
-//  1. 用 data.quality（B站 实际返回值）而非请求 qn——B站 会按权限/平台静默降级；
-//  2. dash.video 一次性返回所有清晰度，必须按 qn 过滤，否则永远选到最高档；
-//  3. currentQn 必须反映实际选中的轨道——低权限时 quality 可能高于真实轨道。
+// 用 data.quality 而非请求 qn，B站 会按权限与平台静默降级
+// dash.video 一次返回所有清晰度，必须按 qn 过滤，否则永远选到最高档
+// currentQn 反映实际选中的轨道，低权限时 quality 可能高于真实轨道
 func NormalizePlayURLData(data *rawPlayURLData, requestedQn int, codec string) (*PlayURLResult, error) {
 	if data == nil {
 		return nil, nil
@@ -387,7 +377,7 @@ func codecsOf(track *DashMediaTrack) string {
 	return track.Codecs
 }
 
-// GetPlayURL 获取播放地址，WBI 接口失败时降级到未签名接口。
+// GetPlayURL 获取播放地址，WBI 接口失败时降级到未签名接口
 func (s *Service) GetPlayURL(ctx context.Context, bvid string, cid int64, cookie string, opts GetPlayURLOptions) (*PlayURLResult, error) {
 	result, err := s.getPlayURLWBI(ctx, bvid, cid, cookie, opts)
 	if err == nil {
@@ -425,8 +415,8 @@ func (s *Service) playURLParams(bvid string, cid int64, opts GetPlayURLOptions) 
 		Set("fnval", strconv.Itoa(fnval)).
 		Set("fourk", "1")
 	if opts.Platform == "html5" {
-		// high_quality=1 配合 platform=html5 请求高画质；
-		// try_look=1 是 B站 官方参数，允许未登录用户拉到更高清晰度。
+		// high_quality=1 配合 platform=html5 请求高画质
+		// try_look=1 允许未登录用户拉到更高清晰度
 		params.Set("platform", "html5").Set("high_quality", "1").Set("try_look", "1")
 	}
 	return params
@@ -471,10 +461,9 @@ func (s *Service) getPlayURLLegacy(ctx context.Context, bvid string, cid int64, 
 	return NormalizePlayURLData(&data, qn, opts.Codec)
 }
 
-// isPermissionError 判断错误是否属于「权限不足」而非「接口失败」。
+// isPermissionError 判断错误是否属于权限不足而非接口失败
 //
-// -101（账号未登录）必须排除：未登录仍可看 480P 及以下，
-// 若误判成权限错误就不会降级到未签名接口，未登录用户彻底无法解析。
+// -101 账号未登录必须排除，未登录仍可看 480P 及以下，误判成权限错误就不会降级
 func isPermissionError(err error) bool {
 	if err == nil {
 		return false

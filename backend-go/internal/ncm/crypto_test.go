@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// decryptECB 是测试用 AES-ECB 解密（去 PKCS7）。
+// decryptECB 是测试用 AES-ECB 解密，去掉 PKCS7 补位
 func decryptECB(t *testing.T, cipherHex, key string) []byte {
 	t.Helper()
 	raw, err := hex.DecodeString(strings.ToLower(cipherHex))
@@ -32,7 +32,7 @@ func decryptECB(t *testing.T, cipherHex, key string) []byte {
 	return unpadPKCS7(t, out)
 }
 
-// unpadPKCS7 去掉补位并校验。
+// unpadPKCS7 去掉 PKCS7 补位并校验
 func unpadPKCS7(t *testing.T, padded []byte) []byte {
 	t.Helper()
 	if len(padded) == 0 {
@@ -45,10 +45,10 @@ func unpadPKCS7(t *testing.T, padded []byte) []byte {
 	return padded[:len(padded)-padding]
 }
 
-// TestEapiEncryptRoundTrip 验证 eapi 的拼装格式与摘要。
+// TestEapiEncryptRoundTrip 验证 eapi 的拼装格式与摘要
 //
-// 这个断言必须精确：eapi 的 params 是「路径 + 分隔符 + 参数 JSON + 分隔符 +
-// md5」，任何一段错位都会让上游返回「参数错误」，而错误码和风控失败长得一样。
+// eapi 的 params 是「路径 + 分隔符 + 参数 JSON + 分隔符 + md5」，
+// 任一段错位都会让上游返回参数错误，而该错误码与风控失败相同
 func TestEapiEncryptRoundTrip(t *testing.T) {
 	data := map[string]any{"ids": "[1]", "level": "lossless"}
 	form, err := eapiEncrypt("/api/song/enhance/player/url/v1", data)
@@ -81,7 +81,7 @@ func TestEapiEncryptRoundTrip(t *testing.T) {
 	}
 }
 
-// TestLinuxapiEncryptRoundTrip 验证 linuxapi 的外层结构。
+// TestLinuxapiEncryptRoundTrip 验证 linuxapi 的外层结构
 func TestLinuxapiEncryptRoundTrip(t *testing.T) {
 	form, err := linuxapiEncrypt(map[string]any{"method": "POST", "url": "https://music.163.com/api/x", "params": map[string]any{"ids": "[1]"}})
 	if err != nil {
@@ -100,10 +100,10 @@ func TestLinuxapiEncryptRoundTrip(t *testing.T) {
 	}
 }
 
-// TestWeapiEncryptShape 验证 weapi 的形状约束。
+// TestWeapiEncryptShape 验证 weapi 的形状约束
 //
-// 无法在本地解开第二层（密钥随机且不在密文里），所以这里只钉死格式约束；
-// 真正的算法正确性由 tests/e2e 打真实接口验证。
+// 第二层密钥随机且不在密文里，本地无法解开，这里只校验格式；
+// 算法正确性由 tests/e2e 打真实接口验证
 func TestWeapiEncryptShape(t *testing.T) {
 	form, err := weapiEncrypt(map[string]any{"a": "1"})
 	if err != nil {
@@ -132,7 +132,7 @@ func TestWeapiEncryptShape(t *testing.T) {
 	}
 }
 
-// TestRSANoPaddingFixedLength 验证 RSA 输出定长（前导零不能丢）。
+// TestRSANoPaddingFixedLength 验证 RSA 输出定长，前导零不能丢
 func TestRSANoPaddingFixedLength(t *testing.T) {
 	for _, plain := range []string{"a", "0123456789abcdef", "Zz9"} {
 		encoded, err := rsaNoPaddingHex([]byte(plain))
@@ -145,7 +145,7 @@ func TestRSANoPaddingFixedLength(t *testing.T) {
 	}
 }
 
-// TestPlainValue 验证表单字符串化与 URLSearchParams 一致。
+// TestPlainValue 验证表单字符串化与 URLSearchParams 一致
 func TestPlainValue(t *testing.T) {
 	cases := []struct {
 		input any
@@ -168,12 +168,12 @@ func TestPlainValue(t *testing.T) {
 	}
 }
 
-// TestEncryptRejectsUnknownMode 未知加密方式必须报错而不是静默降级成明文。
+// TestEncryptRejectsUnknownMode 未知加密方式必须报错，不能静默降级成明文
 func TestEncryptRejectsUnknownMode(t *testing.T) {
 	if _, err := encrypt(crypto("xeapi"), "/api/x", map[string]any{}, ""); err == nil {
 		t.Fatal("未知加密方式应当报错")
 	}
 }
 
-// 确保测试辅助里的 cipher 包被使用（goimports 友好）。
+// 让测试辅助里的 cipher 包不被 goimports 删掉
 var _ cipher.Block

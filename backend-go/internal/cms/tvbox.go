@@ -13,33 +13,33 @@ import (
 	"time"
 )
 
-// TVBox 配置加载，对应 services/cms/tvboxConfigLoader.ts。
+// TVBox 配置加载
 //
-// 管理员在后台填的是 TVBox/OK影视 的「接口」地址（如 https://xxx/jsm.json），
-// 里面 sites 数组混着各种 type；这里只挑 type === 1 且 api 形如苹果 CMS 的站点。
+// 管理员填的是 TVBox/OK影视 的接口地址（如 https://xxx/jsm.json）；
+// sites 数组混着各种 type，只取 type === 1 且 api 形如苹果 CMS 的站点
 
 const (
-	// configTimeout 与 Node 的 CONFIG_TIMEOUT_MS 一致。
+	// configTimeout 是配置请求超时
 	configTimeout = 20 * time.Second
-	// configCacheTTL 是配置缓存时长（TVBox 配置一天漂移一两次，10 分钟足够）。
+	// configCacheTTL 是配置缓存时长
 	configCacheTTL = 10 * time.Minute
-	// maxRedirectDepth 是「跳转配置」的最大递归深度。
+	// maxRedirectDepth 是跳转配置的最大递归深度
 	maxRedirectDepth = 2
-	// githubCDNBase 是 GitHub 加速前缀（与 utils/githubCdn.ts 一致）。
+	// githubCDNBase 是 GitHub 加速前缀
 	githubCDNBase = "https://gh-proxy.com"
 )
 
 var (
-	// cmsAPIHostPattern 判断 api 是否为 http(s) 地址。
+	// cmsAPIHostPattern 判断 api 是否为 http(s) 地址
 	cmsAPIHostPattern = regexp.MustCompile(`(?i)^https?://`)
-	// cmsAPIPathPattern 判断 api 是否像苹果 CMS 采集接口。
+	// cmsAPIPathPattern 判断 api 是否像苹果 CMS 采集接口
 	//
 	// 常见形态：.../api.php/provide/vod、.../provide/vod/at/json、
 	// .../api.php/provide/vod/from/dbm3u8/
 	cmsAPIPathPattern = regexp.MustCompile(`(?i)provide[./]vod|api\.php`)
 )
 
-// ProxyGitHubURL 把 GitHub 地址改写成 CDN 前缀（非 GitHub 原样返回）。
+// ProxyGitHubURL 把 GitHub 地址改写成 CDN 前缀，非 GitHub 地址原样返回
 func ProxyGitHubURL(raw string) string {
 	if raw == "" {
 		return raw
@@ -56,7 +56,7 @@ func ProxyGitHubURL(raw string) string {
 	return raw
 }
 
-// IsCMSAPI 判断 api 是否为苹果 CMS JSON 采集接口形态。
+// IsCMSAPI 判断 api 是否为苹果 CMS JSON 采集接口形态
 func IsCMSAPI(api string) bool {
 	if !cmsAPIHostPattern.MatchString(api) {
 		return false
@@ -64,9 +64,9 @@ func IsCMSAPI(api string) bool {
 	return cmsAPIPathPattern.MatchString(api)
 }
 
-// ExtractSite 从 TVBox sites 条目提取 CMS 站点；不匹配返回 (Site{}, false)。
+// ExtractSite 从 TVBox sites 条目提取 CMS 站点，不匹配返回 (Site{}, false)
 func ExtractSite(entry map[string]any) (Site, bool) {
-	// type 必须是数字 1：字符串 "1" 在 JS 里 `!== 1` 成立，同样会被过滤掉。
+	// type 必须是数字 1，字符串 "1" 也会被过滤
 	if number, ok := entry["type"].(float64); !ok || number != 1 {
 		return Site{}, false
 	}
@@ -76,7 +76,7 @@ func ExtractSite(entry map[string]any) (Site, bool) {
 	if api == "" || !IsCMSAPI(api) || name == "" || key == "" {
 		return Site{}, false
 	}
-	// searchable !== 0：缺省视为可搜索（TVBox 的默认值就是 1）。
+	// searchable 为 0 时不可搜索，缺省则可搜索
 	searchable := true
 	if raw, ok := entry["searchable"]; ok {
 		if number, ok := raw.(float64); ok && number == 0 {
@@ -86,7 +86,7 @@ func ExtractSite(entry map[string]any) (Site, bool) {
 	return Site{Key: key, Name: name, API: api, Searchable: searchable}, true
 }
 
-// configLoader 是带 TTL + 单飞 + 过期兜底的配置加载器。
+// configLoader 是带 TTL、单飞与过期回退的配置加载器
 type configLoader struct {
 	mu       sync.Mutex
 	cache    map[string]configCacheEntry
@@ -111,10 +111,7 @@ func newConfigLoader() *configLoader {
 	}
 }
 
-// Load 获取配置中的 CMS 站点。
-//
-// 失败时若有过期缓存则回退旧数据：TVBox 配置源本身可用性波动很大，
-// 拉不到就让整站「一个源都没有」是最差的降级方式。
+// Load 获取配置中的 CMS 站点，失败时回退过期缓存
 func (l *configLoader) Load(ctx context.Context, configURL string, forceRefresh bool) ([]Site, error) {
 	key := strings.TrimSpace(configURL)
 	if key == "" {
@@ -155,7 +152,7 @@ func (l *configLoader) Load(ctx context.Context, configURL string, forceRefresh 
 	return sites, err
 }
 
-// Clear 清空配置缓存（管理端保存 cmsSources 时触发）。
+// Clear 清空配置缓存，管理端保存 cmsSources 时触发
 func (l *configLoader) Clear() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -163,7 +160,7 @@ func (l *configLoader) Clear() {
 	l.inflight = make(map[string]*configCall, 4)
 }
 
-// loadConfigSites 拉取并解析单个 TVBox 配置 URL。
+// loadConfigSites 拉取并解析单个 TVBox 配置 URL
 func (l *configLoader) loadConfigSites(ctx context.Context, configURL string, depth int) ([]Site, error) {
 	if depth > maxRedirectDepth {
 		return nil, nil
@@ -267,13 +264,13 @@ func (l *configLoader) loadConfigSites(ctx context.Context, configURL string, de
 	return sites, nil
 }
 
-// asString 复刻 JS 的 `typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ”`。
+// asString 把字符串或数字转成去空白的字符串
 func asString(value any) string {
 	switch v := value.(type) {
 	case string:
 		return strings.TrimSpace(v)
 	case float64:
-		// JSON 数字统一是 float64：整数值要输出 "1" 而不是 "1.000000"。
+		// JSON 数字是 float64，整数要输出 "1" 而不是 "1.000000"
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	case json.Number:
 		return v.String()

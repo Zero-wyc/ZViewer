@@ -1,17 +1,16 @@
 package hghub
 
-// 插件落盘布局。
+// 插件落盘布局
 //
 //	<crawlerRoot>/hghub/<meta.id>/
-//	    plugin.js     转换后的脚本（可直接跑，不是原始 ESM）
-//	    plugin.hpp.js 用户导入的原始 ESM，仅为便于排查与重新更新
-//	    meta.json     元信息 + 启用状态 + 来源地址
+//	    plugin.js     转换后的脚本，可直接跑，不是原始 ESM
+//	    plugin.hpp.js 用户导入的原始 ESM，便于排查与重新更新
+//	    meta.json     元信息、启用状态、来源地址
 //	    storage.json  hg.storage 的持久键值
 //	    settings.json 用户在界面上改的值
 //
-// 为什么不用数据库：hg.storage 按插件总计 5 MiB、且要求「写入即持久」，用文件
-// 天然满足；插件目录还能整体拷走/删掉，不牵扯 schema 迁移。清单里也没有需要
-// 跨插件查询的字段，一次 List 读几个小 JSON 完全够。
+// hg.storage 按插件总计 5 MiB 且要求写入即持久，文件天然满足，插件目录也能
+// 整体拷走或删除，不牵扯 schema 迁移
 
 import (
 	"encoding/json"
@@ -24,7 +23,7 @@ import (
 	"time"
 )
 
-// 插件目录内的文件名。
+// 插件目录内的文件名
 const (
 	filePlugin       = "plugin.js"
 	filePluginSource = "plugin.hpp.js"
@@ -33,7 +32,7 @@ const (
 	fileSettings     = "settings.json"
 )
 
-// InstallRecord 是 meta.json 的内容。
+// InstallRecord 是 meta.json 的内容
 type InstallRecord struct {
 	Meta        Meta   `json:"meta"`
 	SourceURL   string `json:"sourceUrl,omitempty"`
@@ -42,34 +41,32 @@ type InstallRecord struct {
 	UpdatedAt   string `json:"updatedAt,omitempty"`
 }
 
-// storageEntry 是 hg.storage 里的一条键值。
+// storageEntry 是 hg.storage 里的一条键值
 type storageEntry struct {
 	Value     json.RawMessage `json:"value"`
 	ExpiresAt int64           `json:"expiresAt,omitempty"`
 }
 
-// Store 管理插件目录。所有写入走同一把锁：单进程部署，插件数量在几十的量级，
-// 不需要更细的粒度。
+// Store 管理插件目录，所有写入走同一把锁：单进程部署，插件数量在几十的量级
 type Store struct {
 	root string
 	mu   sync.Mutex
 }
 
-// NewStore 构造插件目录；root 为空表示插件库不可用（所有操作报错）。
+// NewStore 构造插件目录，root 为空表示插件库不可用，所有操作报错
 func NewStore(root string) *Store {
 	return &Store{root: strings.TrimSpace(root)}
 }
 
-// Root 返回插件根目录（为空表示不可用）。
+// Root 返回插件根目录，为空表示不可用
 func (s *Store) Root() string { return s.root }
 
-// available 表示插件目录是否已配置。
+// available 表示插件目录是否已配置
 func (s *Store) available() bool { return s.root != "" }
 
-// pluginDir 拼接插件目录，并做一次越界兜底。
+// pluginDir 拼接插件目录并校验不越界
 //
-// id 已被 meta 校验限定为 [a-z0-9._-]，理论上不会带路径分隔符；这里再挡一次
-// 是防御「老版本或手改 meta.json 塞进来的野 id」。
+// id 已被 meta 校验限定为 [a-z0-9._-]，这里再挡一次手改 meta.json 塞进来的非法 id
 func (s *Store) pluginDir(id string) (string, error) {
 	if !s.available() {
 		return "", newError(CodeInternal, "插件目录不可用（找不到配置目录）")
@@ -85,7 +82,7 @@ func (s *Store) pluginDir(id string) (string, error) {
 	return dir, nil
 }
 
-// ListIDs 列出磁盘上的插件 id（顺序稳定，便于界面展示）。
+// ListIDs 列出磁盘上的插件 id，顺序稳定，便于界面展示
 func (s *Store) ListIDs() ([]string, error) {
 	if !s.available() {
 		return nil, nil
@@ -114,7 +111,7 @@ func (s *Store) ListIDs() ([]string, error) {
 	return ids, nil
 }
 
-// ReadRecord 读取一个插件的安装记录。
+// ReadRecord 读取一个插件的安装记录
 func (s *Store) ReadRecord(id string) (*InstallRecord, error) {
 	dir, err := s.pluginDir(id)
 	if err != nil {
@@ -134,7 +131,7 @@ func (s *Store) ReadRecord(id string) (*InstallRecord, error) {
 	return &record, nil
 }
 
-// ReadCode 读取转换后的脚本。
+// ReadCode 读取转换后的脚本
 func (s *Store) ReadCode(id string) (string, error) {
 	dir, err := s.pluginDir(id)
 	if err != nil {
@@ -150,9 +147,9 @@ func (s *Store) ReadCode(id string) (string, error) {
 	return string(raw), nil
 }
 
-// Write 落盘一个插件（覆盖语义）。code 是转换后的脚本，source 是原始 ESM。
+// Write 落盘一个插件（覆盖语义），code 是转换后的脚本，source 是原始 ESM
 //
-// 覆盖时保留 InstalledAt、storage 与 settings —— 协议要求同 id 覆盖不丢用户数据。
+// 覆盖时保留 InstalledAt、storage 与 settings，协议要求同 id 覆盖不丢用户数据
 func (s *Store) Write(meta Meta, code, source, sourceURL string) (*InstallRecord, error) {
 	dir, err := s.pluginDir(meta.ID)
 	if err != nil {
@@ -166,7 +163,7 @@ func (s *Store) Write(meta Meta, code, source, sourceURL string) (*InstallRecord
 		return nil, err
 	}
 
-	// 纳秒精度：同版本覆盖（协议允许，用于作者调试）必须能区分开。
+	// 纳秒精度：同版本覆盖（协议允许，用于作者调试）必须能区分
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	record := InstallRecord{
 		Meta:        meta,
@@ -196,7 +193,7 @@ func (s *Store) Write(meta Meta, code, source, sourceURL string) (*InstallRecord
 	return &record, nil
 }
 
-// SetEnabled 启用 / 停用一个插件。
+// SetEnabled 启用或停用一个插件
 func (s *Store) SetEnabled(id string, enabled bool) error {
 	dir, err := s.pluginDir(id)
 	if err != nil {
@@ -219,7 +216,7 @@ func (s *Store) SetEnabled(id string, enabled bool) error {
 	return writeFileAtomic(filepath.Join(dir, fileMeta), encoded)
 }
 
-// Remove 删除插件目录（连同 storage 与 settings）。
+// Remove 删除插件目录，连同 storage 与 settings
 func (s *Store) Remove(id string) error {
 	dir, err := s.pluginDir(id)
 	if err != nil {
@@ -238,7 +235,7 @@ func (s *Store) Remove(id string) error {
 	return os.RemoveAll(dir)
 }
 
-// readRecordUnlocked 是已持锁版本的 ReadRecord。
+// readRecordUnlocked 是已持锁版本的 ReadRecord
 func (s *Store) readRecordUnlocked(id string) (*InstallRecord, error) {
 	dir, err := s.pluginDir(id)
 	if err != nil {
@@ -255,20 +252,18 @@ func (s *Store) readRecordUnlocked(id string) (*InstallRecord, error) {
 	return &record, nil
 }
 
-// ---------------------------------------------------------------- hg.storage
-
-// Storage 是一次插件存储操作的作用域。
+// Storage 是一次插件存储操作的作用域
 type Storage struct {
 	store  *Store
 	plugin string
 }
 
-// StorageFor 返回某插件的存储操作句柄。
+// StorageFor 返回某插件的存储操作句柄
 func (s *Store) StorageFor(plugin string) *Storage {
 	return &Storage{store: s, plugin: plugin}
 }
 
-// Get 读一个键；不存在或已过期返回 nil。
+// Get 读一个键，不存在或已过期返回 nil
 func (st *Storage) Get(key string) (json.RawMessage, error) {
 	st.store.mu.Lock()
 	defer st.store.mu.Unlock()
@@ -291,7 +286,7 @@ func (st *Storage) Get(key string) (json.RawMessage, error) {
 	return entry.Value, nil
 }
 
-// Set 写一个键；ttlSec > 0 时到期自动失效。
+// Set 写一个键，ttlSec > 0 时到期自动失效
 func (st *Storage) Set(key string, value json.RawMessage, ttlSec int64) error {
 	st.store.mu.Lock()
 	defer st.store.mu.Unlock()
@@ -308,7 +303,7 @@ func (st *Storage) Set(key string, value json.RawMessage, ttlSec int64) error {
 	return st.save(entries)
 }
 
-// Delete 删一个键。
+// Delete 删一个键
 func (st *Storage) Delete(key string) error {
 	st.store.mu.Lock()
 	defer st.store.mu.Unlock()
@@ -324,7 +319,7 @@ func (st *Storage) Delete(key string) error {
 	return st.save(entries)
 }
 
-// Keys 列出键；prefix 非空时按前缀过滤。
+// Keys 列出键，prefix 非空时按前缀过滤
 func (st *Storage) Keys(prefix string) ([]string, error) {
 	st.store.mu.Lock()
 	defer st.store.mu.Unlock()
@@ -344,7 +339,7 @@ func (st *Storage) Keys(prefix string) ([]string, error) {
 	return out, nil
 }
 
-// Clear 清空该插件的全部存储。
+// Clear 清空该插件的全部存储
 func (st *Storage) Clear() error {
 	st.store.mu.Lock()
 	defer st.store.mu.Unlock()
@@ -368,7 +363,7 @@ func (st *Storage) load() (map[string]storageEntry, error) {
 		return entries, nil
 	}
 	if err := json.Unmarshal(raw, &entries); err != nil {
-		// 文件被手改坏时不要连累插件运行：当作空存储，下次写入覆盖。
+		// 文件损坏时当作空存储，下次写入覆盖，不影响插件运行
 		return map[string]storageEntry{}, nil
 	}
 	return entries, nil
@@ -389,20 +384,18 @@ func (st *Storage) save(entries map[string]storageEntry) error {
 	return writeFileAtomic(filepath.Join(dir, fileStorage), encoded)
 }
 
-// ---------------------------------------------------------------- 用户设置
-
-// Settings 读某插件的用户设置值（界面写入，插件只读）。
+// Settings 读写插件的用户设置，界面写入、插件只读
 type Settings struct {
 	store  *Store
 	plugin string
 }
 
-// SettingsFor 返回某插件设置句柄。
+// SettingsFor 返回某插件设置句柄
 func (s *Store) SettingsFor(plugin string) *Settings {
 	return &Settings{store: s, plugin: plugin}
 }
 
-// Load 读全部设置值。
+// Load 读全部设置值
 func (st *Settings) Load() (map[string]any, error) {
 	dir, err := st.store.pluginDir(st.plugin)
 	if err != nil {
@@ -425,7 +418,7 @@ func (st *Settings) Load() (map[string]any, error) {
 	return values, nil
 }
 
-// Save 写全部设置值。
+// Save 写全部设置值
 func (st *Settings) Save(values map[string]any) error {
 	dir, err := st.store.pluginDir(st.plugin)
 	if err != nil {
@@ -441,7 +434,7 @@ func (st *Settings) Save(values map[string]any) error {
 	return writeFileAtomic(filepath.Join(dir, fileSettings), encoded)
 }
 
-// writeFileAtomic 先写临时文件再改名，避免半截文件被读到。
+// writeFileAtomic 先写临时文件再改名，避免半截文件被读到
 func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	temp, err := os.CreateTemp(dir, ".tmp-*")

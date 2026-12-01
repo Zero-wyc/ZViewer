@@ -12,8 +12,8 @@ import (
 	"zviewer/backend/internal/proxy"
 )
 
-// newFileServer 模拟一台支持 Range 的 WebDAV：只认 GET，PROPFIND 会被
-// 记进 methods（用来断言首播没有多一次 stat 往返）。
+// newFileServer 模拟一台支持 Range 的 WebDAV：只认 GET，PROPFIND 记进
+// methods，用来断言首播没有多余的一轮 stat
 func newFileServer(t *testing.T, size int64) (*httptest.Server, *[]string, *[]string) {
 	t.Helper()
 	var methods []string
@@ -21,7 +21,7 @@ func newFileServer(t *testing.T, size int64) (*httptest.Server, *[]string, *[]st
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		methods = append(methods, r.Method)
 		if r.Method == "PROPFIND" {
-			// 只为对照路径服务：给出真实的 getcontentlength，其余字段留空。
+			// 对照路径给出真实的 getcontentlength，其余字段留空
 			w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 			w.WriteHeader(http.StatusMultiStatus)
 			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="utf-8"?>`+
@@ -69,7 +69,7 @@ func newFileServer(t *testing.T, size int64) (*httptest.Server, *[]string, *[]st
 	return srv, &methods, &ranges
 }
 
-// 首播的关键回归：只发一次 GET，不再先 PROPFIND。
+// 首播回归：只发一次 GET，不先 PROPFIND
 func TestOpenStreamSkipsPropfind(t *testing.T) {
 	const size int64 = 100 << 20
 	srv, methods, ranges := newFileServer(t, size)
@@ -120,7 +120,7 @@ func TestOpenStreamKeepsExplicitRange(t *testing.T) {
 	}
 }
 
-// 源站忽略 Range 直接回 200 时不能伪造成 206：否则客户端会从错误偏移解码。
+// 源站忽略 Range 直接回 200 时不能伪造成 206，否则客户端会从错误偏移解码
 func TestOpenStreamHonours200WhenServerIgnoresRange(t *testing.T) {
 	const size int64 = 1 << 20
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +145,7 @@ func TestOpenStreamHonours200WhenServerIgnoresRange(t *testing.T) {
 	}
 }
 
-// 越界 Range 退化为一次全量请求，与 OpenRangeStream 的既有语义一致。
+// 越界 Range 退化为一次全量请求
 func TestOpenStreamFallsBackOn416(t *testing.T) {
 	const size int64 = 1024
 	srv, methods, ranges := newFileServer(t, size)
@@ -214,10 +214,8 @@ func TestParseContentRange(t *testing.T) {
 	}
 }
 
-// 首播往返数的直接对照：老路径（stat + GET）2 次，新路径 1 次。
-//
-// 这是本文件存在的核心目的——公网 NAS 上每次往返 100~300ms，
-// 少一次就是少 0.1~0.3 秒的起播等待。
+// 首播往返数对照：老路径 stat+GET 两次，新路径一次；
+// 公网 NAS 上每次往返 100~300ms
 func TestFirstPlaybackRoundTrips(t *testing.T) {
 	const size int64 = 100 << 20
 

@@ -11,29 +11,28 @@ import (
 	"zviewer/backend/internal/bilibili"
 )
 
-// B站 的两个弹幕源，对应 providers/bilibiliVideo.ts 与 providers/bilibiliBangumi.ts。
+// B站 的两个弹幕源：视频与番剧
 
 // maxStatFetch 是补充统计信息时最多并发查几个视频。
 //
-// 搜索接口不返回 like/coin，只能逐个调 view；并发太多会撞风控，Node 侧
-// 就卡在 10，超出的部分沿用搜索接口自带的四项统计。
+// 搜索接口不返回 like/coin，只能逐个调 view；并发太多会撞风控，
+// 超出的部分沿用搜索接口自带的四项统计
 const maxStatFetch = 10
 
 var (
-	// bvidPattern 从关键词里抠 BV 号。
+	// bvidPattern 从关键词里抠 BV 号
 	bvidPattern = regexp.MustCompile(`BV[0-9A-Za-z]{10}`)
-	// aidPattern 抠 av 号（只取数字部分）。
+	// aidPattern 抠 av 号（只取数字部分）
 	aidPattern = regexp.MustCompile(`(?i)av(\d+)`)
-	// seasonIDPattern 抠 ss 号。
+	// seasonIDPattern 抠 ss 号
 	seasonIDPattern = regexp.MustCompile(`(?i)ss(\d+)`)
-	// mediaIDPattern 抠 md 号。
+	// mediaIDPattern 抠 md 号
 	mediaIDPattern = regexp.MustCompile(`(?i)md(\d+)`)
 )
 
 // extractBvid 从输入里抠视频号；没有则返回空串。
 //
-// av 号只取数字部分直接交给 view 接口——Node 侧同样如此（注定失败），
-// 这里保持一致而不是「顺手修好」。
+// av 号只取数字部分直接交给 view 接口，注定失败，与既有行为保持一致
 func extractBvid(input string) string {
 	if match := bvidPattern.FindString(input); match != "" {
 		return match
@@ -44,7 +43,7 @@ func extractBvid(input string) string {
 	return ""
 }
 
-// extractSeasonID 从输入里抠番剧 seasonId（ss123 / md456 / 纯数字）。
+// extractSeasonID 从输入里抠番剧 seasonId（ss123 / md456 / 纯数字）
 func extractSeasonID(input string) string {
 	if match := seasonIDPattern.FindStringSubmatch(input); len(match) == 2 {
 		return match[1]
@@ -69,10 +68,6 @@ func isDigits(value string) bool {
 }
 
 func strPtr(value string) *string { return &value }
-
-// ---------------------------------------------------------------------------
-// bilibili-video
-// ---------------------------------------------------------------------------
 
 type biliVideoProvider struct {
 	bili *bilibili.Service
@@ -114,7 +109,7 @@ func (p *biliVideoProvider) Search(ctx context.Context, keyword string, pc Conte
 		return []SearchResult{}, nil
 	}
 
-	// 并发补统计（allSettled 语义：失败就沿用搜索接口的数据）。
+	// 并发补统计，失败就沿用搜索接口的数据
 	type statResult struct {
 		info *bilibili.VideoInfo
 	}
@@ -211,7 +206,7 @@ func (p *biliVideoProvider) Danmaku(ctx context.Context, episode Episode, _ Cont
 	return biliDanmakuItems(ctx, p.bili, cid)
 }
 
-// episodeCID 取 playbackParams.cid，且必须是数字（对应 Node 的 typeof === 'number'）。
+// episodeCID 取 playbackParams.cid，值必须是数字
 func episodeCID(episode Episode) (int64, bool) {
 	value, present := episode.PlaybackParams["cid"]
 	if !present {
@@ -228,10 +223,6 @@ func episodeCID(episode Episode) (int64, bool) {
 	return 0, false
 }
 
-// ---------------------------------------------------------------------------
-// bilibili-bangumi
-// ---------------------------------------------------------------------------
-
 type biliBangumiProvider struct {
 	bili *bilibili.Service
 }
@@ -244,8 +235,7 @@ func (p *biliBangumiProvider) Search(ctx context.Context, keyword string, pc Con
 		if err != nil || info == nil || info.SeasonID == 0 {
 			return []SearchResult{}, nil
 		}
-		// description 在 Node 的 getBangumiEpisodes 里**不存在**，所以这里
-		// 不设 Description（整键消失），别顺手补上。
+		// 这条路径不设 Description，整键消失，与批量搜索结果不同，不要补
 		return []SearchResult{{
 			ID:     strconv.FormatInt(info.SeasonID, 10),
 			Title:  info.Title,
@@ -318,7 +308,7 @@ func (p *biliBangumiProvider) Danmaku(ctx context.Context, episode Episode, _ Co
 	return biliDanmakuItems(ctx, p.bili, cid)
 }
 
-// biliDanmakuItems 拉取并映射 B站 弹幕（两个 B站 源共用）。
+// biliDanmakuItems 拉取并映射 B站 弹幕（两个 B站 源共用）
 func biliDanmakuItems(ctx context.Context, bili *bilibili.Service, cid int64) ([]Item, error) {
 	items, err := bili.GetDanmaku(ctx, cid)
 	if err != nil {
@@ -338,7 +328,7 @@ func biliDanmakuItems(ctx context.Context, bili *bilibili.Service, cid int64) ([
 	return out, nil
 }
 
-// formatNumber 复刻 String(x)：整数值的 float64 不带小数点。
+// formatNumber 按 String(x) 语义格式化：整数值的 float64 不带小数点
 func formatNumber(value any) string {
 	switch typed := value.(type) {
 	case float64:

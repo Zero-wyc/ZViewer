@@ -12,7 +12,7 @@ import (
 	"zviewer/backend/internal/netutil"
 )
 
-// 第三方 HTTP 番剧源，对应 services/anime/providers/thirdParty.ts。
+// 第三方 HTTP 番剧源
 //
 // 协议完全由配置里的 URL 模板决定：
 //
@@ -20,9 +20,9 @@ import (
 //	episodesUrl 默认 {baseUrl}/episodes/{id} 含 {id} 时插值，否则拼 ?id=
 //	resolveUrl  默认 {baseUrl}/resolve/{id}  同上
 //
-// 返回体统一兼容「裸数组」与「{ data: [...] }」两种形态。
+// 返回体兼容裸数组与 { data: [...] } 两种形态
 
-// ThirdPartyEndpoints 是一个第三方源的端点配置。
+// ThirdPartyEndpoints 是一个第三方源的端点配置
 type ThirdPartyEndpoints struct {
 	SearchURL   string            `json:"searchUrl"`
 	EpisodesURL string            `json:"episodesUrl"`
@@ -31,16 +31,16 @@ type ThirdPartyEndpoints struct {
 	AuthToken   string            `json:"authToken"`
 }
 
-// ThirdPartyConfig 是第三方源配置。
+// ThirdPartyConfig 是第三方源配置
 type ThirdPartyConfig struct {
 	BaseURL   string
 	Endpoints ThirdPartyEndpoints
 }
 
-// placeholderPattern 匹配 URL 模板里的 {name} 占位。
+// placeholderPattern 匹配 URL 模板里的 {name} 占位
 var placeholderPattern = regexp.MustCompile(`\{([\w]+)\}`)
 
-// interpolateURL 把 {name} 换成 encodeURIComponent 后的值，缺失时换空串。
+// interpolateURL 把 {name} 换成 encodeURIComponent 后的值，缺失时换空串
 func interpolateURL(template string, params map[string]string) string {
 	return placeholderPattern.ReplaceAllStringFunc(template, func(placeholder string) string {
 		key := placeholder[1 : len(placeholder)-1]
@@ -52,7 +52,7 @@ func interpolateURL(template string, params map[string]string) string {
 	})
 }
 
-// thirdPartyProvider 是配置出来的第三方源。
+// thirdPartyProvider 是用配置造出来的第三方源
 type thirdPartyProvider struct {
 	sourceID  string
 	name      string
@@ -69,16 +69,16 @@ func newThirdPartyProvider(sourceID, displayName string, config ThirdPartyConfig
 	}
 }
 
-// Name 返回展示名。
+// Name 返回展示名
 func (p *thirdPartyProvider) Name() string { return p.name }
 
-// fetchJSON 拉取 JSON（带配置里的头与 Bearer 令牌）。
+// fetchJSON 拉取 JSON，带上配置里的头与 Bearer 令牌
 func (p *thirdPartyProvider) fetchJSON(ctx context.Context, target string) (any, error) {
 	headers := map[string]string{
 		"User-Agent": defaultUserAgent,
 		"Accept":     "application/json",
 	}
-	// 配置里的 headers 覆盖默认头（Node 是对象展开，后写优先）。
+	// 配置里的 headers 覆盖默认头
 	for key, value := range p.endpoints.Headers {
 		headers[key] = value
 	}
@@ -100,7 +100,7 @@ func (p *thirdPartyProvider) fetchJSON(ctx context.Context, target string) (any,
 	return payload, nil
 }
 
-// buildURL 拼端点地址：模板含占位就插值，否则拼查询串。
+// buildURL 拼端点地址：模板含占位就插值，否则拼查询串
 func (p *thirdPartyProvider) buildURL(template, fallback, placeholder, queryKey, value string) string {
 	if template == "" {
 		template = fallback
@@ -111,7 +111,7 @@ func (p *thirdPartyProvider) buildURL(template, fallback, placeholder, queryKey,
 	return template + "?" + queryKey + "=" + netutil.EncodeURIComponent(value)
 }
 
-// unwrapList 兼容「裸数组」与「{ data: [...] }」。
+// unwrapList 兼容裸数组与 { data: [...] }
 func unwrapList(payload any) any {
 	if object, ok := payload.(map[string]any); ok {
 		if list, ok := object["data"].([]any); ok {
@@ -121,7 +121,7 @@ func unwrapList(payload any) any {
 	return payload
 }
 
-// Search 搜索第三方源。
+// Search 搜索第三方源
 func (p *thirdPartyProvider) Search(ctx context.Context, keyword string) ([]SearchResult, error) {
 	target := p.buildURL(p.endpoints.SearchURL, p.baseURL+"/search", "{keyword}", "keyword", keyword)
 	payload, err := p.fetchJSON(ctx, target)
@@ -131,7 +131,7 @@ func (p *thirdPartyProvider) Search(ctx context.Context, keyword string) ([]Sear
 	return normalizeSearchResults(unwrapList(payload), p.sourceID), nil
 }
 
-// Episodes 取第三方源的分集。
+// Episodes 取第三方源的分集
 func (p *thirdPartyProvider) Episodes(ctx context.Context, identifier string) ([]Episode, error) {
 	target := p.buildURL(p.endpoints.EpisodesURL, p.baseURL+"/episodes/{id}", "{id}", "id", identifier)
 	payload, err := p.fetchJSON(ctx, target)
@@ -141,7 +141,7 @@ func (p *thirdPartyProvider) Episodes(ctx context.Context, identifier string) ([
 	return normalizeEpisodes(unwrapList(payload)), nil
 }
 
-// PlaybackURL 解析第三方源的播放地址。
+// PlaybackURL 解析第三方源的播放地址
 func (p *thirdPartyProvider) PlaybackURL(ctx context.Context, episode Episode) (*PlaybackURL, error) {
 	target := p.buildURL(p.endpoints.ResolveURL, p.baseURL+"/resolve/{id}", "{id}", "id", episode.ID)
 	payload, err := p.fetchJSON(ctx, target)
@@ -173,7 +173,7 @@ func (p *thirdPartyProvider) PlaybackURL(ctx context.Context, episode Episode) (
 	return result, nil
 }
 
-// lookup 复刻 `a ?? b ?? c`：跳过缺失与 null，命中第一个后立即返回。
+// lookup 跳过缺失与 null，返回第一个命中的值
 func lookup(object map[string]any, keys ...string) (any, bool) {
 	for _, key := range keys {
 		value, present := object[key]
@@ -184,7 +184,7 @@ func lookup(object map[string]any, keys ...string) (any, bool) {
 	return nil, false
 }
 
-// normalizeSearchResults 归一化搜索结果（兼容 id/animeId/seasonId 三种 id）。
+// normalizeSearchResults 归一化搜索结果，兼容 id、animeId、seasonId 三种 id
 func normalizeSearchResults(payload any, source string) []SearchResult {
 	list, ok := payload.([]any)
 	if !ok {
@@ -222,7 +222,7 @@ func normalizeSearchResults(payload any, source string) []SearchResult {
 	return results
 }
 
-// normalizeEpisodes 归一化分集。
+// normalizeEpisodes 归一化分集
 func normalizeEpisodes(payload any) []Episode {
 	list, ok := payload.([]any)
 	if !ok {
@@ -234,8 +234,7 @@ func normalizeEpisodes(payload any) []Episode {
 		if !ok {
 			continue
 		}
-		// `typeof episodeNumber === 'number' ? episodeNumber : Number(...) || idx + 1`：
-		// 数字形态（含 0）原样用，字符串/其他才走 Number 的「0 即假」语义。
+		// 数字形态（含 0）原样用，字符串或其他走 Number 语义，0 视为缺失
 		episodeNumber := idx + 1
 		if raw, ok := object["episodeNumber"]; ok {
 			if number, ok := raw.(float64); ok {
@@ -270,7 +269,7 @@ func normalizeEpisodes(payload any) []Episode {
 	return episodes
 }
 
-// truthy 复刻 JS 的真值判断（0/""/null/false 为假）。
+// truthy 按 JS 真值规则判断，0、空串、null、false 为假
 func truthy(value any) bool {
 	switch v := value.(type) {
 	case nil:
@@ -289,7 +288,7 @@ func truthy(value any) bool {
 	return true
 }
 
-// JSString 复刻 String(x) 的常见分支。
+// JSString 按 JS 的 String(x) 规则转成字符串
 func JSString(value any) string {
 	switch v := value.(type) {
 	case nil:

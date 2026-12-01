@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-// 采集站的分享页没有媒体扩展名，真链写在内联脚本里且各站变量名不同。
-// 这里固定住三种真实形态，防止后续改动把「分享页还原」弄丢。
+// 采集站分享页的真链写在内联脚本里，变量名各站不同，这里固定三种真实形态
 func TestResolvePlayablePage(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -75,7 +74,7 @@ func TestResolvePlayablePage(t *testing.T) {
 	}
 }
 
-// 已经是媒体地址时不该多抓一次页面。
+// 媒体地址不应触发页面抓取
 func TestResolvePlayablePageSkipsMedia(t *testing.T) {
 	var hits int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -94,7 +93,7 @@ func TestResolvePlayablePageSkipsMedia(t *testing.T) {
 	}
 }
 
-// 页面里找不到地址时返回 ok=false，调用方保持原值（不把错误升级成解析失败）。
+// 页面里找不到地址时返回 ok=false，调用方保持原值
 func TestResolvePlayablePageNoMatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")

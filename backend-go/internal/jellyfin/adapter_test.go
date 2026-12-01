@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// Jellyfin 12 的三条硬约束：无 /emby 前缀、Authorization: MediaBrowser、
-// 列表走 /Items?userId=。任何一条回退都会让挂载在 12.x 上 404/401。
+// Jellyfin 12 的三条约束：无 /emby 前缀、Authorization: MediaBrowser、
+// 列表走 /Items?userId=；任一条回退都会在 12.x 上 404/401
 func TestItemsUseNativeJellyfinAPI(t *testing.T) {
 	var (
 		gotPath  string

@@ -12,8 +12,7 @@ import (
 	"zviewer/backend/internal/bilibili"
 )
 
-// 哔哩哔哩番剧源，对应 services/anime/providers/bilibiliBangumi.ts。
-
+// 番剧地址里 ss/ep 编号的识别正则
 var (
 	ssIDPattern     = regexp.MustCompile(`(?i)ss(\d+)`)
 	epIDPattern     = regexp.MustCompile(`(?i)ep(\d+)`)
@@ -21,10 +20,10 @@ var (
 	digitsOnlyCheck = regexp.MustCompile(`^\d+$`)
 )
 
-// BilibiliSourceID 是 B站番剧源的 id。
+// BilibiliSourceID 是 B站番剧源的 id
 const BilibiliSourceID = "bilibili_bangumi"
 
-// bilibiliProvider 用 B站 pgc 接口搜番、取分集。
+// bilibiliProvider 用 B站 pgc 接口搜番、取分集
 type bilibiliProvider struct {
 	service *bilibili.Service
 }
@@ -33,12 +32,12 @@ func newBilibiliProvider(service *bilibili.Service) *bilibiliProvider {
 	return &bilibiliProvider{service: service}
 }
 
-// Name 返回展示名。
+// Name 返回展示名
 func (p *bilibiliProvider) Name() string { return "哔哩哔哩番剧" }
 
-// extractSeasonID 从关键词/标识里抠 seasonId。
+// extractSeasonID 从关键词/标识里抠 seasonId
 //
-// 顺序与 Node 一致：ss(\d+) → ep(\d+) → 第一段数字。
+// 依次试 ss(\d+)、ep(\d+)、第一段数字
 func extractSeasonID(input string) string {
 	if m := ssIDPattern.FindStringSubmatch(input); len(m) == 2 {
 		return m[1]
@@ -49,10 +48,9 @@ func extractSeasonID(input string) string {
 	return anyIDPattern.FindString(input)
 }
 
-// Search 搜索番剧。
+// Search 搜索番剧
 //
-// 先试「关键词本身就是 seasonId」（用户直接粘 ss1234 或番剧链接），
-// 解析不出来再走关键词搜索。
+// 关键词本身就是 seasonId 时（用户直接粘 ss1234 或番剧链接）先直取，解析不出再走关键词搜索
 func (p *bilibiliProvider) Search(ctx context.Context, keyword string) ([]SearchResult, error) {
 	direct := extractSeasonID(keyword)
 	if direct != "" && digitsOnlyCheck.MatchString(direct) {
@@ -91,7 +89,7 @@ func (p *bilibiliProvider) Search(ctx context.Context, keyword string) ([]Search
 	return results, nil
 }
 
-// Episodes 取番剧分集。
+// Episodes 取番剧分集
 func (p *bilibiliProvider) Episodes(ctx context.Context, identifier string) ([]Episode, error) {
 	seasonID := extractSeasonID(identifier)
 	if seasonID == "" {
@@ -104,7 +102,7 @@ func (p *bilibiliProvider) Episodes(ctx context.Context, identifier string) ([]E
 	}
 	seasonIDValue := float64(season.SeasonID)
 
-	// 没有分集时给一条「整季」占位，前端仍能点播。
+	// 没有分集时给一条整季占位，前端仍能点播
 	if len(season.Episodes) == 0 {
 		return []Episode{{
 			ID:             fmt.Sprintf("%d-1", season.SeasonID),
@@ -138,7 +136,7 @@ func (p *bilibiliProvider) Episodes(ctx context.Context, identifier string) ([]E
 	return episodes, nil
 }
 
-// PlaybackURL 把 B站 页面地址交给 /api/stream/resolve-bilibili 走常规解析链。
+// PlaybackURL 把 B站 页面地址交给 /api/stream/resolve-bilibili 走常规解析链
 func (p *bilibiliProvider) PlaybackURL(_ context.Context, episode Episode) (*PlaybackURL, error) {
 	bvid, _ := episode.PlaybackParams["bvid"].(string)
 	cid, _ := ToFloat(episode.PlaybackParams["cid"])
@@ -152,7 +150,7 @@ func (p *bilibiliProvider) PlaybackURL(_ context.Context, episode Episode) (*Pla
 	}, nil
 }
 
-// episodeNumber 复刻 `typeof index === 'number' ? index : Number(index) || idx + 1`。
+// episodeNumber 返回 index 的数值，取不到时用下标加一
 func episodeNumber(index any, idx int) int {
 	if number, ok := ToFloat(index); ok {
 		return int(number)
@@ -160,7 +158,7 @@ func episodeNumber(index any, idx int) int {
 	return idx + 1
 }
 
-// joinNonEmpty 复刻 `[a, b].filter(Boolean).join(sep)`。
+// joinNonEmpty 用 sep 连接非空项
 func joinNonEmpty(sep string, values ...string) string {
 	parts := make([]string, 0, len(values))
 	for _, value := range values {
@@ -171,7 +169,7 @@ func joinNonEmpty(sep string, values ...string) string {
 	return strings.Join(parts, sep)
 }
 
-// ToFloat 把 JSON 解出来的数值/数值字符串转成 float64。
+// ToFloat 把 JSON 解出来的数值/数值字符串转成 float64
 func ToFloat(value any) (float64, bool) {
 	switch v := value.(type) {
 	case float64:

@@ -1,12 +1,8 @@
 // Package subtitle 汇编「字幕搜索 / 目录浏览 / 字幕加载 / Emby 内嵌字幕」的取数。
 //
-// 迁移自 backend/src/modules/subtitle/subtitle-source.service.ts，路由层
-// （internal/api/subtitles.go）只保留参数校验、影片 404 与响应组装。
-//
-// 与原实现的分工约定一致：
-//   - 原「res.json({ success: true, subtitles: [] })」类早退 → 返回空结果；
-//   - 原「res.status(4xx).json(...)」类早退 → 返回 *ServiceError，由路由
-//     按 Status 回写（其余错误一律 500，与 Node 的 catch 分支一致）。
+// 路由层（internal/api/subtitles.go）只保留参数校验、影片 404 与响应组装：
+// 可直接早退的场景返回空结果，需要 4xx 的场景返回 *ServiceError 由路由按
+// Status 回写，其余错误一律 500
 package subtitle
 
 import (
@@ -34,11 +30,11 @@ import (
 
 // defaultUA 是拉取 OpenList raw_url 时使用的 UA。
 //
-// 部分网盘的直链会对非浏览器 UA 直接 403，与 Node 侧保持一致。
+// 部分网盘的直链会对非浏览器 UA 直接 403
 const defaultUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
 	"(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-// ServiceError 是携带 HTTP 状态码的服务层错误。
+// ServiceError 是携带 HTTP 状态码的服务层错误
 type ServiceError struct {
 	Status  int
 	Message string
@@ -52,13 +48,13 @@ func newError(status int, message string) *ServiceError {
 
 // MaxSubtitleBytes 是单个字幕文件的大小上限（2MB）。
 //
-// 字幕是文本，超过 2MB 基本可以确定不是字幕（或者被当成了视频/压缩包），
-// 读进内存再转字符串会直接把进程内存打满。
+// 字幕是文本，超过 2MB 基本可以确定不是字幕（或被当成了视频 / 压缩包），
+// 读进内存再转字符串会把进程内存打满
 const MaxSubtitleBytes = 2 * 1024 * 1024
 
 // Exts 是支持的字幕扩展名（小写，带点）。
 //
-// 顺序即 `/search` 的返回顺序含义：这里只是白名单，返回顺序由目录列举决定。
+// 这里只是白名单，返回顺序由目录列举决定
 var Exts = []string{".vtt", ".srt", ".ass", ".ssa", ".smi", ".sami", ".sub"}
 
 func isSubtitleExt(ext string) bool {
@@ -70,7 +66,7 @@ func isSubtitleExt(ext string) bool {
 	return false
 }
 
-// Ext 取文件名的小写扩展名（含点）；没有扩展名时返回空串。
+// Ext 取文件名的小写扩展名（含点）；没有扩展名时返回空串
 func Ext(filename string) string {
 	dot := strings.LastIndex(filename, ".")
 	if dot < 0 {
@@ -81,8 +77,8 @@ func Ext(filename string) string {
 
 // BaseName 取路径最后一段。
 //
-// 与 Node 的 basename 一致：反斜杠也当分隔符（影片路径可能来自 Windows 端），
-// 且不做 filepath.Base 那样的平台相关处理。
+// 反斜杠也当分隔符（影片路径可能来自 Windows 端），不做 filepath.Base
+// 那样的平台相关处理
 func BaseName(p string) string {
 	parts := strings.Split(strings.ReplaceAll(p, "\\", "/"), "/")
 	return parts[len(parts)-1]
@@ -90,7 +86,7 @@ func BaseName(p string) string {
 
 // Dirname 取所在目录（反斜杠先归一成正斜杠）。
 //
-// 根目录场景返回 "/"：与 Node 的 `idx >= 0 ? slice(0, idx) : '/'` 一致。
+// 没有分隔符时返回 "/"
 func Dirname(p string) string {
 	normalized := strings.ReplaceAll(p, "\\", "/")
 	if idx := strings.LastIndex(normalized, "/"); idx >= 0 {
@@ -99,7 +95,7 @@ func Dirname(p string) string {
 	return "/"
 }
 
-// StripExt 去掉扩展名（点必须在首位之后才算，隐藏文件 `.srt` 原样返回）。
+// StripExt 去掉扩展名（点必须在首位之后才算，隐藏文件 `.srt` 原样返回）
 func StripExt(filename string) string {
 	dot := strings.LastIndex(filename, ".")
 	if dot > 0 {
@@ -108,7 +104,7 @@ func StripExt(filename string) string {
 	return filename
 }
 
-// joinPath 在目录后拼文件名，避免出现双斜杠。
+// joinPath 在目录后拼文件名，避免出现双斜杠
 func joinPath(dir, name string) string {
 	if strings.HasSuffix(dir, "/") {
 		return dir + name
@@ -116,7 +112,7 @@ func joinPath(dir, name string) string {
 	return dir + "/" + name
 }
 
-// SearchResult 是同名字幕搜索结果。
+// SearchResult 是同名字幕搜索结果
 type SearchResult struct {
 	Filename string `json:"filename"`
 	Format   string `json:"format"`
@@ -125,8 +121,8 @@ type SearchResult struct {
 
 // BrowseEntry 是目录浏览条目。
 //
-// Size 用指针：server-files 源的**目录**没有 size 字段（Node 里是 undefined，
-// JSON.stringify 会整键丢弃），FTP / OpenList 则恒有值（可能是 0）。
+// Size 用指针：server-files 源的目录没有 size 字段，JSON 里整键消失；
+// FTP / OpenList 则恒有值（可能是 0）
 type BrowseEntry struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
@@ -135,33 +131,33 @@ type BrowseEntry struct {
 	Size       *int64 `json:"size,omitempty"`
 }
 
-// BrowseResult 是目录浏览结果。
+// BrowseResult 是目录浏览结果
 type BrowseResult struct {
 	Entries     []BrowseEntry `json:"entries"`
 	CurrentPath string        `json:"currentPath"`
 	ParentPath  any           `json:"parentPath"` // string 或 null
 }
 
-// LoadResult 是字幕文件内容。
+// LoadResult 是字幕文件内容
 type LoadResult struct {
 	Filename string `json:"filename"`
 	Format   string `json:"format"`
 	Content  string `json:"content"`
 }
 
-// Service 持有字幕取数所需的三类边界依赖。
+// Service 持有字幕取数所需的三类边界依赖
 type Service struct {
 	Stream   *proxy.StreamResolver
 	Files    *serverfiles.Registry
 	OpenList *openlist.Client
 }
 
-// NewService 构造字幕服务。
+// NewService 构造字幕服务
 func NewService(stream *proxy.StreamResolver, files *serverfiles.Registry) *Service {
 	return &Service{Stream: stream, Files: files, OpenList: openlist.NewClient()}
 }
 
-// creds 是从影片 + 挂载回填出来的连接凭证。
+// creds 是从影片 + 挂载回填出来的连接凭证
 type creds struct {
 	Username string
 	Password string
@@ -170,11 +166,11 @@ type creds struct {
 
 // fillCredentials 按影片反查挂载补全凭证。
 //
-// 旧版本前端创建影片时不传 username/password，直接拿 movie 上的空凭证去连
-// 必然 401；这里按 movieId 走与播放完全相同的解析链（sourceMountId 优先，
-// 再按 serverUrl + 房主兜底），保证「能播的影片一定能读字幕」。
+// 前端创建影片时不传 username/password，直接拿 movie 上的空凭证去连必然 401；
+// 这里按 movieId 走与播放完全相同的解析链（sourceMountId 优先，再按
+// serverUrl + 房主默认），保证「能播的影片一定能读字幕」。
 //
-// 影片没有 serverUrl 时返回空凭证（Node 侧同样是早退，不抛错）。
+// 影片没有 serverUrl 时返回空凭证，不抛错
 func (s *Service) fillCredentials(ctx context.Context, movie *store.Movie) (creds, error) {
 	if movie.ServerURL == nil || *movie.ServerURL == "" {
 		return creds{}, nil
@@ -182,7 +178,7 @@ func (s *Service) fillCredentials(ctx context.Context, movie *store.Movie) (cred
 	source := strings.ToLower(deref(movie.Source))
 	opts := (*proxy.ResolveOptions)(nil)
 	if source == "openlist" {
-		// OpenList 的 movie.serverUrl 存用户原值，挂载表存补了 /dav 的规范地址。
+		// OpenList 的 movie.serverUrl 存用户原值，挂载表存补了 /dav 的规范地址
 		opts = &proxy.ResolveOptions{NormalizeServerURL: openlist.NormalizeServerURL}
 	}
 	resolved, err := s.Stream.Resolve(ctx, movie.ID, source, opts)
@@ -203,7 +199,7 @@ func deref(v *string) string {
 	return *v
 }
 
-// readLimited 把流整份读进内存并转为字符串（上限 MaxSubtitleBytes）。
+// readLimited 把流整份读进内存并转为字符串（上限 MaxSubtitleBytes）
 func readLimited(rc io.ReadCloser, max int64) (string, error) {
 	defer rc.Close()
 	buf, err := io.ReadAll(io.LimitReader(rc, max+1))
@@ -218,9 +214,8 @@ func readLimited(rc io.ReadCloser, max int64) (string, error) {
 
 // readOpenListFileContent 通过 AList HTTP API 读文件内容。
 //
-// 流程与 Node 一致：先 fs/get 拿带签名的 raw_url，再直接 GET 该地址。
-// 不用 WebDAV 协议走的原因：AList 的 /dav 端点对私有目录要求另一套鉴权，
-// 而 fs/get 给出的 raw_url 已经带签名，直接取最省事也最稳。
+// 先 fs/get 拿带签名的 raw_url，再直接 GET 该地址：AList 的 /dav 端点对私有
+// 目录要求另一套鉴权，raw_url 已带签名，直接取最省事
 func (s *Service) readOpenListFileContent(
 	ctx context.Context, serverURL string, c creds, filePath string,
 ) (string, error) {
@@ -257,7 +252,7 @@ func (s *Service) readOpenListFileContent(
 	return string(buf), nil
 }
 
-// ListRoots 加载服务器文件根目录注册表。
+// ListRoots 加载服务器文件根目录注册表
 func (s *Service) ListRoots(ctx context.Context) ([]serverfiles.RootInfo, error) {
 	if s.Files == nil {
 		return nil, errors.New("服务器文件模块未初始化")
@@ -267,9 +262,8 @@ func (s *Service) ListRoots(ctx context.Context) ([]serverfiles.RootInfo, error)
 
 // SearchSubtitlesInMovieDir 搜索影片同目录下与视频同名的字幕文件。
 //
-// 「同名」判定是**前缀**匹配（`videoBasename` 是小写前缀），这样
-// `EP01.mkv` 能匹配到 `EP01.chs.srt` / `EP01.ass` 这类多语言字幕命名。
-// 非文件源 / 无路径场景一律返回空列表（不是错误）。
+// 「同名」判定是前缀匹配（videoBasename 小写前缀），EP01.mkv 因此能匹配到
+// EP01.chs.srt、EP01.ass 这类多语言命名。非文件源或无路径时返回空列表，不是错误
 func (s *Service) SearchSubtitlesInMovieDir(ctx context.Context, movie *store.Movie) ([]SearchResult, error) {
 	source := strings.ToLower(deref(movie.Source))
 	if !IsFileSource(source) {
@@ -322,7 +316,7 @@ func (s *Service) SearchSubtitlesInMovieDir(ctx context.Context, movie *store.Mo
 			}
 			content, err := readLocalSubtitle(ctx, root, fileAbs)
 			if err != nil {
-				// 单条字幕读失败不影响其余字幕（Node 侧同样是 warn + 跳过）。
+				// 单条字幕读失败不影响其余字幕
 				continue
 			}
 			results = append(results, SearchResult{
@@ -431,7 +425,7 @@ func (s *Service) SearchSubtitlesInMovieDir(ctx context.Context, movie *store.Mo
 	return results, nil
 }
 
-// IsFileSource 判断是否是可浏览目录的文件源。
+// IsFileSource 判断是否是可浏览目录的文件源
 func IsFileSource(source string) bool {
 	switch source {
 	case "webdav", "openlist", "ftp", "server-files":
@@ -442,8 +436,8 @@ func IsFileSource(source string) bool {
 
 // BrowseMovieDirectory 浏览影片所在目录（或指定子目录）。
 //
-// 排序规则必须是「目录在前 → 同组按简体中文拼音」：前端目录选择器靠它
-// 保持稳定顺序，码点序会把「阿」排到「波」后面。
+// 排序必须是「目录在前 → 同组按简体中文拼音」：前端目录选择器靠它保持稳定
+// 顺序，码点序会把「阿」排到「波」后面
 func (s *Service) BrowseMovieDirectory(
 	ctx context.Context, movie *store.Movie, targetPath string,
 ) (*BrowseResult, error) {
@@ -478,7 +472,7 @@ func (s *Service) BrowseMovieDirectory(
 			} else {
 				entry.Type = "file"
 				entry.IsSubtitle = isSubtitleExt(Ext(name))
-				// 目录没有 size：Node 里是 undefined，JSON 里整键消失。
+				// 目录没有 size，JSON 里整键消失
 				if info, err := serverfiles.Stat(root, filepath.Join(dirAbs, name)); err == nil {
 					size := info.Size()
 					entry.Size = &size
@@ -574,8 +568,8 @@ func (s *Service) BrowseMovieDirectory(
 
 // LoadSubtitleFile 读取指定路径的字幕文件内容。
 //
-// 返回的是**文件内容**而不是 URL：前端解析后转成 data URL 走 socket 同步，
-// 观众端不需要再拿一次凭证去源站取。
+// 返回文件内容而不是 URL：前端解析后转成 data URL 走 socket 同步，
+// 观众端不需要再拿一次凭证去源站取
 func (s *Service) LoadSubtitleFile(
 	ctx context.Context, movie *store.Movie, filePath string,
 ) (*LoadResult, error) {
@@ -657,9 +651,7 @@ func (s *Service) LoadSubtitleFile(
 	return &LoadResult{Filename: filename, Format: strings.TrimPrefix(ext, "."), Content: content}, nil
 }
 
-// ==================== Emby 内嵌字幕 ====================
-
-// embedContext 是调 Emby 字幕接口所需的客户端与定位信息。
+// embedContext 是调 Emby 字幕接口所需的客户端与定位信息
 type embedContext struct {
 	Client *emby.Client
 	ItemID string
@@ -668,8 +660,8 @@ type embedContext struct {
 
 // resolveEmbyContext 解析 Emby / Jellyfin 播放所需的客户端与用户。
 //
-// Emby 字幕不走「服务器中转」，后端始终持有 serverUrl + API Key/凭证，
-// 所以无论视频走直链还是中转都能调 PlaybackInfo / Subtitles Stream。
+// Emby 字幕不走服务器中转：后端始终持有 serverUrl 与 API Key/凭证，所以视频
+// 走直链还是中转都能调 PlaybackInfo / Subtitles Stream
 func (s *Service) resolveEmbyContext(ctx context.Context, movie *store.Movie) (*embedContext, error) {
 	source := strings.ToLower(deref(movie.Source))
 	if source != "emby" && source != "jellyfin" {
@@ -684,7 +676,7 @@ func (s *Service) resolveEmbyContext(ctx context.Context, movie *store.Movie) (*
 	}
 	mount := resolved.Mount
 
-	// 合成一份挂载：serverUrl 用影片的，凭证「影片优先、挂载兜底」。
+	// 合成一份挂载：serverUrl 用影片的，凭证「影片优先、挂载作默认」
 	synthetic := &store.Mount{ServerURL: movie.ServerURL, Type: source}
 	if mount != nil {
 		synthetic.APIKey = mount.APIKey
@@ -697,8 +689,7 @@ func (s *Service) resolveEmbyContext(ctx context.Context, movie *store.Movie) (*
 	}
 
 	// userId 的取法与浏览链路完全一致（库里已存 → 登录结果 → /Users/Me），
-	// 交给协议层统一决定。这里不再自己写一份判定：曾经为了对齐 Node 而抄过
-	// 一遍，两处一旦分叉就会出现「字幕能取、浏览 403」这类诡异现象。
+	// 由协议层统一决定；自己再写一份判定会与浏览分叉
 	resolve := emby.ResolveSession
 	if source == "jellyfin" {
 		resolve = jellyfin.ResolveSession
@@ -712,7 +703,7 @@ func (s *Service) resolveEmbyContext(ctx context.Context, movie *store.Movie) (*
 	}, nil
 }
 
-// firstNonEmptyPtr 返回第一个非空指针（Node 的 `a || b || undefined`）。
+// firstNonEmptyPtr 返回第一个非空指针
 func firstNonEmptyPtr(a, b *string) *string {
 	if a != nil && *a != "" {
 		return a
@@ -725,9 +716,8 @@ func firstNonEmptyPtr(a, b *string) *string {
 
 // embeddedMediaSources 取 PlaybackInfo 的媒体源列表。
 //
-// 空列表不算错误：Node 侧 `playback.MediaSources[0]` 为 undefined 时会退化成
-// 「没有字幕轨道」，而不是报错。这里把 emby 的 NO_MEDIA_SOURCE 收敛成空列表，
-// 保持同一语义（否则「Emby 库里一个媒体源都没探测到」会从 [] 变成 400）。
+// 空列表不算错误：没有媒体源时退化成「没有字幕轨道」，不报错。NO_MEDIA_SOURCE
+// 也收敛成空列表，否则会从 [] 变成 400
 func (s *Service) embeddedMediaSources(
 	ctx context.Context, ectx *embedContext,
 ) ([]emby.EmbyMediaSrc, error) {
@@ -742,7 +732,7 @@ func (s *Service) embeddedMediaSources(
 	return sources, nil
 }
 
-// Track 是一条内嵌字幕轨道的描述。
+// Track 是一条内嵌字幕轨道的描述
 type Track struct {
 	Index           int    `json:"index"`
 	CodecName       string `json:"codecName"`
@@ -753,7 +743,7 @@ type Track struct {
 	EmbeddedOrdinal *int   `json:"embeddedOrdinal,omitempty"`
 }
 
-// ExtractResult 是内嵌字幕提取结果。
+// ExtractResult 是内嵌字幕提取结果
 type ExtractResult struct {
 	Content  string `json:"content"`
 	Format   string `json:"format"`
@@ -763,8 +753,8 @@ type ExtractResult struct {
 
 // MapEmbySubtitleFormat 把 Emby 的 codec 映射成提取后缀与前端解析格式。
 //
-// Emby 的 Subtitles Stream 端点按扩展名路由转封装输出，裸 `/Stream`
-// （无扩展名）会 404——srt 也必须显式带 `.srt` 后缀。
+// Emby 的 Subtitles Stream 端点按扩展名路由转封装输出：裸 /Stream（无扩展名）
+// 会 404，srt 也必须显式带 .srt 后缀
 func MapEmbySubtitleFormat(codec string) (ext string, format string) {
 	switch codec {
 	case "ass", "ssa":
@@ -809,7 +799,7 @@ func embySubtitleTitleAndLabel(stream emby.EmbyMediaStream, index int) (title, l
 	return title, label
 }
 
-// ListEmbyEmbeddedTracks 列出所选媒体版本的字幕轨道和文件大小。
+// ListEmbyEmbeddedTracks 列出所选媒体版本的字幕轨道和文件大小
 func (s *Service) ListEmbyEmbeddedTracks(ctx context.Context, movie *store.Movie, requestedMS string) ([]Track, *int64, error) {
 	ectx, err := s.resolveEmbyContext(ctx, movie)
 	if err != nil {
@@ -858,9 +848,8 @@ func (s *Service) ListEmbyEmbeddedTracks(ctx context.Context, movie *store.Movie
 
 // ExtractEmbyEmbeddedTrack 提取指定内嵌字幕轨道内容。
 //
-// streamIndex 是 float64 而不是 int：Node 侧是 `Number(req.query.index)`
-// 后直接 `s.Index === streamIndex` 比较，`index=1.5` 会「查不到轨道」而不是
-// 被截断成 1 命中。用 float64 才能保住这条语义。
+// streamIndex 是 float64 而不是 int：index 要与轨道序号严格比较，index=1.5
+// 应当「查不到轨道」而不是被截断成 1 命中
 func (s *Service) ExtractEmbyEmbeddedTrack(
 	ctx context.Context, movie *store.Movie, streamIndex float64, requestedMS string,
 ) (*ExtractResult, error) {
@@ -915,7 +904,7 @@ func (s *Service) ExtractEmbyEmbeddedTrack(
 	}, nil
 }
 
-// nullIfEmpty 把空串换成 nil，JSON 里输出 null（对齐 Node 的 `|| null`）。
+// nullIfEmpty 把空串换成 nil，JSON 里输出 null
 func nullIfEmpty(v string) any {
 	if v == "" {
 		return nil

@@ -42,9 +42,9 @@ const testServerFolderDDL = `
 CREATE TABLE "server_folder" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar NOT NULL, "absPath" varchar NOT NULL, "readonly" boolean NOT NULL DEFAULT (0), "createdAt" datetime NOT NULL DEFAULT (datetime('now')), "updatedAt" datetime NOT NULL DEFAULT (datetime('now')));
 `
 
-// newTestService 构造一个只接了 server-files 源的字幕服务。
+// newTestService 构造一个只接了 server-files 源的字幕服务
 //
-// Stream 留空：server-files 分支不解析挂载凭证，走不到它。
+// Stream 留空，server-files 分支不解析挂载凭证，走不到它
 func newTestService(t *testing.T, uploadsDir string) *Service {
 	t.Helper()
 	conn, err := sql.Open("sqlite", "file::memory:?_pragma=busy_timeout(5000)")
@@ -60,7 +60,7 @@ func newTestService(t *testing.T, uploadsDir string) *Service {
 	return NewService(nil, registry)
 }
 
-// writeFile 建目录并写文件（相对 uploads 根）。
+// writeFile 建目录并写文件，路径相对 uploads 根
 func writeFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	full := filepath.Join(root, filepath.FromSlash(rel))
@@ -87,7 +87,7 @@ func TestPathHelpers(t *testing.T) {
 		{"根目录文件", "/a.mkv", "a.mkv", "", "a"},
 		{"没有斜杠", "a.mkv", "a.mkv", "/", "a"},
 		{"无扩展名", "/d/EP01", "EP01", "/d", "EP01"},
-		// 隐藏文件 `.srt` 的点在首位，stripExt 不剥（与 Node 的 dot > 0 一致）
+		// 隐藏文件 .srt 的点在首位，stripExt 不剥
 		{"隐藏文件不剥扩展名", "/d/.srt", ".srt", "/d", ".srt"},
 		{"多点文件名只剥最后一个", "/d/a.b.mkv", "a.b.mkv", "/d", "a.b"},
 	}
@@ -138,8 +138,7 @@ func TestMapEmbySubtitleFormat(t *testing.T) {
 		"ssa":    {"ass", "ass"},
 		"webvtt": {"vtt", "vtt"},
 		"srt":    {"srt", "srt"},
-		// subrip 是 srt 的别名；未知 codec 也要退化成 srt，
-		// 否则前端拿不到能解析的格式。
+		// subrip 是 srt 的别名，未知 codec 退化成 srt，否则前端拿不到能解析的格式
 		"subrip":  {"srt", "srt"},
 		"unknown": {"srt", "srt"},
 		"":        {"srt", "srt"},
@@ -153,7 +152,7 @@ func TestMapEmbySubtitleFormat(t *testing.T) {
 	}
 }
 
-// TestSearchServerFiles 覆盖同名匹配、扩展名白名单与目录不存在。
+// TestSearchServerFiles 覆盖同名匹配、扩展名白名单与目录不存在
 func TestSearchServerFiles(t *testing.T) {
 	uploads := t.TempDir()
 	writeFile(t, uploads, "anime/EP01.mkv", "video")
@@ -207,7 +206,7 @@ func TestSearchServerFilesMissingDir(t *testing.T) {
 	}
 }
 
-// TestSearchSkipsNonFileSource 非文件源（bilibili）直接空列表。
+// TestSearchSkipsNonFileSource 非文件源（bilibili）直接空列表
 func TestSearchSkipsNonFileSource(t *testing.T) {
 	svc := newTestService(t, t.TempDir())
 	movie := &store.Movie{ID: 1, RoomID: "R1", Source: ptr("bilibili"), Path: ptr("uploads:/a.mkv")}
@@ -215,14 +214,14 @@ func TestSearchSkipsNonFileSource(t *testing.T) {
 	if err != nil || len(results) != 0 {
 		t.Fatalf("非文件源应返回空列表，得到 %+v / %v", results, err)
 	}
-	// Source 为 nil 时同样按非文件源处理（Node 里 (movie.source || '') 是空串）。
+	// Source 为 nil 时同样按非文件源处理
 	movie.Source = nil
 	if results, err := svc.SearchSubtitlesInMovieDir(context.Background(), movie); err != nil || len(results) != 0 {
 		t.Fatalf("Source 为空应返回空列表，得到 %+v / %v", results, err)
 	}
 }
 
-// TestBrowseServerFiles 覆盖隐藏文件过滤、目录无 size 键、拼音排序。
+// TestBrowseServerFiles 覆盖隐藏文件过滤、目录无 size 键、拼音排序
 func TestBrowseServerFiles(t *testing.T) {
 	uploads := t.TempDir()
 	writeFile(t, uploads, "anime/阿凡达.srt", "a")
@@ -249,7 +248,7 @@ func TestBrowseServerFiles(t *testing.T) {
 		t.Fatalf("parentPath=%v，期望 uploads:", result.ParentPath)
 	}
 
-	// 目录在前：sub 必须排第一；隐藏文件必须被剔除。
+	// 目录在前，sub 必须排第一；隐藏文件必须被剔除
 	if len(result.Entries) != 4 {
 		t.Fatalf("应有 4 项（sub + 3 个文件），得到 %d: %+v", len(result.Entries), result.Entries)
 	}
@@ -260,15 +259,15 @@ func TestBrowseServerFiles(t *testing.T) {
 		t.Fatalf("目录不应带 size 键（Node 里是 undefined），得到 %v", *result.Entries[0].Size)
 	}
 
-	// 简体中文排序（CLDR zh 语义）：汉字整体排在拉丁字母之前，
-	// 汉字之间按拼音（「阿」在「波」之前，码点序相反）。
+	// 按 CLDR zh 排序：汉字整体排在拉丁字母前，汉字之间按拼音
+	// 「阿」在「波」之前，码点序与拼音相反
 	names := []string{result.Entries[1].Name, result.Entries[2].Name, result.Entries[3].Name}
 	wantOrder := []string{"阿凡达.srt", "波西米亚.srt", "a.mkv"}
 	if strings.Join(names, ",") != strings.Join(wantOrder, ",") {
 		t.Fatalf("文件排序为 %v，期望 %v", names, wantOrder)
 	}
 
-	// isSubtitle 只对字幕扩展名为 true。
+	// isSubtitle 只对字幕扩展名为 true
 	for _, e := range result.Entries {
 		if e.Name == "a.mkv" {
 			if e.IsSubtitle {
@@ -299,7 +298,7 @@ func TestBrowseServerFilesMissingDir(t *testing.T) {
 	}
 }
 
-// TestLoadServerFiles 覆盖正常读取、文件不存在（404）与目录（404）。
+// TestLoadServerFiles 覆盖正常读取、文件不存在（404）与目录（404）
 func TestLoadServerFiles(t *testing.T) {
 	uploads := t.TempDir()
 	writeFile(t, uploads, "anime/a.chs.srt", "1\n00:00:01,000 --> 00:00:02,000\n你好\n")
@@ -331,7 +330,7 @@ func TestLoadServerFiles(t *testing.T) {
 	}
 }
 
-// errorsAs 是 errors.As 的薄封装（避免测试文件重复 import errors 名字冲突）。
+// errorsAs 是 errors.As 的薄封装，避免 import errors 与断言变量重名
 func errorsAs(err error, target **ServiceError) bool {
 	if err == nil {
 		return false
@@ -344,7 +343,7 @@ func errorsAs(err error, target **ServiceError) bool {
 	return true
 }
 
-// TestServerURLEmptyGuards 覆盖缺 serverUrl 时各源的 400 文案。
+// TestServerURLEmptyGuards 覆盖缺 serverUrl 时各源的 400 文案
 func TestServerURLEmptyGuards(t *testing.T) {
 	svc := newTestService(t, t.TempDir())
 	ctx := context.Background()

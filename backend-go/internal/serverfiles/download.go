@@ -9,24 +9,22 @@ import (
 	"time"
 )
 
-// DownloadProgress 是下载进度回调参数。
+// DownloadProgress 是下载进度回调参数
 type DownloadProgress struct {
 	Received int64
 	Total    int64
 	Percent  int
 }
 
-// downloadClient 是下载远端直链用的 HTTP 客户端。
+// downloadClient 是下载远端直链用的 HTTP 客户端
 //
-// 与全局代理客户端分开：下载是「长连接 + 大文件」，不应继承代理的短超时，
-// 也不能被全局 Transport 的并发限制拖慢。
+// 独立于全局代理客户端：下载是长连接大文件，不继承代理的短超时与并发限制
 var downloadClient = &http.Client{Timeout: 0}
 
-// DownloadToFile 把远端直链流式下载到本地文件。
+// DownloadToFile 把远端直链流式下载到本地文件
 //
-// 行为对齐 services/server-files/download.service.ts：
-//   - 失败时删除不完整文件（避免半截文件被当成可播放媒体）；
-//   - 进度回调节流：每 2% 或（未知总长时）每 512KB 触发一次。
+// 失败时删除不完整文件，避免半截文件被当成可播放媒体
+// 进度回调按 2% 节流，总长未知时改为每 512KB 触发一次
 func DownloadToFile(
 	ctx context.Context,
 	url, filePath string,
@@ -119,7 +117,7 @@ func DownloadToFile(
 	return received, nil
 }
 
-// StatSize 返回路径的字节数（不存在时返回 0）。
+// StatSize 返回路径的字节数，不存在或是目录时返回 0
 func StatSize(path string) int64 {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
@@ -128,5 +126,5 @@ func StatSize(path string) int64 {
 	return info.Size()
 }
 
-// NowMillis 返回当前毫秒时间戳（兜底文件名用）。
+// NowMillis 返回当前毫秒时间戳，用于默认文件名
 func NowMillis() int64 { return time.Now().UnixMilli() }

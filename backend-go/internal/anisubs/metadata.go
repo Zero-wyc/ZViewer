@@ -11,27 +11,26 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
-// 搜索结果页的通用元信息读取，对应 services/anime/searchMetadata.ts。
+// 搜索结果页的通用元信息读取
 //
-// 这段是 ani-subs 抓取里最容易出错的一块：结果列表页里封面常常是**懒加载**
-// 属性 + 占位图，而且容器里挤着好几部番。所以既要按属性优先级找图，又要
-// 从详情链接往上爬、遇到「同层还有别的番」就停手，避免拿错封面。
+// 列表页的封面多是懒加载属性加占位图，容器里还挤着好几部番，所以既按属性优先级找图，
+// 又从详情链接往上爬，遇到同层还有别的番就停手
 
-// backgroundImagePattern 从 style 里抠 background-image 的地址。
+// backgroundImagePattern 从 style 里抠 background-image 的地址
 var backgroundImagePattern = regexp.MustCompile(`(?i)background(?:-image)?\s*:[^;]*url\(\s*['"]?([^'"\s)]+)['"]?\s*\)`)
 
-// posterSelector 是可能带封面的元素集合。
+// posterSelector 是可能带封面的元素集合
 const posterSelector = "img, [data-original], [data-src], [data-bg], [data-background], [style]"
 
-// posterAttributes 是封面属性优先级：懒加载属性在前，src 兜底。
+// posterAttributes 是封面属性优先级：懒加载属性在前，src 垫底
 var posterAttributes = []string{
 	"data-original", "data-src", "data-bg", "data-background",
 	"data-lazy-src", "data-url", "src",
 }
 
-// ImageURL 把相对地址解析成绝对地址，只接受 http/https。
+// ImageURL 把相对地址解析成绝对地址，只接受 http/https
 //
-// 返回 nil 表示「这块不是可用图片」——调用方据此继续找下一个候选。
+// 返回 nil 表示这块不是可用图片，调用方据此找下一个候选
 func ImageURL(value, baseURL string) *string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -52,7 +51,7 @@ func ImageURL(value, baseURL string) *string {
 	return strPtr(resolved.String())
 }
 
-// posterIn 在 scope 子树里找封面（scope 自己是候选时不额外向下找）。
+// posterIn 在 scope 子树里找封面，scope 自身命中选择器时也作为候选
 func posterIn(scope *goquery.Selection, baseURL string) *string {
 	var candidates *goquery.Selection
 	if scope.Is(posterSelector) {
@@ -86,13 +85,10 @@ func posterIn(scope *goquery.Selection, baseURL string) *string {
 	return poster
 }
 
-// NewSearchPosterReader 返回一个「按详情链接找封面」的闭包。
+// NewSearchPosterReader 返回按详情链接找封面的闭包
 //
-// 从匹配的 <a> 开始向父节点爬（最多 4 层）：
-//   - 遇到 body/html 停；
-//   - 一旦这一层还挂着**别的**详情链接，说明是共享列表容器，立刻停（否则会
-//     把隔壁番的封面借过来）；
-//   - 否则在这一层找封面，找到就返回。
+// 从匹配的 a 开始向父节点爬，最多 4 层：遇到 body/html 停；某层还挂着别的详情链接
+// 说明是共享列表容器，立即停；否则在该层找封面，找到即返回
 func NewSearchPosterReader(html, baseURL string) func(detailURL string) *string {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
 	if err != nil {
@@ -138,19 +134,19 @@ func NewSearchPosterReader(html, baseURL string) func(detailURL string) *string 
 	}
 }
 
-// jsonPathSegment 匹配 JSONPath 的一步：`.key` 或 `[*]` / `[0]` / `['a','b']`。
+// jsonPathSegment 匹配 JSONPath 的一步：`.key` 或 `[*]` / `[0]` / `['a','b']`
 var jsonPathSegment = regexp.MustCompile(`^(?:\.([\w-]+)|\[(\*|\d+|'[^']+'(?:\s*,\s*'[^']+')*)\])`)
 
-// jsonPathQuotedKey 从 `'a','b'` 里抠出各段 key。
+// jsonPathQuotedKey 从 `'a','b'` 里抠出各段 key
 var jsonPathQuotedKey = regexp.MustCompile(`'([^']+)'`)
 
-// SelectJSONPath 执行 ani-subs 订阅里用到的那一小撮 JSONPath。
+// SelectJSONPath 执行 ani-subs 订阅用到的 JSONPath 子集
 //
-// 支持：`.key`、`[*]`、`[0]`、`['a','b']`。**不执行任何表达式**——订阅文件
-// 来自社区，把它当代码跑等于给了订阅作者任意执行权。
+// 支持 `.key`、`[*]`、`[0]`、`['a','b']`，不执行任何表达式，订阅文件来自社区，
+// 不能当代码跑
 //
-// 与 JS 的唯一可见差异：`[*]` 作用在**对象**上时，JS 用属性插入序，
-// Go 的 map 无序，这里改成按键名排序，至少保证稳定可复现。
+// 与 JS 的唯一可见差异：`[*]` 作用在对象上时 JS 用属性插入序，Go 的 map 无序，
+// 这里按键名排序以保证稳定
 func SelectJSONPath(document any, expression string) ([]any, error) {
 	if !strings.HasPrefix(expression, "$") {
 		return nil, errors.New("不支持的 JSONPath: " + expression)
@@ -197,7 +193,7 @@ func SelectJSONPath(document any, expression string) ([]any, error) {
 	return values, nil
 }
 
-// jsonValues 复刻 `Object.values(x)`：对象取全部值，其他类型给 undefined。
+// jsonValues 复刻 `Object.values(x)`：对象取全部值，其他类型给 undefined
 func jsonValues(value any) []any {
 	switch v := value.(type) {
 	case map[string]any:
@@ -217,7 +213,7 @@ func jsonValues(value any) []any {
 	return []any{nil}
 }
 
-// jsonLookup 复刻 `hasOwnProperty(key) ? value[key] : undefined`。
+// jsonLookup 复刻 `hasOwnProperty(key) ? value[key] : undefined`
 func jsonLookup(value any, key string) any {
 	switch v := value.(type) {
 	case map[string]any:

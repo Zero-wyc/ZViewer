@@ -9,21 +9,21 @@ import (
 	"zviewer/backend/internal/netutil"
 )
 
-// Provider 工厂，对应 services/kazumi/provider.ts。
+// Provider 工厂
 //
-// 一个 provider 就是「一份规则 + 一个 id」。规则里的 searchMode / chapterMode
-// 决定搜索与选集各自走 XPath 抓页面还是 JSON 接口（两种可混搭）。
+// 一个 provider 是一份规则加一个 id；searchMode / chapterMode 各自决定走 XPath 抓页面
+// 还是 JSON 接口，两种可混搭
 
-// keywordPattern 是规则里搜索词的占位符。
+// keywordPattern 是规则里搜索词的占位符
 var keywordPattern = regexp.MustCompile(`@keyword`)
 
-// episodeNumberPattern 是 Kazumi 的集号规则：`第 N 话/集`，否则取第一段数字。
+// episodeNumberPattern 是 Kazumi 的集号规则：`第 N 话/集`，否则取第一段数字
 //
-// **不能复用 anisubs.ExtractEpisodeNumber**：那边的默认规则只有 `第 N 话/集`，
-// 命不中直接返回 0；Kazumi 的正则带 `|(\d+)` 兜底，`EP12` 要得 12。
+// 不能复用 anisubs.ExtractEpisodeNumber，那边只有 `第 N 话/集`，命不中返回 0；
+// Kazumi 带 `|(\d+)` 默认分支，`EP12` 要得 12
 var episodeNumberPattern = regexp.MustCompile(`第\s*(\d+(?:\.\d+)?)\s*[话集]|(\d+(?:\.\d+)?)`)
 
-// extractEpisodeNumber 抠集号；0 表示没抠到。
+// extractEpisodeNumber 抠集号；0 表示没抠到
 func extractEpisodeNumber(name string) float64 {
 	match := episodeNumberPattern.FindStringSubmatch(name)
 	if match == nil {
@@ -40,23 +40,23 @@ func extractEpisodeNumber(name string) float64 {
 	return number
 }
 
-// searchResultLimit 与 Node 的 `.slice(0, 20)` 一致。
+// searchResultLimit 是单站搜索结果上限
 const searchResultLimit = 20
 
-// ruleProvider 是基于一份 Kazumi 规则的 provider。
+// ruleProvider 是基于一份 Kazumi 规则的 provider
 type ruleProvider struct {
 	id   string
 	rule *Rule
 }
 
-// newProvider 用规则构造 provider。
+// newProvider 用规则构造 provider
 func newProvider(sourceID string, rule *Rule) Provider {
 	return &ruleProvider{id: sourceID, rule: rule}
 }
 
 func (p *ruleProvider) Name() string { return p.rule.Name }
 
-// Search 搜索番剧。
+// Search 搜索番剧
 func (p *ruleProvider) Search(ctx context.Context, keyword string) ([]SearchResult, error) {
 	if usesAPISearch(p.rule) {
 		items, err := APISearch(ctx, p.rule, keyword)
@@ -66,11 +66,8 @@ func (p *ruleProvider) Search(ctx context.Context, keyword string) ([]SearchResu
 		seen := make(map[string]bool, len(items))
 		results := make([]SearchResult, 0, len(items))
 		for _, item := range items {
-			// API 模式：source 保留 searchApiConfig.sourcePath 提取的**原值**
-			// （chapterApiConfig 的 @source 与 episodePage 的 @source 都引用它）。
-			// 此前统一 normalizeEpisodeURL 会把裸 id（如 123）扩写成详情页 URL，
-			// 再原样塞进 chapterApiConfig.request.body 的 @source——Supabase RPC
-			// 这类接口收到 URL 必然 400（sorani/xfdmnext 全军覆没的根因）。
+			// API 模式：source 保留 searchApiConfig.sourcePath 的原值，chapterApiConfig 与
+			// episodePage 的 @source 都引用它；扩写成详情页 URL 会让 Supabase RPC 类接口回 400
 			src := item.Src
 			if src == "" || seen[src] {
 				continue
@@ -100,8 +97,7 @@ func (p *ruleProvider) Search(ctx context.Context, keyword string) ([]SearchResu
 		return nil, err
 	}
 
-	// 搜索结果里的封面是懒加载 + 占位的重灾区，这段复用 ani-subs 那套
-	// 「从详情链接往上爬、遇到同层别的番就停手」的读取器。
+	// 封面多为懒加载，复用 ani-subs 的读取器：从详情链接往上爬，遇到同层别的番就停
 	readPoster := anisubs.NewSearchPosterReader(markup, searchURL)
 
 	results := make([]SearchResult, 0, 20)
@@ -139,14 +135,13 @@ func (p *ruleProvider) Search(ctx context.Context, keyword string) ([]SearchResu
 	return results, nil
 }
 
-// Episodes 取分集列表。
+// Episodes 取分集列表
 func (p *ruleProvider) Episodes(ctx context.Context, identifier string) ([]Episode, error) {
-	// 归一化详情地址：旧规则是绝对 URL（幂等），新 API 规则可能是裸 id。
+	// 归一化详情地址：旧规则给绝对 URL（幂等），API 规则可能给裸 id
 	subjectURL := normalizeEpisodeURL(p.rule.BaseURL, identifier)
 
 	if usesAPIChapters(p.rule) {
-		// API 选集的 @source 必须与搜索时下发的原值一致（见 Search 的说明），
-		// 不能用归一化后的详情页 URL。
+		// API 选集的 @source 必须与搜索下发的原值一致，不能用归一化后的详情页 URL
 		roads, err := APIChapters(ctx, p.rule, identifier)
 		if err != nil {
 			return nil, err
@@ -178,8 +173,7 @@ func (p *ruleProvider) Episodes(ctx context.Context, identifier string) ([]Episo
 	if err != nil {
 		return nil, err
 	}
-	// 分集页的基址是 **origin**（不是详情页地址）：规则里的 href 常写成
-	// `/play/123-1-1.html` 这种根相对路径。
+	// 分集页基址取 origin 而非详情页地址，规则里的 href 常是 `/play/123-1-1.html` 这类根相对路径
 	baseURL := originOf(subjectURL)
 
 	episodes := make([]Episode, 0, 24)
@@ -206,7 +200,7 @@ func (p *ruleProvider) Episodes(ctx context.Context, identifier string) ([]Episo
 	return episodes, nil
 }
 
-// PlaybackURL 解析播放地址。
+// PlaybackURL 解析播放地址
 func (p *ruleProvider) PlaybackURL(ctx context.Context, episode Episode) (*PlaybackURL, error) {
 	episodeURL, _ := episode.PlaybackParams["episodeUrl"].(string)
 	if episodeURL == "" {
@@ -220,8 +214,7 @@ func (p *ruleProvider) PlaybackURL(ctx context.Context, episode Episode) (*Playb
 		headers["User-Agent"] = p.rule.UserAgent
 	}
 
-	// API 章节规则的 episodeUrlPath 可以直接产出媒体地址（.m3u8/.mp4/.flv），
-	// 不必再当播放页抓一遍。
+	// episodeUrlPath 可能直接产出媒体地址（.m3u8/.mp4/.flv），不必再当播放页抓一遍
 	if format := anisubs.DetectMediaFormat(episodeURL); format != anisubs.FormatUnknown {
 		return &PlaybackURL{URL: episodeURL, Headers: headers, Format: string(format)}, nil
 	}
@@ -236,7 +229,7 @@ func (p *ruleProvider) PlaybackURL(ctx context.Context, episode Episode) (*Playb
 	return &PlaybackURL{URL: resolved.URL, Headers: headers, Format: resolved.Format}, nil
 }
 
-// episodeNumberOrOne 复刻 `episodeNumber || 1`。
+// episodeNumberOrOne 复刻 `episodeNumber || 1`
 func episodeNumberOrOne(value float64) float64 {
 	if value == 0 {
 		return 1

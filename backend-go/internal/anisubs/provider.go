@@ -10,27 +10,27 @@ import (
 	"zviewer/backend/internal/netutil"
 )
 
-// web-selector provider，对应 services/anisubs/provider.ts#createWebSelectorProvider。
+// web-selector provider
 
-// specialCharPattern 对应 `/[^\p{L}\p{N}\s]/gu`（searchRemoveSpecial）。
+// specialCharPattern 对应 `/[^\p{L}\p{N}\s]/gu`，即 searchRemoveSpecial
 var specialCharPattern = regexp.MustCompile(`[^\p{L}\p{N}\s]`)
 
-// webSelectorProvider 用 CSS 选择器规则抓站。
+// webSelectorProvider 用 CSS 选择器规则抓站
 type webSelectorProvider struct {
 	sourceID string
 	name     string
 	config   *SearchConfig
 }
 
-// NewWebSelectorProvider 构造 web-selector 数据源。
+// NewWebSelectorProvider 构造 web-selector 数据源
 func NewWebSelectorProvider(sourceID, displayName string, config *SearchConfig) Provider {
 	return &webSelectorProvider{sourceID: sourceID, name: displayName, config: config}
 }
 
-// Name 返回展示名。
+// Name 返回展示名
 func (p *webSelectorProvider) Name() string { return p.name }
 
-// Search 抓搜索页并解析主体列表（同 URL 去重，最多 20 条）。
+// Search 抓搜索页并解析主体列表，按 URL 去重，最多 20 条
 func (p *webSelectorProvider) Search(ctx context.Context, keyword string) ([]SearchResult, error) {
 	term := strings.TrimSpace(keyword)
 	if p.config.SearchRemoveSpecial {
@@ -75,7 +75,7 @@ func (p *webSelectorProvider) Search(ctx context.Context, keyword string) ([]Sea
 	return results, nil
 }
 
-// Episodes 抓详情页并解析分集。
+// Episodes 抓详情页并解析分集
 func (p *webSelectorProvider) Episodes(ctx context.Context, identifier string) ([]Episode, error) {
 	html, err := fetchHTML(ctx, identifier, p.cookies())
 	if err != nil {
@@ -101,7 +101,7 @@ func (p *webSelectorProvider) Episodes(ctx context.Context, identifier string) (
 	return episodes, nil
 }
 
-// PlaybackURL 抓剧集页解析真实播放地址。
+// PlaybackURL 抓剧集页解析真实播放地址
 func (p *webSelectorProvider) PlaybackURL(ctx context.Context, episode Episode) (*PlaybackURL, error) {
 	episodeURL, _ := episode.PlaybackParams["episodeUrl"].(string)
 	if episodeURL == "" {
@@ -124,7 +124,7 @@ func (p *webSelectorProvider) PlaybackURL(ctx context.Context, episode Episode) 
 	}, nil
 }
 
-// cookies 取 matchVideo 里配置的 Cookie。
+// cookies 取 matchVideo 里配置的 Cookie
 func (p *webSelectorProvider) cookies() string {
 	if p.config.MatchVideo == nil {
 		return ""
@@ -132,7 +132,7 @@ func (p *webSelectorProvider) cookies() string {
 	return p.config.MatchVideo.Cookies
 }
 
-// encodeURIComponent 对齐 JS 的 encodeURIComponent（空格给 %20，不给 +）。
+// EncodeURIComponent 对齐 JS 的 encodeURIComponent：空格给 %20 而不是 +
 func EncodeURIComponent(value string) string {
 	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
 }

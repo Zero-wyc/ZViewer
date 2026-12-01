@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// DanmakuItem 是一条弹幕，字段与 danmaku.ts 的 BilibiliDanmakuItem 对齐。
+// DanmakuItem 是一条弹幕
 type DanmakuItem struct {
 	ID       string  `json:"id"`
 	Content  string  `json:"content"`
@@ -21,22 +21,22 @@ type DanmakuItem struct {
 	SendTime *int64  `json:"sendTime,omitempty"`
 }
 
-// danmakuItemRe 匹配 `<d p="参数串">正文</d>`。
+// danmakuItemRe 匹配 <d p="参数串">正文</d>
 //
-// 正文用 [^<]* 而不是 .*：B站 会下发 `&lt;` 之类的转义，
-// 真出现裸 `<` 说明 XML 本身就坏了，此时宁可少匹配一条也不要把标签吃掉。
+// 正文限定 [^<]*：B站 会下发 &lt; 之类的转义，出现裸 < 说明 XML 已损坏，
+// 此时宁可漏一条也不要把后续标签吞进正文
 var danmakuItemRe = regexp.MustCompile(`<d p="([^"]+)">([^<]*)</d>`)
 
-// GetDanmaku 拉取并解析 B站 弹幕 XML。
+// GetDanmaku 拉取并解析 B站 弹幕 XML
 //
-// cid 是视频分 P 的 cid（不是 aid、也不是 bvid）。
+// cid 是视频分 P 的 cid，不是 aid，也不是 bvid
 func (s *Service) GetDanmaku(ctx context.Context, cid int64) ([]DanmakuItem, error) {
 	url := "https://api.bilibili.com/x/v1/dm/list.so?oid=" + strconv.FormatInt(cid, 10)
 	body, _, err := s.Client.FetchRaw(ctx, url, FetchOptions{})
 	if err != nil {
 		var se *StatusError
 		if errors.As(err, &se) {
-			// 文案与 danmaku.ts 一致，前端会直接展示。
+			// 该文案会被前端直接展示
 			return nil, fmt.Errorf("获取 B站 弹幕失败 [%d]", se.Code)
 		}
 		return nil, err
@@ -44,9 +44,9 @@ func (s *Service) GetDanmaku(ctx context.Context, cid int64) ([]DanmakuItem, err
 	return ParseDanmakuXML(string(body)), nil
 }
 
-// ParseDanmakuXML 从弹幕 XML 文本里抽出弹幕列表。
+// ParseDanmakuXML 从弹幕 XML 文本里抽出弹幕列表，导出以便单测
 //
-// 单独导出便于单测：真实响应受 CDN 缓存影响，内容不稳定，不适合当断言基准。
+// 真实响应受 CDN 缓存影响、内容不稳定，不能当断言基准
 func ParseDanmakuXML(xml string) []DanmakuItem {
 	matches := danmakuItemRe.FindAllStringSubmatch(xml, -1)
 	items := make([]DanmakuItem, 0, len(matches))
@@ -60,8 +60,7 @@ func ParseDanmakuXML(xml string) []DanmakuItem {
 		sendTime := (*int64)(nil)
 		if len(parts) > 4 && parts[4] != "" {
 			if v, ok := parseIntSafe(parts[4]); ok {
-				// 保留字段：parseInt 失败时 TS 得到 NaN→JSON null，
-				// 这里退化成不输出，避免吐出 0 这种会被误读成「1970 年」的值。
+				// 解析失败时留 nil 而不是 0，0 会被前端显示成 1970 年
 				sendTime = &v
 			}
 		}
@@ -70,7 +69,7 @@ func ParseDanmakuXML(xml string) []DanmakuItem {
 			id = parts[7]
 		}
 		if id == "" {
-			// 缺 dmid 时用时间戳+序号兜底，保证 key 唯一。
+			// 缺 dmid 时用时间戳加序号充当 ID，保证 key 唯一
 			if nowMillis < 0 {
 				nowMillis = time.Now().UnixMilli()
 			}
@@ -89,11 +88,9 @@ func ParseDanmakuXML(xml string) []DanmakuItem {
 	return items
 }
 
-// decodeXMLEntities 解码五个基础实体。
+// decodeXMLEntities 解码五个基础实体
 //
-// 顺序刻意与 danmaku.ts 一致（&amp; 最先）：这意味着 `&amp;lt;` 会被解成 `<`
-// 而不是 `&lt;`，属于原实现的双重解码。这里保留同样行为，
-// 因为弹幕正文会直接上屏，两端输出不一致比"正确"更重要。
+// &amp; 必须最先替换，所以 &amp;lt; 会二次解码成 <，上屏文案依赖这一行为
 func decodeXMLEntities(s string) string {
 	if !strings.Contains(s, "&") {
 		return s
@@ -108,7 +105,7 @@ func decodeXMLEntities(s string) string {
 	return r.Replace(s)
 }
 
-// parseIntSafe 解析十进制整数（等价 parseInt(x, 10) 对纯数字串的行为）。
+// parseIntSafe 解析十进制整数，非纯数字串返回 false
 func parseIntSafe(s string) (int64, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -128,7 +125,7 @@ func parseIntOrZero(s string) int {
 	return 0
 }
 
-// parseFloatSafe 解析浮点数，失败返回 0。
+// parseFloatSafe 解析浮点数，失败返回 0
 func parseFloatSafe(s string) float64 {
 	s = strings.TrimSpace(s)
 	if s == "" {

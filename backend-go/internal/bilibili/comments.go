@@ -8,12 +8,9 @@ import (
 	"strconv"
 )
 
-// 评论区：主楼（reply/main）+ 楼中楼（reply/reply）。
-//
-// 对应 bilibili-comments.routes.ts 的服务层部分。两条链路都依赖
-// 「bvid → aid」缓存与 buvid 风控 Cookie，所以放在同一个文件里。
+// 评论区：主楼 reply/main 与楼中楼 reply/reply，共用 bvid→aid 缓存和 buvid 风控 Cookie
 
-// CommentsResult 是主楼评论的一次分页。
+// CommentsResult 是主楼评论的一次分页
 type CommentsResult struct {
 	Total        int64
 	Replies      []CommentItem
@@ -21,7 +18,7 @@ type CommentsResult struct {
 	LoginLimited bool
 }
 
-// rawReply 是 reply/main 与 reply/reply 的原始回复结构（字段子集）。
+// rawReply 是 reply/main 与 reply/reply 的原始回复结构（字段子集）
 type rawReply struct {
 	Rpid   int64 `json:"rpid"`
 	Mid    int64 `json:"mid"`
@@ -43,10 +40,10 @@ type rawReply struct {
 	} `json:"reply_control"`
 }
 
-// ipLocationPattern 去掉「IP属地：」前缀，前端只显示地名。
+// ipLocationPattern 去掉「IP属地：」前缀，只保留地名
 var ipLocationPattern = regexp.MustCompile(`^IP属地[:：]\s*`)
 
-// mapReply 把原始回复归一化成前端结构；rpid 缺失的条目丢弃。
+// mapReply 把原始回复归一化成前端结构，rpid 缺失的条目丢弃
 func mapReply(raw rawReply) (CommentItem, bool) {
 	if raw.Rpid == 0 {
 		return CommentItem{}, false
@@ -71,11 +68,10 @@ func mapReply(raw rawReply) (CommentItem, bool) {
 	}, true
 }
 
-// Comments 取主楼评论。
+// Comments 取主楼评论
 //
-// reply/main 需要 WBI 签名 + buvid cookie：少了 buvid 会直接命中 -352 风控。
-// 未登录游客 B站 只开放前 3 条主楼（is_end 提前为 true），登录态才完整分页，
-// 因此响应里要带 loginLimited 让前端提示「登录后查看全部」。
+// reply/main 需要 WBI 签名加 buvid cookie，少了 buvid 会直接命中 -352 风控
+// 未登录只开放前 3 条主楼（is_end 提前为 true），故用 loginLimited 让前端提示登录后查看全部
 func (s *Service) Comments(ctx context.Context, bvid, cookie string, mode int, next int64) (*CommentsResult, error) {
 	commentCookie := s.commentCookie(cookie)
 	aid, replyCount, err := s.resolveAid(ctx, bvid, commentCookie)
@@ -121,7 +117,7 @@ func (s *Service) Comments(ctx context.Context, bvid, cookie string, mode int, n
 	}
 	if payload.Cursor != nil {
 		result.Total = payload.Cursor.AllCount
-		// is_end 为真时不再给游标：前端据此停止「加载更多」。
+		// is_end 为真时不给游标，前端据此停止加载更多
 		if !payload.Cursor.IsEnd && payload.Cursor.Next > 0 {
 			nextCursor := payload.Cursor.Next
 			result.Next = &nextCursor
@@ -135,7 +131,7 @@ func (s *Service) Comments(ctx context.Context, bvid, cookie string, mode int, n
 	return result, nil
 }
 
-// CommentReplies 取楼中楼回复（旧版 pn 分页，匿名可用）。
+// CommentReplies 取楼中楼回复，旧版 pn 分页，匿名可用
 func (s *Service) CommentReplies(ctx context.Context, bvid, cookie string, rpid int64, pn, ps int) (int64, []CommentItem, error) {
 	commentCookie := s.commentCookie(cookie)
 	aid, _, err := s.resolveAid(ctx, bvid, commentCookie)
@@ -170,10 +166,9 @@ func (s *Service) CommentReplies(ctx context.Context, bvid, cookie string, rpid 
 	return total, replies, nil
 }
 
-// commentCookie 组装评论请求 Cookie：用户登录态 + buvid。
+// commentCookie 组装评论请求 Cookie：用户登录态加 buvid
 //
-// buvid 是游客风控的必需品（reply/main 缺它会 -352），登录态下也带上，
-// 与 Node 的 buildBiliCommentCookie 完全一致。
+// buvid 是游客风控必需项，缺它会 -352，登录态下也要带上
 func (s *Service) commentCookie(userCookie string) string {
 	buvid := s.buvidCookie()
 	switch {
@@ -186,10 +181,9 @@ func (s *Service) commentCookie(userCookie string) string {
 	}
 }
 
-// buvidCookie 取 finger/spi 下发的 buvid3/buvid4，进程内只取一次。
+// buvidCookie 取 finger/spi 下发的 buvid3/buvid4，进程内只取一次
 //
-// 失败静默：取不到时靠用户登录 Cookie 兜底，不要因为风控 Cookie 拿不到
-// 就让整页评论空白。
+// 取不到时返回空串，不阻塞评论请求
 func (s *Service) buvidCookie() string {
 	s.Browse.buvidMu.Lock()
 	defer s.Browse.buvidMu.Unlock()
@@ -200,7 +194,7 @@ func (s *Service) buvidCookie() string {
 	if err != nil {
 		return ""
 	}
-	// 只关心响应头之外的东西；body 读完即释放。
+
 	_ = resp
 
 	var payload struct {
@@ -223,7 +217,7 @@ func (s *Service) buvidCookie() string {
 	return cookie
 }
 
-// resolveAid 把 bvid 换成 aid 并缓存 10 分钟（主楼/楼中楼都要 oid）。
+// resolveAid 把 bvid 换成 aid 并缓存 10 分钟，主楼与楼中楼都要 oid
 func (s *Service) resolveAid(ctx context.Context, bvid, cookie string) (int64, int64, error) {
 	if cached, ok := s.Browse.aid.Get(bvid); ok {
 		return cached.Aid, cached.Reply, nil

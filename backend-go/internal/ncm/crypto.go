@@ -1,11 +1,11 @@
-// 网易云四套加密通道。
+// 网易云四套加密通道
 //
-// 对外路径与参数名沿用 NeteaseCloudMusicApi 的方言（前端 44 处调用依赖它），
-// 这里负责把参数表变成真实上游能接受的密文：weapi 双层 AES-CBC + RSA，
-// eapi AES-ECB + 摘要（默认通道），linuxapi 与明文 api 兜底。
+// 对外路径与参数名沿用 NeteaseCloudMusicApi 的方言，前端 44 处调用依赖它；
+// 参数表在这里变成上游能接受的密文：weapi 双层 AES-CBC + RSA，
+// eapi AES-ECB + 摘要，linuxapi 与明文 api 是另外两条通道
 //
-// 密钥与 RSA 公钥都是客户端侧的固定值，随网易云客户端版本变化——失效时的
-// 表现是所有接口一起 400/403，改这里的常量即可，与业务代码无关。
+// 密钥与 RSA 公钥是客户端侧固定值，随网易云客户端版本变化；
+// 失效时所有接口一起 400/403，改这里的常量即可
 package ncm
 
 import (
@@ -27,9 +27,8 @@ import (
 	"strings"
 )
 
-// 网易云固化的加密常量。这些值从 2015 年沿用至今，随客户端版本更新时才可能
-// 变动；一旦上游改密钥，weapi/eapi 会整体失效（表现为响应 code=400 或解密
-// 失败），此处与 Node 版 util/crypto.js 保持一致，便于对拍。
+// 网易云的加密常量，随客户端版本才变动；上游改密钥时 weapi/eapi 会整体失效，
+// 表现为响应 code=400 或解密失败，改这里的常量即可
 const (
 	weapiIV        = "0102030405060708"
 	weapiPresetKey = "0CoJUm6Qyw8W8jud"
@@ -37,36 +36,36 @@ const (
 	eapiKey        = "e82ckenh8dichen8"
 	eapiSeparator  = "-36cd479b6b5-"
 
-	// weapiRSAKey 是网易 weapi 的 RSA 公钥（只有模数与指数，用于无填充加密）。
+	// weapiRSAKey 是网易 weapi 的 RSA 公钥，用于无填充加密
 	weapiRSAKey = `-----BEGIN PUBLIC KEY-----
 MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDgtQn2JZ34ZC28NWYpAUd98iZ37BUrX/aKzmFbt7clFSs6sXqHauqKWqdtLkF2KexO40H1YTX8z2lSgBBOAxLsvaklV8k4cBFK9snQXE9/DDaFt6Rr7iVZMldczhC0JNgTz+SHXT6CBHuX3e9SdB1Ua44oncaTWz7OBGLbCiK45wIDAQAB
 -----END PUBLIC KEY-----`
 
-	// keyCharset 是 weapi 第二层 AES 密钥的字符集（必须是 62 个可见字符）。
+	// keyCharset 是 weapi 第二层 AES 密钥的字符集，必须是 62 个可见字符
 	keyCharset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 )
 
-// crypto 是加密方式，取值为 NeteaseCloudMusicApi 的 crypto 选项。
+// crypto 是加密方式
 type crypto string
 
 const (
-	// cryptoAPI 是明文通道：POST /api/xxx，form 表单直投 interface 域名。
+	// cryptoAPI 是明文通道，POST /api/xxx，form 表单直投 interface 域名
 	cryptoAPI crypto = "api"
-	// cryptoWeapi 是网页版通道：双层 AES-CBC + RSA，打 music.163.com。
+	// cryptoWeapi 是网页版通道，双层 AES-CBC + RSA，打 music.163.com
 	cryptoWeapi crypto = "weapi"
-	// cryptoEapi 是客户端通道：AES-ECB + md5 摘要 + header 内嵌 cookie。
+	// cryptoEapi 是客户端通道，AES-ECB + md5 摘要 + header 内嵌 cookie
 	cryptoEapi crypto = "eapi"
-	// cryptoLinuxapi 是 Linux 客户端通道，只有个别老接口在用（/song/url）。
+	// cryptoLinuxapi 是 Linux 客户端通道，只有个别接口在用（/song/url）
 	cryptoLinuxapi crypto = "linuxapi"
 )
 
-// payload 是一次加密的结果：要 POST 的表单字段。
+// payload 是一次加密的结果，即要 POST 的表单字段
 type payload map[string]string
 
-// encrypt 按 crypto 把业务参数编成上游要的表单字段。
+// encrypt 按 crypto 把业务参数编成上游要的表单字段
 //
-// apiURL 是真实上游路径（形如 /api/song/detail），eapi 的摘要需要它原文。
-// csrf 是 cookie 里的 __csrf，weapi 要求把它塞进参数。
+// apiURL 是真实上游路径（形如 /api/song/detail），eapi 的摘要需要它原文
+// csrf 是 cookie 里的 __csrf，weapi 要求把它塞进参数
 func encrypt(mode crypto, apiURL string, data map[string]any, csrf string) (payload, error) {
 	switch mode {
 	case cryptoWeapi:
@@ -87,13 +86,12 @@ func encrypt(mode crypto, apiURL string, data map[string]any, csrf string) (payl
 	return nil, fmt.Errorf("未知的加密方式: %s", mode)
 }
 
-// weapiEncrypt 复刻 Node 版 weapi：
+// weapiEncrypt 按 weapi 规则加密：
 //
 //	params   = base64(AES-CBC(base64(AES-CBC(json, presetKey, iv)), secretKey, iv))
 //	encSecKey= hex(RSA-NOPADDING(reverse(secretKey), 公钥))
 //
-// 注意两级 AES 的密钥不同：第一级固定，第二级随机；RSA 加密的是随机密钥的
-// **反转串**（Node 侧秘密在 split(”).reverse().join(”) 那一步）。
+// 两级 AES 密钥不同：第一级固定，第二级随机，RSA 加密的是随机密钥的反转串
 func weapiEncrypt(data map[string]any) (payload, error) {
 	text, err := json.Marshal(data)
 	if err != nil {
@@ -118,12 +116,12 @@ func weapiEncrypt(data map[string]any) (payload, error) {
 	return payload{"params": second, "encSecKey": encSecKey}, nil
 }
 
-// eapiEncrypt 复刻客户端通道：
+// eapiEncrypt 按客户端通道加密：
 //
 //	digest = md5("nobody" + url + "use" + json + "md5forencrypt")
 //	params = HEX(AES-ECB(url + sep + json + sep + digest))
 //
-// 与 weapi 的关键差别：摘要里带业务参数，所以参数一改摘要必须重算。
+// 摘要里带业务参数，参数一改摘要必须重算
 func eapiEncrypt(apiURL string, data map[string]any) (payload, error) {
 	text, err := json.Marshal(data)
 	if err != nil {
@@ -139,7 +137,7 @@ func eapiEncrypt(apiURL string, data map[string]any) (payload, error) {
 	return payload{"params": encrypted}, nil
 }
 
-// linuxapiEncrypt 复刻 Linux 客户端通道（AES-ECB + 大写 HEX）。
+// linuxapiEncrypt 按 Linux 客户端通道加密，AES-ECB + 大写 HEX
 func linuxapiEncrypt(data map[string]any) (payload, error) {
 	text, err := json.Marshal(data)
 	if err != nil {
@@ -152,11 +150,10 @@ func linuxapiEncrypt(data map[string]any) (payload, error) {
 	return payload{"eparams": encrypted}, nil
 }
 
-// plainPayload 把参数压成 form 表单。
+// plainPayload 把参数压成 form 表单
 //
-// 与 Node 的 new URLSearchParams(data) 等价：布尔写 true/false，数字取十进制，
-// 数组/对象用逗号连接（只有 songIds 这类字段会走到，它们本来就期望 JSON，
-// 由调用方自己 marshal 成字符串传进来）。
+// 布尔写 true/false，数字取十进制，数组/对象用逗号连接；
+// songIds 这类字段本来就期望 JSON，由调用方自己 marshal 成字符串传进来
 func plainPayload(data map[string]any) payload {
 	out := make(payload, len(data))
 	for key, value := range data {
@@ -165,7 +162,7 @@ func plainPayload(data map[string]any) payload {
 	return out
 }
 
-// plainValue 是 URLSearchParams 对单个值的字符串化规则。
+// plainValue 按 URLSearchParams 的规则把单个值转成字符串
 func plainValue(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -202,7 +199,7 @@ func plainValue(value any) string {
 	}
 }
 
-// formatNumber 避免把整数输出成 1.000000e+06。
+// formatNumber 避免把整数输出成 1.000000e+06
 func formatNumber(value float64) string {
 	if value == float64(int64(value)) {
 		return fmt.Sprintf("%d", int64(value))
@@ -210,10 +207,9 @@ func formatNumber(value float64) string {
 	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%f", value), "0"), ".")
 }
 
-// encodeForm 把 payload 编成 application/x-www-form-urlencoded。
+// encodeForm 把 payload 编成 application/x-www-form-urlencoded
 //
-// 用 url.Values.Encode 会按键排序；网易不关心顺序，但排序让请求可复现，
-// 排障时能直接对比。
+// 按键排序，网易不关心顺序，排序让请求可复现
 func encodeForm(form payload) string {
 	keys := make([]string, 0, len(form))
 	for key := range form {
@@ -227,7 +223,7 @@ func encodeForm(form payload) string {
 	return values.Encode()
 }
 
-// aesCBCBase64 做 AES-CBC/PKCS7 并输出标准 base64。
+// aesCBCBase64 做 AES-CBC/PKCS7 并输出标准 base64
 func aesCBCBase64(plain []byte, key, iv string) (string, error) {
 	block, err := aes.NewCipher([]byte(key))
 	if err != nil {
@@ -239,7 +235,7 @@ func aesCBCBase64(plain []byte, key, iv string) (string, error) {
 	return base64.StdEncoding.EncodeToString(out), nil
 }
 
-// aesECBHex 做 AES-ECB/PKCS7 并输出大写 HEX（eapi/linuxapi 要求大写）。
+// aesECBHex 做 AES-ECB/PKCS7 并输出大写 HEX，eapi 与 linuxapi 要求大写
 func aesECBHex(plain []byte, key string) (string, error) {
 	block, err := aes.NewCipher([]byte(key))
 	if err != nil {
@@ -253,7 +249,7 @@ func aesECBHex(plain []byte, key string) (string, error) {
 	return strings.ToUpper(hex.EncodeToString(out)), nil
 }
 
-// pkcs7Pad 补位到块大小整数倍。
+// pkcs7Pad 补位到块大小整数倍
 func pkcs7Pad(plain []byte, blockSize int) []byte {
 	padding := blockSize - len(plain)%blockSize
 	out := make([]byte, len(plain)+padding)
@@ -264,10 +260,10 @@ func pkcs7Pad(plain []byte, blockSize int) []byte {
 	return out
 }
 
-// rsaNoPaddingHex 用网易公钥做**无填充** RSA，输出定长 HEX。
+// rsaNoPaddingHex 用网易公钥做无填充 RSA，输出定长 HEX
 //
-// 网易用的是教科书式 RSA（不是 PKCS#1 v1.5）：明文左补零到模长 128 字节，
-// 再做一次模幂。补零到定长很重要——少了前导零服务端解出的密钥会短几位。
+// 网易用的是教科书式 RSA 而非 PKCS#1 v1.5：明文左补零到模长再做一次模幂，
+// 少了前导零服务端解出的密钥会短几位
 func rsaNoPaddingHex(plain []byte) (string, error) {
 	block, _ := pem.Decode([]byte(weapiRSAKey))
 	if block == nil {
@@ -289,11 +285,11 @@ func rsaNoPaddingHex(plain []byte) (string, error) {
 	copy(buffer[size-len(plain):], plain)
 	message := new(big.Int).SetBytes(buffer)
 	ciphertext := new(big.Int).Exp(message, big.NewInt(int64(publicKey.E)), publicKey.N)
-	// ciphertext.Bytes() 会丢掉前导零，必须手动补齐到模长，否则 hex 长度不足。
+	// ciphertext.Bytes() 会丢掉前导零，须补齐到模长，否则 hex 长度不足
 	return fmt.Sprintf("%0*x", size*2, ciphertext.Bytes()), nil
 }
 
-// randomKey 生成 n 个字符的随机密钥（base62）。
+// randomKey 生成 n 个字符的 base62 随机密钥
 func randomKey(n int) (string, error) {
 	buffer := make([]byte, n)
 	for index := range buffer {
@@ -306,7 +302,7 @@ func randomKey(n int) (string, error) {
 	return string(buffer), nil
 }
 
-// reverse 反转字符串（weapi 的 RSA 明文是密钥反转串）。
+// reverse 反转字符串，weapi 的 RSA 明文是密钥反转串
 func reverse(value string) string {
 	runes := []rune(value)
 	for left, right := 0, len(runes)-1; left < right; left, right = left+1, right-1 {
@@ -315,7 +311,7 @@ func reverse(value string) string {
 	return string(runes)
 }
 
-// cloneData 浅拷贝参数表（避免加密时把 csrf_token 写回调用方的 map）。
+// cloneData 浅拷贝参数表，避免加密时把 csrf_token 写回调用方的 map
 func cloneData(data map[string]any) map[string]any {
 	out := make(map[string]any, len(data)+1)
 	for key, value := range data {

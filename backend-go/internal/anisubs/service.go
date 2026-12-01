@@ -11,50 +11,46 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// legacyProviderID 匹配多订阅加后缀之前的 id：ani_subs_<factory>_<index>。
-// 老影片的 sourceMeta.sourceId 存的是它，配置变成多订阅后要靠它找回 provider。
+// legacyProviderID 匹配多订阅加后缀之前的 id：ani_subs_<factory>_<index>
+// 老影片的 sourceMeta.sourceId 存的是这种 id，要靠它找回 provider
 var legacyProviderID = regexp.MustCompile(`^ani_subs_[^_]+_[0-9]+$`)
 
-// provider 注册表，对应 services/anisubs/index.ts。
+// provider 注册表
 
-// SourceInfo 是 /sources 下发的一条。
+// SourceInfo 是 /sources 下发的一条
 type SourceInfo struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
-// Service 是 ani-subs 数据源注册表。
+// Service 是 ani-subs 数据源注册表
 type Service struct {
 	settings *store.Settings
 
 	mu        sync.Mutex
 	providers []builtProvider
 	hash      string
-	// loaded 区分「还没构建过」与「构建出来是空的」——空注册表不缓存，
-	// 下次请求要重试（订阅源恢复后不该等重启）。
+	// loaded 区分还没构建过与构建出来是空的，空注册表不缓存，下次请求重试
 	loaded bool
 
-	// aggregateMu / aggregateInflight 是聚合搜索的单飞表（见 aggregate.go）。
-	// 关键词 → 进行中的那次搜索。
+	// aggregateMu 与 aggregateInflight 是聚合搜索的单飞表，键为关键词，见 aggregate.go
 	aggregateMu       sync.Mutex
 	aggregateInflight map[string]*aggregateCall
 }
 
-// NewService 构造服务。
+// NewService 构造服务
 func NewService(settings *store.Settings) *Service {
 	return &Service{settings: settings}
 }
 
-// dataSourceConfig 是 settings 里与 anisubs 相关的那部分。
+// dataSourceConfig 是 settings 里与 anisubs 相关的那部分
 type dataSourceConfig struct {
 	AniSubsSubscriptions []string `json:"aniSubsSubscriptions"`
 }
 
-// subscriptions 读取订阅 URL 列表。
+// subscriptions 读取订阅 URL 列表，没有隐式默认：空配置就是没有源
 //
-// 没有隐式默认：空配置就是没有源。以前留空会加载两份内置订阅，结果弹窗里
-// 显示十几个源、地址框却是空的，用户根本不知道源从哪来、也没法只留其中一个。
-// 内置订阅现在由管理页「热门推荐」显式列出，点一下才写进配置。
+// 内置订阅由管理页的「热门推荐」显式列出，点一下才写进配置
 func subscriptions(raw json.RawMessage) []string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
@@ -72,7 +68,7 @@ func subscriptions(raw json.RawMessage) []string {
 	return urls
 }
 
-// load 读取配置并按需重建注册表。
+// load 读取配置并按需重建注册表
 func (s *Service) load(ctx context.Context) []builtProvider {
 	raw := json.RawMessage(nil)
 	if settings, err := s.settings.Get(ctx); err != nil {
@@ -100,7 +96,7 @@ func (s *Service) load(ctx context.Context) []builtProvider {
 	return built
 }
 
-// List 列出所有数据源（顺序即订阅内顺序）。
+// List 列出所有数据源，顺序即订阅内顺序
 func (s *Service) List(ctx context.Context) []SourceInfo {
 	providers := s.load(ctx)
 	sources := make([]SourceInfo, 0, len(providers))
@@ -110,7 +106,7 @@ func (s *Service) List(ctx context.Context) []SourceInfo {
 	return sources
 }
 
-// Get 按 id 取数据源；未知 id 返回 nil（路由层回 400「未知的数据源」）。
+// Get 按 id 取数据源；未知 id 返回 nil，路由层据此回 400「未知的数据源」
 func (s *Service) Get(ctx context.Context, id string) Provider {
 	providers := s.load(ctx)
 	for _, provider := range providers {
@@ -118,9 +114,8 @@ func (s *Service) Get(ctx context.Context, id string) Provider {
 			return provider.Provider
 		}
 	}
-	// 兼容老影片：多订阅加订阅后缀前，sourceMeta 里存的是
-	// ani_subs_<factory>_<index>。去掉后缀再找；多个候选时取最后一个——
-	// 加后缀前同序号源本来就是「后订阅覆盖先订阅」，最后那个才是老影片实际用的源。
+	// 老影片：多订阅加后缀前 sourceMeta 存的是 ani_subs_<factory>_<index>，去掉后缀再找
+	// 多个候选取最后一个，加后缀前同序号源是后订阅覆盖先订阅，最后那个才是实际用过的
 	if !legacyProviderID.MatchString(id) {
 		return nil
 	}
@@ -137,19 +132,19 @@ func (s *Service) Get(ctx context.Context, id string) Provider {
 	return found
 }
 
-// ImportConfig 是「编译成本地规则」用的源配置快照。
+// ImportConfig 是编译成本地规则用的源配置快照
 //
-// 只覆盖 web-selector 源：RSS 源没有选择器，编译不出类目结构。
+// 只覆盖 web-selector 源，RSS 源没有选择器，编译不出类目结构
 type ImportConfig struct {
 	ID     string
 	Name   string
 	Config *SearchConfig
 }
 
-// ImportConfigs 返回可编译成规则的源配置。
+// ImportConfigs 返回可编译成规则的源配置
 //
-// 走注册表而不是 dataSourceConfig 里的地址：内置订阅没有地址，只有注册表里
-// 才有解析后的源；界面上的「导入这一条」也因此对内置源同样可用。
+// 走注册表而不是 dataSourceConfig 里的地址：内置订阅没有地址，解析后的源只在注册表里，
+// 界面上的「导入这一条」因此对内置源同样可用
 func (s *Service) ImportConfigs(ctx context.Context) []ImportConfig {
 	providers := s.load(ctx)
 	out := make([]ImportConfig, 0, len(providers))

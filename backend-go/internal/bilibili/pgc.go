@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// PgcEpisodeInfo 是番剧/影视的一集。
+// PgcEpisodeInfo 是番剧或影视的一集
 type PgcEpisodeInfo struct {
 	EpID        int64  `json:"epId"`
 	Cid         int64  `json:"cid"`
@@ -22,7 +22,7 @@ type PgcEpisodeInfo struct {
 	DurationSec int    `json:"durationSec"`
 }
 
-// PgcSeasonInfo 是整季信息。
+// PgcSeasonInfo 是整季信息
 type PgcSeasonInfo struct {
 	SeasonID int64            `json:"seasonId"`
 	Title    string           `json:"title"`
@@ -30,7 +30,7 @@ type PgcSeasonInfo struct {
 	Episodes []PgcEpisodeInfo `json:"episodes"`
 }
 
-// PgcError 是 PGC 业务错误，Code 为归一化错误码。
+// PgcError 是 PGC 业务错误，Code 是归一化错误码
 type PgcError struct {
 	Code    string
 	Message string
@@ -64,10 +64,9 @@ type pgcSeasonResult struct {
 	} `json:"section"`
 }
 
-// pgcPayload 抽层 PGC 响应的载荷位置。
+// pgcPayload 抽取 PGC 响应的载荷位置
 //
-// PGC 与 UGC 最容易搞混的一点：载荷在顶层 result（不是 data），
-// 但少数接口又包在 data.result 下，两处都得认。
+// PGC 的载荷在顶层 result 而非 data，少数接口包在 data.result 下，两处都认
 type pgcPayload struct {
 	Result json.RawMessage `json:"result"`
 	Data   *struct {
@@ -75,7 +74,7 @@ type pgcPayload struct {
 	} `json:"data"`
 }
 
-// raw 返回实际载荷，缺失时返回 nil。
+// raw 返回实际载荷，缺失时为 nil
 func (p *pgcPayload) raw() json.RawMessage {
 	if len(p.Result) > 0 && string(p.Result) != "null" {
 		return p.Result
@@ -86,10 +85,9 @@ func (p *pgcPayload) raw() json.RawMessage {
 	return nil
 }
 
-// pgcPayloadFrom 从响应外壳里取 PGC 载荷。
+// pgcPayloadFrom 从响应外壳里取 PGC 载荷
 //
-// 实测 PGC 接口把载荷放**顶层 result**（UGC 才放 data），少数接口又包一层
-// data.result，两条路径都要认；只读 data 会得到空载荷。
+// 载荷在顶层 result，少数接口包在 data.result 下；只读 data 会拿到空载荷
 func pgcPayloadFrom(env *Envelope) json.RawMessage {
 	if len(env.Result) > 0 && string(env.Result) != "null" {
 		return env.Result
@@ -144,7 +142,7 @@ func mapEpisodes(raw []pgcEpisodeRaw) []PgcEpisodeInfo {
 			LongTitle: item.LongTitle,
 			Badge:     item.Badge,
 			Status:    status,
-			// 毫秒转秒，四舍五入（对齐 Math.round，避免 89.6s 被截成 89s）
+			// 毫秒转秒并四舍五入，89.6s 不能截成 89s
 			DurationSec: int(math.Round(float64(item.Duration) / 1000)),
 		})
 	}
@@ -192,7 +190,7 @@ func (s *Service) fetchSeasonByQuery(ctx context.Context, query, cookie string) 
 	}, nil
 }
 
-// FetchSeasonByEpID 按 ep_id 反查整季信息（缓存 10 分钟）。
+// FetchSeasonByEpID 按 ep_id 反查整季信息，缓存 10 分钟
 func (s *Service) FetchSeasonByEpID(ctx context.Context, epID int64, cookie string) (*PgcSeasonInfo, error) {
 	if cached, ok := s.Caches.GetSeasonByEpID(epID); ok {
 		log.Printf("[bilibili-pgc] season served from cache: ep_id=%d", epID)
@@ -206,12 +204,12 @@ func (s *Service) FetchSeasonByEpID(ctx context.Context, epID int64, cookie stri
 	return info, nil
 }
 
-// FetchSeasonBySeasonID 按 season_id 获取整季信息（ss 链接入口，不缓存）。
+// FetchSeasonBySeasonID 按 season_id 获取整季信息，ss 链接入口，不缓存
 func (s *Service) FetchSeasonBySeasonID(ctx context.Context, seasonID int64, cookie string) (*PgcSeasonInfo, error) {
 	return s.fetchSeasonByQuery(ctx, "season_id="+strconv.FormatInt(seasonID, 10), cookie)
 }
 
-// mapPgcBizError 把 BizError 归一为 PgcError。
+// mapPgcBizError 把 BizError 归一为 PgcError
 func mapPgcBizError(err error) error {
 	msg := err.Error()
 	switch {
@@ -227,10 +225,9 @@ func mapPgcBizError(err error) error {
 	return err
 }
 
-// GetPgcPlayURL 获取 PGC 播放地址（pgc/player/web/playurl v1）。
+// GetPgcPlayURL 获取 PGC 播放地址，走 pgc/player/web/playurl v1
 //
-// 与 UGC 的差异：走 SESSDATA 鉴权、没有 WBI 签名、不带 platform=html5
-// （实测对 PGC 无效果差异，传了反而可能改变返回格式）。
+// 与 UGC 不同：只用 SESSDATA 鉴权，没有 WBI 签名，不传 platform=html5，否则可能改变返回格式
 func (s *Service) GetPgcPlayURL(ctx context.Context, epID, cid int64, cookie string, qn, fnval int, codec string) (*PlayURLResult, error) {
 	qs := NewParams().
 		Set("ep_id", strconv.FormatInt(epID, 10)).

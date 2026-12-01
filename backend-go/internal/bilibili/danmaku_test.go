@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// 弹幕 XML 的解析全部集中在一个正则 + 一轮实体解码上，
-// 真实响应的内容不稳定（受 CDN 缓存与弹幕池影响），不适合当断言基准，
-// 所以这里用手写 XML 覆盖各类畸形输入。
+// 手写 XML 覆盖各类畸形输入：真实响应受 CDN 缓存与弹幕池影响，内容不稳定
 const sampleDanmakuXML = `<?xml version="1.0" encoding="UTF-8"?><i>
 <chatserver>chat.bilibili.com</chatserver><chatid>170001</chatid>
 <d p="12.345,1,25,16777215,1700000000,0,abc123,987654321">普通弹幕</d>
@@ -21,7 +19,7 @@ const sampleDanmakuXML = `<?xml version="1.0" encoding="UTF-8"?><i>
 func TestParseDanmakuXML(t *testing.T) {
 	items := ParseDanmakuXML(sampleDanmakuXML)
 
-	// 5 条里只有 3 段字段那条要丢弃；4 段的保留（与 danmaku.ts 的 `parts.length < 4` 一致）。
+	// 少于 4 段字段的丢弃，正好 4 段的保留
 	if len(items) != 4 {
 		t.Fatalf("期望解析出 4 条，实际 %d 条: %+v", len(items), items)
 	}
@@ -33,7 +31,7 @@ func TestParseDanmakuXML(t *testing.T) {
 	if first.Content != "普通弹幕" {
 		t.Errorf("正文解析错误: %q", first.Content)
 	}
-	// time 是 parseFloat 语义，小数必须保留。
+	// time 按浮点解析，小数必须保留
 	if first.Time != 12.345 {
 		t.Errorf("time 期望 12.345，实际 %v", first.Time)
 	}
@@ -50,7 +48,7 @@ func TestParseDanmakuXML(t *testing.T) {
 		t.Errorf("实体解码错误:\n 期望 %q\n 实际 %q", want, second.Content)
 	}
 
-	// 缺 dmid 时要用「毫秒时间戳-序号」兜底，保证前端 key 唯一。
+	// 缺 dmid 时用毫秒时间戳加序号生成 id，保证前端 key 唯一
 	third := items[3]
 	if third.ID == "" {
 		t.Error("缺 dmid 时未能生成兜底 id")
@@ -61,8 +59,7 @@ func TestParseDanmakuXML(t *testing.T) {
 }
 
 func TestParseDanmakuXMLEmptyPool(t *testing.T) {
-	// cid=170001 这类视频的弹幕功能已关闭，接口返回 200 + 只有 <text> 说明。
-	// 此时必须是空切片而不是报错，否则前端会弹错误提示。
+	// 弹幕功能关闭的视频返回 200 且只有 <text> 说明，此时须返回空切片而非错误
 	xml := `<?xml version="1.0" encoding="UTF-8"?><i><chatid>170001</chatid>` +
 		`<maxlimit>1500</maxlimit><state>2</state><text>本视频弹幕功能已关闭</text></i>`
 	items := ParseDanmakuXML(xml)
@@ -74,8 +71,8 @@ func TestParseDanmakuXMLEmptyPool(t *testing.T) {
 	}
 }
 
-// 真实响应是裸 deflate（无 zlib 头），Node 的 undici 会自动解，Go 不会。
-// 这里固化一份「裸 deflate 压缩后的真实响应」，防止以后有人把解码顺序改回去。
+// 真实响应是裸 deflate，无 zlib 头，标准 zlib 读取器解不了
+// 这里固化一份压缩后的真实响应，防止有人把解码方式改回去
 func TestDecodeBodyRawDeflate(t *testing.T) {
 	plain := []byte(`<i><d p="1,1,25,16777215,0,0,x,1">hi</d></i>`)
 
@@ -99,7 +96,7 @@ func TestDecodeBodyRawDeflate(t *testing.T) {
 		t.Errorf("解码结果不符:\n 期望 %q\n 实际 %q", plain, got)
 	}
 
-	// identity / 空编码应原样返回。
+	// identity 与空编码原样返回
 	if out, err := decodeBody(plain, ""); err != nil || string(out) != string(plain) {
 		t.Errorf("空编码应原样返回，实际 err=%v out=%q", err, out)
 	}

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 各类缓存的 TTL，与 cache.ts 一一对应。
+// 各类缓存的 TTL
 const (
 	vipCacheTTL        = 5 * time.Minute
 	userInfoCacheTTL   = 5 * time.Minute
@@ -14,7 +14,7 @@ const (
 	seasonByEpCacheTTL = 10 * time.Minute
 )
 
-// UserInfo 是 B站 账号信息（用于前端展示绑定状态）。
+// UserInfo 是 B站 账号信息（用于前端展示绑定状态）
 type UserInfo struct {
 	Name      string `json:"name"`
 	Avatar    string `json:"avatar"`
@@ -23,7 +23,7 @@ type UserInfo struct {
 	VipType   int    `json:"vipType,omitempty"`
 }
 
-// VideoPage 是视频的一个分集（P）。
+// VideoPage 是视频的一个分集（P）
 type VideoPage struct {
 	Cid      int64  `json:"cid"`
 	Page     int    `json:"page"`
@@ -31,7 +31,7 @@ type VideoPage struct {
 	Duration int    `json:"duration"`
 }
 
-// VideoStat 是视频统计数据。
+// VideoStat 是视频统计数据
 type VideoStat struct {
 	View     int64 `json:"view"`
 	Danmaku  int64 `json:"danmaku"`
@@ -42,7 +42,7 @@ type VideoStat struct {
 	Like     int64 `json:"like"`
 }
 
-// VideoInfo 是解析 chain 使用的视频元信息。
+// VideoInfo 是解析 chain 使用的视频元信息
 type VideoInfo struct {
 	Bvid     string      `json:"bvid"`
 	Aid      int64       `json:"aid"`
@@ -54,23 +54,22 @@ type VideoInfo struct {
 	Stat     *VideoStat  `json:"stat,omitempty"`
 }
 
-// Caches 集中管理解析链路的短期缓存。
+// Caches 集中管理解析链路的短期缓存
 //
-// 分成独立实例而不是一个 map，是为了让各类型各自的 TTL 与容量互不影响。
+// 按类型拆成独立实例，各自的 TTL 与容量互不影响
 type Caches struct {
 	vip        *ttlCache[bool]
 	userInfo   *ttlCache[UserInfo]
 	videoInfo  *ttlCache[VideoInfo]
 	seasonByEp *ttlCache[PgcSeasonInfo]
 
-	// 字幕三件套的 TTL 互不相同（成功 10 分钟 / 失败 60 秒 / 元数据 5 分钟），
-	// 这也是必须拆成独立实例的直接原因。
+	// 字幕三个缓存的 TTL 不同：成功 10 分钟、失败 60 秒、元数据 5 分钟
 	subtitle        *ttlCache[subtitleCacheEntry]
 	subtitleFailure *ttlCache[string]
 	subtitleMeta    *ttlCache[subtitleMeta]
 }
 
-// NewCaches 构造缓存集合。
+// NewCaches 构造缓存集合
 func NewCaches() *Caches {
 	return &Caches{
 		vip:             newTTLCache[bool](vipCacheTTL),
@@ -83,13 +82,12 @@ func NewCaches() *Caches {
 	}
 }
 
-// vipCacheKeyRe 提取 Cookie 中的 DedeUserID。
+// vipCacheKeyRe 提取 Cookie 中的 DedeUserID
 var vipCacheKeyRe = regexp.MustCompile(`(?:^|;\s*)DedeUserID=(\d+)`)
 
-// normalizeVipCacheKey 把 VIP 缓存键归一化为 mid。
+// normalizeVipCacheKey 把 VIP 缓存键归一化为 mid
 //
-// Cookie 会随刷新轮换（SESSDATA 变、DedeUserID 不变），直接拿整串做键
-// 会让缓存频繁穿透，等于没缓存。
+// Cookie 刷新时 SESSDATA 会变、DedeUserID 不变，用整串做键命中不了
 func normalizeVipCacheKey(cookie string) string {
 	if m := vipCacheKeyRe.FindStringSubmatch(cookie); len(m) == 2 {
 		return "mid:" + m[1]

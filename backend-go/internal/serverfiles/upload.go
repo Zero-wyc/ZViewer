@@ -13,32 +13,27 @@ import (
 	"unicode/utf8"
 )
 
-// 上传不设单文件体积上限：影片动辄几十 GB，卡在固定值上就等于「传不上去」。
-// 这里只做流式落盘，写满磁盘时由 write 错误中断并清理残片。
+// 上传不设单文件体积上限，影片动辄几十 GB
+// 只做流式落盘，写满磁盘时由 write 错误中断并清理残片
 
-// maxFieldBytes 限制非文件字段（targetDir 等）的长度，防止恶意超长字段。
+// maxFieldBytes 限制非文件字段（targetDir 等）的长度，防止超长字段
 const maxFieldBytes int64 = 1 << 20
 
-// ErrRootReadonly 表示目标根被标记为只读。
+// ErrRootReadonly 表示目标根被标记为只读
 var ErrRootReadonly = errors.New("该根目录为只读")
 
-// UploadedFile 是一个已落盘的上传结果。
+// UploadedFile 是一个已落盘的上传结果
 type UploadedFile struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 	Size int64  `json:"size"`
 }
 
-// ReceiveUploads 流式接收 multipart 上传并落到目标目录。
+// ReceiveUploads 流式接收 multipart 上传并落到目标目录
 //
-// 与 multer 的 diskStorage 行为对齐：
-//   - `targetDir` 字段决定落盘目录（缺省 `/` 即 uploads 根），只读根直接拒绝；
-//   - 目录不存在则递归创建；
-//   - 同名文件追加 ` (1)`、` (2)`… 序号，绝不覆盖已有文件；
-//   - 任一步失败清理已写入的文件。
-//
-// 之所以用流式 multipart.Reader 而不是 ParseMultipartForm：后者会把整个
-// 请求体先落到临时文件（几十 GB 的上传等于写两遍盘）。
+// targetDir 字段决定落盘目录（缺省 / 即 uploads 根），只读根直接拒绝，目录不存在则递归创建
+// 同名文件追加 (1)、(2) 序号，不覆盖已有文件；任一步失败清理已写入的文件
+// 用 multipart.Reader 而非 ParseMultipartForm：后者先把整个请求体落临时文件，几十 GB 等于写两遍盘
 func (r *Registry) ReceiveUploads(ctx context.Context, reader *multipart.Reader) ([]UploadedFile, error) {
 	fields := make(map[string]string)
 
@@ -68,7 +63,7 @@ func (r *Registry) ReceiveUploads(ctx context.Context, reader *multipart.Reader)
 
 		name := part.FileName()
 		if name == "" {
-			// 普通字段：只保留前若干字节，targetDir 一定很短。
+			// 普通字段只保留前 maxFieldBytes 字节，targetDir 一定很短
 			formName := part.FormName()
 			value, readErr := io.ReadAll(io.LimitReader(part, maxFieldBytes))
 			_ = part.Close()
@@ -132,14 +127,13 @@ func (r *Registry) ReceiveUploads(ctx context.Context, reader *multipart.Reader)
 	return files, nil
 }
 
-// writePart 把单个 part 完整写入磁盘（不限体积）。
+// writePart 把单个 part 完整写入磁盘，不限体积
 func writePart(part io.Reader, targetPath string, root RootInfo) (int64, error) {
 	dst, err := OpenFile(root, targetPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return 0, err
 	}
-	// 不加 LimitReader：体积上限移除后这里纯粹是「收多少写多少」，
-	// 磁盘写满或客户端断流都会让 io.Copy 返回错误，走下面的清理分支。
+	// 磁盘写满或客户端断流时 io.Copy 返回错误，走下面的清理分支
 	written, copyErr := io.Copy(dst, part)
 	closeErr := dst.Close()
 	if copyErr != nil {
@@ -153,14 +147,12 @@ func writePart(part io.Reader, targetPath string, root RootInfo) (int64, error) 
 	return written, nil
 }
 
-// RepairFilename 修掉「按 latin1 解出来的 UTF-8 文件名」。
+// RepairFilename 还原被按 latin1 解码的 UTF-8 文件名
 //
-// multer 交给上层的是 latin1 解码的 originalname，Node 侧显式做了
-// `Buffer.from(name,'latin1').toString('utf8')` 还原。Go 的 multipart
-// 解析一般直接得到 UTF-8，只有上游用错了编码才会出现非法序列——这种
-// 情况下按同样的思路还原一次。
+// Go 的 multipart 解析一般直接得到 UTF-8，只有上游用错编码才会出现非法序列，
+// 此时按字节逐一升为 rune 再拼回 UTF-8
 func RepairFilename(name string) string {
-	// 只保留基名：客户端可能带路径（IE 风格 `C:\a\b.mp4`）。
+	// 只保留基名，客户端可能带路径（IE 风格 C:\a\b.mp4）
 	if idx := strings.LastIndexAny(name, "/\\"); idx >= 0 {
 		name = name[idx+1:]
 	}
@@ -181,7 +173,7 @@ func RepairFilename(name string) string {
 	return repaired
 }
 
-// UniqueFilename 在目录内生成不冲突的文件名（`a.mp4` → `a (1).mp4`）。
+// UniqueFilename 在目录内生成不冲突的文件名（a.mp4 → a (1).mp4）
 func UniqueFilename(dirAbs, filename string) string {
 	if !exists(filepath.Join(dirAbs, filename)) {
 		return filename
@@ -202,5 +194,5 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// nowMillis 收口「取当前毫秒」（唯一用途是兜底文件名的唯一后缀）。
+// nowMillis 返回当前毫秒时间戳，用于默认文件名的唯一后缀
 func nowMillis() int64 { return time.Now().UnixMilli() }

@@ -6,17 +6,10 @@ import (
 	"time"
 )
 
-// 黄金值来自 Node 侧 basic-ftp 6.0.1 的 parseList 实际输出
-// （生成命令见本节注释），逐字段对齐才算通过。
+// 黄金值取自 basic-ftp 6.0.1 的 parseList 实际输出，逐字段对齐才算通过
 //
-// 为什么用黄金值而不是「自己写一遍期望值」：FTP 的 LIST 格式没有标准，
-// basic-ftp 的处理方式（贪婪/懒惰的量词、目录项 size 填 0、符号链接的
-// " -> " 切分）都是历史行为，凭直觉写期望值会写出「看起来对但不兼容」
-// 的测试。
-//
-// 生成命令：
-//
-//	node -e "…parseList(samples)…"   # 见 commit message
+// FTP 的 LIST 格式没有标准，basic-ftp 的量词贪婪与懒惰、目录项 size 填 0、
+// 符号链接按 " -> " 切分都是既有行为，凭直觉写期望值会「看着对但不兼容」
 func TestParseListingMatchesBasicFTP(t *testing.T) {
 	cases := []struct {
 		name string
@@ -50,7 +43,7 @@ func TestParseListingMatchesBasicFTP(t *testing.T) {
 				"lrwxrwxrwx    1 ftp      ftp             8 Jan 02 03:04 link -> target",
 				"-rw-r--r--    1 ftp      ftp           512 Jan 02 2024 中文 名.mp4",
 			}, "\r\n"),
-			// 老式 LIST 的时间不可靠，basic-ftp 一律不给 modifiedAt
+			// 老式 LIST 的时间不可靠，一律不给 modifiedAt
 			want: []wantEntry{
 				{"a.mkv", kindFile, 1048576, "", ""},
 				{"sub", kindDirectory, 0, "", ""},
@@ -106,20 +99,19 @@ type wantEntry struct {
 	link     string
 }
 
-// 不认识的格式必须报错（否则浏览界面会显示空目录，问题被藏起来）。
+// 不认识的格式必须报错，否则浏览界面会显示空目录
 func TestParseListingUnknownFormat(t *testing.T) {
 	if _, err := parseListing("这不是任何已知格式的一行\r\n"); err == nil {
 		t.Fatal("期望报错，实际通过")
 	}
-	// 空列表是合法的（空目录）
+	// 空列表是合法的，即空目录
 	entries, err := parseListing("\r\n")
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("空目录应返回空列表，got=%v err=%v", entries, err)
 	}
 }
 
-// displayType 复刻 Node 的 `item.type === 1 ? 'file' : 'directory'`：
-// 符号链接与未知类型都算目录。
+// displayType 把符号链接与未知类型都算目录
 func TestDisplayType(t *testing.T) {
 	cases := map[int]string{
 		kindFile:         TypeFile,
@@ -134,7 +126,7 @@ func TestDisplayType(t *testing.T) {
 	}
 }
 
-// RFC 3659 时间；毫秒在点后三位。
+// RFC 3659 时间，毫秒在点后三位
 func TestParseMLSxDate(t *testing.T) {
 	cases := []struct {
 		raw  string
@@ -160,7 +152,7 @@ func TestParseMLSxDate(t *testing.T) {
 	}
 }
 
-// PASV/EPSV 报文解析。
+// PASV/EPSV 报文解析
 func TestParsePassiveReplies(t *testing.T) {
 	host, port, err := parsePASVAddress("227 Entering Passive Mode (192,168,1,100,10,229)")
 	if err != nil {
@@ -185,7 +177,7 @@ func TestParsePassiveReplies(t *testing.T) {
 	}
 }
 
-// serverUrl 的三种形态，以及一个刻意修掉的 Node 缺陷。
+// serverUrl 的三种形态
 func TestParseServerURL(t *testing.T) {
 	cases := []struct {
 		raw    string
@@ -197,8 +189,7 @@ func TestParseServerURL(t *testing.T) {
 		{"nas.local", "nas.local", false},
 		{"  nas.local:2121  ", "nas.local:2121", false},
 		{"nas.local/一些/路径", "nas.local", false},
-		// Node 侧 `replace(/^ftp/i,'')` 会把它变成 ".example.com"（DNS 解析必失败），
-		// 这里按正常语义保留完整主机名。
+		// 主机名以 ftp. 开头时不能当成 scheme 剥掉，否则只剩 .example.com
 		{"ftp.example.com", "ftp.example.com", false},
 	}
 	for _, testCase := range cases {
@@ -225,7 +216,7 @@ func TestNormalizeMountPath(t *testing.T) {
 	}
 }
 
-// stat 缓存：命中/过期行为。
+// stat 缓存的命中与过期
 func TestStatCacheTTL(t *testing.T) {
 	cache := NewStatCache()
 	params := Params{ServerURL: "nas.local", Path: "/videos/a.mkv", Username: "u"}
@@ -248,14 +239,14 @@ func TestStatCacheTTL(t *testing.T) {
 	}
 }
 
-// 目录缓存：LRU 淘汰最久未使用的那条。
+// 目录缓存按 LRU 淘汰最久未使用的一条
 func TestDirCacheEvictsOldest(t *testing.T) {
 	cache := NewDirCache()
 	// 先塞满
 	for i := 0; i < dirCacheCap; i++ {
 		cache.set("k"+string(rune(i)), nil)
 	}
-	// 触碰最后一条，让它变成「最近使用」
+	// 触碰最后一条，使其成为最近使用
 	cache.get("k" + string(rune(dirCacheCap-1)))
 	// 再写一条，应淘汰 k0
 	cache.set("extra", nil)

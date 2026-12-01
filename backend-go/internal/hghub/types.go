@@ -1,13 +1,11 @@
 package hghub
 
-// HPP 内容模型的 Go 映射（只取 ZViewer 用得上的字段）。
+// HPP 内容模型的 Go 映射，只取 ZViewer 用得上的字段
 //
-// 完整规范见 HGhub docs/plugin-protocol/05-content-model.md。这里刻意不做全字段
-// 还原：ZViewer 的界面只消费「卡片 + 详情 + 选集 + 播放」四类数据，多余字段
-// （stats、people、interaction、trailers…）留着只会让前后端各维护一份死代码。
-// 未知字段一律忽略，符合协议「宿主必须忽略不认识的字段」的要求。
+// 界面只消费卡片、详情、选集、播放四类数据；未知字段一律忽略，
+// 符合协议「宿主必须忽略不认识的字段」的要求
 
-// 错误码。取值对齐 HPP 02 §8；HTTP 层据此映射状态码。
+// 错误码，取值对齐 HPP 02 §8，HTTP 层据此映射状态码
 const (
 	CodeInvalidArgument = "INVALID_ARGUMENT"
 	CodeNotFound        = "NOT_FOUND"
@@ -24,7 +22,7 @@ const (
 	CodeInternal        = "INTERNAL"
 )
 
-// Error 是一次插件调用失败。Code 是前端做分支判断的唯一依据（错误文案可能会变）。
+// Error 是一次插件调用失败，Code 是前端分支判断的唯一依据，错误文案可能会变
 type Error struct {
 	Code      string
 	Message   string
@@ -41,12 +39,12 @@ func (e *Error) Error() string {
 	return e.Message
 }
 
-// newError 构造插件调用错误。
+// newError 构造插件调用错误
 func newError(code, message string) *Error {
 	return &Error{Code: code, Message: message}
 }
 
-// SearchResult 是搜索结果行，也是列表卡片的数据形状。
+// SearchResult 是搜索结果行，也是列表卡片的数据形状
 type SearchResult struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
@@ -55,12 +53,12 @@ type SearchResult struct {
 	Type        string `json:"type,omitempty"`
 	Year        int    `json:"year,omitempty"`
 	// Plugin / PluginName 由 Go 侧回填：HPP 的条目 id 只在插件内唯一，
-	// 落到 ZViewer 的影片记录里必须带上插件身份，否则无法重解析。
+	// 落库必须带上插件身份才能重解析
 	Plugin     string `json:"plugin,omitempty"`
 	PluginName string `json:"pluginName,omitempty"`
 }
 
-// MediaDetail 是详情页数据。
+// MediaDetail 是详情页数据
 type MediaDetail struct {
 	ID          string     `json:"id"`
 	Title       string     `json:"title"`
@@ -74,17 +72,17 @@ type MediaDetail struct {
 	PluginName  string     `json:"pluginName,omitempty"`
 }
 
-// Playlist 是同一部作品的一套分集列表（不同片源 / 配音 / 花絮）。
+// Playlist 是同一部作品的一套分集列表，不同片源、配音、花絮各一套
 type Playlist struct {
 	ID       string    `json:"id"`
 	Label    string    `json:"label,omitempty"`
 	Kind     string    `json:"kind,omitempty"`
 	Episodes []Episode `json:"episodes"`
-	// Next 非空表示分集没一次给完，需要调 media.listEpisodes 继续取。
+	// Next 非空表示分集没一次给完，需要调 media.listEpisodes 继续取
 	Next string `json:"next,omitempty"`
 }
 
-// Episode 是一集。
+// Episode 是一集
 type Episode struct {
 	ID            string   `json:"id"`
 	Index         int      `json:"index"`
@@ -97,7 +95,7 @@ type Episode struct {
 	LockReason    string   `json:"lockReason,omitempty"`
 }
 
-// PlaybackInfo 是一次解析结果。
+// PlaybackInfo 是一次解析结果
 type PlaybackInfo struct {
 	Streams     []Stream        `json:"streams"`
 	Servers     []Server        `json:"servers,omitempty"`
@@ -107,13 +105,13 @@ type PlaybackInfo struct {
 	ResumeSec   int             `json:"resumeSec,omitempty"`
 }
 
-// Server 是可切换的播放线路。
+// Server 是可切换的播放线路
 type Server struct {
 	ID    string `json:"id"`
 	Label string `json:"label,omitempty"`
 }
 
-// SubtitleTrack 是字幕轨（SRT 由前端转 VTT）。
+// SubtitleTrack 是字幕轨，SRT 由前端转 VTT
 type SubtitleTrack struct {
 	URL      string            `json:"url"`
 	Format   string            `json:"format"`
@@ -123,14 +121,14 @@ type SubtitleTrack struct {
 	Headers  map[string]string `json:"headers,omitempty"`
 }
 
-// 流的三种形态（HPP 05 §7.3）。
+// 流的三种形态（HPP 05 §7.3）
 const (
 	StreamKindMedia    = "media"
 	StreamKindPage     = "page"
 	StreamKindExternal = "external"
 )
 
-// Stream 是一条播放地址。
+// Stream 是一条播放地址
 type Stream struct {
 	URL        string            `json:"url"`
 	Kind       string            `json:"kind,omitempty"`
@@ -146,13 +144,13 @@ type Stream struct {
 	External   *ExternalTarget   `json:"external,omitempty"`
 }
 
-// ExternalTarget 是没法在应用内播放时交给系统的提示信息。
+// ExternalTarget 是没法在应用内播放时交给系统的提示信息
 type ExternalTarget struct {
 	App  string `json:"app,omitempty"`
 	Mime string `json:"mime,omitempty"`
 }
 
-// 插件形态（HPP meta.kind）。
+// 插件形态（HPP meta.kind）
 const (
 	KindSource   = "source"
 	KindResolver = "resolver"

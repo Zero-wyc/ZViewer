@@ -2,9 +2,8 @@ package bilibili
 
 import "testing"
 
-// 这组黄金值由 Node 侧的 wbi.ts 算法（同一张 mixin 表 + 同一套 encodeURIComponent）
-// 实跑得出。任何一项不一致，都说明 Go 侧的编码或排序与 B站 服务端算出的 w_rid 不同，
-// 症状是搜索/view/playurl 全线 -403，而代码看起来毫无问题。
+// 黄金值由 JS 实现的 wbi 算法实跑得出，任一项不一致都说明编码或排序
+// 与 B站 服务端不同，症状是搜索、view、playurl 全线 -403
 func TestMixinKeyMatchesNode(t *testing.T) {
 	const (
 		imgKey = "7cd084941338484aae1ad9425b84077c"
@@ -71,10 +70,10 @@ func TestSignParamsMatchesNode(t *testing.T) {
 	}
 }
 
-// TestEncodeComponentMatchesEncodeURIComponent 逐字符验证编码表。
+// TestEncodeComponentMatchesEncodeURIComponent 逐字符验证编码表
 //
-// 最容易出错的是这五个字符：! * ( ) ' —— encodeURIComponent 保留它们，
-// Go 的 url.QueryEscape 会转义。用 QueryEscape 实现签名会得到完全不同的 w_rid。
+// ! * ( ) ' 这五个字符 encodeURIComponent 保留、url.QueryEscape 会转义，
+// 用 QueryEscape 实现签名会得到完全不同的 w_rid
 func TestEncodeComponentMatchesEncodeURIComponent(t *testing.T) {
 	cases := []struct{ input, want string }{
 		{"a b", "a%20b"},
@@ -83,7 +82,7 @@ func TestEncodeComponentMatchesEncodeURIComponent(t *testing.T) {
 		{"中文", "%E4%B8%AD%E6%96%87"},
 		{"😀", "%F0%9F%98%80"},
 		{"BV1GJ411x7h7", "BV1GJ411x7h7"},
-		// Node 侧对整串的实测输出，用作交叉校验
+		// 整串实测输出，用作交叉校验
 		{"a b!*()~'-_.中😀+/=&?#[]@$,;:%",
 			"a%20b!*()~'-_.%E4%B8%AD%F0%9F%98%80%2B%2F%3D%26%3F%23%5B%5D%40%24%2C%3B%3A%25"},
 	}
@@ -96,7 +95,7 @@ func TestEncodeComponentMatchesEncodeURIComponent(t *testing.T) {
 
 func TestParamsEncodeKeepsInsertionOrder(t *testing.T) {
 	p := NewParams().Set("bvid", "BV1").Set("cid", "2").Set("qn", "80")
-	// 重复 Set 同一键不改变位置（与 JS 对象赋值语义一致）
+	// 重复 Set 同一键不改变位置
 	p.Set("bvid", "BV2")
 	if got, want := p.Encode(), "bvid=BV2&cid=2&qn=80"; got != want {
 		t.Fatalf("Encode() = %s, 期望 %s", got, want)
@@ -124,7 +123,7 @@ func TestKeyFromURL(t *testing.T) {
 	}
 }
 
-// itoa 避免为一条断言引入 strconv。
+// itoa 避免为一条断言引入 strconv
 func itoa(v int64) string {
 	if v == 0 {
 		return "0"

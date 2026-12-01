@@ -9,8 +9,7 @@ import (
 	"testing"
 )
 
-// 普通 Search 把坏站吞成空结果（搜索页不该 502），但可用性检测必须看到错误，
-// 否则坏站恒显示「可用」，自动移除永远不会把它加入黑名单。
+// 普通 Search 把坏站吞成空结果，可用性检测必须透出错误，否则坏站恒显示可用
 func TestSearchProbeExposesNetworkError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)

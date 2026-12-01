@@ -48,7 +48,7 @@ func TestRootedIORejectsJunctionAndReplacement(t *testing.T) {
 	if _, err := OpenFile(root, filepath.Join(inside, "escape/new.srt"), os.O_CREATE|os.O_WRONLY, 0600); err == nil {
 		t.Fatal("escaping write allowed")
 	}
-	// Replace a directory after a successful lexical/real-path check.
+	// Replace a directory after a successful check.
 	os.Mkdir(filepath.Join(inside, "replace"), 0755)
 	abs, _, err := ResolveSafePath("uploads:/replace/sentinel.srt", []RootInfo{root})
 	if err != nil {

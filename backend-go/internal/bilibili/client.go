@@ -19,27 +19,25 @@ import (
 )
 
 const (
-	// defaultUserAgent 与 client.ts / cdn.ts / resolver.ts 保持同一串。
+	// defaultUserAgent 各请求链路共用同一串 UA
 	defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-	// maxRetries 与 client.ts 的 MAX_RETRIES 一致（含首次共 3 次）。
+	// maxRetries 含首次在内的总尝试次数
 	maxRetries = 3
 
-	// requestTimeout 是单次请求上限。
+	// requestTimeout 是单次请求上限
 	//
-	// B站 偶发「TCP 连着但不回数据」的挂起，fetch 既不 resolve 也不 reject，
-	// 表现为前端一直停在「正在选择可用 CDN...」。必须有硬超时打断。
+	// B站 偶发 TCP 连着但不回数据的挂起，必须用硬超时打断，否则前端一直停在选 CDN
 	requestTimeout = 10 * time.Second
 
-	// anonSessionTTL 是匿名会话 Cookie 的复用时长。
+	// anonSessionTTL 是匿名会话 Cookie 的复用时长
 	anonSessionTTL = 30 * time.Minute
 )
 
-// BizError 是 B站 业务码非 0 的错误。
+// BizError 是 B站 业务码非 0 的错误
 //
-// 消息格式刻意与 client.ts 逐字符一致（`B站 API 业务错误 [code] message: url`），
-// 因为上层 resolver/pgc 用 strings.Contains 匹配 `[-404]` `[-101]` 等子串来
-// 分流错误提示。格式一改，那些分支全部静默失效。
+// 消息格式固定为 B站 API 业务错误 [code] message: url，上层用 strings.Contains
+// 匹配 [-404]、[-101] 等子串分流提示，改格式会让这些分支静默失效
 type BizError struct {
 	Code    int
 	Message string
@@ -50,11 +48,9 @@ func (e *BizError) Error() string {
 	return fmt.Sprintf("B站 API 业务错误 [%d] %s: %s", e.Code, e.Message, e.URL)
 }
 
-// Envelope 是 B站 API 的统一响应外壳。
+// Envelope 是 B站 API 的统一响应外壳
 //
-// 必须同时保留 result 与 data：UGC 接口把载荷放 data，PGC 接口（season / pgc
-// playurl）放顶层 result。只留 data 会让 PGC 解析永远拿到空载荷——而且
-// 错误信息看起来像「接口失败」，实际是读错了位置。
+// UGC 接口把载荷放 data，PGC 接口（season、pgc playurl）放顶层 result，两者都要保留
 type Envelope struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
@@ -63,7 +59,7 @@ type Envelope struct {
 	Data    json.RawMessage `json:"data"`
 }
 
-// DecodeData 把 Envelope.Data 解成具体结构。
+// DecodeData 把 Envelope.Data 解成具体结构
 func DecodeData[T any](env *Envelope) (T, error) {
 	var out T
 	if len(env.Data) == 0 || string(env.Data) == "null" {
@@ -75,21 +71,20 @@ func DecodeData[T any](env *Envelope) (T, error) {
 	return out, nil
 }
 
-// FetchOptions 对应 client.ts 的 BilibiliFetchOptions。
+// FetchOptions 控制单次请求的 Cookie 与业务码处理
 type FetchOptions struct {
-	// Cookie 为空时自动复用匿名会话 Cookie。
+	// Cookie 为空时复用匿名会话 Cookie
 	Cookie string
-	// IgnoreBizCode 跳过业务码检查，供「业务失败但 data 仍有效」的接口使用
-	// （典型：匿名 nav 返回 -101 但仍下发 wbi_img）。
+	// IgnoreBizCode 跳过业务码检查，用于业务失败但 data 仍有效的接口
+	// （典型：匿名 nav 返回 -101 仍下发 wbi_img）
 	IgnoreBizCode bool
-	// ExtraHeaders 覆盖默认头。
+	// ExtraHeaders 覆盖默认请求头
 	ExtraHeaders map[string]string
 }
 
-// Client 是 B站 API 客户端。
+// Client 是 B站 API 客户端
 //
-// 做成类型而非包级全局，是为了让测试能替换 Transport，也让未来多实例
-// （不同出口 IP）成为可能。
+// 做成类型而非包级全局，以便测试替换 Transport，也为多出口实例留出空间
 type Client struct {
 	http *http.Client
 
@@ -99,30 +94,29 @@ type Client struct {
 	anonWarming  chan struct{}
 }
 
-// NewClient 构造客户端。
+// NewClient 构造客户端
 func NewClient() *Client {
 	return &Client{
 		http: &http.Client{
-			// 不设 client.Timeout：改用 per-request context，
-			// 避免「整体超时」误伤偶发慢响应。
+			// 不设 client.Timeout，超时由每次请求的 context 控制
 			Transport: http.DefaultTransport.(*http.Transport).Clone(),
 		},
 	}
 }
 
-// SetTransport 供测试注入（例如全部打到 httptest）。
+// SetTransport 供测试注入（例如全部打到 httptest）
 func (c *Client) SetTransport(rt http.RoundTripper) {
 	c.http.Transport = rt
 }
 
-// anonCookieSnapshot 读当前匿名 Cookie。
+// anonCookieSnapshot 读当前匿名 Cookie
 func (c *Client) anonCookieSnapshot() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.anonCookie
 }
 
-// mergeAnonCookie 把新拿到的 Cookie 片段并入匿名罐。
+// mergeAnonCookie 把新拿到的 Cookie 片段并入匿名 Cookie
 func (c *Client) mergeAnonCookie(parts string) {
 	if parts == "" {
 		return
@@ -136,13 +130,12 @@ func (c *Client) mergeAnonCookie(parts string) {
 	}
 }
 
-// EnsureAnonymousSession 预热匿名会话。
+// EnsureAnonymousSession 预热匿名会话
 //
-// 无 Cookie 的请求极易触发 B站 412 风控，而一次解析要打 3+ 个接口，
-// 每次重试退避 1~2s，累计能拖十几秒。预热时用一次 spi 请求取回
-// buvid3/buvid4 存进匿名罐，后续所有匿名请求自动携带。
+// 无 Cookie 的请求易触发 412 风控，一次解析要打 3 个以上接口、每次退避 1~2s。
+// 预热时用一次 spi 请求取回 buvid3/buvid4 存进匿名 Cookie，后续匿名请求自动携带
 //
-// 失败静默：匿名无 Cookie 仍可解析，只是风控概率略升。
+// 失败静默：匿名无 Cookie 仍可解析，只是风控概率略升
 func (c *Client) EnsureAnonymousSession(ctx context.Context) {
 	c.mu.Lock()
 	if time.Since(c.anonWarmedAt) < anonSessionTTL {
@@ -150,7 +143,7 @@ func (c *Client) EnsureAnonymousSession(ctx context.Context) {
 		return
 	}
 	if ch := c.anonWarming; ch != nil {
-		// 已有预热在飞：等它结束，避免并发解析时重复打接口。
+		// 已有预热在进行，等它结束，避免并发解析时重复打接口
 		c.mu.Unlock()
 		select {
 		case <-ch:
@@ -165,15 +158,13 @@ func (c *Client) EnsureAnonymousSession(ctx context.Context) {
 	defer func() {
 		c.mu.Lock()
 		c.anonWarming = nil
-		// 无论成败都记时间：失败时 30 分钟内不重复空转，
-		// 否则每次未登录解析都要先吃一次完整的失败重试耗时。
+		// 无论成败都记录时间，失败后的 30 分钟内不再重复预热
 		c.anonWarmedAt = time.Now()
 		c.mu.Unlock()
 		close(done)
 	}()
 
-	// 注意：不能用 nav 预热。B站 已把匿名 nav 改为返回 code=-101
-	// 且不再下发 Set-Cookie。spi 接口匿名可用，返回 b_3/b_4 即 buvid3/buvid4。
+	// nav 匿名返回 -101 且不下发 Set-Cookie，改用 spi 预热，b_3/b_4 即 buvid3/buvid4
 	env, err := c.Fetch(ctx, "https://api.bilibili.com/x/frontend/finger/spi", FetchOptions{})
 	if err != nil {
 		log.Printf("[bilibili] 匿名会话预热失败（忽略）: %v", err)
@@ -196,7 +187,7 @@ func (c *Client) EnsureAnonymousSession(ctx context.Context) {
 	c.mergeAnonCookie(strings.Join(parts, "; "))
 }
 
-// DecodeDataInto 把 Envelope.Data 解进调用方提供的指针。
+// DecodeDataInto 把 Envelope.Data 解进调用方提供的指针
 func DecodeDataInto(env *Envelope, dst any) (bool, error) {
 	if env == nil || len(env.Data) == 0 || string(env.Data) == "null" {
 		return false, nil
@@ -207,10 +198,10 @@ func DecodeDataInto(env *Envelope, dst any) (bool, error) {
 	return true, nil
 }
 
-// Fetch 发起一次带重试的 B站 API 请求。
+// Fetch 发起一次带重试的 B站 API 请求
 //
-// 重试覆盖三类失败：412 风控、网络/超时、响应非 JSON（B站 出错时会吐 HTML 页面）。
-// 业务码非 0 直接返回 BizError，不重试——那是权限/参数问题，重试无意义。
+// 重试三类失败：412 风控、网络与超时、响应非 JSON（出错时 B站 会返回 HTML 页）
+// 业务码非 0 直接返回 BizError 不重试，属于权限或参数问题
 func (c *Client) Fetch(ctx context.Context, url string, opts FetchOptions) (*Envelope, error) {
 	effectiveCookie := opts.Cookie
 	if effectiveCookie == "" {
@@ -229,7 +220,7 @@ func (c *Client) Fetch(ctx context.Context, url string, opts FetchOptions) (*Env
 		}
 		lastErr = err
 
-		// 外部取消（客户端断开）不重试，直接抛出。
+		// 外部取消（客户端断开）不重试
 		if ctx.Err() != nil {
 			return nil, err
 		}
@@ -242,7 +233,7 @@ func (c *Client) Fetch(ctx context.Context, url string, opts FetchOptions) (*Env
 			case <-ctx.Done():
 				return nil, lastErr
 			}
-			// 重试时若期间匿名罐已被别的请求填好，顺带用上。
+			// 重试时重新取匿名 Cookie，期间可能已被其他请求填好
 			if opts.Cookie == "" {
 				effectiveCookie = c.anonCookieSnapshot()
 			}
@@ -254,7 +245,7 @@ func (c *Client) Fetch(ctx context.Context, url string, opts FetchOptions) (*Env
 	return nil, lastErr
 }
 
-// fetchOnce 执行单次请求，返回 (结果, 是否值得重试, 错误)。
+// fetchOnce 执行单次请求，返回结果、是否值得重试、错误
 func (c *Client) fetchOnce(
 	parent context.Context,
 	url string,
@@ -287,8 +278,7 @@ func (c *Client) fetchOnce(
 	}
 	defer resp.Body.Close()
 
-	// 未登录时收集 Set-Cookie，供后续匿名请求复用。
-	// 只在调用方没传 Cookie 时收集：登录态不该被匿名罐污染。
+	// 只在未传 Cookie 时收集 Set-Cookie 供匿名请求复用，登录态不写入匿名 Cookie
 	if opts.Cookie == "" {
 		if joined := parseSetCookies(resp.Header); joined != "" {
 			c.mergeAnonCookie(joined)
@@ -305,7 +295,7 @@ func (c *Client) fetchOnce(
 	var env Envelope
 	dec := json.NewDecoder(resp.Body)
 	if err := dec.Decode(&env); err != nil {
-		// 接口失效/风控时 B站 可能返回 HTML 错误页，此时 JSON 解析必然失败。
+		// 接口失效或风控时 B站 返回 HTML 页，JSON 解析必然失败
 		return nil, true, fmt.Errorf("B站 接口返回异常响应（非 JSON）: %s", url)
 	}
 
@@ -315,15 +305,11 @@ func (c *Client) fetchOnce(
 	return &env, false, nil
 }
 
-// FetchRaw 发起一次返回「非 JSON 载荷」的请求（弹幕 XML、字幕 JSON 文件），
-// 返回解压后的响应体与状态码。
+// FetchRaw 发起返回非 JSON 载荷的请求（弹幕 XML、字幕 JSON 文件），返回解压后的响应体与状态码
 //
-// 单独开一条路径而不是复用 Fetch，是因为这些地址不套 B站 API 的外壳结构，
-// 而且会**无条件**回 `Content-Encoding: deflate`——即便请求里写的是
-// `Accept-Encoding: identity` 也一样（实测 dm/list.so 如此）。
-// Go 的 http.Transport 只自动解 gzip，且只在自己补上 Accept-Encoding 时才解；
-// 裸 deflate 必须自己处理，否则读到的是二进制乱码，正则一条都匹配不上，
-// 表现为「弹幕接口成功但列表为空」，而且不报任何错。
+// 这些地址不套 B站 API 外壳，且无条件回 Content-Encoding: deflate，即便请求里写的是
+// Accept-Encoding: identity。Go 的 Transport 只自动解 gzip，裸 deflate 必须自己处理，
+// 否则读到的是二进制乱码，表现为弹幕接口成功但列表为空，且不报错
 func (c *Client) FetchRaw(ctx context.Context, url string, opts FetchOptions) ([]byte, int, error) {
 	effectiveCookie := opts.Cookie
 	if effectiveCookie == "" {
@@ -398,7 +384,7 @@ func (c *Client) fetchRawOnce(
 		return nil, resp.StatusCode, true, fmt.Errorf("B站 请求返回 412 风控拦截: %s", url)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// 状态码交给调用方决定文案（弹幕接口的报错文案含状态码）。
+		// 非 2xx 交给调用方决定文案，弹幕接口的报错文案含状态码
 		return nil, resp.StatusCode, false, &StatusError{Code: resp.StatusCode, URL: url}
 	}
 
@@ -413,7 +399,7 @@ func (c *Client) fetchRawOnce(
 	return body, resp.StatusCode, false, nil
 }
 
-// StatusError 是非 2xx 响应。
+// StatusError 是非 2xx 响应
 type StatusError struct {
 	Code int
 	URL  string
@@ -423,11 +409,10 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("B站 请求失败 [%d]: %s", e.Code, e.URL)
 }
 
-// decodeBody 按 Content-Encoding 解压响应体。
+// decodeBody 按 Content-Encoding 解压响应体
 //
-// deflate 优先按**裸 deflate** 解：B站 实际发的就是没有 zlib 头的裸流，
-// 用 zlib.NewReader 会报 "incorrect header check"。反过来（真的收到 zlib 流）
-// 再用 zlib 兜底。
+// deflate 先按裸流解：B站 发的是无 zlib 头的裸流，用 zlib.NewReader 会报
+// incorrect header check；裸流解失败再退回 zlib
 func decodeBody(raw []byte, encoding string) ([]byte, error) {
 	switch strings.ToLower(strings.TrimSpace(encoding)) {
 	case "", "identity":
@@ -450,12 +435,12 @@ func decodeBody(raw []byte, encoding string) ([]byte, error) {
 		defer zr.Close()
 		return io.ReadAll(zr)
 	default:
-		// br 等未支持的编码：原样返回，由调用方按内容判断。
+		// br 等未支持的编码原样返回，由调用方按内容判断
 		return raw, nil
 	}
 }
 
-// parseSetCookies 把响应头里的 Set-Cookie 汇总成 `k=v; k2=v2` 形式。
+// parseSetCookies 把响应头里的 Set-Cookie 汇总成 k=v; k2=v2 形式
 func parseSetCookies(h http.Header) string {
 	values := h.Values("Set-Cookie")
 	if len(values) == 0 {
@@ -463,7 +448,7 @@ func parseSetCookies(h http.Header) string {
 	}
 	parts := make([]string, 0, len(values))
 	for _, raw := range values {
-		// 只取 `name=value` 部分，丢弃 Path/Domain/Expires 等属性。
+		// 只取 name=value，丢弃 Path、Domain、Expires 等属性
 		pair := raw
 		if idx := strings.IndexByte(pair, ';'); idx >= 0 {
 			pair = pair[:idx]
@@ -476,7 +461,7 @@ func parseSetCookies(h http.Header) string {
 	return strings.Join(parts, "; ")
 }
 
-// randomBackoff 返回 1~2s 的随机退避。
+// randomBackoff 返回 1~2s 的随机退避
 func randomBackoff() time.Duration {
 	return time.Second + time.Duration(rand.IntN(1000))*time.Millisecond
 }

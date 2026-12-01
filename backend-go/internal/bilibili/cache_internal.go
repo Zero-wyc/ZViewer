@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// defaultCacheMaxSize 与 utils/ttl-cache.ts 的 DEFAULT_MAX_SIZE 一致。
 const defaultCacheMaxSize = 500
 
 type cacheEntry[V any] struct {
@@ -15,13 +14,9 @@ type cacheEntry[V any] struct {
 	expiresAt time.Time
 }
 
-// ttlCache 是 TTL + LRU 内存缓存，语义对齐 utils/ttl-cache.ts：
-//   - 读取时惰性过期；
-//   - 命中刷新活跃度；
-//   - 超容量按最久未使用淘汰。
+// ttlCache 是 TTL + LRU 内存缓存：读取时惰性过期，命中刷新活跃度，超容量淘汰最久未使用的条目
 //
-// 之所以要照抄 LRU 而不是裸 map：B站 解析的键里包含 bvid / Cookie 摘要，
-// 长期运行的无界 map 会随观看历史线性增长。
+// 键里含 bvid 与 Cookie 摘要，无界 map 会随观看历史线性增长
 type ttlCache[V any] struct {
 	mu      sync.Mutex
 	ttl     time.Duration

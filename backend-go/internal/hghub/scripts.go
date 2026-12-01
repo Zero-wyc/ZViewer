@@ -1,15 +1,14 @@
 package hghub
 
-// 注入到插件侧的引导脚本。
+// 注入到插件侧的引导脚本
 //
-// 两个脚本都以「不做任何业务判断」为原则：只负责调用工厂、定位能力方法、把
-// 结果或错误打包回 Go。错误码原样透传，界面据此决定提示文案（例如
-// CONTENT_LOCKED 该提示「需要会员」，UNSUPPORTED 该提示「该源不支持此操作」）。
+// 两个脚本只负责调用工厂、定位能力方法、把结果或错误打包回 Go；
+// 错误码原样透传，界面据此决定提示文案
 
-// invokeScript 调用一个能力方法并回报结果。
+// invokeScript 调用一个能力方法并回报结果
 //
-// 注意 JSON.stringify 单独 try：插件返回循环引用时，报「无法序列化」比整个
-// 调用变成未捕获异常更好排查。
+// JSON.stringify 单独 try：插件返回循环引用时，报无法序列化比整个调用
+// 变成未捕获异常更好排查
 const invokeScript = `
 (async () => {
   const fail = (code, message) => __hppDone(JSON.stringify({
@@ -53,7 +52,7 @@ const invokeScript = `
 })();
 `
 
-// describeScript 枚举插件实现了哪些能力（导入时校验用）。
+// describeScript 枚举插件实现了哪些能力，导入时校验用
 const describeScript = `
 (() => {
   try {

@@ -1,11 +1,9 @@
 package hghub
 
-// hg.http 的传输层。
+// hg.http 的传输层
 //
-// 插件引擎本身没有网络能力，所有请求都从这里出去——限速、Cookie 罐、重定向
-// 策略集中在一处，插件无法绕过。一期实现：每插件一个 Cookie 罐（内存）、
-// 手动/自动重定向、响应体上限、字符集解码。缓存（cache）与自动重试（retry）
-// 先不做：影视源的接口绝大多数不可缓存，这两项属于优化，不影响协议闭环。
+// 插件的所有请求都从这里出去，限速、Cookie 罐、重定向策略集中在一处，
+// 插件无法绕过；每插件一个内存 Cookie 罐，带响应体上限与字符集解码
 
 import (
 	"bytes"
@@ -24,17 +22,17 @@ import (
 )
 
 const (
-	// defaultFetchTimeoutMs / maxFetchTimeoutMs 对齐 HPP 04 §2.1。
+	// defaultFetchTimeoutMs / maxFetchTimeoutMs 对齐 HPP 04 §2.1
 	defaultFetchTimeoutMs = 15000
 	maxFetchTimeoutMs     = 30000
-	// defaultMaxBytes / maxMaxBytes 是响应体上限。
+	// defaultMaxBytes / maxMaxBytes 是响应体上限
 	defaultMaxBytes = 2 << 20
 	maxMaxBytes     = 8 << 20
-	// defaultUserAgent 是未指定 UA 时使用的值。
+	// defaultUserAgent 是未指定 UA 时使用的值
 	defaultUserAgent = "ZViewer-HPP/1.0 (+https://github.com/minireel/hghub)"
 )
 
-// fetchRequest 是一次 hg.http.fetch 的参数（已归一）。
+// fetchRequest 是一次 hg.http.fetch 的参数，已归一
 type fetchRequest struct {
 	URL          string
 	Method       string
@@ -48,7 +46,7 @@ type fetchRequest struct {
 	AllowHTTP    bool
 }
 
-// fetchResult 是响应（非 2xx 也走这里，由插件自己判断）。
+// fetchResult 是响应，非 2xx 也走这里，由插件自己判断
 type fetchResult struct {
 	Status     int
 	URL        string
@@ -58,26 +56,26 @@ type fetchResult struct {
 	ContentTyp string
 }
 
-// httpClient 是「一个插件一个」的 HTTP 客户端。
+// httpClient 是一个插件一个的 HTTP 客户端
 type httpClient struct {
 	client *http.Client
 	jar    *cookiejar.Jar
 }
 
-// newHTTPClient 构造带 Cookie 罐的客户端。
+// newHTTPClient 构造带 Cookie 罐的客户端
 func newHTTPClient() *httpClient {
 	jar, _ := cookiejar.New(nil)
 	return &httpClient{
 		jar: jar,
 		client: &http.Client{
 			Jar: jar,
-			// 超时由每次请求的 context 控制，这里只兜底，避免连接泄漏。
+			// 超时由每次请求的 context 控制，这里只作默认值
 			Timeout: 60 * time.Second,
 		},
 	}
 }
 
-// do 执行一次请求。返回的 error 一律是 *Error（带协议错误码）。
+// do 执行一次请求，返回的 error 一律是带协议错误码的 *Error
 func (c *httpClient) do(ctx context.Context, req fetchRequest) (*fetchResult, error) {
 	method := strings.ToUpper(strings.TrimSpace(req.Method))
 	if method == "" {
@@ -128,11 +126,11 @@ func (c *httpClient) do(ctx context.Context, req fetchRequest) (*fetchResult, er
 		httpReq.Header.Set("User-Agent", defaultUserAgent)
 	}
 
-	// 复制一份客户端再用：CheckRedirect 是客户端级状态，并发调用里就地改会让
-	// 两个插件的重定向策略互相污染。
+	// 复制一份客户端再用：CheckRedirect 是客户端级状态，并发调用里就地改会
+	// 让两个插件的重定向策略互相污染
 	client := *c.client
 	if req.ManualRedir {
-		// manual：不跟随，3xx 原样返回（HPP 04 §2.3）。
+		// manual：不跟随，3xx 原样返回（HPP 04 §2.3）
 		client.CheckRedirect = func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}
@@ -167,10 +165,9 @@ func (c *httpClient) do(ctx context.Context, req fetchRequest) (*fetchResult, er
 	}, nil
 }
 
-// decodeText 按响应声明的字符集解码（缺省 UTF-8）。
+// decodeText 按响应声明的字符集解码，缺省 UTF-8
 //
-// 上游大量使用 GBK，插件没法自己做（goja 没有 TextDecoder 的 legacy 支持），
-// 放进传输层统一处理。
+// 上游大量使用 GBK，goja 没有 TextDecoder 的 legacy 支持，统一在这里处理
 func (r *fetchResult) decodeText(explicit string) string {
 	if len(r.Body) == 0 {
 		return ""
@@ -194,7 +191,7 @@ func (r *fetchResult) decodeText(explicit string) string {
 	return string(decoded)
 }
 
-// validateFetchURL 检查地址合法性：只收 http(s)，默认只允许 https。
+// validateFetchURL 检查地址合法性：只收 http(s)，默认只允许 https
 func validateFetchURL(raw string, allowHTTP bool) error {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -220,7 +217,7 @@ func validateFetchURL(raw string, allowHTTP bool) error {
 	}
 }
 
-// mapTransportError 把 net/http 的错误映射成协议错误码。
+// mapTransportError 把 net/http 的错误映射成协议错误码
 func mapTransportError(err error) *Error {
 	if err == nil {
 		return newError(CodeInternal, "未知网络错误")

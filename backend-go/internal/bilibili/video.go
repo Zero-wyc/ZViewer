@@ -5,7 +5,7 @@ import (
 	"log"
 )
 
-// rawVideoInfo 是 view 接口的原始响应。
+// rawVideoInfo 是 view 接口的原始响应
 type rawVideoInfo struct {
 	Bvid     string `json:"bvid"`
 	Aid      int64  `json:"aid"`
@@ -55,7 +55,7 @@ func normalizeVideoInfo(raw *rawVideoInfo) *VideoInfo {
 	return info
 }
 
-// GetVideoInfo 获取视频信息，WBI 签名接口失败时降级到未签名接口。
+// GetVideoInfo 获取视频信息，WBI 签名接口失败时降级到未签名接口
 func (s *Service) GetVideoInfo(ctx context.Context, bvid, cookie string) (*VideoInfo, error) {
 	imgKey, subKey, err := s.WBI.Keys(ctx, cookie)
 	if err == nil {
@@ -75,7 +75,7 @@ func (s *Service) GetVideoInfo(ctx context.Context, bvid, cookie string) (*Video
 		}
 	}
 
-	// 降级路径：清掉密钥缓存，下次调用重新取（密钥过期是 WBI 失败的常见原因）。
+	// 密钥过期是 WBI 失败的常见原因，降级前清缓存让下次重新取
 	log.Printf("[bilibili] WBI view 失败，降级到未签名接口: %v", err)
 	s.WBI.ClearCache()
 	env, legacyErr := s.Client.Fetch(ctx,
