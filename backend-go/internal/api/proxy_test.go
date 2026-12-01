@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// TestAntileechProxyRequiresAuth 四个数据源代理都必须鉴权。
+// TestAntileechProxyRequiresAuth 四个数据源代理都必须鉴权
 //
-// 这些端点会把客户端自带的 Cookie/Referer 转发给任意公网地址，
-// 不鉴权等于给外部一个免费的探测跳板。
+// 这些端点把客户端自带的 Cookie/Referer 转发给任意公网地址，不鉴权等于给出一个免费探测跳板
 func TestAntileechProxyRequiresAuth(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -62,7 +61,7 @@ func TestAntileechProxyValidatesTarget(t *testing.T) {
 		})
 	}
 
-	// 不带协议前缀的裸地址同样要拦（NAS 用户常这么填）
+	// 不带协议前缀的裸地址同样要拦，NAS 用户常这么填
 	t.Run("拒绝裸内网地址", func(t *testing.T) {
 		path := "/api/stream/cms/proxy?url=" + url.QueryEscape("192.168.1.5:8096/live.m3u8")
 		resp := env.do(t, http.MethodGet, path, token, nil)

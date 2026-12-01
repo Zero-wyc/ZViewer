@@ -12,10 +12,8 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// registerBilibiliBrowseRoutes 挂载 B站 内容浏览域的 15 个端点。
-//
-// 对应 routes/stream/bilibili-{videos,comments,lists,favorites,bangumi}.routes.ts。
-// 全部要求登录 ZViewer 账号；只有收藏夹/追番额外要求已绑定 B站。
+// registerBilibiliBrowseRoutes 挂载 B站 内容浏览端点，只要求登录 ZViewer
+// 收藏夹与追番端点额外要求已绑定 B站
 func (s *Server) registerBilibiliBrowseRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/bilibili/view", s.Auth.Require(s.handleBilibiliView))
 	mux.HandleFunc("GET /api/stream/bilibili/region-new", s.Auth.Require(s.handleBilibiliRegionNew))
@@ -34,10 +32,8 @@ func (s *Server) registerBilibiliBrowseRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/bilibili/bangumi-episodes", s.Auth.Require(s.handleBilibiliBangumiEpisodes))
 }
 
-// biliNumber 复刻 JS 的 Number(x)：空串是 0，非法文本是 NaN。
-//
-// 复用 subtitles.go 的 jsNumber（它已经处理了空串=0 这个关键差异），
-// 这里只把「解析失败」翻成 NaN，方便后面直接照抄 `|| fallback` 的写法。
+// biliNumber 对应 JS 的 Number(x)，空串为 0，非法文本为 NaN
+// 复用 subtitles.go 的 jsNumber，这里只把解析失败翻成 NaN
 func biliNumber(raw string) float64 {
 	value, err := jsNumber(raw)
 	if err != nil {
@@ -46,7 +42,7 @@ func biliNumber(raw string) float64 {
 	return value
 }
 
-// jsIntOr 复刻 `Math.max(Number(x) || fallback, min)` 这一类取值。
+// jsIntOr 复刻 `Math.max(Number(x) || fallback, min)` 这一类取值
 func jsIntOr(raw string, fallback, min int) int {
 	value := biliNumber(raw)
 	if math.IsNaN(value) || value == 0 {
@@ -58,7 +54,7 @@ func jsIntOr(raw string, fallback, min int) int {
 	return int(value)
 }
 
-// jsIntClamp 复刻 `Math.min(Math.max(Number(x) || fallback, min), max)`。
+// jsIntClamp 复刻 `Math.min(Math.max(Number(x) || fallback, min), max)`
 func jsIntClamp(raw string, fallback, min, max int) int {
 	value := jsIntOr(raw, fallback, min)
 	if value > max {
@@ -67,7 +63,7 @@ func jsIntClamp(raw string, fallback, min, max int) int {
 	return value
 }
 
-// jsFloor 复刻 `Math.floor(Number(x))`；NaN 时返回 0。
+// jsFloor 复刻 `Math.floor(Number(x))`，NaN 或 Inf 时返回 0
 func jsFloor(raw string) int64 {
 	value := biliNumber(raw)
 	if math.IsNaN(value) || math.IsInf(value, 0) {
@@ -76,10 +72,7 @@ func jsFloor(raw string) int64 {
 	return int64(math.Floor(value))
 }
 
-// bilibiliUpstreamFail 输出 502，并优先透出上游文案。
-//
-// Node 的 catch 是 `res.status(502).json({success:false,message: err.message})`，
-// 失败文案（含 B站 业务错误原文）是给用户看的，不能统一换成兜底句。
+// bilibiliUpstreamFail 回 502，文案优先用上游错误本身，含 B站 业务错误原文
 func bilibiliUpstreamFail(w http.ResponseWriter, scope string, err error, fallback string) {
 	log.Printf("[bilibili] %s error: %v", scope, err)
 	message := fallback
@@ -89,7 +82,7 @@ func bilibiliUpstreamFail(w http.ResponseWriter, scope string, err error, fallba
 	httpx.Fail(w, http.StatusBadGateway, message)
 }
 
-// handleBilibiliView 按 BV 号取视频摘要（添加视频弹窗「搜索」）。
+// handleBilibiliView 按 BV 号取视频摘要，供添加视频弹窗搜索
 func (s *Server) handleBilibiliView(w http.ResponseWriter, r *http.Request) {
 	bvid := strings.TrimSpace(r.URL.Query().Get("bvid"))
 	if !bilibili.IsValidBvid(bvid) {
@@ -113,7 +106,7 @@ func (s *Server) handleBilibiliView(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleBilibiliRegionNew 音乐分区榜（一起听「哔哩哔哩」页）。
+// handleBilibiliRegionNew 音乐分区榜，供一起听的哔哩哔哩页
 func (s *Server) handleBilibiliRegionNew(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	rid := jsIntOr(query.Get("rid"), 3, 0)
@@ -128,7 +121,7 @@ func (s *Server) handleBilibiliRegionNew(w http.ResponseWriter, r *http.Request)
 
 	ps := jsIntClamp(query.Get("ps"), 24, 1, 100)
 	pn := jsIntOr(query.Get("pn"), 1, 1)
-	// ranking/v2 是全量榜单：本地切页，total 供前端算总页数。
+	// ranking/v2 返回全量榜单，本地切页，total 供前端算总页数
 	start := (pn - 1) * ps
 	if start > len(items) {
 		start = len(items)
@@ -144,7 +137,7 @@ func (s *Server) handleBilibiliRegionNew(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// handleBilibiliRelated 相关推荐（自动连播）。
+// handleBilibiliRelated 相关推荐，供自动连播
 func (s *Server) handleBilibiliRelated(w http.ResponseWriter, r *http.Request) {
 	bvid := strings.TrimSpace(r.URL.Query().Get("bvid"))
 	if !bilibili.IsValidBvid(bvid) {
@@ -163,7 +156,7 @@ func (s *Server) handleBilibiliRelated(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "items": items})
 }
 
-// handleBilibiliSearch 视频搜索（search / tag / mixed 三模式）。
+// handleBilibiliSearch 视频搜索，支持 search、tag、mixed 三种模式
 func (s *Server) handleBilibiliSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	keyword := strings.TrimSpace(query.Get("keyword"))
@@ -180,7 +173,7 @@ func (s *Server) handleBilibiliSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := map[string]any{"success": true, "items": items}
-	// total 为 null 时前端按「页满即有下一页」估算，因此键必须存在。
+	// total 为 null 时前端按「页满即有下一页」估算，键必须存在
 	payload["total"] = nil
 	if total != nil {
 		payload["total"] = *total
@@ -188,7 +181,7 @@ func (s *Server) handleBilibiliSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, payload)
 }
 
-// handleBilibiliComments 主楼评论（游标分页）。
+// handleBilibiliComments 主楼评论，游标分页
 func (s *Server) handleBilibiliComments(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	bvid := strings.TrimSpace(query.Get("bvid"))
@@ -223,7 +216,7 @@ func (s *Server) handleBilibiliComments(w http.ResponseWriter, r *http.Request) 
 	httpx.OK(w, payload)
 }
 
-// handleBilibiliCommentReplies 楼中楼回复（pn 分页）。
+// handleBilibiliCommentReplies 楼中楼回复，按 pn 分页
 func (s *Server) handleBilibiliCommentReplies(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	bvid := strings.TrimSpace(query.Get("bvid"))
@@ -243,7 +236,7 @@ func (s *Server) handleBilibiliCommentReplies(w http.ResponseWriter, r *http.Req
 	httpx.OK(w, map[string]any{"success": true, "total": total, "replies": replies})
 }
 
-// handleBilibiliLinkMeta 解析合辑/系列/收藏夹链接。
+// handleBilibiliLinkMeta 解析合集、系列、收藏夹链接
 func (s *Server) handleBilibiliLinkMeta(w http.ResponseWriter, r *http.Request) {
 	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
 	if rawURL == "" {
@@ -276,7 +269,7 @@ func (s *Server) handleBilibiliLinkMeta(w http.ResponseWriter, r *http.Request) 
 	httpx.OK(w, payload)
 }
 
-// handleBilibiliCollectionVideos 合集/系列视频分页。
+// handleBilibiliCollectionVideos 合集、系列视频分页
 func (s *Server) handleBilibiliCollectionVideos(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	mid := jsFloor(query.Get("mid"))
@@ -304,7 +297,7 @@ func (s *Server) handleBilibiliCollectionVideos(w http.ResponseWriter, r *http.R
 	httpx.OK(w, payload)
 }
 
-// handleBilibiliFavVideos 登录用户的收藏视频（默认/指定收藏夹）。
+// handleBilibiliFavVideos 登录用户的收藏视频，默认或指定收藏夹
 func (s *Server) handleBilibiliFavVideos(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	ps := jsIntClamp(query.Get("ps"), 20, 1, 50)
@@ -335,7 +328,7 @@ func (s *Server) handleBilibiliFavVideos(w http.ResponseWriter, r *http.Request)
 	httpx.OK(w, payload)
 }
 
-// handleBilibiliFavFolders 登录用户的收藏夹列表。
+// handleBilibiliFavFolders 登录用户的收藏夹列表
 func (s *Server) handleBilibiliFavFolders(w http.ResponseWriter, r *http.Request) {
 	folders, err := s.Bilibili.FavFolders(r.Context(), s.requestCookie(r))
 	if err != nil {
@@ -352,7 +345,7 @@ func (s *Server) handleBilibiliFavFolders(w http.ResponseWriter, r *http.Request
 	httpx.OK(w, map[string]any{"success": true, "folders": folders})
 }
 
-// handleBilibiliFavListVideos 任意公开收藏夹的视频分页。
+// handleBilibiliFavListVideos 任意公开收藏夹的视频分页
 func (s *Server) handleBilibiliFavListVideos(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	fid := jsFloor(query.Get("fid"))
@@ -375,10 +368,9 @@ func (s *Server) handleBilibiliFavListVideos(w http.ResponseWriter, r *http.Requ
 	httpx.OK(w, payload)
 }
 
-// bilibiliFavCollectBody 是收藏请求体。
+// bilibiliFavCollectBody 是收藏请求体
 //
-// MediaID 用 RawMessage 是为了区分「传了数字 mediaId」与「传了标题」——
-// Node 是 `typeof req.body?.mediaId === 'number'`，两条分支的兜底标题不同。
+// MediaID 用 RawMessage 区分传数字还是传标题，两条分支的默认标题不同
 type bilibiliFavCollectBody struct {
 	Bvid        string          `json:"bvid"`
 	MediaID     json.RawMessage `json:"mediaId"`
@@ -386,7 +378,7 @@ type bilibiliFavCollectBody struct {
 	Action      string          `json:"action"`
 }
 
-// handleBilibiliFavCollect 收藏 / 取消收藏视频。
+// handleBilibiliFavCollect 收藏或取消收藏视频
 func (s *Server) handleBilibiliFavCollect(w http.ResponseWriter, r *http.Request) {
 	var body bilibiliFavCollectBody
 	_ = httpx.DecodeJSON(r, &body)
@@ -397,7 +389,7 @@ func (s *Server) handleBilibiliFavCollect(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Math.floor(Number(body.mediaId))：非法/缺失一律 0。
+	// Math.floor(Number(mediaId))，非法或缺失一律 0
 	var mediaID float64
 	mediaIDIsNumber := false
 	if len(body.MediaID) > 0 && string(body.MediaID) != "null" {
@@ -456,7 +448,7 @@ func (s *Server) handleBilibiliFavCollect(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// handleBilibiliFavStatus 查询视频是否已收藏。
+// handleBilibiliFavStatus 查询视频是否已收藏
 func (s *Server) handleBilibiliFavStatus(w http.ResponseWriter, r *http.Request) {
 	bvid := strings.TrimSpace(r.URL.Query().Get("bvid"))
 	if !bilibili.IsValidBvid(bvid) {
@@ -476,7 +468,7 @@ func (s *Server) handleBilibiliFavStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	payload := map[string]any{"success": true, "collected": status.Collected}
-	// 未收藏时 folderId / folderTitle 整个键消失（Node 是 undefined 被丢弃）。
+	// 未收藏时 folderId、folderTitle 两个键不出现
 	if status.Collected {
 		payload["folderId"] = status.FolderID
 		payload["folderTitle"] = status.FolderTitle
@@ -484,7 +476,7 @@ func (s *Server) handleBilibiliFavStatus(w http.ResponseWriter, r *http.Request)
 	httpx.OK(w, payload)
 }
 
-// handleBilibiliFollowingBangumi 关注的番剧列表。
+// handleBilibiliFollowingBangumi 关注的番剧列表
 func (s *Server) handleBilibiliFollowingBangumi(w http.ResponseWriter, r *http.Request) {
 	cookie := s.requestCookie(r)
 	if cookie == "" {
@@ -522,7 +514,7 @@ func (s *Server) handleBilibiliFollowingBangumi(w http.ResponseWriter, r *http.R
 	httpx.OK(w, map[string]any{"success": true, "list": items})
 }
 
-// handleBilibiliBangumiEpisodes 番剧集数列表。
+// handleBilibiliBangumiEpisodes 番剧集数列表
 func (s *Server) handleBilibiliBangumiEpisodes(w http.ResponseWriter, r *http.Request) {
 	seasonID := strings.TrimSpace(r.URL.Query().Get("seasonId"))
 	if seasonID == "" {

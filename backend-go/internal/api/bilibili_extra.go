@@ -10,17 +10,13 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// registerBilibiliExtraRoutes 挂载弹幕与字幕两个端点（阶段 3E）。
-//
-// 它们都挂在 /api/stream 下，与 resolve.ts / bilibili-videos.routes.ts 的路径一致。
+// registerBilibiliExtraRoutes 挂载弹幕与字幕端点，路径在 /api/stream 下
 func (s *Server) registerBilibiliExtraRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/bilibili/danmaku", s.Auth.Require(s.handleBilibiliDanmaku))
 	mux.HandleFunc("GET /api/stream/bilibili/ai-subtitle", s.Auth.Require(s.handleBilibiliAISubtitle))
 }
 
-// handleBilibiliDanmaku 复刻 resolve.ts#GET /bilibili/danmaku。
-//
-// cid 优先；只给 bvid 时先查一次 view 接口补 cid（vid 可能对应多 P，取首 P）。
+// handleBilibiliDanmaku 弹幕；cid 优先，只给 bvid 时查 view 接口补 cid，多 P 取首 P
 func (s *Server) handleBilibiliDanmaku(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 
@@ -69,11 +65,8 @@ func (s *Server) handleBilibiliDanmaku(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "danmaku": items})
 }
 
-// handleBilibiliAISubtitle 复刻 bilibili-videos.routes.ts#GET /bilibili/ai-subtitle。
-//
-// 注意响应形状：**校验失败也是 200 + success:true + lines:[]**，
-// 只多一个 message 说明原因。调用方据此显示「无歌词」，
-// 而不是把它当成请求失败去重试——重试只会继续掷骰子。
+// handleBilibiliAISubtitle AI 字幕；取不到时仍回 200 + success:true + lines:[]，
+// 只用 message 说明原因，调用方据此显示「无歌词」而不是重试
 func (s *Server) handleBilibiliAISubtitle(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	bvid := query.Get("bvid")
@@ -83,7 +76,7 @@ func (s *Server) handleBilibiliAISubtitle(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// 视频时长（秒，可选）：带内校验基准；非法值时服务端用官方时长兜底。
+	// 视频时长，单位秒，可选；作为带内校验基准，非法值时用官方时长
 	durationSec := 0
 	if raw := query.Get("duration"); raw != "" {
 		if v, convErr := strconv.ParseFloat(raw, 64); convErr == nil && v > 0 && v < 86400 {
@@ -107,7 +100,7 @@ func (s *Server) handleBilibiliAISubtitle(w http.ResponseWriter, r *http.Request
 	httpx.OK(w, payload)
 }
 
-// requestCookie 取当前登录用户的 B站 Cookie（未绑定则为空串）。
+// requestCookie 取当前登录用户的 B站 Cookie，未绑定为空串
 func (s *Server) requestCookie(r *http.Request) string {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil || s.Bilibili == nil || claims.UserID <= 0 {

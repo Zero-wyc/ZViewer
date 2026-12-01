@@ -18,8 +18,8 @@ import (
 	"zviewer/backend/internal/config"
 )
 
-// writeTestTexture 造一张 512×256 的 PNG，只在 (300,100) 起 100×50 的范围内
-// 画实心块，其余全透明。缩略图应当把这个块裁出来（长边 160、比例 2:1）。
+// writeTestTexture 造一张 512×256 的 PNG，只在 (300,100) 起 100×50 的范围内画实心块，
+// 其余全透明；缩略图应当把这个块裁出来（长边 160、比例 2:1）
 func writeTestTexture(t *testing.T, dir string) {
 	t.Helper()
 	img := image.NewNRGBA(image.Rect(0, 0, 512, 256))
@@ -63,14 +63,14 @@ func TestWriteLive2DThumb(t *testing.T) {
 	if err != nil {
 		t.Fatalf("缩略图不是合法 PNG: %v", err)
 	}
-	// 裁掉透明边之后是 100×50（2:1），长边缩到 160。
+	// 裁掉透明边后是 100×50，长边缩到 160
 	if got := img.Bounds().Dx(); got != 160 {
 		t.Errorf("缩略图宽应为 160，得到 %d", got)
 	}
 	if got := img.Bounds().Dy(); got != 80 {
 		t.Errorf("缩略图高应为 80（保持 2:1），得到 %d", got)
 	}
-	// 中心应保留原来的颜色（缩放不能把整张图变成透明）。
+	// 中心应保留原来的颜色，缩放不能把整张图变成透明
 	r, g, b, a := img.At(80, 40).RGBA()
 	if a < 0xf000 {
 		t.Fatalf("缩略图中心不该是透明的：alpha=%d", a)
@@ -80,7 +80,7 @@ func TestWriteLive2DThumb(t *testing.T) {
 	}
 }
 
-// 原包里自带 __thumb.png 时必须放过：那是用户的素材，覆盖掉就可能弄坏模型。
+// 原包自带 __thumb.png 时跳过，那是用户的素材，覆盖会弄坏模型
 func TestWriteLive2DThumbKeepsExistingFile(t *testing.T) {
 	dir := t.TempDir()
 	writeTestTexture(t, dir)
@@ -102,9 +102,8 @@ func TestWriteLive2DThumbKeepsExistingFile(t *testing.T) {
 	}
 }
 
-// 超大贴图必须在 DecodeConfig 这一步就被拒绝：这里只放一个只有 IHDR 的
-// 截断 PNG，DecodeConfig 能过、Decode 不行。若实现先解码再判尺寸，就会在
-// 这里分配几百 MB。
+// 超大贴图必须在 DecodeConfig 就拒绝：这里放一个只有 IHDR 的截断 PNG，
+// DecodeConfig 能过、Decode 不行；先解码再判尺寸就会分配几百 MB
 func TestDecodeLive2DTextureRejectsHugeImage(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "big.png"), hugePNGHeader(5000, 5000), 0o644); err != nil {
@@ -115,7 +114,7 @@ func TestDecodeLive2DTextureRejectsHugeImage(t *testing.T) {
 	}
 }
 
-// 贴图路径必须限定在模型目录里，否则一个 ../ 就能把服务端任意文件当图片解。
+// 贴图路径必须限定在模型目录里，否则 ../ 就能把任意文件当图片解
 func TestDecodeLive2DTextureRejectsEscape(t *testing.T) {
 	dir := t.TempDir()
 	for _, rel := range []string{"../secret.png", "/etc/passwd", "a/../../x.png"} {
@@ -131,7 +130,7 @@ func TestPickLive2DTexture(t *testing.T) {
 	if rel, ok := pickLive2DTexture(filepath.Join(dir, live2dEntryFile)); !ok || rel != "tex.png" {
 		t.Fatalf("应取到第一张贴图，得到 %q ok=%v", rel, ok)
 	}
-	// 没有贴图的模型（纯 MOC3）不该生成缩略图，但不能报错炸掉上传。
+	// 没有贴图的模型不该生成缩略图，但也不能报错中断上传
 	plain := t.TempDir()
 	if err := os.WriteFile(filepath.Join(plain, live2dEntryFile), []byte(`{"Version":3}`), 0o644); err != nil {
 		t.Fatalf("写入失败: %v", err)
@@ -141,7 +140,7 @@ func TestPickLive2DTexture(t *testing.T) {
 	}
 }
 
-// 老模型（本次改动之前入库的）靠启动回填补缩略图；有图的不能重复生成。
+// 老模型靠启动回填补缩略图，有图的不能重复生成
 func TestWarmLive2DThumbs(t *testing.T) {
 	dir := t.TempDir()
 	srv := &Server{Deps: Deps{Cfg: &config.Config{UploadsDir: dir}}}
@@ -156,7 +155,7 @@ func TestWarmLive2DThumbs(t *testing.T) {
 	}
 	writeTestTexture(t, withTex)
 	writeTestModel3(t, withTex, "tex.png")
-	// 入口在、贴图不在：回填要跳过它而不是报错中断整轮。
+	// 入口在、贴图不在：回填跳过它，不中断整轮
 	writeTestModel3(t, plain, "missing.png")
 
 	srv.warmLive2DThumbs()
@@ -168,8 +167,8 @@ func TestWarmLive2DThumbs(t *testing.T) {
 	}
 }
 
-// 缩略图必须能通过静态下发拿到——文件名以 "_" 开头是刻意的：
-// 静态下发会拒绝任何 "." 开头的路径段（元数据正是靠这条不公开）。
+// 缩略图必须能被静态下发取到：文件名以 _ 开头是刻意的，
+// 静态下发拒绝 . 开头的路径段（元数据正靠这条不公开）
 func TestLive2DThumbIsServed(t *testing.T) {
 	dir := t.TempDir()
 	srv := &Server{Deps: Deps{Cfg: &config.Config{UploadsDir: dir}}}
@@ -195,8 +194,8 @@ func TestLive2DThumbIsServed(t *testing.T) {
 	}
 }
 
-// hugePNGHeader 造一个只有 IHDR 的 PNG（无 IDAT）。DecodeConfig 只需要
-// IHDR，所以拿它测「解码前先按尺寸拒绝」最省内存。
+// hugePNGHeader 造一个只有 IHDR 没有 IDAT 的 PNG
+// DecodeConfig 只需要 IHDR，用它测「解码前按尺寸拒绝」最省内存
 func hugePNGHeader(width, height uint32) []byte {
 	var buf bytes.Buffer
 	buf.Write([]byte("\x89PNG\r\n\x1a\n"))
@@ -205,7 +204,7 @@ func hugePNGHeader(width, height uint32) []byte {
 	binary.BigEndian.PutUint32(data[4:8], height)
 	data[8] = 8 // bit depth
 	data[9] = 6 // color type: RGBA
-	// compression/filter/interlace 全为 0，data[10..12] 保持零值即可。
+	// compression/filter/interlace 全为 0，data[10..12] 保持零值
 	chunk := append([]byte("IHDR"), data...)
 	var length [4]byte
 	binary.BigEndian.PutUint32(length[:], uint32(len(data)))
@@ -217,9 +216,8 @@ func hugePNGHeader(width, height uint32) []byte {
 	return buf.Bytes()
 }
 
-// 端到端：上传一个带真实贴图的包，列表里就该看到 hasThumb。
-// 走 installLive2DZip 而不是只调 writeLive2DThumb——要确认缩略图生成插在
-// 「临时目录改名前」，否则成品目录里根本不会有它。
+// 端到端：上传带真实贴图的包，列表里就该有 hasThumb
+// 走 installLive2DZip 而不是只调 writeLive2DThumb，才能确认缩略图生成在临时目录改名之前
 func TestInstallLive2DZipWritesThumb(t *testing.T) {
 	dir := t.TempDir()
 	srv := &Server{Deps: Deps{Cfg: &config.Config{UploadsDir: dir}}}

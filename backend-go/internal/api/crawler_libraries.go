@@ -1,19 +1,9 @@
 package api
 
-// 来源库门面：本地爬虫规则与 ani-subs / Kazumi / TVBox 三个内置库共用一处入口。
+// 来源库门面：本地规则与 ani-subs、Kazumi、TVBox、HGhub 共用一处入口
 //
-// 为什么要有这一层：四个库的执行器完全不同（规则引擎、订阅抓站、Kazumi 规则运行时、
-// 苹果 CMS 协议），但「有哪些库、配了什么、现在能不能用」这件事对界面是一样的。
-// 所以这里只做三件不改变各自行为的事：
-//   1. 列出四个库的状态、条目与配置（一次请求拿全）；
-//   2. 读写三个内置库的配置（仍落在 system_settings.dataSourceConfig，不搬家、不迁移）；
-//   3. 让 /api/crawler/search 能按 library 分派——界面只认一个搜索入口。
-//
-// 播放解析**不在**这里统一：三个库的解析产物与参数形态不同（番剧要选集、CMS 走
-// vod_play_url 分组），点片仍复用各自前端组件与端点。等 P5 真把规则层合并时再说。
-//
-// 接口刻意挂在 /api/crawler/ 下：桌面控制台的桥接只放行这个前缀，挂在 /api/admin
-// 下网页端能看见、桌面端看不见。
+// 只负责列库、读写内置库配置与按 library 分派搜索；配置仍落在 system_settings.dataSourceConfig
+// 接口挂在 /api/crawler/ 下，桌面控制台的桥接只放行这个前缀
 
 import (
 	"context"
@@ -41,36 +31,35 @@ const (
 	crawlerLibraryAniSubs = "anisubs"
 	crawlerLibraryKazumi  = "kazumi"
 	crawlerLibraryCMS     = "cms"
-	// crawlerLibraryHghub 是 HPP 插件源：配置单位是插件包而不是地址列表，
-	// 所以它没有 configKey，管理入口在 /api/stream/hghub/plugins。
+	// crawlerLibraryHghub 是 HPP 插件源，配置单位是插件包而不是地址列表
+	// 因此它没有 configKey，管理入口在 /api/stream/hghub/plugins
 	crawlerLibraryHghub = "hghub"
 )
 
-// crawlerLibraryConfigKeys 是「库 → dataSourceConfig 里的键」。
+// crawlerLibraryConfigKeys 是库到 dataSourceConfig 键的映射
 //
-// 键名必须与各服务自己解析的 json tag 逐字一致（internal/anisubs|kazumi|cms 的
-// dataSourceConfig 结构体），否则界面写进去、服务读不到。
+// 键名必须与 internal/anisubs、internal/kazumi、internal/cms 的 json tag 逐字一致
+// 否则界面写进去、服务读不到
 var crawlerLibraryConfigKeys = map[string]string{
 	crawlerLibraryAniSubs: "aniSubsSubscriptions",
 	crawlerLibraryKazumi:  "kazumiRules",
 	crawlerLibraryCMS:     "cmsSources",
 }
 
-// crawlerLibraryDisabledKeys 存「检测为不可用、已从列表移除」的源。
+// crawlerLibraryDisabledKeys 是被检测为不可用、已从列表移除的源的黑名单键
 //
-// 一个订阅地址里往往有多个源，删整条配置会误伤其它正常源；这里按源记黑名单，
-// 界面写配置时原样带回来，服务列表与聚合搜索都按它过滤。
+// 一个订阅地址里常有多个源，删整条配置会误伤其它源，所以按源记录
+// 列源与聚合搜索都按它过滤
 var crawlerLibraryDisabledKeys = map[string]string{
 	crawlerLibraryAniSubs: "aniSubsDisabledSources",
 	crawlerLibraryKazumi:  "kazumiDisabledSources",
 	crawlerLibraryCMS:     "cmsDisabledSources",
 }
 
-// crawlerLibraryListTimeout 是列源时的预算：三个库都要读远端配置，
-// 一个慢站点不该把整个页面拖住，超时就报「读取超时」，界面仍能改配置。
+// crawlerLibraryListTimeout 列源时的超时预算，单个慢站点不拖住整页
 const crawlerLibraryListTimeout = 12 * time.Second
 
-// crawlerLibraryView 是界面要的一条库信息。
+// crawlerLibraryView 是一条库信息
 type crawlerLibraryView struct {
 	ID          string           `json:"id"`
 	Name        string           `json:"name"`
@@ -95,10 +84,9 @@ func (s *Server) registerCrawlerLibraryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/crawler/libraries/import", admin(s.handleCrawlerLibrariesImport))
 }
 
-// handleCrawlerLibraries 一次返回四个库的状态。
+// handleCrawlerLibraries 一次返回四个库的状态
 //
-// 单个库读取失败（远端规则地址挂了、超时）只记在该库的 error 上，不影响其它库：
-// 界面要能显示「这个库现在不可用」，而不是整页报错。
+// 单个库读取失败只记在该库的 error 上，不影响其它库
 func (s *Server) handleCrawlerLibraries(w http.ResponseWriter, r *http.Request) {
 	urls := s.crawlerLibraryConfigURLs(r.Context())
 	libraries := []map[string]any{}
@@ -119,7 +107,7 @@ func (s *Server) handleCrawlerLibraries(w http.ResponseWriter, r *http.Request) 
 		})
 	}
 
-	// 四个内置库：并发读，各自超时，互不拖累。
+	// 四个内置库并发读取，各自超时
 	builtins := []crawlerLibraryView{
 		{
 			ID: crawlerLibraryAniSubs, Name: "AniSubs 番剧源", Kind: "subscription",
@@ -177,7 +165,7 @@ func (s *Server) handleCrawlerLibraries(w http.ResponseWriter, r *http.Request) 
 	httpx.OK(w, map[string]any{"success": true, "libraries": libraries})
 }
 
-// crawlerLibraryState 读一个内置库的源列表。
+// crawlerLibraryState 读一个内置库的源列表
 func (s *Server) crawlerLibraryState(parent context.Context, library crawlerLibraryView) crawlerLibraryView {
 	ctx, cancel := context.WithTimeout(parent, crawlerLibraryListTimeout)
 	defer cancel()
@@ -248,7 +236,7 @@ func (s *Server) crawlerLibraryState(parent context.Context, library crawlerLibr
 	default:
 		library.Error = "未知的来源库"
 	}
-	// 可用性检测移除的源不再计入列表与数量，避免界面上「已移除」还照样出现。
+	// 被移除的源不计入列表与数量
 	if _, ok := crawlerLibraryDisabledKeys[library.ID]; ok {
 		library.DisabledSources = s.crawlerDisabledSources(ctx, library.ID)
 		library.Sources = filterCrawlerDisabledSources(
@@ -263,8 +251,8 @@ func (s *Server) crawlerLibraryState(parent context.Context, library crawlerLibr
 	return library
 }
 
-// crawlerDisabledSources 读某个库被标记不可用的源。
-// 名称与 id 都存：内置库的 provider id 常按下标生成，配置一变就会漂移。
+// crawlerDisabledSources 读某个库被标记不可用的源
+// 名称与 id 都存：内置库的 provider id 常按下标生成，配置一变就会漂移
 func (s *Server) crawlerDisabledSources(ctx context.Context, library string) []string {
 	key, ok := crawlerLibraryDisabledKeys[library]
 	if !ok {
@@ -288,7 +276,7 @@ func (s *Server) crawlerDisabledSources(ctx context.Context, library string) []s
 	return out
 }
 
-// filterCrawlerDisabledSources 从源列表里剔掉被标记不可用的项。
+// filterCrawlerDisabledSources 从源列表里剔掉被标记不可用的项
 func filterCrawlerDisabledSources(sources []map[string]any, disabled []string) []map[string]any {
 	if len(disabled) == 0 {
 		return sources
@@ -312,10 +300,9 @@ func filterCrawlerDisabledSources(sources []map[string]any, disabled []string) [
 	return out
 }
 
-// crawlerLibraryConfigURLs 读出三个内置库当前的地址列表。
+// crawlerLibraryConfigURLs 读出三个内置库当前的地址列表
 //
-// 读失败一律返回空表：这是展示用信息，配置本身在 GET /config 里还会再取一次，
-// 不值得让整个列表接口 500。
+// 读失败一律返回空表：这是展示用信息，不值得让整个列表接口 500
 func (s *Server) crawlerLibraryConfigURLs(ctx context.Context) map[string][]string {
 	out := map[string][]string{}
 	settings, err := s.Settings.Get(ctx)
@@ -353,17 +340,16 @@ func (s *Server) handleCrawlerLibraryConfigGet(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// crawlerLibraryURLsBody 是 PUT 的请求体。地址列表为空表示「不使用任何订阅」。
+// crawlerLibraryURLsBody 是 PUT 的请求体，地址列表为空表示不使用任何订阅
 type crawlerLibraryURLsBody struct {
 	URLs []string `json:"urls"`
-	// DisabledSources 为 nil 表示「不要动这一项」；空数组表示清空黑名单。
+	// DisabledSources 为 nil 表示不改动该项，空数组表示清空黑名单
 	DisabledSources []string `json:"disabledSources,omitempty"`
 }
 
-// handleCrawlerLibraryConfigPut 写回一个内置库的地址列表。
+// handleCrawlerLibraryConfigPut 写回一个内置库的地址列表
 //
-// 只替换 dataSourceConfig 里的这一个键，其余键（动漫 RSS、第三方源等）原样保留——
-// 界面只负责这一块，不能顺手把别人的配置抹掉。
+// 只替换 dataSourceConfig 里的这一个键，其余键（动漫 RSS、第三方源等）原样保留
 func (s *Server) handleCrawlerLibraryConfigPut(w http.ResponseWriter, r *http.Request) {
 	library := strings.TrimSpace(r.PathValue("id"))
 	key, ok := crawlerLibraryConfigKeys[library]
@@ -428,7 +414,7 @@ func (s *Server) handleCrawlerLibraryConfigPut(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// normalizeCrawlerLibraryURLs 清洗地址列表：去空白、去重、限长、只收 http(s)。
+// normalizeCrawlerLibraryURLs 清洗地址列表：去空白、去重、限长、只收 http(s)
 func normalizeCrawlerLibraryURLs(raw []string) ([]string, error) {
 	if len(raw) > 30 {
 		return nil, errCrawlerLibraryTooManyURLs
@@ -455,12 +441,9 @@ func normalizeCrawlerLibraryURLs(raw []string) ([]string, error) {
 	return out, nil
 }
 
-// ---------------------------------------------------------------- 统一搜索
-
-// crawlerLibrarySearch 按库分派搜索，返回统一形状的行。
+// crawlerLibrarySearch 按库分派搜索，返回统一形状的行
 //
-// 结果只带「能渲染一张卡片」的字段：library / source / sourceName / id / title /
-// cover / description。选集、播放参数仍由各库自己的端点提供——这里不做跨库抽象。
+// 结果只带渲染一张卡片所需的字段，选集与播放参数仍由各库自己的端点提供
 func (s *Server) crawlerLibrarySearch(ctx context.Context, library, keyword string, limit int) ([]map[string]any, error) {
 	results, err := s.crawlerLibrarySearchRaw(ctx, library, keyword, limit)
 	if err != nil || len(results) == 0 {
@@ -489,7 +472,7 @@ func (s *Server) crawlerLibrarySearch(ctx context.Context, library, keyword stri
 	return out, nil
 }
 
-// crawlerLibrarySearchRaw 只管搜，不做「已移除源」过滤。
+// crawlerLibrarySearchRaw 只管搜索，不做已移除源过滤
 func (s *Server) crawlerLibrarySearchRaw(ctx context.Context, library, keyword string, limit int) ([]map[string]any, error) {
 	switch library {
 	case crawlerLibraryAniSubs:
@@ -529,11 +512,9 @@ func (s *Server) crawlerLibrarySearchRaw(ctx context.Context, library, keyword s
 	}
 }
 
-// hghubLibrarySearch 并发问所有启用的插件（上限 6 路），单插件失败只丢那一路。
+// hghubLibrarySearch 并发问所有启用的插件（上限 6 路），单插件失败只丢那一路
 //
-// 与 kazumi 的差别：插件之间完全独立（各自的 HTTP 客户端、Cookie、存储），
-// 一路超时不影响其它路；这里也不做「同一作品跨插件合并」——那是宿主界面的
-// 聚合搜索，ZViewer 的搜片页按来源分栏展示更直观。
+// 插件之间各自持有 HTTP 客户端、Cookie 与存储；结果不跨插件合并，按来源分栏展示
 func (s *Server) hghubLibrarySearch(ctx context.Context, keyword string, limit int) ([]map[string]any, error) {
 	if s.HGHub == nil {
 		return nil, errCrawlerLibraryUnknown
@@ -589,7 +570,7 @@ func (s *Server) hghubLibrarySearch(ctx context.Context, keyword string, limit i
 	return crawlerLimitItems(out, limit), nil
 }
 
-// kazumiLibrarySearch 并发问所有 Kazumi 规则包（上限 6 路），单包失败只丢那一包。
+// kazumiLibrarySearch 并发问所有 Kazumi 规则包（上限 6 路），单包失败只丢那一包
 func (s *Server) kazumiLibrarySearch(ctx context.Context, keyword string, limit int) ([]map[string]any, error) {
 	sources, err := s.Kazumi.List(ctx)
 	if err != nil {
@@ -636,7 +617,7 @@ func (s *Server) kazumiLibrarySearch(ctx context.Context, keyword string, limit 
 	return crawlerLimitItems(out, limit), nil
 }
 
-// crawlerLimitItems 截断结果条数（limit<=0 表示不截断）。
+// crawlerLimitItems 截断结果条数，limit<=0 表示不截断
 func crawlerLimitItems(items []map[string]any, limit int) []map[string]any {
 	if limit > 0 && len(items) > limit {
 		return items[:limit]
@@ -647,7 +628,7 @@ func crawlerLimitItems(items []map[string]any, limit int) []map[string]any {
 	return items
 }
 
-// optionalString 把可空字符串原样转成 JSON（nil 时整键消失）。
+// optionalString 把可空字符串转成 JSON，nil 或空串时整键消失
 func optionalString(value *string) any {
 	if value == nil || *value == "" {
 		return nil

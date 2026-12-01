@@ -10,8 +10,7 @@ import (
 	"zviewer/backend/internal/hghub"
 )
 
-// 错误码到 HTTP 状态的映射是前端分流的依据：code 丢了，界面就只能显示
-// 一句「失败」，用户不知道该去登录、换源还是重试。
+// 错误码到 HTTP 状态的映射是前端分流的依据，code 丢了界面只能显示一句失败
 func TestHghubFailMapsStatusAndCode(t *testing.T) {
 	cases := []struct {
 		code   string
@@ -24,7 +23,7 @@ func TestHghubFailMapsStatusAndCode(t *testing.T) {
 		{hghub.CodeAuthRequired, http.StatusUnauthorized},
 		{hghub.CodeTimeout, http.StatusGatewayTimeout},
 		{hghub.CodeInternal, http.StatusInternalServerError},
-		// 网络类错误统一 502：这是上游的问题，不是本机故障
+		// 网络类错误统一 502，是上游的问题不是本机故障
 		{hghub.CodeNetwork, http.StatusBadGateway},
 		{hghub.CodeUpstreamChanged, http.StatusBadGateway},
 	}
@@ -41,7 +40,7 @@ func TestHghubFailMapsStatusAndCode(t *testing.T) {
 		}
 	}
 
-	// 非插件错误：仍要给出 502 + 原文，不能静默 200。
+	// 非插件错误也要回 502 加原文，不能静默 200
 	recorder := httptest.NewRecorder()
 	hghubFail(recorder, errors.New("未知失败"))
 	if recorder.Code != http.StatusBadGateway {
@@ -49,7 +48,7 @@ func TestHghubFailMapsStatusAndCode(t *testing.T) {
 	}
 }
 
-// 插件列表里的相对地址以列表自身地址为基准解析；绝对地址原样保留。
+// 相对地址以列表自身地址为基准解析，绝对地址原样保留
 func TestResolveImportURL(t *testing.T) {
 	base := "https://cdn.example.com/plugins/manifest.json"
 	cases := map[string]string{
@@ -64,13 +63,13 @@ func TestResolveImportURL(t *testing.T) {
 		}
 	}
 
-	// 没有基准地址时，相对地址无法定位，必须返回空串而不是拼出畸形 URL。
+	// 没有基准地址时相对地址无法定位，返回空串而不是拼出畸形 URL
 	if got := resolveImportURL("", "demo.js"); got != "" {
 		t.Fatalf("无基准地址时应返回空串，实际 %q", got)
 	}
 }
 
-// containsAll 判断文本里是否同时包含所有片段。
+// containsAll 判断文本是否同时包含全部片段
 func containsAll(text string, fragments ...string) bool {
 	for _, fragment := range fragments {
 		if !contains(text, fragment) {
@@ -80,7 +79,7 @@ func containsAll(text string, fragments ...string) bool {
 	return true
 }
 
-// contains 等价 strings.Contains（单独抽出来便于测试里复用）。
+// contains 等价 strings.Contains，抽出来便于测试复用
 func contains(text, fragment string) bool {
 	if len(fragment) == 0 {
 		return true
@@ -93,7 +92,7 @@ func contains(text, fragment string) bool {
 	return false
 }
 
-// 保底：错误对象带 code 时 Error() 仍应是可读文案（日志与界面都用它）。
+// 错误对象带 code 时 Error() 仍应是可读文案，日志与界面都用它
 func TestHghubErrorMessage(t *testing.T) {
 	if got := (&hghub.Error{Code: hghub.CodeNotFound}).Error(); got != hghub.CodeNotFound {
 		t.Fatalf("空文案时应回退到 code，实际 %q", got)

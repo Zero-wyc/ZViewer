@@ -20,44 +20,41 @@ import (
 	"zviewer/backend/internal/netutil"
 )
 
-// 从链接导入模型库。
+// 从链接导入模型库
 //
-// 与「上传压缩包」是同一件事的另一种输入：包不在用户手上，而在某个直链后面。
-// 落库规则完全复用 installLive2DZip，本文件只负责**安全地把字节取回来**。
+// 包的字节不在用户手上，而在某个直链后面；落库规则完全复用 installLive2DZip，
+// 这里只负责安全地把字节取回来
 //
-// 这是整个 Live2D 模块唯一一处「服务端主动访问用户给的地址」，也就是唯一
-// 带 SSRF 面的代码。宿主机上跑着数据库、内网 NAS、云厂商元数据服务
-// （169.254.169.254），一次盲目的 GET 就能把它们的内容写进模型库、
-// 再通过 /uploads/live2d/… 原样读出来。所以下面四道闸都必须存在：
+// 这是 Live2D 模块唯一一处服务端主动访问用户给的地址，也是唯一带 SSRF 面的代码：
+// 宿主机上跑着数据库、内网 NAS、云厂商元数据服务（169.254.169.254），一次盲目的 GET
+// 就能把它们的内容写进模型库，再经 /uploads/live2d/… 读出来。四道闸缺一不可：
 //
-//  1. 协议白名单：只允许 http/https，且不接受 URL 里带账号密码。
-//  2. 字面地址预检：主机名本身就是内网/回环的直接拒（给用户明确原因）。
-//  3. **建连时**按解析出的 IP 再校验一次：只查主机名挡不住「公网域名解析到
-//     127.0.0.1」，所以要用解析结果里通过校验的那个 IP 去连，而不是把域名
-//     交给系统再去解析一遍（那是 TOCTOU + DNS rebinding）。
-//  4. 跳转自己跟、逐跳复审，并且体积与时长都有硬上限。
+//  1. 协议白名单：只允许 http/https，且不接受 URL 里带账号密码
+//  2. 字面地址预检：主机名本身是内网或回环的直接拒，给用户明确原因
+//  3. 建连时按解析出的 IP 再校验：只查主机名挡不住「公网域名解析到 127.0.0.1」，
+//     所以用通过校验的那个 IP 去连，不把域名交给系统再解析一遍（TOCTOU 与 DNS rebinding）
+//  4. 跳转自己跟、逐跳复审，体积与时长都有硬上限
 
 const (
-	// 跳转上限。每一跳都要重新过第 2、3 道闸，跳数越多越难审计。
+	// 跳转上限，每一跳都要重新过第 2、3 道闸
 	live2dImportMaxHops = 3
-	// 整个下载（DNS + TLS + 传输）的墙钟上限。
+	// 整个下载（DNS + TLS + 传输）的墙钟上限
 	live2dImportTimeout = 90 * time.Second
-	// 等响应头的时间：目标站点挂起时不能一直占着 goroutine 与临时文件。
+	// 等响应头的时间，目标站点挂起时不能一直占着 goroutine 与临时文件
 	live2dImportHeaderTimeout = 20 * time.Second
-	// 下载 UA：部分对象存储会拒绝空 UA 的请求。
+	// 下载 UA，部分对象存储拒绝空 UA 的请求
 	live2dImportUserAgent = "ZViewer-Live2D-Import/1.0"
 )
 
-// errLive2DImportBlocked 是「目标指向内网」的内部哨兵，对外转成固定文案：
-// 不能把解析出来的内网 IP 回显给调用方，那等于白送一张内网存活探测表。
+// errLive2DImportBlocked 是「目标指向内网」的内部哨兵，对外只回固定文案：
+// 回显解析出的内网 IP 等于送出一张内网存活表
 var errLive2DImportBlocked = errors.New("live2d import: target is not a public address")
 
-// live2dImportClient 可替换，便于单测用 httptest 的 client 打通下载链路
-// （本地测试服务器必然在回环地址上，会被默认闸门拦下）。
+// live2dImportClient 可替换：单测的 httptest 服务器在回环地址上，会被默认闸门拦下
 var live2dImportClient = newLive2DImportClient()
 
-// live2dImportHopCheck 是「这一跳能不能去」的判定，实现就是 live2dImportTarget。
-// 单测要在回环地址上验证跳转后仍会重新校验，所以留了这一个替换点。
+// live2dImportHopCheck 是单跳地址判定，默认实现是 live2dImportTarget
+// 留成变量是为了单测能在回环地址上验证跳转后仍会重新校验
 var live2dImportHopCheck = live2dImportTarget
 
 func (s *Server) registerLive2DImportRoute(mux *http.ServeMux) {
@@ -67,8 +64,7 @@ func (s *Server) registerLive2DImportRoute(mux *http.ServeMux) {
 func newLive2DImportClient() *http.Client {
 	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
-		// 环境代理会让请求绕过 DialContext 里的 IP 校验（由代理去解析域名），
-		// 这条路必须封死。
+		// 环境代理会让请求绕过 DialContext 的 IP 校验（由代理解析域名），必须封死
 		Proxy:                 nil,
 		DialContext:           guardLive2DImportDial(dialer),
 		TLSHandshakeTimeout:   15 * time.Second,
@@ -78,12 +74,12 @@ func newLive2DImportClient() *http.Client {
 	}
 	return &http.Client{
 		Transport: transport,
-		// 自己跟跳转：默认的自动跟随只看 Location，不看它指向哪。
+		// 自己跟跳转：默认的自动跟随只看 Location，不看它指向哪
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
-// guardLive2DImportDial 返回一个「只肯连公网地址」的 DialContext。
+// guardLive2DImportDial 返回只肯连公网地址的 DialContext
 func guardLive2DImportDial(dialer *net.Dialer) func(ctx context.Context, network, address string) (net.Conn, error) {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
@@ -100,7 +96,7 @@ func guardLive2DImportDial(dialer *net.Dialer) func(ctx context.Context, network
 		var lastErr error
 		for _, addr := range addrs {
 			ip := addr.IP
-			// IsGlobalUnicast 还能挡掉组播与 0.0.0.0/8 的边角情况。
+			// IsGlobalUnicast 还能挡掉组播与 0.0.0.0/8 的边角情况
 			if !ip.IsGlobalUnicast() || netutil.IsInternalNetworkHost(ip.String()) {
 				continue
 			}
@@ -117,7 +113,7 @@ func guardLive2DImportDial(dialer *net.Dialer) func(ctx context.Context, network
 	}
 }
 
-// live2dImportTarget 校验用户给的地址，返回可用的 URL。
+// live2dImportTarget 校验用户给的地址，返回可用的 URL
 func live2dImportTarget(raw string) (*url.URL, string) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -145,7 +141,7 @@ func live2dImportTarget(raw string) (*url.URL, string) {
 	return parsed, ""
 }
 
-// live2dImportProblem 把底层错误翻译成用户能看懂的一句话。
+// live2dImportProblem 把底层错误翻译成一句用户能看懂的话
 func live2dImportProblem(err error) string {
 	switch {
 	case errors.Is(err, errLive2DImportBlocked):
@@ -186,7 +182,7 @@ func (s *Server) handleImportLive2DModel(w http.ResponseWriter, r *http.Request)
 		httpx.InternalError(w, "live2d-import/mkdir", err)
 		return
 	}
-	// 边下边写盘：96MB 不进内存。临时文件以 "." 开头，列表扫描会跳过。
+	// 边下边写盘，96MB 不进内存；临时文件以 . 开头，列表扫描会跳过
 	tmp, err := os.CreateTemp(root, ".import-*")
 	if err != nil {
 		httpx.InternalError(w, "live2d-import/tmpfile", err)
@@ -234,10 +230,10 @@ func (s *Server) handleImportLive2DModel(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// downloadLive2DZip 手动跟跳转把包写进 dst，返回推断出的文件名与字节数。
+// downloadLive2DZip 手动跟跳转把包写进 dst，返回推断出的文件名与字节数
 func downloadLive2DZip(ctx context.Context, target *url.URL, dst io.Writer) (string, int64, string, error) {
-	// 每次取一份 client 副本并关掉自动跳转：跟随策略必须由本函数掌控，
-	// 不能依赖 client 上恰好设了 CheckRedirect（否则重定向就会绕过逐跳校验）。
+	// 取一份 client 副本并关掉自动跳转：跟随策略归本函数管，
+	// 不能指望 client 上已经设了 CheckRedirect
 	client := *live2dImportClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
@@ -257,19 +253,19 @@ func downloadLive2DZip(ctx context.Context, target *url.URL, dst io.Writer) (str
 
 		if isLive2DRedirect(resp.StatusCode) {
 			location := resp.Header.Get("Location")
-			// 丢弃跳转响应体，避免连接泄漏。
+			// 丢弃跳转响应体，避免连接泄漏
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 			resp.Body.Close()
 			if location == "" {
 				return "", 0, "下载地址返回了空跳转", nil
 			}
-			// 相对 Location 按「当前这一跳」解，不依赖 resp.Request（那要看
-			// 具体 transport 有没有回填）。
+			// 相对 Location 按当前这一跳解析，不依赖 resp.Request，
+			// 那要看具体 transport 有没有回填
 			next, err := current.Parse(location)
 			if err != nil {
 				return "", 0, "下载地址的跳转不正确", nil
 			}
-			// 逐跳复审：公网地址跳到 127.0.0.1 是这类接口最经典的绕过方式。
+			// 逐跳复审：公网地址跳到 127.0.0.1 是这类接口最经典的绕过方式
 			checked, problem := live2dImportHopCheck(next.String())
 			if problem != "" {
 				return "", 0, "跳转到了不允许的地址", nil
@@ -286,8 +282,7 @@ func downloadLive2DZip(ctx context.Context, target *url.URL, dst io.Writer) (str
 			return "", 0, fmt.Sprintf("模型包不能超过 %dMB", live2dUploadMaxBytes>>20), nil
 		}
 
-		// LimitReader 多留 1 字节用来判断「超了」：没有 Content-Length 的分块
-		// 响应只能靠实际读到的字节数拦。
+		// 多留 1 字节用来判断超限：没有 Content-Length 的分块响应只能靠实际字节数拦
 		written, copyErr := io.Copy(dst, io.LimitReader(resp.Body, live2dUploadMaxBytes+1))
 		if copyErr != nil {
 			return "", 0, live2dImportProblem(copyErr), nil
@@ -309,10 +304,9 @@ func isLive2DRedirect(status int) bool {
 	return false
 }
 
-// live2dImportLabel 从最终地址推断显示名：取最后一段路径，去掉扩展名。
-// 取不到时退回主机名——总比让用户看到一串空名字好。
+// live2dImportLabel 从最终地址推断显示名：取路径最后一段，取不到时退回主机名
 func live2dImportLabel(u *url.URL) string {
-	// 以 / 结尾或没有路径，说明这不是一个文件地址，名字只能退回主机名。
+	// 以 / 结尾或没有路径说明不是文件地址，名字退回主机名
 	if u.Path == "" || strings.HasSuffix(u.Path, "/") {
 		return u.Hostname()
 	}

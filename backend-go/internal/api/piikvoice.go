@@ -12,12 +12,10 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// registerPiikVoiceRoutes 挂载语音用的 Piik 凭证端点。
+// registerPiikVoiceRoutes 挂载语音用的 Piik 凭证端点
 //
-// 与 /api/share/piik/session 是同一个 Piik 房间：共享与语音共用一条 WS、
-// 一棵 P2P 树（Piik 的语音转发路径就是共享那棵树）。分开成两个端点只是
-// 因为失败语义不同——共享失败是「房主还没开播」，语音失败是「房主还没进
-// 语音」，对用户要能说清是哪件事没做。
+// 与 /api/share/piik/session 是同一个 Piik 房间，共享与语音共用一条 WS 和一棵 P2P 树
+// 分成两个端点只因为失败语义不同：共享是「房主还没开播」，语音是「房主还没进语音」
 func (s *Server) registerPiikVoiceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/voice/piik/session", s.Auth.Require(s.handlePiikVoiceSession))
 }
@@ -33,10 +31,9 @@ type piikVoiceSessionResponse struct {
 	IceConfig   protocol.IceConfig `json:"iceConfig"`
 }
 
-// handlePiikVoiceSession 按身份签发 Piik 语音凭证。
+// handlePiikVoiceSession 按身份签发 Piik 语音凭证
 //
-// 房主调用会顺带把 Piik 房间建出来（语音的树根就是房主，房主不在就没有
-// 转发节点，Piik 的语义如此）；观众在房主之前调用会拿到 409。
+// 房主调用会建出 Piik 房间，语音的树根就是房主；观众在房主之前调用返回 409
 func (s *Server) handlePiikVoiceSession(w http.ResponseWriter, r *http.Request) {
 	if s.PiikShare == nil {
 		httpx.Fail(w, http.StatusServiceUnavailable, "语音信令未启用")

@@ -5,11 +5,10 @@ import (
 	"testing"
 )
 
-// /api/music 的 HTTP 层验证：路由 + 参数校验 + 「NCM 未启动」的降级分支。
+// /api/music 的 HTTP 层验证：路由、参数校验与「NCM 未启动」的降级分支
 //
-// 测试环境里 NCM 基地址为空（等价于 Node 版内部服务没起来），
-// 所以凡是要打上游的端点都走 503；真正打上游的分支由
-// internal/ncm 的单测与 scripts/http-music-parity.sh 覆盖。
+// 测试环境里 NCM 基地址为空，凡是要打上游的端点都走 503；
+// 真正打上游的分支由 internal/ncm 的单测与 scripts/http-music-parity.sh 覆盖
 
 func TestMusicRequiresZViewerAccountForCookie(t *testing.T) {
 	env := newTestEnv(t)
@@ -40,7 +39,7 @@ func TestMusicLoginStatusForGuest(t *testing.T) {
 	if resp.body["loggedIn"] != false {
 		t.Errorf("loggedIn = %v，期望 false", resp.body["loggedIn"])
 	}
-	// 四个资料字段必须是 null（不是缺键）——前端按 null 判定「未登录」
+	// 四个资料字段必须是 null 而不是缺键，前端按 null 判定未登录
 	for _, key := range []string{"nickname", "avatarUrl", "vipType", "vipStatus"} {
 		value, present := resp.body[key]
 		if !present {
@@ -86,7 +85,7 @@ func TestMusicCookieLoginValidatesCookie(t *testing.T) {
 		t.Errorf("文案 = %v", resp.body["message"])
 	}
 
-	// 有 MUSIC_U 但 NCM 没起 → 500「Cookie 登录失败」（Node 在 fetch 处抛错落这里）
+	// 有 MUSIC_U 但 NCM 没起时回 500「Cookie 登录失败」
 	resp = env.do(t, http.MethodPost, "/api/music/ncm-cookie-login", token,
 		map[string]any{"cookie": "MUSIC_U=abc"})
 	if resp.status != http.StatusInternalServerError || resp.body["message"] != "Cookie 登录失败" {
@@ -101,7 +100,7 @@ func TestMusicAlbumFullValidation(t *testing.T) {
 	id := env.seedUser(t, "music-album", "pass-1234", "user", "active")
 	token := env.token(t, id, "user", "music-album")
 
-	// 注意 Node 只校验 finite 且 >0，**不要求整数**（1.5 是合法 id）
+	// 只校验 finite 且大于 0，不要求整数，1.5 是合法 id
 	for _, raw := range []string{"", "abc", "0", "-1"} {
 		path := "/api/music/album/full"
 		if raw != "" {
@@ -117,8 +116,7 @@ func TestMusicAlbumFullValidation(t *testing.T) {
 		}
 	}
 
-	// 合法 id 之后是上游解析链，由 internal/ncm 的单测覆盖：API 层只守参数闸门，
-	// 不在这里真连网易云。
+	// 合法 id 之后是上游解析链，由 internal/ncm 的单测覆盖，这里不真连网易云
 }
 
 func TestMusicStreamValidation(t *testing.T) {
@@ -140,14 +138,14 @@ func TestMusicStreamValidation(t *testing.T) {
 		}
 	}
 
-	// 合法 songId 之后的解析链由 internal/ncm 覆盖；这里只验参数规则。
+	// 合法 songId 之后的解析链由 internal/ncm 覆盖，这里只验参数规则
 	resp := env.do(t, http.MethodGet, "/api/music/song-quality?songId=abc", "", nil)
 	if resp.status != http.StatusBadRequest {
 		t.Errorf("song-quality 状态码 = %d", resp.status)
 	}
 }
 
-// code 取响应里的 code 字段（字符串）。
+// code 取响应里的 code 字段
 func (r apiResponse) code() string {
 	value, _ := r.body["code"].(string)
 	return value

@@ -13,11 +13,8 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// registerBilibiliAccountRoutes 挂载 B站 账号域的 7 个端点。
-//
-// 对应 routes/stream/bilibili-account.routes.ts。全部要求登录 ZViewer 账号
-// （父路由 router.use(authenticateToken)），但**不要求已绑定 B站**——
-// 未绑定时各端点回自己的文案，前端据此显示「去登录 B站」。
+// registerBilibiliAccountRoutes 挂载 B站账号端点，只要求登录 ZViewer，不要求已绑定 B站
+// 未绑定时各端点回自己的文案，前端据此显示「去登录 B站」
 func (s *Server) registerBilibiliAccountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/bilibili/qr", s.Auth.Require(s.handleBilibiliQR))
 	mux.HandleFunc("GET /api/stream/bilibili/qr/poll", s.Auth.Require(s.handleBilibiliQRPoll))
@@ -28,7 +25,7 @@ func (s *Server) registerBilibiliAccountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/bilibili/user-info", s.Auth.Require(s.handleBilibiliUserInfo))
 }
 
-// bilibiliUserID 返回当前登录用户在凭证表里的 key。
+// bilibiliUserID 返回当前登录用户在凭证表里的 key
 func bilibiliUserID(r *http.Request) (string, int64) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -37,13 +34,12 @@ func bilibiliUserID(r *http.Request) (string, int64) {
 	return strconv.FormatInt(claims.UserID, 10), claims.UserID
 }
 
-// handleBilibiliQR 生成扫码登录二维码。
+// handleBilibiliQR 生成扫码登录二维码
 func (s *Server) handleBilibiliQR(w http.ResponseWriter, r *http.Request) {
 	qr, err := s.Bilibili.GenerateQRCode(r.Context())
 	if err != nil {
 		log.Printf("[bilibili] qr generate error: %v", err)
-		// 两种失败文案是分开的：上游缺字段回「获取二维码失败」，
-		// 渲染 PNG 失败（或上游报错）回「生成二维码失败」。
+		// 上游缺字段回「获取二维码失败」，其它失败回「生成二维码失败」
 		if errors.Is(err, bilibili.ErrQRCodeInvalid) {
 			httpx.Fail(w, http.StatusInternalServerError, "获取二维码失败")
 			return
@@ -65,7 +61,7 @@ func (s *Server) handleBilibiliQR(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleBilibiliQRPoll 轮询扫码状态；确认登录时收 Cookie 并落库。
+// handleBilibiliQRPoll 轮询扫码状态，确认登录时收 Cookie 并落库
 func (s *Server) handleBilibiliQRPoll(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Query().Get("qrcode_key")
 	userID, numericID := bilibiliUserID(r)
@@ -84,7 +80,7 @@ func (s *Server) handleBilibiliQRPoll(w http.ResponseWriter, r *http.Request) {
 	status := bilibili.QRLoginStatus(poll)
 	if status == 2 && numericID > 0 {
 		cookie := ""
-		// 新版流程：扫码成功后返回的跨域 URL 里才有真正的登录 Cookie。
+		// 扫码成功后跨域 URL 里才有真正的登录 Cookie
 		if poll.URL != "" {
 			if collected, ssoErr := s.Bilibili.CollectSSOCookie(r.Context(), poll.URL); ssoErr == nil {
 				cookie = collected
@@ -92,7 +88,7 @@ func (s *Server) handleBilibiliQRPoll(w http.ResponseWriter, r *http.Request) {
 				log.Printf("[bilibili] sso cookie error: %v", ssoErr)
 			}
 		}
-		// 兼容旧版：poll 响应头里直接带 Set-Cookie。
+		// 取不到再从 poll 响应头里拿 Set-Cookie
 		if cookie == "" {
 			cookie = poll.SetCookie
 		}
@@ -120,7 +116,7 @@ func (s *Server) handleBilibiliQRPoll(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleBilibiliLoginStatus 查询是否已绑定 B站。
+// handleBilibiliLoginStatus 查询是否已绑定 B站
 func (s *Server) handleBilibiliLoginStatus(w http.ResponseWriter, r *http.Request) {
 	userID, _ := bilibiliUserID(r)
 	httpx.OK(w, map[string]any{
@@ -129,7 +125,7 @@ func (s *Server) handleBilibiliLoginStatus(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// handleBilibiliCookie 返回当前绑定的 B站 Cookie（个人中心「复制 Cookie」）。
+// handleBilibiliCookie 返回当前绑定的 B站 Cookie，供个人中心复制
 func (s *Server) handleBilibiliCookie(w http.ResponseWriter, r *http.Request) {
 	userID, _ := bilibiliUserID(r)
 	cookie := s.Bilibili.Creds.GetCookie(r.Context(), userID)
@@ -140,10 +136,10 @@ func (s *Server) handleBilibiliCookie(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "cookie": cookie})
 }
 
-// sessDataPattern 是 Cookie 登录的最低校验：必须带 SESSDATA。
+// sessDataPattern 是 Cookie 登录的最低校验，必须带 SESSDATA
 var sessDataPattern = regexp.MustCompile(`SESSDATA\s*=`)
 
-// handleBilibiliCookieLogin 手动粘贴 Cookie 登录。
+// handleBilibiliCookieLogin 手动粘贴 Cookie 登录
 func (s *Server) handleBilibiliCookieLogin(w http.ResponseWriter, r *http.Request) {
 	userID, numericID := bilibiliUserID(r)
 	if numericID <= 0 {
@@ -154,7 +150,7 @@ func (s *Server) handleBilibiliCookieLogin(w http.ResponseWriter, r *http.Reques
 	var body struct {
 		Cookie string `json:"cookie"`
 	}
-	// 请求体缺失/非法时按空 Cookie 处理（Node 是 req.body?.cookie 兜底）。
+	// 请求体缺失或非法时按空 Cookie 处理
 	_ = httpx.DecodeJSON(r, &body)
 	cookie := strings.TrimSpace(body.Cookie)
 
@@ -187,7 +183,7 @@ func (s *Server) handleBilibiliCookieLogin(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// handleBilibiliLogout 退出 B站 登录（删凭证 + 清用户信息缓存）。
+// handleBilibiliLogout 退出 B站 登录，删凭证并清用户信息缓存
 func (s *Server) handleBilibiliLogout(w http.ResponseWriter, r *http.Request) {
 	userID, numericID := bilibiliUserID(r)
 	if numericID > 0 {
@@ -201,9 +197,7 @@ func (s *Server) handleBilibiliLogout(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "message": "已退出登录"})
 }
 
-// handleBilibiliUserInfo 返回当前绑定的 B站 账号信息。
-//
-// 注意失败也是 200：前端把它当「有没有昵称」读，不是请求成败。
+// handleBilibiliUserInfo 返回当前绑定的 B站 账号信息；失败也回 200，前端只看有没有昵称
 func (s *Server) handleBilibiliUserInfo(w http.ResponseWriter, r *http.Request) {
 	userID, _ := bilibiliUserID(r)
 	cookie := s.Bilibili.Creds.GetCookie(r.Context(), userID)

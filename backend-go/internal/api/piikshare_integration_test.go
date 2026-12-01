@@ -7,8 +7,8 @@ import (
 	"zviewer/backend/internal/share/piikbridge"
 )
 
-// seedRoomUser 直接插一条 session：观众身份按 userId 区分，
-// 复用 seedSession 会把两条都写成 user 1。
+// seedRoomUser 直接插一条 session，观众身份按 userId 区分；
+// 复用 seedSession 会把两条都写成 user 1
 func (e *testEnv) seedRoomUser(t *testing.T, roomID, socketID, role string, userID int64) {
 	t.Helper()
 	if _, err := e.conn.Exec(
@@ -20,7 +20,7 @@ func (e *testEnv) seedRoomUser(t *testing.T, roomID, socketID, role string, user
 }
 
 // TestPiikSessionIssuesRoomCredentials 覆盖「身份 → 凭证」这条适配：
-// 房主拿 token，观众拿 grant，没进房的人什么都拿不到。
+// 房主拿 token，观众拿 grant，没进房的人什么都拿不到
 func TestPiikSessionIssuesRoomCredentials(t *testing.T) {
 	bridge, err := piikbridge.New(piikbridge.Options{})
 	if err != nil {
@@ -78,7 +78,7 @@ func TestPiikSessionIssuesRoomCredentials(t *testing.T) {
 	}
 }
 
-// TestPiikSessionRequiresOpenRoom 房主没开播时观众拿不到凭证。
+// TestPiikSessionRequiresOpenRoom 房主没开播时观众拿不到凭证
 func TestPiikSessionRequiresOpenRoom(t *testing.T) {
 	bridge, err := piikbridge.New(piikbridge.Options{})
 	if err != nil {
@@ -101,7 +101,7 @@ func TestPiikSessionRequiresOpenRoom(t *testing.T) {
 	}
 }
 
-// TestPiikReleaseOnlyBySharer 观众不能替房主关共享。
+// TestPiikReleaseOnlyBySharer 观众不能替房主关共享
 func TestPiikReleaseOnlyBySharer(t *testing.T) {
 	bridge, err := piikbridge.New(piikbridge.Options{})
 	if err != nil {

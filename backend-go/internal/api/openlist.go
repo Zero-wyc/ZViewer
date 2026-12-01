@@ -13,21 +13,18 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// registerMountStreamRoutes 挂载影片流代理。
+// registerMountStreamRoutes 挂载影片流代理
 //
-// 目前只接 OpenList —— 它是唯一「先换签名直链再代理」的源；webdav/ftp/
-// emby/jellyfin 是直接把文件字节转发出去，实现方式不同，随后单独接。
+// 目前只接 OpenList，它是唯一「先换签名直链再代理」的源；webdav/ftp/emby/jellyfin
+// 直接把文件字节转发出去，实现不同，随后单独接
 func (s *Server) registerMountStreamRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/openlist/stream", s.Auth.Require(s.handleOpenListStream))
 }
 
-// requireMovieReadAccess 校验 movieId 参数 + 影片存在 + 房间可读。
+// requireMovieReadAccess 校验 movieId 参数、影片存在与房间可读，返回影片实体
 //
-// 返回影片实体，失败时已写好响应。与 room-access.ts#requireMovieReadAccess
-// 一致：先 400（参数）、再 404（影片）、最后 403（准入）。
-//
-// 为什么媒体流也要过房间准入：影片流地址是可以被随意拼接的
-// `/api/openlist/stream?movieId=1`，不校验准入等于把房主的 NAS 开放给全站。
+// 失败时已写好响应，顺序固定为 400（参数）、404（影片）、403（准入）
+// 影片流地址可以随意拼接，不校验准入等于把房主的 NAS 开放给全站
 func (s *Server) requireMovieReadAccess(w http.ResponseWriter, r *http.Request) (*store.Movie, bool) {
 	raw := r.URL.Query().Get("movieId")
 	if raw == "" {
@@ -63,11 +60,10 @@ func (s *Server) requireMovieReadAccess(w http.ResponseWriter, r *http.Request) 
 	return movie, true
 }
 
-// sendStreamError 统一输出影片流解析错误。
+// sendStreamError 统一输出影片流解析错误
 //
-// 状态码与 code 都下发：前端按 code 分流（比如 AUTH_FAILED 提示去检查挂载
-// 密码，NOT_FOUND 提示文件被移动）。从缓存命中的「影片不存在」不打日志——
-// 观众端自动重试会把它刷成风暴。
+// 状态码与 code 都下发，前端按 code 分流：AUTH_FAILED 提示检查挂载密码，NOT_FOUND 提示文件被移动
+// 缓存命中的「影片不存在」不打日志，否则观众端自动重试会刷成日志风暴
 func sendStreamError(w http.ResponseWriter, tag string, err error) {
 	var se *proxy.StreamError
 	if errors.As(err, &se) {
@@ -95,7 +91,7 @@ func sendStreamError(w http.ResponseWriter, tag string, err error) {
 }
 
 func (s *Server) handleOpenListStream(w http.ResponseWriter, r *http.Request) {
-	// 参数区分两种失败：完全没传 vs 传了非数字。文案与 Node 一致。
+	// 完全没传与传了非数字分成两种提示
 	if r.URL.Query().Get("movieId") == "" {
 		httpx.BadRequest(w, "缺少 movieId 参数")
 		return
@@ -120,16 +116,14 @@ func (s *Server) handleOpenListStream(w http.ResponseWriter, r *http.Request) {
 
 	serverURL := openlist.NormalizeServerURL(*resolved.Movie.ServerURL)
 	moviePath := *resolved.Movie.Path
-	// 缓存键与 /resolve、/proxy 统一成「挂载+路径」：投片时解析出的
-	// raw_url 直接被首播命中，少一次 fs/get 往返。挂载已删除的旧影片
-	// 退回按 movieId 记，避免不同挂载的同名路径互相串用签名直链。
+	// 缓存键与 /resolve、/proxy 统一成「挂载+路径」，投片时解析出的 raw_url 首播即可命中
+	// 挂载已删除的旧影片退回按 movieId 记，避免不同挂载的同名路径串用签名直链
 	cacheKey := "movie:" + strconv.FormatInt(movieID, 10)
 	if resolved.Mount != nil {
 		cacheKey = openListCacheKey(resolved.Mount.ID, moviePath)
 	}
 
-	// 与 /api/openlist/proxy 共用同一套转发与「签名过期自愈」逻辑，
-	// 差异只有缓存 key 与日志前缀。
+	// 与 /api/openlist/proxy 共用转发与签名过期自愈逻辑，只有缓存 key 与日志前缀不同
 	s.proxyOpenListFile(w, r, "openlist-stream", "OpenList 影片流错误", cacheKey,
 		serverURL, resolved.Username, resolved.Password, moviePath)
 }

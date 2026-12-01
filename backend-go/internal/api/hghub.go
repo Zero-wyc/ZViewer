@@ -1,14 +1,10 @@
 package api
 
-// HPP 插件源（hghub）路由，挂在 /api/stream/hghub。
+// HPP 插件源（hghub）路由，挂在 /api/stream/hghub
 //
-// 与三个内置库的差异：那边的「配置」是一串地址，这边的单位是插件包，
-// 所以管理入口不是 /api/crawler/libraries/{id}/config，而是插件增删改查。
-// 搜索 / 详情 / 解析仍按库分派，门面在 crawler_libraries.go。
-//
-// 鉴权分两档：插件管理（导入、启停、删除、改设置）走 RequireDesktopOrAdmin——
-// 装插件等于让第三方 JS 在本机发任意请求，不能让任意登录用户做；点播链路
-// （搜片、详情、解析）走 Require，观众也要能跟着房主看。
+// 单位是插件包，管理走插件增删改查；搜索、详情、解析按库分派，门面在 crawler_libraries.go
+// 鉴权分两档：导入、启停、删除、改设置走 RequireDesktopOrAdmin，装插件等于让第三方 JS
+// 在本机发任意请求；点播链路的搜片、详情、解析走 Require，观众也要能跟着房主看
 
 import (
 	"context"
@@ -23,9 +19,9 @@ import (
 )
 
 const (
-	// hghubSearchLimitDefault 是搜片一次最多返回的条数。
+	// hghubSearchLimitDefault 搜片一次最多返回的条数
 	hghubSearchLimitDefault = 40
-	// hghubImportManifestLimit 是插件列表一次最多导入的条目数（HPP 01 §4）。
+	// hghubImportManifestLimit 插件列表一次最多导入的条目数
 	hghubImportManifestLimit = 500
 )
 
@@ -46,10 +42,9 @@ func (s *Server) registerHghubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/stream/hghub/resolve-page", auth(s.handleHghubResolvePage))
 }
 
-// handleHghubSources 只列「能搜片的数据源插件」，给点片面板的下拉用。
+// handleHghubSources 只列能搜片的数据源插件，给点片面板的下拉用
 //
-// 为什么不复用 /plugins：那个端点是管理员视图（含停用插件、设置项、来源地址），
-// 而搜片是普通房主在做。观众与普通房主的点片链路只需要 id + name。
+// 不复用 /plugins：那是管理员视图，含停用插件、设置项与来源地址，点片链路只要 id 和 name
 func (s *Server) handleHghubSources(w http.ResponseWriter, r *http.Request) {
 	sources, err := s.HGHub.Sources()
 	if err != nil {
@@ -59,7 +54,7 @@ func (s *Server) handleHghubSources(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(sources))
 	for _, source := range sources {
-		// 解析器不提供内容列表，不进下拉。
+		// 解析器不提供内容列表，不进下拉
 		if source.Kind == hghub.KindResolver {
 			continue
 		}
@@ -68,7 +63,7 @@ func (s *Server) handleHghubSources(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "sources": out})
 }
 
-// hghubPluginView 是插件列表的一行。
+// hghubPluginView 是插件列表的一行
 type hghubPluginView struct {
 	ID             string               `json:"id"`
 	Name           string               `json:"name"`
@@ -85,7 +80,7 @@ type hghubPluginView struct {
 	UpdatedAt      string               `json:"updatedAt,omitempty"`
 }
 
-// handleHghubPlugins 列出已安装插件（含停用的）。
+// handleHghubPlugins 列出已安装插件，含停用的
 func (s *Server) handleHghubPlugins(w http.ResponseWriter, r *http.Request) {
 	plugins, err := s.HGHub.List()
 	if err != nil {
@@ -119,14 +114,14 @@ func (s *Server) handleHghubPlugins(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// hghubImportBody 是导入请求体：贴源码或给地址，二选一。
+// hghubImportBody 是导入请求体，贴源码或给地址二选一
 type hghubImportBody struct {
 	Code   string `json:"code"`
 	URL    string `json:"url"`
 	DryRun bool   `json:"dryRun"`
 }
 
-// hghubImportItem 是导入结果里的一条。
+// hghubImportItem 是导入结果里的一条
 type hghubImportItem struct {
 	ID       string   `json:"id,omitempty"`
 	Name     string   `json:"name,omitempty"`
@@ -136,10 +131,9 @@ type hghubImportItem struct {
 	Error    string   `json:"error,omitempty"`
 }
 
-// handleHghubImport 导入单个插件或一个插件列表。
+// handleHghubImport 导入单个插件或一个插件列表
 //
-// 「URL 里到底是插件还是列表」不靠扩展名判断（协议明确要求按内容识别）：
-// 先试着当 manifest 解析，成功就按条目逐个导入，否则当单个 JS 插件。
+// URL 里是插件还是列表按内容识别，不看扩展名：先试 manifest，成功就逐条导入，否则当单个 JS 插件
 func (s *Server) handleHghubImport(w http.ResponseWriter, r *http.Request) {
 	var body hghubImportBody
 	if err := httpx.DecodeJSON(r, &body); err != nil {
@@ -161,7 +155,7 @@ func (s *Server) handleHghubImport(w http.ResponseWriter, r *http.Request) {
 		source = downloaded
 	}
 
-	// 干跑：只回元信息，不落盘。界面用它先让用户确认装的是什么。
+	// 干跑只回元信息不落盘，界面先让用户确认装的是什么
 	if body.DryRun {
 		meta, err := hghub.Preview(source)
 		if err != nil {
@@ -196,7 +190,7 @@ func (s *Server) handleHghubImport(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "imported": items})
 }
 
-// importHghubEntry 导入一个条目；inline 非空时直接用这份源码（单个插件场景）。
+// importHghubEntry 导入一个条目；inline 非空时直接用这份源码（单个插件场景）
 func (s *Server) importHghubEntry(ctx context.Context, baseURL string, entry hghub.ManifestEntry, inline ...string) hghubImportItem {
 	item := hghubImportItem{ID: entry.ID, Name: entry.Name, Version: entry.Version}
 
@@ -231,7 +225,7 @@ func (s *Server) importHghubEntry(ctx context.Context, baseURL string, entry hgh
 	return item
 }
 
-// resolveImportURL 解析列表里的相对地址（基准是列表自身地址）。
+// resolveImportURL 解析列表里的相对地址，基准是列表自身地址
 func resolveImportURL(base, ref string) string {
 	trimmed := strings.TrimSpace(ref)
 	if trimmed == "" {
@@ -254,13 +248,13 @@ func resolveImportURL(base, ref string) string {
 	return parsed.ResolveReference(relative).String()
 }
 
-// hghubUpdateBody 是插件更新请求体：启停 + 设置值。
+// hghubUpdateBody 是插件更新请求体，启停加设置值
 type hghubUpdateBody struct {
 	Enabled  *bool          `json:"enabled"`
 	Settings map[string]any `json:"settings"`
 }
 
-// handleHghubUpdatePlugin 启停插件 / 保存设置。
+// handleHghubUpdatePlugin 启停插件或保存设置
 func (s *Server) handleHghubUpdatePlugin(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
@@ -287,7 +281,7 @@ func (s *Server) handleHghubUpdatePlugin(w http.ResponseWriter, r *http.Request)
 	httpx.OK(w, map[string]any{"success": true, "id": id})
 }
 
-// handleHghubDeletePlugin 卸载插件（连同它的存储与设置）。
+// handleHghubDeletePlugin 卸载插件，连同它的存储与设置
 func (s *Server) handleHghubDeletePlugin(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
@@ -301,7 +295,7 @@ func (s *Server) handleHghubDeletePlugin(w http.ResponseWriter, r *http.Request)
 	httpx.OK(w, map[string]any{"success": true, "id": id})
 }
 
-// handleHghubSearch 搜片。
+// handleHghubSearch 搜片
 func (s *Server) handleHghubSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	pluginID := strings.TrimSpace(query.Get("plugin"))
@@ -322,7 +316,7 @@ func (s *Server) handleHghubSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "results": results})
 }
 
-// handleHghubDetail 取详情（含分集列表）。
+// handleHghubDetail 取详情，含分集列表
 func (s *Server) handleHghubDetail(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	pluginID := strings.TrimSpace(query.Get("plugin"))
@@ -339,7 +333,7 @@ func (s *Server) handleHghubDetail(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "detail": detail})
 }
 
-// handleHghubEpisodes 分集翻页（playlists[].next 非空时才会被调用）。
+// handleHghubEpisodes 分集翻页，playlists[].next 非空时才会被调用
 func (s *Server) handleHghubEpisodes(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	pluginID := strings.TrimSpace(query.Get("plugin"))
@@ -357,7 +351,7 @@ func (s *Server) handleHghubEpisodes(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "episodes": episodes, "next": next})
 }
 
-// hghubResolveBody 是点播解析请求体。
+// hghubResolveBody 是点播解析请求体
 type hghubResolveBody struct {
 	Plugin     string `json:"plugin"`
 	MediaID    string `json:"mediaId"`
@@ -367,10 +361,9 @@ type hghubResolveBody struct {
 	Reason     string `json:"reason"`
 }
 
-// handleHghubResolve 解析播放地址。
+// handleHghubResolve 解析播放地址
 //
-// 插件返回 page 流时**在这里就地交给解析器插件**：前端只认「可播地址」一种结果，
-// 让它自己再发一次请求只会把协议细节漏到界面层。协议也是这么规定的（宿主负责）。
+// 插件返回 page 流时就地交给解析器插件，协议规定宿主负责转换，前端只认可播地址
 func (s *Server) handleHghubResolve(w http.ResponseWriter, r *http.Request) {
 	var body hghubResolveBody
 	if err := httpx.DecodeJSON(r, &body); err != nil {
@@ -392,7 +385,7 @@ func (s *Server) handleHghubResolve(w http.ResponseWriter, r *http.Request) {
 	s.writeHghubPlayback(w, r, playback)
 }
 
-// hghubResolvePageBody 是解析器调用请求体。
+// hghubResolvePageBody 是解析器调用请求体
 type hghubResolvePageBody struct {
 	ResolverID string            `json:"resolverId"`
 	URL        string            `json:"url"`
@@ -401,7 +394,7 @@ type hghubResolvePageBody struct {
 	Reason     string            `json:"reason"`
 }
 
-// handleHghubResolvePage 直接调解析器插件（换解析器 / 手动指定时用）。
+// handleHghubResolvePage 直接调解析器插件，换解析器或手动指定时用
 func (s *Server) handleHghubResolvePage(w http.ResponseWriter, r *http.Request) {
 	var body hghubResolvePageBody
 	if err := httpx.DecodeJSON(r, &body); err != nil {
@@ -422,11 +415,11 @@ func (s *Server) handleHghubResolvePage(w http.ResponseWriter, r *http.Request) 
 	s.writeHghubPlayback(w, r, playback)
 }
 
-// writeHghubPlayback 输出播放信息；page 流就地交给解析器。
+// writeHghubPlayback 输出播放信息，page 流就地交给解析器
 func (s *Server) writeHghubPlayback(w http.ResponseWriter, r *http.Request, playback *hghub.PlaybackInfo) {
 	resolvedBy := ""
 	if first := playback.Streams[0]; first.Kind == hghub.StreamKindPage {
-		// 凭据头不得转交解析器（HPP 06 §3）。
+		// 凭据头不得转交解析器
 		headers := map[string]string{}
 		for key, value := range first.Headers {
 			switch strings.ToLower(key) {
@@ -462,7 +455,7 @@ func (s *Server) writeHghubPlayback(w http.ResponseWriter, r *http.Request, play
 	httpx.OK(w, payload)
 }
 
-// hghubFail 把插件错误映射成 HTTP 状态 + code。
+// hghubFail 把插件错误映射成 HTTP 状态与 code
 func hghubFail(w http.ResponseWriter, err error) {
 	status := http.StatusBadGateway
 	code := ""

@@ -11,8 +11,7 @@ import (
 	"zviewer/backend/internal/emby"
 )
 
-// HLS 子资源白名单：它是 /proxy 不被当成开放代理的唯一防线，
-// 所以每条放行/拒绝规则都单独锁住。
+// HLS 子资源白名单：/proxy 不当开放代理的唯一防线，每条放行与拒绝规则都单独锁住
 func TestValidateEmbyHLSResource(t *testing.T) {
 	mustURL := func(raw string) *url.URL {
 		parsed, err := url.Parse(raw)
@@ -95,14 +94,14 @@ func TestValidateEmbyHLSResource(t *testing.T) {
 func TestResolveEmbyHLSResource(t *testing.T) {
 	const upstream = "http://nas:8096/emby/Videos/m1/stream?static=true&api_key=SECRET"
 
-	// 没有 resource：原样返回（不碰 query）
+	// 没有 resource 时原样返回，不动 query
 	r := httptest.NewRequest(http.MethodGet, "/api/emby/proxy?mountId=1&path=m1", nil)
 	got, err := resolveEmbyHLSResource(r, emby.Protocol, upstream, "m1")
 	if err != nil || got != upstream {
 		t.Fatalf("无 resource 时应原样返回，实际 %q / %v", got, err)
 	}
 
-	// 合法子资源：会补上 api_key（上游要它），指向同一分片
+	// 合法子资源补上 api_key，指向上游同一分片
 	r = httptest.NewRequest(http.MethodGet,
 		"/api/emby/proxy?mountId=1&path=m1&resource="+
 			url.QueryEscape("/emby/Videos/m1/hls1/main/0.ts"), nil)
@@ -114,7 +113,7 @@ func TestResolveEmbyHLSResource(t *testing.T) {
 		t.Fatalf("子资源地址错误: %q", got)
 	}
 
-	// 非法子资源：必须报错（否则 /proxy 就是开放代理）
+	// 非法子资源必须报错，否则 /proxy 就是开放代理
 	r = httptest.NewRequest(http.MethodGet,
 		"/api/emby/proxy?mountId=1&path=m1&resource="+
 			url.QueryEscape("http://evil.example/x.ts"), nil)
@@ -122,7 +121,7 @@ func TestResolveEmbyHLSResource(t *testing.T) {
 		t.Fatalf("跨站子资源必须拒绝")
 	}
 
-	// 重复参数（Express 下是数组，typeof !== 'string'）→ 忽略，返回原地址
+	// 重复的 resource 参数忽略，返回原地址
 	r = httptest.NewRequest(http.MethodGet,
 		"/api/emby/proxy?mountId=1&path=m1&resource=a&resource=b", nil)
 	got, err = resolveEmbyHLSResource(r, emby.Protocol, upstream, "m1")
@@ -131,8 +130,7 @@ func TestResolveEmbyHLSResource(t *testing.T) {
 	}
 }
 
-// weakETag 必须与 Express 默认（etag: 'weak'）逐字符一致：
-// 期望值来自 node -e "require('etag')(Buffer.from('PNG-m1'), null, {weak:true})"。
+// weakETag 必须与 Express 默认（etag: 'weak'）逐字符一致，期望值由 etag 库生成
 func TestWeakETag(t *testing.T) {
 	cases := map[string]string{
 		"PNG-m1":                 `W/"6-xxyv375B/NgLHhRnmuU1FjQApT0"`,
@@ -163,8 +161,7 @@ func TestMatchesIfNoneMatch(t *testing.T) {
 	}
 }
 
-// 条目 DTO 的字段缺失语义：Node 侧 undefined 的键必须整键消失，
-// 不能下发 ""/0（前端用 `??` 兜底，空串会让兜底失效）。
+// 条目 DTO 的缺失字段必须整键消失，不能下发空串或 0，前端用 ?? 取默认值，空串会让默认值失效
 func TestMapEmbyEntries(t *testing.T) {
 	intp := func(v int) *int { return &v }
 	i64p := func(v int64) *int64 { return &v }
@@ -178,16 +175,16 @@ func TestMapEmbyEntries(t *testing.T) {
 			ProductionYear: intp(2021), RunTimeTicks: i64p(97200000000), ChildCount: intp(0),
 		},
 		{
-			// ImageTags 为空对象 + 没有 Path/年份/时长
+			// ImageTags 为空对象，且没有 Path、年份、时长
 			ID: "f1", Name: strp("文件夹"), Type: strp("CollectionFolder"),
 			ImageTags: &emby.EmbyImageTags{}, IsFile: boolp(false),
 		},
 		{
-			// 类型不认识但 IsFile === true → 仍然算文件
+			// 类型不认识但 IsFile 为 true 仍算文件
 			ID: "x1", Type: strp("Unknown"), IsFile: boolp(true),
 		},
 		{
-			// 剧集：有集号与递归条目数
+			// 剧集带集号与递归条目数
 			ID: "s1", Name: strp("某剧"), Type: strp("TvSeries"),
 			IndexNumber: intp(2), ParentIndexNumber: intp(1), RecursiveItemCount: intp(12),
 		},

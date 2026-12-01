@@ -20,23 +20,20 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// OBS 推流模式（复刻 modules/stream-push + routes/stream-push 的 REST 部分）。
+// 媒体服务默认由 Go 进程内托管（见 internal/nms），也可以指向外部服务
 //
-// 媒体服务默认由 Go 进程内托管（见 internal/nms），也可以指向外部服务：
-// `/live` 在内嵌模式下直接由 `nms.ServeFLV` 在进程内写出 FLV（不占额外端口），
-// 外部模式（设了 NMS_HTTP_FLV_URL）才反代过去；`/api/stream-push/*` 只负责
-// 下发 OBS 配置。两者都依赖同一个可用性判定。
+// 内嵌模式下 /live 由 nms.ServeFLV 在进程内写出 FLV，不占额外端口；
+// 外部模式（设了 NMS_HTTP_FLV_URL）才反代；/api/stream-push/* 只负责下发 OBS 配置
 
 func (s *Server) registerStreamPushRoutes(mux *http.ServeMux) {
-	// 下载 OBS 场景集合配置（含推流地址与推流码），必须登录。
+	// 下载 OBS 场景集合配置，含推流地址与推流码，必须登录
 	mux.HandleFunc("GET /api/stream-push/obs-config/{roomId}", s.Auth.Require(s.handleObsConfig))
 	mux.HandleFunc("GET /api/stream-push/watch/{roomId}", s.Auth.Require(s.handleWatchTicket))
 }
 
-// handleObsConfig 生成 OBS 场景集合 JSON。
+// handleObsConfig 生成 OBS 场景集合 JSON
 //
-// 与 Node 的 buildRtmpServerUrl + router.get 逐条对齐：
-// 404 房间不存在 / 400 非投屏模式 / 缺 streamKey 时补一个再落库。
+// 404 房间不存在、403 非活动房间或无权限、400 非投屏模式；缺 streamKey 时补一个再落库
 func (s *Server) handleObsConfig(w http.ResponseWriter, r *http.Request) {
 	roomID := r.PathValue("roomId")
 
@@ -58,7 +55,7 @@ func (s *Server) handleObsConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 缺码或旧 32 位码在房主下载配置时原子迁移到八位，已有八位码保持稳定。
+	// 缺码或旧 32 位码在这里原子迁移成八位，已有八位码保持稳定
 	streamKey := ""
 	if room.StreamKey != nil {
 		streamKey = *room.StreamKey
@@ -75,12 +72,12 @@ func (s *Server) handleObsConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Go 把 Host 头单独放在 r.Host（不进 r.Header），等价 Node 的 req.headers.host。
+	// Host 头在 r.Host，不在 r.Header
 	serverURL := s.NMS.Config().RtmpServerURL(trustedRtmpHost(r))
 	payload := buildOBSConfig(serverURL, streamKey)
 
-	// Node 用 res.json + 显式 Content-Disposition：浏览器直接存成文件。
-	// 不带尾换行（Encoder 会补一个 \n，Node 不会），并关掉 HTML 转义。
+	// 带 Content-Disposition 让浏览器直接存成文件
+	// Encoder 会补一个尾换行，这里裁掉；关掉 HTML 转义以保持字节形状
 	buf := &bytes.Buffer{}
 	enc := json.NewEncoder(buf)
 	enc.SetEscapeHTML(false)
@@ -94,9 +91,9 @@ func (s *Server) handleObsConfig(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(bytes.TrimRight(buf.Bytes(), "\n"))
 }
 
-// OBS 场景集合文件的形状必须逐字节贴近 Node 版：
-// 用户在 OBS 里导入后会拿到「ZViewer 推流」场景与一条已配好的自定义推流，
-// 少一个键就可能被 OBS 的版本迁移流程改写或丢弃。
+// OBS 场景集合的形状必须与既有文件逐字节贴近
+//
+// 导入后用户会拿到「ZViewer 推流」场景与一条配好的自定义推流，少一个键可能被版本迁移改写或丢弃
 type obsConfig struct {
 	CurrentScene        string          `json:"current_scene"`
 	CurrentProgramScene string          `json:"current_program_scene"`
@@ -143,8 +140,7 @@ type obsSceneSettings struct {
 	Items     []obsSceneItem `json:"items"`
 }
 
-// obsSceneSource 是场景本身（sources[0]）。注意它**没有** private_settings，
-// Node 字面量里就没有——多写一个键同样算形状不一致。
+// obsSceneSource 是场景本身（sources[0]），没有 private_settings，多写一个键同样算形状不一致
 type obsSceneSource struct {
 	Name        string           `json:"name"`
 	ID          string           `json:"id"`
@@ -179,7 +175,7 @@ type obsService struct {
 	Settings obsServiceSettings `json:"settings"`
 }
 
-// buildOBSConfig 按 Node 的字面量顺序拼装场景集合。
+// buildOBSConfig 按既有字面量顺序拼装场景集合
 func buildOBSConfig(serverURL, streamKey string) obsConfig {
 	const sceneName = "ZViewer 推流"
 	empty := func() map[string]any { return map[string]any{} }
@@ -245,16 +241,16 @@ func buildOBSConfig(serverURL, streamKey string) obsConfig {
 	}
 }
 
-// registerLiveRoutes 挂载 /live（内嵌模式进程内直出，外部模式反代）。
+// registerLiveRoutes 挂载 /live，内嵌模式进程内直出，外部模式反代
 //
-// 顺序即行为：必须注册在 "/"（SPA 回退）之前，否则 /live 会被回成 index.html。
-// 同时注册精确路径与子树：Node 的 app.use('/live', ...) 两者都吃。
+// 必须注册在 "/"（SPA 回退）之前，否则 /live 会被回成 index.html
+// 精确路径与子树都要注册
 func (s *Server) registerLiveRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/live", s.handleLiveProxy)
 	mux.HandleFunc("/live/", s.handleLiveProxy)
 }
 
-// livePassthroughHeaders 是需要回传给客户端的上游响应头（与 Node 白名单一致）。
+// livePassthroughHeaders 是需要回传给客户端的上游响应头白名单
 var livePassthroughHeaders = []string{
 	"Content-Length",
 	"Accept-Ranges",
@@ -263,10 +259,9 @@ var livePassthroughHeaders = []string{
 	"Last-Modified",
 }
 
-// handleLiveProxy 提供 HTTP-FLV 拉流：内嵌模式下进程内直出，外部模式下反代。
+// handleLiveProxy 提供 HTTP-FLV 拉流，内嵌模式进程内直出，外部模式反代
 //
-// NMS 不可用时**不报错**，而是交回 SPA 回退（Node 的 `return next()` 之后
-// 落到静态中间件）：路径不以 /api/ 开头，最终返回 index.html。
+// NMS 不可用时不报错，交回 SPA 回退：路径不以 /api/ 开头，最终返回 index.html
 func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 	key, valid := s.watchKey(r.Context(), r.URL.Query().Get("ticket"), strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/live/"), ".flv"))
 	if !valid {
@@ -274,17 +269,15 @@ func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 内嵌模式：同一进程直接写出 FLV，不再绕 127.0.0.1:3335 的回环代理。
-	// 路径要从「房间号」换成「推流码」——旧链路由反代改写，内嵌后在这里改，
-	// 媒体服务的二次复核（key 必须等于该房间的 streamKey）才能通过。
+	// 内嵌模式：同进程直接写出 FLV，不绕 127.0.0.1:3335 回环代理
+	// 路径要从房间号换成推流码，媒体服务二次复核（key 必须等于该房间的 streamKey）才能通过
 	direct := r.Clone(r.Context())
 	direct.URL.Path = "/live/" + url.PathEscape(key) + ".flv"
 	if s.NMS.ServeFLV(w, direct) {
 		return
 	}
 	if !s.NMS.Available() {
-		// 与 Node 的 `if (!nmsService.isAvailable()) return next()` 一致：
-		// 交回后续中间件，最终落到 SPA 回退（不是 502）。
+		// 交回后续中间件，最终落到 SPA 回退，不是 502
 		s.spaHandler().ServeHTTP(w, r)
 		return
 	}
@@ -312,8 +305,7 @@ func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadGateway, "HTTP-FLV 拉流代理失败")
 		return
 	}
-	// 与 proxy/http-proxy.ts#buildUpstreamHeaders 对齐：
-	// 默认桌面 Chrome UA、Accept 全收，Range 与条件请求头原样透传。
+	// 默认桌面 Chrome UA、Accept 全收，Range 与条件请求头原样透传
 	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
 	if ua == "" {
 		ua = defaultProxyUA
@@ -328,7 +320,7 @@ func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := http.DefaultClient.Do(upstream)
 	if err != nil {
-		// 客户端主动断连（关页面/切台）不是错误，别刷日志也别回 502
+		// 客户端主动断连（关页面、切台）不是错误，不刷日志也不回 502
 		if r.Context().Err() != nil {
 			return
 		}
@@ -347,7 +339,7 @@ func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
-	// video.src 跨源加载媒体要 ACAO:*，否则会被 ORB 拦。
+	// video.src 跨源加载媒体要 ACAO:*，否则会被 ORB 拦
 	setWildcardCORS(w)
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -356,8 +348,7 @@ func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set(name, v)
 			}
 		}
-		// 错误响应不转发正文；非 HEAD 的长度必须显式归零，
-		// 否则客户端会一直等一个永远不来的正文。
+		// 错误响应不转发正文；非 HEAD 请求必须把长度归零，否则客户端会一直等正文
 		if r.Method != http.MethodHead {
 			w.Header().Set("Content-Length", "0")
 		}
@@ -366,10 +357,8 @@ func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	contentType := resp.Header.Get("Content-Type")
-	// NMS 偶发把 FLV 回成 application/json，此时按调用方默认值纠正，
-	// 否则浏览器解析不了流（与 Node 的 isJsonMismatch 分支同义）。
-	// 其余情况**原样透传**（含 charset 参数），别做 ParseMediaType，
-	// 那会把 `; charset=utf-8` 这类参数裁掉，与 Node 的写法不一致。
+	// NMS 偶发把 FLV 回成 application/json，这里纠正成 video/x-flv，否则浏览器解析不了流
+	// 其余情况原样透传（含 charset 参数）：ParseMediaType 会裁掉这些参数
 	if contentType == "" || strings.Contains(strings.ToLower(contentType), "application/json") {
 		contentType = "video/x-flv"
 	}
@@ -383,7 +372,7 @@ func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 	if w.Header().Get("Accept-Ranges") == "" {
 		w.Header().Set("Accept-Ranges", "bytes")
 	}
-	// 直播流：禁止中间代理（Nginx）缓冲整个响应体。
+	// 直播流禁止中间代理缓冲整个响应体
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.Header().Set("X-Proxy-Buffering", "no")
 	w.Header().Set("Cache-Control", "no-transform")
@@ -395,8 +384,7 @@ func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
 	streamCopy(w, resp.Body)
 }
 
-// streamCopy 逐块转写并及时 flush：FLV 是长连接推送，
-// 攒在 4KB 缓冲里会让首帧与后续 GOP 都延迟到能凑满一块才出去。
+// streamCopy 逐块转写并及时 flush：FLV 是长连接推送，攒在缓冲里会推迟首帧与后续 GOP
 func streamCopy(w http.ResponseWriter, body io.Reader) {
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32*1024)
@@ -416,17 +404,17 @@ func streamCopy(w http.ResponseWriter, body io.Reader) {
 	}
 }
 
-// setWildcardCORS 与 proxy/http-proxy.ts#setWildcardCors 一致。
+// setWildcardCORS 给媒体响应加通配 CORS
 func setWildcardCORS(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Range")
 	w.Header().Set("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
 }
 
-// defaultProxyUA 是上游默认 UA（与 Node 的 DEFAULT_PROXY_UA 同一串）。
+// defaultProxyUA 是上游默认 UA
 const defaultProxyUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-// Forwarded hosts are trusted only for an explicitly configured proxy network.
+// Forwarded hosts are trusted only for an explicitly configured proxy network
 func trustedRtmpHost(r *http.Request) string {
 	remote, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

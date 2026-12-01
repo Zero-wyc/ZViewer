@@ -9,8 +9,7 @@ import (
 	"testing"
 )
 
-// 地址清洗是「一键改配置」最容易出事的地方：一个空行或重复地址就会让
-// services 反复拉同一份规则。这里把规则钉死。
+// 地址清洗的规则：去空白、去重、只收 http(s)、最多 30 条
 func TestNormalizeCrawlerLibraryURLs(t *testing.T) {
 	got, err := normalizeCrawlerLibraryURLs([]string{
 		"  https://a.example/rules.json  ",
@@ -46,7 +45,7 @@ func TestNormalizeCrawlerLibraryURLs(t *testing.T) {
 	}
 }
 
-// 三个内置库都必须有配置键，且键名与服务自己解析的 json tag 一致。
+// 三个内置库都必须有配置键，键名与服务自己解析的 json tag 一致
 func TestCrawlerLibraryConfigKeys(t *testing.T) {
 	cases := map[string]string{
 		crawlerLibraryAniSubs: "aniSubsSubscriptions",
@@ -58,14 +57,13 @@ func TestCrawlerLibraryConfigKeys(t *testing.T) {
 			t.Errorf("%s config key = %q, want %q", library, got, want)
 		}
 	}
-	// local 由「站点规则」管理，不该出现在可写配置里。
+	// local 由「站点规则」管理，不在可写配置里
 	if _, ok := crawlerLibraryConfigKeys[crawlerLibraryLocal]; ok {
 		t.Fatal("本地规则不应有 dataSourceConfig 键")
 	}
 }
 
-// 未知库的配置读写必须在碰 Settings 之前就拒绝（&Server{} 没有 Settings，
-// 一旦走到后面会 panic，正好用来证明短路位置）。
+// 未知库的配置读写必须在碰 Settings 之前拒绝，&Server{} 没有 Settings，走到后面会 panic
 func TestCrawlerLibraryConfigRejectsUnknown(t *testing.T) {
 	server := &Server{}
 	cases := []struct {
@@ -91,7 +89,7 @@ func TestCrawlerLibraryConfigRejectsUnknown(t *testing.T) {
 	}
 }
 
-// 非法地址必须在写库之前被拦下。
+// 非法地址在写库之前被拦下
 func TestCrawlerLibraryConfigRejectsBadURLs(t *testing.T) {
 	server := &Server{}
 	request := httptest.NewRequest(http.MethodPut, "/api/crawler/libraries/kazumi/config", strings.NewReader(`{"urls":["not-a-url"]}`))
@@ -103,8 +101,7 @@ func TestCrawlerLibraryConfigRejectsBadURLs(t *testing.T) {
 	}
 }
 
-// 统一搜索只认四个库名，其它一律报错（不静默回落到本地规则，
-// 否则界面写错一个字母就会以为搜的是内置库）。
+// 统一搜索只认四个库名，其它一律报错，不静默回落到本地规则
 func TestCrawlerLibrarySearchRejectsUnknown(t *testing.T) {
 	server := &Server{}
 	if _, err := server.crawlerLibrarySearch(context.Background(), "tvbox", "关键词", 10); err == nil {
@@ -112,7 +109,7 @@ func TestCrawlerLibrarySearchRejectsUnknown(t *testing.T) {
 	}
 }
 
-// limit 语义：<=0 不截断；nil 也要序列化成空数组而不是 null。
+// limit 小于等于 0 不截断；nil 序列化成空数组而不是 null
 func TestCrawlerLimitItems(t *testing.T) {
 	items := []map[string]any{{"id": "1"}, {"id": "2"}, {"id": "3"}}
 	if got := crawlerLimitItems(items, 2); len(got) != 2 {
@@ -131,7 +128,7 @@ func TestCrawlerLimitItems(t *testing.T) {
 	}
 }
 
-// 导入接口端到端：TVBox 配置 → 规则。dryRun 不落库，真导入落库且可重复（覆盖）。
+// 导入接口端到端：TVBox 配置转规则，dryRun 不落库，真导入覆盖同名规则
 func TestCrawlerLibrariesImportCMS(t *testing.T) {
 	configServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -139,7 +136,7 @@ func TestCrawlerLibrariesImportCMS(t *testing.T) {
 	}))
 	defer configServer.Close()
 
-	// 把引擎指向临时目录：导入要写规则文件，不能动真实 crawler/data。
+	// 引擎指向临时目录，导入会写规则文件，不能动真实 crawler/data
 	t.Setenv("ZVIEWER_CRAWLER_ROOT", t.TempDir())
 	crawlerMu.Lock()
 	crawlerResolved = false
@@ -176,7 +173,6 @@ func TestCrawlerLibrariesImportCMS(t *testing.T) {
 		t.Fatalf("dryRun 应回报规则内容: %v", first)
 	}
 
-	// 真导入：写进临时规则目录。
 	body = `{"kind":"cms","urls":["` + configServer.URL + `/tvbox.json"]}`
 	request = httptest.NewRequest(http.MethodPost, "/api/crawler/libraries/import", strings.NewReader(body))
 	recorder = httptest.NewRecorder()
@@ -199,7 +195,7 @@ func TestCrawlerLibrariesImportCMS(t *testing.T) {
 		t.Fatalf("规则数 = %d", len(bundle.Store.List(true)))
 	}
 
-	// 再导入一次：同站点同名 → 覆盖，不产生第二条。
+	// 再导入一次：同站点同名覆盖，不产生第二条
 	request = httptest.NewRequest(http.MethodPost, "/api/crawler/libraries/import", strings.NewReader(body))
 	recorder = httptest.NewRecorder()
 	server.handleCrawlerLibrariesImport(recorder, request)
@@ -213,13 +209,13 @@ func TestCrawlerLibrariesImportRejectsUnknownKind(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/crawler/libraries/import", strings.NewReader(`{"kind":"tvbox"}`))
 	recorder := httptest.NewRecorder()
 	server.handleCrawlerLibrariesImport(recorder, request)
-	// 引擎未初始化时先报 503，这里只保证不会 200。
+	// 引擎未初始化时回 503，这里只保证不是 200
 	if recorder.Code == http.StatusOK {
 		t.Fatalf("未知库不应成功: %s", recorder.Body.String())
 	}
 }
 
-// 单条导入（source 过滤）：只落指定的那一条，其余不写。
+// source 过滤只落指定的一条
 func TestCrawlerLibrariesImportSingleSource(t *testing.T) {
 	configServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -260,7 +256,7 @@ func TestCrawlerLibrariesImportSingleSource(t *testing.T) {
 	}
 }
 
-// 名字对不上时报 400，而不是静默成功 0 条。
+// 名字对不上回 400，不静默返回 0 条
 func TestCrawlerLibrariesImportUnknownSource(t *testing.T) {
 	configServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

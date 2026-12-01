@@ -9,11 +9,11 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// Kazumi 端点的 HTTP 层验证（鉴权 + 参数校验 + 整链路）。
+// Kazumi 端点的 HTTP 层验证：鉴权、参数校验与整条链路
 //
-// 规则与站点页面都走假 transport：真实规则会去打外网，测试要可重复。
+// 规则与站点页面都走假 transport，真实规则会打外网，测试要可重复
 
-// stubTransport 按「host+path」返回固定文本。
+// stubTransport 按 host+path 返回固定文本
 type stubTransport struct {
 	routes map[string]string
 }
@@ -40,7 +40,7 @@ func (s *stubTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// kazumiRuleJSON 是一份最小可用的 XPath 规则（站点指向 site.test）。
+// kazumiRuleJSON 是一份最小可用的 XPath 规则，站点指向 site.test
 const kazumiRuleJSON = `{
   "name": "测试规则",
   "baseURL": "https://site.test/",
@@ -55,7 +55,7 @@ const kazumiRuleJSON = `{
   "referer": "https://site.test/"
 }`
 
-// setupKazumi 装好假上游并把配置指向那份规则。
+// setupKazumi 装好假上游并把配置指向那份规则
 func setupKazumi(t *testing.T) *testEnv {
 	t.Helper()
 
@@ -146,7 +146,7 @@ func TestKazumiFullChain(t *testing.T) {
 		t.Errorf("首集 = %v", firstEpisode)
 	}
 
-	// 直链 + Referer 透传。
+	// 直链与 Referer 透传
 	resp = env.do(t, http.MethodPost, "/api/stream/kazumi/resolve", token, map[string]any{
 		"source":  "kazumi_0",
 		"episode": firstEpisode,
@@ -162,7 +162,7 @@ func TestKazumiFullChain(t *testing.T) {
 		t.Errorf("请求头 = %v", headers)
 	}
 
-	// 同一集再解一次：走 6 分钟缓存。
+	// 同一集再解一次走 6 分钟缓存
 	resp = env.do(t, http.MethodPost, "/api/stream/kazumi/resolve", token, map[string]any{
 		"source":  "kazumi_0",
 		"episode": firstEpisode,
@@ -171,7 +171,7 @@ func TestKazumiFullChain(t *testing.T) {
 		t.Errorf("缓存后解析 = %d %v", resp.status, resp.body)
 	}
 
-	// 页面里没有可播地址 → 404（不是 502）。
+	// 页面里没有可播地址时回 404 而不是 502
 	secondEpisode, _ := episodes[1].(map[string]any)
 	resp = env.do(t, http.MethodPost, "/api/stream/kazumi/resolve", token, map[string]any{
 		"source":  "kazumi_0",
@@ -228,7 +228,7 @@ func TestKazumiParamValidation(t *testing.T) {
 			name: "resolve 缺播放参数", method: http.MethodPost,
 			path: "/api/stream/kazumi/resolve",
 			body: map[string]any{"source": "kazumi_0", "episode": map[string]any{"id": "x"}},
-			// 没有 episodeUrl 是「请求不对」，属于 502（Node 抛普通 Error）。
+			// 没有 episodeUrl 归为上游错误，回 502
 			status: 502, message: "缺少剧集页面地址",
 		},
 	}

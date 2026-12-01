@@ -10,9 +10,9 @@ import (
 	"zviewer/backend/internal/webfetch"
 )
 
-// 多源弹幕端点的 HTTP 层验证：鉴权、参数校验、简繁三路合并与去重。
+// 多源弹幕端点的 HTTP 层验证：鉴权、参数校验、简繁三路合并与去重
 
-// danmakuTransport 按「关键词」挑夹具，用来验证三路搜索的合并顺序。
+// danmakuTransport 按关键词挑夹具，用来验证三路搜索的合并顺序
 type danmakuTransport struct {
 	byKeyword map[string]string
 }
@@ -32,7 +32,7 @@ func (d *danmakuTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	}, nil
 }
 
-// bahamutBlock 拼一个 theme-list-main 区块。
+// bahamutBlock 拼一个 theme-list-main 区块
 func bahamutBlock(sn, title string) string {
 	return `<a class="theme-list-main" href="animeRef.php?sn=` + sn + `">
     <div class="theme-img"><img data-src="//cdn.test/` + sn + `.jpg" alt="` + title + `"></div>
@@ -85,8 +85,8 @@ func TestDanmakuSources(t *testing.T) {
 }
 
 func TestDanmakuSearchMergesVariants(t *testing.T) {
-	// 简体关键词会被派生成「原文 + 繁体 + 简体」三路；繁体那路能搜到目标，
-	// 原文那路只搜到一个同名干扰项，简体那路与原文重复。
+	// 简体关键词派生成原文、繁体、简体三路：繁体那路能搜到目标
+	// 原文那路只有同名干扰项，简体那路与原文重复
 	restore := webfetch.SetTransport(&danmakuTransport{byKeyword: map[string]string{
 		"孤独摇滚": `<html><body>` + bahamutBlock("111", "无关条目") + `</body></html>`,
 		"孤獨搖滾": `<html><body>` + bahamutBlock("222", "孤獨搖滾！") + bahamutBlock("111", "重複") + `</body></html>`,
@@ -109,7 +109,7 @@ func TestDanmakuSearchMergesVariants(t *testing.T) {
 	}
 	first, _ := results[0].(map[string]any)
 	second, _ := results[1].(map[string]any)
-	// 标题命中关键词变体的排在前面。
+	// 标题命中关键词变体的排在前面
 	if first["id"] != "222" {
 		t.Errorf("首条 = %v，期望命中项 222", first)
 	}

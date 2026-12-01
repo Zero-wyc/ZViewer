@@ -18,16 +18,16 @@ import (
 	"zviewer/backend/internal/webdav"
 )
 
-// webdavMountType 是 UserMount.type 的一个取值。
+// webdavMountType 是 UserMount.type 的一个取值
 const webdavMountType = "webdav"
 
-// webdavDisplayName 用于错误文案（"获取 WebDAV 挂载列表失败"）。
+// webdavDisplayName 用于错误文案（"获取 WebDAV 挂载列表失败"）
 const webdavDisplayName = "WebDAV"
 
-// webdavProxyPrefix 是 /resolve 返回给前端的相对路径。
+// webdavProxyPrefix 是 /resolve 返回给前端的相对路径
 const webdavProxyPrefix = "/api/webdav"
 
-// registerWebDAVRoutes 注册 WebDAV 挂载与流代理端点（对应 routes/webdav.ts）。
+// registerWebDAVRoutes 注册 WebDAV 挂载与流代理端点
 func (s *Server) registerWebDAVRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/webdav/mounts", s.Auth.Require(s.handleListWebDAVMounts))
 	mux.HandleFunc("POST /api/webdav/mounts/test", s.Auth.Require(s.handleTestWebDAVMount))
@@ -41,10 +41,8 @@ func (s *Server) registerWebDAVRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/webdav/stream", s.Auth.Require(s.handleWebDAVStream))
 }
 
-// ==================== DTO / 错误 ====================
-
-// mountDTO 是挂载的对外形状：与 Node 的 stripPassword(实体) 一致，
-// 除 password 之外的所有列都下发（apiKey 也在内），时间列为 ISO 字符串。
+// mountDTO 是挂载的对外形状：除 password 之外的所有列都下发（apiKey 也在内），
+// 时间列为 ISO 字符串
 type mountDTO struct {
 	ID          int64   `json:"id"`
 	UserID      int64   `json:"userId"`
@@ -85,8 +83,7 @@ func toMountDTO(m *store.Mount) mountDTO {
 
 // failMount 输出挂载类错误。
 //
-// code 为空时**不下发该字段**（Node 的 JSON.stringify 会丢掉 undefined），
-// 前端靠「有没有 code」区分「业务错误码」与「纯文案错误」。
+// code 为空时不下发该字段，前端靠「有没有 code」区分业务错误码与纯文案错误
 func failMount(w http.ResponseWriter, status int, message, code string) {
 	if code == "" {
 		httpx.Fail(w, status, message)
@@ -95,7 +92,7 @@ func failMount(w http.ResponseWriter, status int, message, code string) {
 	httpx.FailWithCode(w, status, message, code)
 }
 
-// errText 从未知错误取文案，取不到时用 fallback（对应 extractErrorMessage）。
+// errText 从未知错误取文案，取不到时用 fallback
 func errText(err error, fallback string) string {
 	var davErr *webdav.Error
 	if errors.As(err, &davErr) {
@@ -111,7 +108,7 @@ func errText(err error, fallback string) string {
 	return fallback
 }
 
-// errCode 取错误码，未知一律 UNREACHABLE（对应 extractErrorCode）。
+// errCode 取错误码，未知一律 UNREACHABLE
 func errCode(err error) string {
 	var davErr *webdav.Error
 	if errors.As(err, &davErr) {
@@ -124,8 +121,6 @@ func errCode(err error) string {
 	return webdav.CodeUnreachable
 }
 
-// ==================== 入参 ====================
-
 type mountBody struct {
 	Name       *string `json:"name"`
 	ServerURL  *string `json:"serverUrl"`
@@ -135,7 +130,7 @@ type mountBody struct {
 	DirectLink *bool   `json:"directLink"`
 }
 
-// params 由请求体构造连接参数（path 缺省为 '/'）。
+// params 由请求体构造连接参数（path 缺省为 '/'）
 func (b mountBody) params(serverURL string, passwordOverride *string) webdav.Params {
 	params := webdav.Params{ServerURL: serverURL, Path: "/"}
 	if b.Path != nil && strings.TrimSpace(*b.Path) != "" {
@@ -154,7 +149,7 @@ func (b mountBody) params(serverURL string, passwordOverride *string) webdav.Par
 	return params
 }
 
-// requireServerURL 取并校验 serverUrl。
+// requireServerURL 取并校验 serverUrl
 func (b mountBody) requireServerURL() (string, string, string) {
 	if b.ServerURL == nil || strings.TrimSpace(*b.ServerURL) == "" {
 		return "", "服务器地址不能为空", "INVALID_URL"
@@ -162,9 +157,8 @@ func (b mountBody) requireServerURL() (string, string, string) {
 	return strings.TrimSpace(*b.ServerURL), "", ""
 }
 
-// testConnectivity 探测连通性（含挂载 path 可访问性）。
-//
-// 只测根目录时 path 填错也能"测试通过"，浏览/播放才发现问题。
+// testConnectivity 探测挂载 path 的可访问性。只测根目录时 path 填错也能「测试通过」，
+// 浏览/播放才发现问题
 func testConnectivity(ctx context.Context, params webdav.Params) (int, error) {
 	entries, err := webdav.ListDir(ctx, params, params.Path)
 	if err != nil {
@@ -172,8 +166,6 @@ func testConnectivity(ctx context.Context, params webdav.Params) (int, error) {
 	}
 	return len(entries), nil
 }
-
-// ==================== 挂载 CRUD ====================
 
 func (s *Server) handleListWebDAVMounts(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
@@ -291,7 +283,7 @@ func (s *Server) handleUpdateWebDAVMount(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 密码未传时沿用已存密码（前端只回显掩码，不会回传真实密码）。
+	// 密码未传时沿用已存密码（前端只回显掩码，不会回传真实密码）
 	passwordOverride := mount.Password
 	if body.Password != nil {
 		if *body.Password == "" {
@@ -372,15 +364,13 @@ func (s *Server) handleDeleteWebDAVMount(w http.ResponseWriter, r *http.Request)
 	httpx.OK(w, map[string]any{"success": true})
 }
 
-// resolveSaveWarning 保存挂载后的提示优先级：内网强制中转 > HTTPS 能力警告。
+// resolveSaveWarning 保存挂载后的提示优先级：内网强制中转 > HTTPS 能力警告
 func resolveSaveWarning(mount *store.Mount, requestedDirectLink bool, httpsWarning string) string {
 	if mount.DirectLink != requestedDirectLink {
 		return "检测到内网地址，已强制使用服务器中转模式"
 	}
 	return httpsWarning
 }
-
-// ==================== 浏览 / 解析 ====================
 
 func (s *Server) handleBrowseWebDAVMount(w http.ResponseWriter, r *http.Request) {
 	mountID, ok := parseMountIDParam(w, r.PathValue("id"))
@@ -400,7 +390,7 @@ func (s *Server) handleBrowseWebDAVMount(w http.ResponseWriter, r *http.Request)
 	httpx.OK(w, map[string]any{"success": true, "entries": toEntryDTOs(entries)})
 }
 
-// entryDTO 与 Node 的目录项一致：size / lastModified 缺失时不下发。
+// entryDTO 是目录项的对外形状：size / lastModified 缺失时不下发
 type entryDTO struct {
 	Name         string  `json:"name"`
 	Path         string  `json:"path"`
@@ -422,7 +412,7 @@ func toEntryDTOs(entries []webdav.Entry) []entryDTO {
 	return out
 }
 
-// requireOwnedWebDAVMount 取当前用户拥有的挂载并组装连接参数。
+// requireOwnedWebDAVMount 取当前用户拥有的挂载并组装连接参数
 func (s *Server) requireOwnedWebDAVMount(
 	w http.ResponseWriter, r *http.Request, mountID int64,
 ) (*store.Mount, webdav.Params, bool) {
@@ -443,7 +433,7 @@ func (s *Server) requireOwnedWebDAVMount(
 	return mount, mountParams(mount, derefOr(mount.Path, "/")), true
 }
 
-// mountParams 用挂载记录组装连接参数。
+// mountParams 用挂载记录组装连接参数
 func mountParams(mount *store.Mount, path string) webdav.Params {
 	params := webdav.Params{ServerURL: derefOr(mount.ServerURL, ""), Path: path}
 	if mount.Username != nil {
@@ -473,8 +463,8 @@ func (s *Server) handleResolveWebDAVFile(w http.ResponseWriter, r *http.Request)
 	}
 	statParams := params
 	statParams.Path = targetPath
-	// 用缓存版本：投片时这次 PROPFIND 的结果进 30s 缓存，同目录字幕、
-	// 直链兜底等需要 fileSize 的后续调用直接命中，不再重复往返。
+	// 用缓存版本：这次 PROPFIND 的结果进 30s 缓存，同目录的字幕、直链等需要 fileSize
+	// 的后续调用直接命中，不再重复往返
 	info, err := webdav.StatCached(r.Context(), statParams, s.webdavStats)
 	if err != nil {
 		failMount(w, http.StatusBadRequest, errText(err, "解析 "+webdavDisplayName+" 文件失败"), errCode(err))
@@ -494,12 +484,11 @@ func (s *Server) handleResolveWebDAVFile(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// parseResolveParams 解析 /resolve 与 /direct-url 的 mountId + path。
+// parseResolveParams 解析 /resolve 与 /direct-url 的 mountId + path
 func (s *Server) parseResolveParams(w http.ResponseWriter, r *http.Request) (int64, string, bool) {
 	query := r.URL.Query()
 	if query.Get("mountId") == "" || query.Get("path") == "" {
-		// 注意：mountId 传空串与完全没传在这里等价处理，
-		// 因为两者都会走到 fs 层报「缺少参数」，没必要区分。
+		// 只有缺键才回「缺少参数」，空值留给下面的解析各自报错
 		if _, ok := query["mountId"]; !ok {
 			failMount(w, http.StatusBadRequest, "缺少 mountId 或 path 参数", "INVALID_PARAMS")
 			return 0, "", false
@@ -522,7 +511,7 @@ func (s *Server) parseResolveParams(w http.ResponseWriter, r *http.Request) (int
 	return id, targetPath, true
 }
 
-// urlQueryEscape 复刻 encodeURIComponent（用于拼接 query 参数）。
+// urlQueryEscape 按 encodeURIComponent 的字符集转义，用于拼接 query 参数
 func urlQueryEscape(raw string) string {
 	var b strings.Builder
 	for i := 0; i < len(raw); i++ {
@@ -536,8 +525,6 @@ func urlQueryEscape(raw string) string {
 	}
 	return b.String()
 }
-
-// ==================== 代理流 ====================
 
 func (s *Server) handleWebDAVProxy(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -571,8 +558,8 @@ func (s *Server) handleWebDAVProxy(w http.ResponseWriter, r *http.Request) {
 		ContentType: preferUpstreamContentType(stream.ContentType, targetPath),
 		Start:       &stream.Start,
 		End:         &stream.End,
-		// 用实际语义而非客户端请求头：退化全量 GET 时必须回 200，
-		// 否则 206 + 错误的 Content-Range 会直接挂掉播放
+		// 用实际语义而非客户端请求头：退化全量 GET 时必须回 200，否则 206 + 错误的
+		// Content-Range 会直接挂掉播放
 		Ranged:       stream.Ranged,
 		ExtraHeaders: stream.Header,
 		LogTag:       "webdav",
@@ -603,8 +590,8 @@ func (s *Server) handleWebDAVDirectURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 优先用 AList API 拿带签名的真实直链：很多用户把 AList 以 WebDAV
-	// 类型挂载（AList 同时支持 WebDAV 与 HTTP API）。
+	// 优先用 AList API 拿带签名的真实直链：很多用户把 AList 以 WebDAV 类型挂载
+	// （AList 同时支持 WebDAV 与 HTTP API）
 	if info, err := s.OpenList.FetchFileInfo(
 		r.Context(), openlist.ToAPIBaseURL(serverURL),
 		derefOr(mount.Username, ""), derefOr(mount.Password, ""), targetPath,
@@ -686,10 +673,8 @@ func (s *Server) handleWebDAVStream(w http.ResponseWriter, r *http.Request) {
 
 // preferUpstreamContentType 优先用源站的 Content-Type。
 //
-// Node 侧 webdav-client 底层是 request 库，把流 pipe 给响应时它会用
-// pipeDest 把上游响应头整份照抄到下游，Content-Type 因此由源站决定
-// （见 webdav.Stream#ContentType 的注释）。这里必须同样优先上游，
-// 否则同一台 NAS 上「Node 播得动、Go 播不动」这种差异永远查不出来。
+// 源站给的类型才反映真实格式，只按扩展名推断会出现同一台 NAS 上「这边播不动、
+// 换个客户端就正常」的差异
 func preferUpstreamContentType(upstream, filename string) string {
 	if trimmed := strings.TrimSpace(upstream); trimmed != "" {
 		return trimmed
@@ -699,8 +684,7 @@ func preferUpstreamContentType(upstream, filename string) string {
 
 // normalizeWebDAVServerURL 归一化 WebDAV 挂载地址：去空白、去末尾斜杠。
 //
-// 与 Node 的 normalizeServerUrl 一致——补 /dav 是 OpenList 的事，
-// WebDAV 挂载的 path 前缀由用户自己填在 serverUrl 里。
+// 补 /dav 是 OpenList 的事，WebDAV 挂载的 path 前缀由用户自己填在 serverUrl 里
 func normalizeWebDAVServerURL(raw string) string {
 	normalized := strings.TrimSpace(raw)
 	for strings.HasSuffix(normalized, "/") {
@@ -709,17 +693,15 @@ func normalizeWebDAVServerURL(raw string) string {
 	return normalized
 }
 
-// proxyErrorStatus 把挂载错误码映射为流端点的状态码（fallback 400）。
+// proxyErrorStatus 把挂载错误码映射为流端点的状态码（fallback 400）
 func proxyErrorStatus(err error, fallback int) int {
 	return webdav.StatusForCode(errCode(err), fallback)
 }
 
 // InvalidateMount 清掉影片流解析缓存。
 //
-// Node 侧按 (userId, type, mountId) 精确失效挂载缓存；Go 的 StreamResolver
-// 是按 movieId 缓存的，无法反查「哪些影片用了这个挂载」，所以整表清空。
-// 代价只是下一轮请求多几次 DB 查询（30s 缓存很快重建），换来的是
-// 「改了挂载密码仍用旧凭证」这类难查问题彻底消失。
+// 解析缓存按 movieId 存，无法反查哪些影片用了这个挂载，所以整表清空。代价只是下一轮
+// 多几次 DB 查询，换来的是改挂载密码后不会继续用旧凭证
 func (s *Server) InvalidateMount(mountID int64) {
 	_ = mountID
 	if s.Stream != nil {
@@ -727,7 +709,7 @@ func (s *Server) InvalidateMount(mountID int64) {
 	}
 }
 
-// parseMountIDParam 解析挂载 ID 路径参数，文案与 Node 一致。
+// parseMountIDParam 解析挂载 ID 路径参数
 func parseMountIDParam(w http.ResponseWriter, raw string) (int64, bool) {
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {

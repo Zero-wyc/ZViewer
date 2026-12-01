@@ -1,10 +1,9 @@
 package api
 
-// 管理端「可用性检测」：逐个规则 / 内置库源跑一次真实搜索，把失败项交给界面
-// 标红并批量移除。只给管理员用——探测会让第三方站点看到来自本机的请求。
+// 管理端可用性检测：对每条规则、每个内置库源跑一次真实搜索，失败项交给界面标红
 //
-// 判据是「搜索不报错」而不是「搜到结果」：关键词凑巧没命中不代表源坏了，
-// 而 HTTP 403 / 规则脚本异常 / 上游超时一定能从 error 里看出来。
+// 判据是搜索不报错而非搜到结果：关键词没命中不代表源坏了，
+// 403、规则脚本异常、上游超时才会体现在 error 里
 
 import (
 	"context"
@@ -22,21 +21,20 @@ var errCrawlerSourceMissing = errors.New("源已不存在或配置已变更")
 
 const (
 	crawlerProbeKeywordDefault = "动漫"
-	// 探测超时必须 ≥ 各执行器自身的抓取上限（ani-subs 20s、Kazumi 20s、
-	// CMS 15s），否则 13~20s 才返回的慢源会被误判成「检测超时」，
-	// 再被「自动移除」写进黑名单——可用源就是这样被误杀的。
+	// 探测超时必须不小于各执行器的抓取上限（ani-subs 20s、Kazumi 20s、CMS 15s）
+	// 否则慢源会被判成检测超时并自动移除
 	crawlerProbeTimeout     = 25 * time.Second
 	crawlerProbeConcurrency = 4
 )
 
 type crawlerAvailabilityBody struct {
-	// Kind: rules（本地站点规则）或 sources（内置库来源）。
+	// Kind 取 rules 或 sources，前者查本地站点规则，后者查内置库来源
 	Kind string `json:"kind"`
-	// Library: sources 模式下限定库（anisubs / kazumi / cms），空表示三个都查。
+	// Library 仅 sources 模式有效，限定来源库，空表示全部
 	Library string `json:"library"`
-	// IDs: 只查这些 id，空表示全部。
+	// IDs 只查这些 id，空表示全部
 	IDs []string `json:"ids"`
-	// Keyword: 探测用关键词，空则用默认词。
+	// Keyword 探测用关键词，空则用默认词
 	Keyword string `json:"keyword"`
 }
 
@@ -45,7 +43,7 @@ type crawlerAvailabilityItem struct {
 	Library string `json:"library,omitempty"`
 	Name    string `json:"name"`
 	OK      bool   `json:"ok"`
-	// Error 失败原因；停用的规则用「已停用，跳过检测」占位，界面显示为中性状态。
+	// Error 失败原因，停用的规则填「已停用，跳过检测」，界面按中性状态显示
 	Error string `json:"error,omitempty"`
 }
 
@@ -77,8 +75,7 @@ func (s *Server) handleCrawlerAvailability(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// probeWithTimeout 把一次可能很慢的搜索关进超时。
-// 搜索接口本身没有 context 参数，超时后底层请求会继续跑完，但结果不再会被用。
+// probeWithTimeout 给搜索套超时；超时后底层请求仍会跑完，结果直接丢弃
 func probeWithTimeout(ctx context.Context, search func(context.Context) error) (string, bool) {
 	probeCtx, cancel := context.WithTimeout(ctx, crawlerProbeTimeout)
 	defer cancel()
@@ -129,7 +126,7 @@ func (s *Server) probeCrawlerRules(ctx context.Context, ids []string, keyword st
 		if ruleID == "" {
 			continue
 		}
-		// 停用规则本来就不参与搜片，不浪费一次外网请求。
+		// 停用规则不参与搜片，跳过探测
 		disabled := false
 		for _, rule := range rules {
 			if rule.ID == ruleID {
@@ -148,7 +145,7 @@ func (s *Server) probeCrawlerRules(ctx context.Context, ids []string, keyword st
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
 			reason, ok := probeWithTimeout(ctx, func(context.Context) error {
-				// 只读搜索：检测不该触发 LLM 自动改写规则。
+				// 只读搜索，避免检测触发 LLM 改写规则
 				_, err := service.SearchReadOnly(ruleID, keyword, "", "root", 3, nil)
 				return err
 			})
@@ -272,8 +269,7 @@ func (s *Server) probeCrawlerSources(ctx context.Context, library string, ids []
 				}
 				for _, provider := range providers {
 					if provider.Site.Key == item.ID {
-						// 普通 Search 把 403/超时吞成空结果，会让坏站恒显示「可用」；
-						// 这里用带错误透出的探测路径。
+						// 普通 Search 会把 403 和超时吞成空结果，这里用透出错误的探测路径
 						_, err = provider.SearchProbe(ctx, keyword)
 						return err
 					}

@@ -9,14 +9,10 @@ import (
 	"testing"
 )
 
-// 桌面独立窗口的准入判定与地址拼装是纯逻辑，出错时只会在真机上表现为
-// 「按钮点了没反应」，这里把两个分支（能力矩阵 / 回环地址）都钉住。
-//
-// 评论窗与角色窗走的是同一份实现（desktopWindowKind 只差路径与壳的开关），
-// 所以地址拼装按 kind 逐个验一遍：漏掉一种就会表现成「角色窗打开是评论区」。
-
+// 桌面独立窗口的准入判定与地址拼装是纯逻辑，这里把能力矩阵与回环地址两个分支都钉住
+// 评论窗与角色窗共用同一实现，地址按 kind 逐个验，漏掉一种就会开错窗口
 func TestDesktopWindowURL(t *testing.T) {
-	// 造一个真实存在的「壳程序」占位文件，只为满足 os.Stat 检查
+	// 造一个真实存在的壳程序占位文件，满足 os.Stat 检查
 	fakeExe := filepath.Join(t.TempDir(), "ZViewer.exe")
 	if err := os.WriteFile(fakeExe, []byte("stub"), 0o644); err != nil {
 		t.Fatalf("准备占位程序失败: %v", err)
@@ -78,7 +74,7 @@ func TestDesktopWindowURL(t *testing.T) {
 	}
 }
 
-// 壳那边按命令行开关分流，两种窗口的开关不能撞车（撞了就会开错窗口）。
+// 壳按命令行开关分流，两种窗口的开关、路径、key 都不能相同
 func TestDesktopWindowKindsAreDistinct(t *testing.T) {
 	if commentsWindowKind.flag == live2DWindowKind.flag {
 		t.Fatalf("两种窗口的壳开关相同: %s", commentsWindowKind.flag)

@@ -1,10 +1,8 @@
-/**
- * 人机验证页的本地反代。
- *
- * 浏览器打开 /api/crawler/challenge/<id>/site/... 时，由本进程用会话的 Cookie
- * 回源抓页面、改写同源资源地址后再吐出去。这样 iframe 里不会出现混合内容或
- * CSP 报错，站点 Cookie 也只留在后端。找不到本地引擎时退回 3789 转发。
- */
+// 人机验证页的本地反代
+//
+// 浏览器打开 /api/crawler/challenge/<id>/site/... 时，本进程用会话 Cookie 回源抓页面，
+// 改写同源资源地址后返回，iframe 里不会出现混合内容或 CSP 报错，站点 Cookie 只留在后端
+// 找不到本地引擎时退回转发
 package api
 
 import (
@@ -68,7 +66,7 @@ func (s *Server) serveLocalChallenge(w http.ResponseWriter, r *http.Request, sto
 	return false
 }
 
-// proxyChallengePage 回源并重写一个验证页请求。
+// proxyChallengePage 回源并重写一个验证页请求
 func (s *Server) proxyChallengePage(w http.ResponseWriter, r *http.Request, store *crawler.ChallengeStore, sessionID string, rest []string) {
 	session, err := store.Get(sessionID)
 	if err != nil {
@@ -78,10 +76,8 @@ func (s *Server) proxyChallengePage(w http.ResponseWriter, r *http.Request, stor
 	store.AbsorbBrowserCookies(session, r.Header.Get("Cookie"))
 	base := store.ProxyBase(session)
 
-	// 只打开反代根路径时，回到触发验证的那个地址（而不是站点首页）。
-	// 注意只处理「没有子路径」的情况：跳转到 base+"/" 后由下面的分支真正取页面，
-	// 否则 PageURL 恰好是站点根（如 https://example.com）时 Location 就是自己，
-	// 浏览器会原地重定向死循环。
+	// 只请求反代根路径时跳回触发验证的地址，而不是站点首页
+	// 只处理没有子路径的情况，否则 PageURL 恰为站点根时 Location 指向自己，浏览器原地重定向
 	if len(rest) == 0 {
 		location := "/"
 		if suffix := strings.TrimPrefix(session.PageURL, session.Origin); suffix != "" && strings.HasPrefix(session.PageURL, session.Origin) {
@@ -110,7 +106,7 @@ func (s *Server) proxyChallengePage(w http.ResponseWriter, r *http.Request, stor
 		"X-Requested-With": r.Header.Get("X-Requested-With"),
 		"User-Agent":       r.Header.Get("User-Agent"),
 	}
-	// Referer 从反代地址还原成站点地址，否则部分验证接口会判跨站。
+	// Referer 从反代地址还原成站点地址，否则部分验证接口会判跨站
 	if referer := r.Header.Get("Referer"); strings.HasPrefix(referer, base) {
 		headers["Referer"] = session.Origin + strings.TrimPrefix(referer, base)
 	}
@@ -139,13 +135,13 @@ func (s *Server) proxyChallengePage(w http.ResponseWriter, r *http.Request, stor
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Frame-Options", "ALLOWALL")
 	w.Header().Set("Cache-Control", "no-store")
-	// 站点 Cookie 已在 Fetch 里收进会话，这里只回写改写后的浏览器侧 Cookie。
+	// 站点 Cookie 已在 Fetch 里收进会话，这里只回写改写后的浏览器侧 Cookie
 	if cookies := response.Headers.Values("Set-Cookie"); len(cookies) > 0 {
 		for _, item := range store.AbsorbResponseCookies(session, cookies) {
 			w.Header().Add("Set-Cookie", item)
 		}
 	}
-	// 站内跳转要改写成反代地址，站外跳转原样交给浏览器。
+	// 站内跳转改写成反代地址，站外跳转原样交给浏览器
 	if location := response.Headers.Get("Location"); location != "" {
 		if strings.HasPrefix(location, session.Origin) {
 			w.Header().Set("Location", base+strings.TrimPrefix(location, session.Origin))
@@ -157,7 +153,7 @@ func (s *Server) proxyChallengePage(w http.ResponseWriter, r *http.Request, stor
 	_, _ = w.Write(payload)
 }
 
-// decodeChallengeText 按 Content-Type 的 charset 解码页面字节。
+// decodeChallengeText 按 Content-Type 的 charset 解码页面字节
 func decodeChallengeText(payload []byte, contentType string) string {
 	text, _ := crawler.DecodeText(payload, crawler.CharsetOf(contentType))
 	return text

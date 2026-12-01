@@ -16,10 +16,8 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// usernamePattern 用户名格式：2-24 位，中文/字母/数字/下划线/连字符/空格。
-//
-// 用 \p{Han} 而非 TS 侧的 \u4e00-\u9fa5：Go 正则不支持 \u 区间写法，
-// 且 \p{Han} 覆盖更完整（含扩展区汉字），实际只会放宽不会收紧。
+// usernamePattern 用户名 2-24 位，中文、字母、数字、下划线、连字符、空格
+// 用 \p{Han} 而非 \u4e00-\u9fa5：Go 正则不支持 \u 区间写法，且 \p{Han} 含扩展区汉字
 var usernamePattern = regexp.MustCompile(`^[\p{Han}A-Za-z0-9_\- ]{2,24}$`)
 
 func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
@@ -33,16 +31,13 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/auth/me", s.Auth.Require(s.handleMe))
 }
 
-// credentialsRequest 是登录/注册的请求体。
+// credentialsRequest 是登录、注册的请求体
 type credentialsRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
 
-// userView 是用户对外视图，字段与 Node 版逐字一致。
-//
-// avatar 为 nil 时序列化成 JSON null（前端靠它区分默认头像），
-// 因此不能加 omitempty。
+// userView 是用户对外视图；avatar 为 nil 时序列化成 JSON null，前端靠它区分默认头像，不能加 omitempty
 type userView struct {
 	ID       int64   `json:"id"`
 	Username string  `json:"username"`
@@ -59,10 +54,7 @@ func guestUserView() userView {
 	return userView{ID: 0, Username: "guest", Role: auth.RoleGuest, Status: auth.StatusActive, Avatar: nil}
 }
 
-// handleLogin 复刻 routes/auth.ts#POST /login。
-//
-// 注意 mustChangePassword：root 仍在用默认密码 'root' 时返回该标记，
-// 前端据此弹出强提示。这不是"建议"，是历史遗留的安全兜底，别删。
+// handleLogin 登录；root 仍用默认密码 root 时返回 mustChangePassword，前端据此弹强提示
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
 	if err := httpx.DecodeJSON(r, &req); err != nil {
@@ -120,7 +112,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, payload)
 }
 
-// handleRegister 复刻 POST /register：按 registrationMode 决定是否需要审核。
+// handleRegister 注册，按 registrationMode 决定是否需要审核
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
 	if err := httpx.DecodeJSON(r, &req); err != nil {
@@ -188,7 +180,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleGuest 签发游客令牌。无需任何凭证，因此有效期比正式用户短。
+// handleGuest 签发游客令牌，无需凭证，access 只有 1 小时
 func (s *Server) handleGuest(w http.ResponseWriter, r *http.Request) {
 	tokens, err := s.Tokens.GenerateGuest("")
 	if err != nil {
@@ -204,19 +196,18 @@ func (s *Server) handleGuest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// refreshRequest 兼容旧客户端把 refreshToken 放在 body 的用法。
+// refreshRequest 兼容把 refreshToken 放在 body 里的客户端
 type refreshRequest struct {
 	RefreshToken string `json:"refreshToken"`
 }
 
-// handleRefresh 续签 access token（refresh 不轮换）。
+// handleRefresh 续签 access token（refresh 不轮换）
 func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
-	// cookie 优先，但**不能只看 cookie**：HTTP 场景后端从不写 cookie，
-	// 浏览器里残留的 refresh_token cookie 往往是上一次 HTTPS 会话的失效值；
-	// 若因为「cookie 存在」就忽略 body 里的新令牌，客户端会一直拿到 403。
+	// 候选令牌含 cookie 与 body，不能只看 cookie：HTTP 场景后端不写 cookie，
+	// 浏览器里残留的失效 cookie 会盖掉 body 里的新令牌，客户端一直拿 403
 	candidates := auth.RefreshTokenCandidates(r)
 	var req refreshRequest
-	// body 解析失败不算错误：老客户端可能压根没带 body
+	// body 解析失败不算错误，老客户端可能没带 body
 	if err := httpx.DecodeJSON(r, &req); err == nil && req.RefreshToken != "" {
 		candidates = append(candidates, req.RefreshToken)
 	}
@@ -257,7 +248,7 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		httpx.Forbidden(w, "账号正在审核中")
 		return
 	}
-	// 复核吊销时间戳：改密后旧 refresh 必须立刻失效
+	// 改密后旧 refresh 必须立即失效
 	if user.TokenInvalidBefore != nil && !claims.IssuedAtTime().After(*user.TokenInvalidBefore) {
 		httpx.Forbidden(w, "刷新令牌无效或已过期")
 		return
@@ -272,13 +263,13 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "accessToken": accessToken})
 }
 
-// handleLogout 清除鉴权 cookie。HTTP 场景本就没有 cookie，调用无害。
+// handleLogout 清除鉴权 cookie，HTTP 场景没有 cookie，调用无害
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	auth.ClearAuthCookies(w, r)
 	httpx.OK(w, map[string]any{"success": true, "message": "已退出登录"})
 }
 
-// handleMe 返回当前登录用户。
+// handleMe 返回当前登录用户
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -301,7 +292,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "user": toUserView(user)})
 }
 
-// handleRegistrationMode 公开接口，登录/注册页用来决定展示方式。
+// handleRegistrationMode 公开接口，登录、注册页据此决定展示方式
 func (s *Server) handleRegistrationMode(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.Settings.Get(r.Context())
 	if err != nil {
@@ -311,9 +302,7 @@ func (s *Server) handleRegistrationMode(w http.ResponseWriter, r *http.Request) 
 	httpx.OK(w, map[string]any{"success": true, "mode": settings.RegistrationMode})
 }
 
-// handlePublicSettings 返回前端启动所需的公开设置（无需鉴权）。
-//
-// 只暴露非敏感字段；dataSourceConfig、bilibili 凭证等一律不下发。
+// handlePublicSettings 返回前端启动所需的公开设置，无需鉴权；dataSourceConfig、bilibili 凭证等不下发
 func (s *Server) handlePublicSettings(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.Settings.Get(r.Context())
 	if err != nil {
@@ -326,7 +315,7 @@ func (s *Server) handlePublicSettings(w http.ResponseWriter, r *http.Request) {
 		matrix = json.RawMessage("null")
 	}
 
-	// 房间悬浮入口开关（config/ui-prefs.json，不在库里）。
+	// 房间悬浮入口开关来自 config/ui-prefs.json，不在库里
 	prefs := s.uiPrefs()
 
 	httpx.OK(w, map[string]any{
@@ -351,7 +340,7 @@ func (s *Server) handlePublicSettings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// writeAudit 尽力写审计日志：失败只记日志，不影响主流程。
+// writeAudit 写审计日志，失败只记录日志不中断主流程
 func (s *Server) writeAudit(ctx context.Context, entry store.AuditEntry) {
 	if s.Audit == nil {
 		return
@@ -361,7 +350,7 @@ func (s *Server) writeAudit(ctx context.Context, entry store.AuditEntry) {
 	}
 }
 
-// clientIP 取真实客户端 IP：反代优先 X-Forwarded-For 的第一跳。
+// clientIP 取真实客户端 IP，反代场景取 X-Forwarded-For 的第一跳
 func clientIP(r *http.Request) string {
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {

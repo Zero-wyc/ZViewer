@@ -12,22 +12,15 @@ import (
 	"zviewer/backend/internal/ttlcache"
 )
 
-// Kazumi 独立路由，对应 routes/kazumi.ts（挂载在 /api/stream/kazumi）。
-//
-//	GET  /sources    列出数据源
-//	GET  /search     搜索
-//	GET  /episodes   取分集
-//	POST /resolve    解析播放地址（6 分钟缓存 + 单飞）
-//
-// /proxy 在 proxy.go 里与另外三个数据源共用同一实现。
+// Kazumi 数据源路由，挂载在 /api/stream/kazumi；/proxy 在 proxy.go 与其他源共用
 
-// kazumiResolveTTLMs 是解析结果缓存时长（6 分钟，对齐 /cms/resolve）。
+// kazumiResolveTTLMs 解析结果缓存时长，与 /cms/resolve 对齐
 const kazumiResolveTTLMs = 6 * 60 * 1000
 
-// kazumiResolveCacheSize 是解析缓存容量上限。
+// kazumiResolveCacheSize 解析缓存容量上限
 const kazumiResolveCacheSize = 500
 
-// kazumiResolveCache 是 /resolve 的结果缓存。
+// kazumiResolveCache 是 /resolve 的结果缓存
 var kazumiResolveCache = ttlcache.New[*kazumi.PlaybackURL](kazumiResolveTTLMs, kazumiResolveCacheSize)
 
 func (s *Server) registerKazumiRoutes(mux *http.ServeMux) {
@@ -37,10 +30,7 @@ func (s *Server) registerKazumiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/stream/kazumi/resolve", s.Auth.Require(s.handleKazumiResolve))
 }
 
-// handleKazumiSources 列出可用数据源。
-//
-// 这里失败是 500（不是 502）：规则构建失败属于「本机配置/网络」问题，
-// Node 侧同样是 500。
+// handleKazumiSources 列出可用数据源，失败回 500，规则构建失败属于本机配置或网络问题
 func (s *Server) handleKazumiSources(w http.ResponseWriter, r *http.Request) {
 	sources, err := s.Kazumi.List(r.Context())
 	if err != nil {
@@ -52,7 +42,7 @@ func (s *Server) handleKazumiSources(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "sources": sources})
 }
 
-// kazumiProvider 校验 source 参数并取数据源；失败时已写好响应，返回 nil。
+// kazumiProvider 校验 source 参数并取数据源；失败时已写好响应，返回 nil
 func (s *Server) kazumiProvider(w http.ResponseWriter, r *http.Request, raw string) kazumi.Provider {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -72,10 +62,10 @@ func (s *Server) kazumiProvider(w http.ResponseWriter, r *http.Request, raw stri
 	return provider
 }
 
-// handleKazumiSearch 搜索番剧。
+// handleKazumiSearch 搜索番剧
 func (s *Server) handleKazumiSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	// 校验顺序与 Node 一致：source → keyword → provider。
+	// 校验顺序是 source、keyword、provider，不同缺失参数回不同文案
 	source := strings.TrimSpace(query.Get("source"))
 	if source == "" {
 		httpx.Fail(w, http.StatusBadRequest, "缺少 source 参数")
@@ -103,7 +93,7 @@ func (s *Server) handleKazumiSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "results": results})
 }
 
-// handleKazumiEpisodes 取分集列表。
+// handleKazumiEpisodes 取分集列表
 func (s *Server) handleKazumiEpisodes(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	source := strings.TrimSpace(query.Get("source"))
@@ -133,10 +123,10 @@ func (s *Server) handleKazumiEpisodes(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "episodes": episodes})
 }
 
-// errKazumiUnresolvable 是「源认识这一集但没有可播地址」的哨兵错误（映射成 404）。
+// errKazumiUnresolvable 源认识这一集但没有可播地址时的哨兵错误，映射成 404
 var errKazumiUnresolvable = errors.New("无法解析播放地址")
 
-// handleKazumiResolve 解析播放地址。
+// handleKazumiResolve 解析播放地址
 func (s *Server) handleKazumiResolve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Source  any             `json:"source"`
@@ -167,7 +157,7 @@ func (s *Server) handleKazumiResolve(w http.ResponseWriter, r *http.Request) {
 		PlaybackParams: params,
 	}
 
-	// 缓存键 = 源 + 稳定序列化的播放参数：同一集换标题不该重新解析。
+	// 缓存键是源加播放参数的稳定序列化，同一集换标题不重新解析
 	cacheKey := strings.TrimSpace(source) + "|" + stableJSON(episode.PlaybackParams)
 	result, err := kazumiResolveCache.Run(cacheKey, func() (*kazumi.PlaybackURL, error) {
 		resolved, err := provider.PlaybackURL(r.Context(), episode)

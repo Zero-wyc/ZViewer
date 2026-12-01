@@ -21,7 +21,7 @@ func TestSourceMetaOrNullStillRejectsInvalid(t *testing.T) {
 		`{"kind":"hghub"}`,                 // 缺 plugin
 		`{"kind":"hghub","plugin":"   "}`,  // plugin 为空
 		`{"kind":"other","plugin":"aowu"}`, // 非 hghub 又缺 sourceId
-		`{"sourceId":"ok"}`,                // 这个反而应该放行
+		`{"sourceId":"ok"}`,                // 带 sourceId，应放行
 	}
 	for _, raw := range cases {
 		got := string(sourceMetaOrNull(&raw))

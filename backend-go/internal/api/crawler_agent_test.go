@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Agent 由 crawler/config.json 构建：Key/模型/自定义提示词都从配置读。
+// Agent 由 crawler/config.json 构建，Key、模型、自定义提示词都从配置读
 func TestLocalAgentBuildsFromConfig(t *testing.T) {
 	dir := t.TempDir()
 	config := `{
@@ -39,7 +39,7 @@ func TestLocalAgentBuildsFromConfig(t *testing.T) {
 		t.Error("core tools missing")
 	}
 
-	// 改配置文件后自动重建（新模型名生效，run 管理器保留）。
+	// 改配置后自动重建，新模型名生效，run 管理器保留
 	time.Sleep(10 * time.Millisecond) // 保证 mtime 变化
 	updated := `{"llm": {"base_url": "http://llm.invalid/v1", "api_key": "sk-test", "model": "other-model"}}`
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(updated), 0o644); err != nil {
@@ -57,10 +57,9 @@ func TestLocalAgentBuildsFromConfig(t *testing.T) {
 	}
 }
 
-// 没有本地引擎时 agent 与 run 都是 nil（老安装走 3789 回退）。
+// 没有本地引擎时 agent 与 run 都是 nil，老安装转发到独立引擎
 //
-// crawlerRoot 的环境变量是直接采信的（壳注入的路径一定是真的），所以这里
-// 用干净的临时工作目录 + 清空环境变量来模拟「什么都没有」。
+// CRAWLER_ROOT 是直接采信的，这里清空环境变量并换到干净的临时目录
 func TestLocalAgentNilWithoutRoot(t *testing.T) {
 	t.Setenv("CRAWLER_ROOT", "")
 	t.Setenv("ZVIEWER_CRAWLER_ROOT", "")

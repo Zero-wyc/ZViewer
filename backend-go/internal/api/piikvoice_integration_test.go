@@ -7,8 +7,8 @@ import (
 	"zviewer/backend/internal/share/piikbridge"
 )
 
-// TestPiikVoiceSessionHostOpensRoom 房主取语音凭证时应顺手把 Piik 房间建出来，
-// 这样后面的观众才有地方可进。
+// TestPiikVoiceSessionHostOpensRoom 房主取语音凭证时会建出 Piik 房间，
+// 后面的观众才有地方可进
 func TestPiikVoiceSessionHostOpensRoom(t *testing.T) {
 	bridge, err := piikbridge.New(piikbridge.Options{})
 	if err != nil {
@@ -40,8 +40,8 @@ func TestPiikVoiceSessionHostOpensRoom(t *testing.T) {
 	}
 }
 
-// TestPiikVoiceSessionViewerBeforeHost 房主还没进语音时，观众拿到的是 409
-// 而不是「房间不存在」——两者对用户是不同的事。
+// TestPiikVoiceSessionViewerBeforeHost 房主还没进语音时观众拿 409 而不是「房间不存在」，
+// 两者对用户是不同的事
 func TestPiikVoiceSessionViewerBeforeHost(t *testing.T) {
 	bridge, err := piikbridge.New(piikbridge.Options{})
 	if err != nil {
@@ -65,7 +65,7 @@ func TestPiikVoiceSessionViewerBeforeHost(t *testing.T) {
 }
 
 // TestPiikVoiceSessionSharesRoomWithShare 语音与共享用同一间 Piik 房间：
-// 房主先取了共享凭证，语音拿到的房间码必须一致，否则两边会各自建树。
+// 房主先取共享凭证，语音拿到的房间码必须一致，否则两边各自建树
 func TestPiikVoiceSessionSharesRoomWithShare(t *testing.T) {
 	bridge, err := piikbridge.New(piikbridge.Options{})
 	if err != nil {

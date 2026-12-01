@@ -11,10 +11,8 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// registerCMSRoutes 挂载 CMS 采集源的 6 个端点。
-//
-// 对应 routes/cms.ts。/api/stream/cms/proxy 已由 registerProxyRoutes 统一挂载，
-// 这里不重复注册。全部要求登录 ZViewer 账号；inspect 额外要求 admin/root。
+// registerCMSRoutes 挂载 CMS 采集源端点，全部要求登录 ZViewer，inspect 额外要求 admin 或 root
+// /api/stream/cms/proxy 由 registerProxyRoutes 挂载，这里不重复注册
 func (s *Server) registerCMSRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/cms/sources", s.Auth.Require(s.handleCMSSources))
 	mux.HandleFunc("GET /api/stream/cms/search", s.Auth.Require(s.handleCMSSearch))
@@ -24,7 +22,7 @@ func (s *Server) registerCMSRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/cms/inspect", s.Auth.Require(s.handleCMSInspect))
 }
 
-// cmsFail 输出上游/内部错误，优先透出 err 文案。
+// cmsFail 回错误，文案优先用 err 本身
 func cmsFail(w http.ResponseWriter, scope string, err error, status int, fallback string) {
 	log.Printf("[cms] %s error: %v", scope, err)
 	message := fallback
@@ -34,7 +32,7 @@ func cmsFail(w http.ResponseWriter, scope string, err error, status int, fallbac
 	httpx.Fail(w, status, message)
 }
 
-// handleCMSSources 列出可用采集站点。
+// handleCMSSources 列出可用采集站点
 func (s *Server) handleCMSSources(w http.ResponseWriter, r *http.Request) {
 	sources, err := s.CMS.Sources(r.Context())
 	if err != nil {
@@ -44,7 +42,7 @@ func (s *Server) handleCMSSources(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "sources": sources})
 }
 
-// handleCMSSearch 站点内搜索。
+// handleCMSSearch 站点内搜索
 func (s *Server) handleCMSSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	source := strings.TrimSpace(query.Get("source"))
@@ -76,7 +74,7 @@ func (s *Server) handleCMSSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "results": results})
 }
 
-// handleCMSSearchAll 聚合搜索（全部站点并发 + 标题去重）。
+// handleCMSSearchAll 聚合搜索，全部站点并发加标题去重
 func (s *Server) handleCMSSearchAll(w http.ResponseWriter, r *http.Request) {
 	keyword := strings.TrimSpace(r.URL.Query().Get("keyword"))
 	if keyword == "" {
@@ -91,7 +89,7 @@ func (s *Server) handleCMSSearchAll(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "results": results})
 }
 
-// handleCMSDetail 影片详情与剧集。
+// handleCMSDetail 影片详情与剧集
 func (s *Server) handleCMSDetail(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	source := strings.TrimSpace(query.Get("source"))
@@ -123,9 +121,9 @@ func (s *Server) handleCMSDetail(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "detail": detail})
 }
 
-// handleCMSResolve 解析播放地址（6 分钟缓存 + 单飞）。
+// handleCMSResolve 解析播放地址，结果缓存 6 分钟且单飞
 func (s *Server) handleCMSResolve(w http.ResponseWriter, r *http.Request) {
-	// params 用 RawMessage：要区分「没给 params」与「params 不是对象」。
+	// params 用 RawMessage 区分「没给」与「不是对象」
 	var body struct {
 		Source any             `json:"source"`
 		Params json.RawMessage `json:"params"`
@@ -151,7 +149,7 @@ func (s *Server) handleCMSResolve(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "缺少 params 参数")
 		return
 	}
-	// 数组也能通过 Node 的 typeof 检查（数组是 object），只是取不到 vodId。
+	// 数组也放行，只是取不到 vodId，后面回 400
 	if trimmed[0] == '{' {
 		if err := json.Unmarshal(body.Params, &params); err != nil {
 			httpx.Fail(w, http.StatusBadRequest, "缺少 params 参数")
@@ -187,7 +185,7 @@ func (s *Server) handleCMSResolve(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, payload)
 }
 
-// handleCMSInspect 预览 TVBox 配置里的 CMS 站点（仅 admin/root）。
+// handleCMSInspect 预览 TVBox 配置里的 CMS 站点，仅 admin 与 root
 func (s *Server) handleCMSInspect(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	role := ""

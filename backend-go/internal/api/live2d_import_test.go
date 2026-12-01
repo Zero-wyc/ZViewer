@@ -17,8 +17,6 @@ import (
 	"zviewer/backend/internal/config"
 )
 
-// ==================== 目标地址校验 ====================
-
 func TestLive2DImportTargetRejects(t *testing.T) {
 	cases := []struct {
 		name string
@@ -36,7 +34,7 @@ func TestLive2DImportTargetRejects(t *testing.T) {
 		{"localhost", "http://localhost:8080/a.zip", "不支持内网地址"},
 		{"私网 10", "http://10.1.2.3/a.zip", "不支持内网地址"},
 		{"私网 192.168", "http://192.168.1.20/a.zip", "不支持内网地址"},
-		// 云厂商元数据地址：SSRF 最常见的目标
+		// 云厂商元数据地址，SSRF 最常见的目标
 		{"链路本地", "http://169.254.169.254/latest/meta-data/", "不支持内网地址"},
 		{"本机名", "http://box.local/a.zip", "不支持内网地址"},
 		{"过长", "https://example.com/" + strings.Repeat("a", 2100), "链接过长"},
@@ -65,7 +63,7 @@ func TestLive2DImportTargetAccepts(t *testing.T) {
 	}
 }
 
-// 只查主机名挡不住「公网域名解析到 127.0.0.1」，所以真正的闸门在建连那一步。
+// 只查主机名挡不住公网域名解析到 127.0.0.1，真正的闸门在建连那一步
 func TestLive2DImportDialBlocksInternal(t *testing.T) {
 	dial := guardLive2DImportDial(&net.Dialer{})
 	for _, address := range []string{
@@ -86,10 +84,8 @@ func TestLive2DImportDialBlocksInternal(t *testing.T) {
 	}
 }
 
-// ==================== 下载链路 ====================
-
-// importTestZip 造一个最小可用模型包（与 live2d_models_test.go 的结构同源，
-// 那个在 api_test 包里拿不到）。
+// importTestZip 造一个最小可用模型包，与 live2d_models_test.go 的结构同源
+// （那个在 api_test 包里拿不到）
 func importTestZip(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -114,10 +110,9 @@ func importTestZip(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// useTestImportClient 把导入用的 client 换成 httptest 的 client。
+// useTestImportClient 把导入用的 client 换成 httptest 的 client
 //
-// 单测服务器必然监听在回环地址上，默认 client 的建连闸门会把它拦下——
-// 这里换 client 是**测试专用**的放行，不代表生产允许回环。
+// 单测服务器监听在回环地址上，默认 client 的建连闸门会拦下；这里只对测试放行，不代表生产允许回环
 func useTestImportClient(t *testing.T, client *http.Client) {
 	t.Helper()
 	previous := live2dImportClient
@@ -125,11 +120,10 @@ func useTestImportClient(t *testing.T, client *http.Client) {
 	t.Cleanup(func() { live2dImportClient = previous })
 }
 
-// allowLoopbackHops 让「跳转目标」的判定放行回环地址。
+// allowLoopbackHops 让跳转目标的判定放行回环地址
 //
-// httptest 服务器必然在 127.0.0.1 上，真实判定的第一条就是拒回环；而这里要
-// 验证的是「跳转会被跟随、且每一跳都重新过一遍判定」。所以只放宽判定，
-// 不放宽建连闸门（client 已被 useTestImportClient 换掉）。
+// httptest 服务器在 127.0.0.1 上，这里要验证跳转会被跟随且每跳重新判定；
+// 只放宽判定，不放宽建连闸门（client 已被 useTestImportClient 换掉）
 func allowLoopbackHops(t *testing.T) {
 	t.Helper()
 	previous := live2dImportHopCheck
@@ -210,7 +204,7 @@ func TestLive2DImportFollowsRedirectToPublic(t *testing.T) {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/short" {
-			// 相对跳转：Location 由 client 按当前请求地址解出绝对 URL
+			// 相对跳转，Location 由 client 按当前请求地址解出绝对 URL
 			http.Redirect(w, r, "/files/real.zip", http.StatusFound)
 			return
 		}
@@ -234,7 +228,7 @@ func TestLive2DImportFollowsRedirectToPublic(t *testing.T) {
 	}
 }
 
-// 公网地址跳到内网，是最经典的 SSRF 绕过。
+// 公网地址跳到内网是最经典的 SSRF 绕过
 func TestLive2DImportRejectsRedirectToInternal(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
@@ -275,7 +269,7 @@ func TestLive2DImportRejectsTooManyRedirects(t *testing.T) {
 	}
 }
 
-// 声明了大体积就当场拒，不要先下 96MB 再说。
+// 声明了大体积就当场拒绝，不必先下 96MB
 func TestLive2DImportRejectsOversize(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "999999999")

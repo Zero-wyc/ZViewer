@@ -9,10 +9,10 @@ import (
 	"testing"
 )
 
-// 桌面托管的提示文案：前端会原样显示，改一个字都要两端同步。
+// 桌面托管的提示文案：前端会原样显示，改一个字都要两端同步
 const wantDesktopHint = "当前由 ZViewer Desktop 桌面端管理，请去 GUI 的更新功能中更新"
 
-// doBinary 发带任意 Content-Type 的请求体。
+// doBinary 发带任意 Content-Type 的请求体
 func (e *testEnv) doBinary(t *testing.T, path, token, contentType string, body []byte) apiResponse {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
@@ -31,8 +31,7 @@ func (e *testEnv) doBinary(t *testing.T, path, token, contentType string, body [
 }
 
 // TestUpdaterAuthBoundaries 五个端点共用同一套门禁：401 → 403 → 409。
-//
-// 顺序不能反：409 放在鉴权之前等于对陌生人宣告「这台是桌面版」。
+// 顺序不能反，409 在鉴权之前等于对陌生人宣告「这台是桌面版」
 func TestUpdaterAuthBoundaries(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -81,35 +80,35 @@ func TestUpdaterAuthBoundaries(t *testing.T) {
 	}
 }
 
-// TestUpdaterUploadValidation 上传端点的入参校验（都在真正解压之前）。
+// TestUpdaterUploadValidation 上传端点的入参校验（都在真正解压之前）
 func TestUpdaterUploadValidation(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
-	// 默认可能是容器/桌面环境，这里显式关掉桌面托管，走到真实 handler。
+	// 默认可能是容器/桌面环境，这里显式关掉桌面托管，走到真实 handler
 	t.Setenv("ZVIEWER_DESKTOP", "")
 
 	rootID := env.seedUser(t, "root1", "pass1234", "root", "active")
 	rootToken := env.token(t, rootID, "root", "root1")
 
-	// 没有 Content-Type：Express 的 raw 根本不解析 body，等同于空。
+	// 没有 Content-Type：按空 body 处理
 	resp := env.doBinary(t, "/api/system/update/upload", rootToken, "", []byte("payload"))
 	if resp.status != http.StatusBadRequest || resp.message() != "未收到有效的文件数据" {
 		t.Fatalf("缺 Content-Type 应 400，得到 %d/%q", resp.status, resp.message())
 	}
 
-	// Content-Type 对但 body 为空。
+	// Content-Type 对但 body 为空
 	resp = env.doBinary(t, "/api/system/update/upload", rootToken, "application/zip", nil)
 	if resp.status != http.StatusBadRequest || resp.message() != "未收到有效的文件数据" {
 		t.Fatalf("空 body 应 400，得到 %d/%q", resp.status, resp.message())
 	}
 
-	// 不在白名单的 Content-Type 同样按「没收到数据」处理。
+	// 不在白名单的 Content-Type 同样按「没收到数据」处理
 	resp = env.doBinary(t, "/api/system/update/upload", rootToken, "application/json", []byte(`{}`))
 	if resp.status != http.StatusBadRequest {
 		t.Fatalf("非白名单类型应 400，得到 %d", resp.status)
 	}
 
-	// 扩展名不在白名单：校验发生在解压之前，不会碰文件。
+	// 扩展名不在白名单：校验发生在解压之前，不会碰文件
 	resp = env.doBinary(t, "/api/system/update/upload?filename=update.tar", rootToken,
 		"application/octet-stream", []byte("whatever"))
 	if resp.status != http.StatusInternalServerError {
@@ -119,7 +118,7 @@ func TestUpdaterUploadValidation(t *testing.T) {
 		t.Fatalf("扩展名错误文案不对: %q", resp.message())
 	}
 
-	// 扩展名对但内容不是压缩包：解压失败，路径已含「解压失败」。
+	// 扩展名对但内容不是压缩包：解压失败，路径已含「解压失败」
 	resp = env.doBinary(t, "/api/system/update/upload", rootToken, "application/zip", []byte("not a zip"))
 	if resp.status != http.StatusInternalServerError {
 		t.Fatalf("坏包应 500，得到 %d", resp.status)
@@ -130,9 +129,7 @@ func TestUpdaterUploadValidation(t *testing.T) {
 }
 
 // TestUpdaterUploadStreamErrorEvent 校验失败要落在 SSE 的 error 事件里。
-//
-// 这条路径的关键在于「先校验、后切流」：一旦切了 SSE，状态码就恒为 200，
-// 前端只能从事件里读错误，所以两端的字节必须完全一致。
+// 切流后状态码恒为 200，错误只能从事件里读，所以事件字节必须与前端预期一致
 func TestUpdaterUploadStreamErrorEvent(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()

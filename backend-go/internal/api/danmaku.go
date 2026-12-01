@@ -12,13 +12,7 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// 多源弹幕路由，对应 routes/danmaku.ts（挂载在 /api/stream/danmaku）。
-//
-//	GET  /sources    列出弹幕源
-//	GET  /search     搜索（简繁三路并行 + 去重 + 模糊优先排序）
-//	GET  /episodes   取分集
-//	POST /fetch      取弹幕
-
+// 多源弹幕路由，挂载在 /api/stream/danmaku
 func (s *Server) registerDanmakuRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/danmaku/sources", s.Auth.Require(s.handleDanmakuSources))
 	mux.HandleFunc("GET /api/stream/danmaku/search", s.Auth.Require(s.handleDanmakuSearch))
@@ -26,12 +20,12 @@ func (s *Server) registerDanmakuRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/stream/danmaku/fetch", s.Auth.Require(s.handleDanmakuFetch))
 }
 
-// handleDanmakuSources 列出弹幕源。
+// handleDanmakuSources 列出弹幕源
 func (s *Server) handleDanmakuSources(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "sources": s.Danmaku.List()})
 }
 
-// danmakuProvider 校验 source 参数并取 provider；失败时已写好响应，返回 nil。
+// danmakuProvider 校验 source 参数并取 provider；失败时已写好响应，返回 nil
 func (s *Server) danmakuProvider(w http.ResponseWriter, raw string) danmaku.Provider {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -46,16 +40,15 @@ func (s *Server) danmakuProvider(w http.ResponseWriter, raw string) danmaku.Prov
 	return provider
 }
 
-// danmakuContext 组装 provider 上下文（只有 B站 用得上登录态）。
+// danmakuContext 组装 provider 上下文，只有 B站 用得上登录态
 func (s *Server) danmakuContext(r *http.Request) danmaku.Context {
 	return danmaku.Context{Cookie: s.requestCookie(r)}
 }
 
-// handleDanmakuSearch 搜索番剧/视频。
+// handleDanmakuSearch 搜索番剧或视频
 //
-// 关键词会派生三个变体（原文 / 繁体 / 简体）并行搜索：巴哈姆特是繁体站，
-// 简体关键词不转繁体根本搜不到；弹弹play 反过来对简体更友好。
-// 合并时按「标题命中任一变体」优先排序，其余保持原序跟在后面。
+// 原文、繁体、简体三个变体并行搜索：巴哈姆特是繁体站，简体关键词不转繁体搜不到，
+// 弹弹play 反过来对简体更友好。合并时标题命中任一变体的排前面，其余保持原序
 func (s *Server) handleDanmakuSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	source := strings.TrimSpace(query.Get("source"))
@@ -76,7 +69,7 @@ func (s *Server) handleDanmakuSearch(w http.ResponseWriter, r *http.Request) {
 	keywords := keywordVariants(keyword)
 	pc := s.danmakuContext(r)
 
-	// 并行搜索，按原关键词顺序合并（等价于 Promise.allSettled 的结果序）。
+	// 并行搜索，按关键词顺序合并结果
 	results := make([][]danmaku.SearchResult, len(keywords))
 	failures := make([]error, len(keywords))
 	var wg sync.WaitGroup
@@ -111,7 +104,7 @@ func (s *Server) handleDanmakuSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 按 id（没有 id 就按标题）去重。
+	// 按 id 去重，没有 id 时用标题
 	seen := make(map[string]bool, len(all))
 	deduped := make([]danmaku.SearchResult, 0, len(all))
 	for _, item := range all {
@@ -151,7 +144,7 @@ func (s *Server) handleDanmakuSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "results": append(matched, others...)})
 }
 
-// keywordVariants 生成去重后的关键词变体（原文 + 繁体 + 简体）。
+// keywordVariants 生成去重后的关键词变体，原文、繁体、简体
 func keywordVariants(keyword string) []string {
 	variants := make([]string, 0, 3)
 	seen := make(map[string]bool, 3)
@@ -165,7 +158,7 @@ func keywordVariants(keyword string) []string {
 	return variants
 }
 
-// handleDanmakuEpisodes 取分集列表。
+// handleDanmakuEpisodes 取分集列表
 func (s *Server) handleDanmakuEpisodes(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	source := strings.TrimSpace(query.Get("source"))
@@ -195,7 +188,7 @@ func (s *Server) handleDanmakuEpisodes(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "episodes": episodes})
 }
 
-// handleDanmakuFetch 取某一集的弹幕。
+// handleDanmakuFetch 取某一集的弹幕
 func (s *Server) handleDanmakuFetch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Source  any             `json:"source"`

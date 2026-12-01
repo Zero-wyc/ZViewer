@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// ui-prefs.json 是「不写库」的那几个界面开关的落脚点。这里的重点是两条：
-//  1. 写回时**三个字段都要写**——漏一个，用户在设置页保存另一个开关时就会
-//     把它悄悄重置回默认（这正是加字段时最容易犯的错）；
-//  2. 老文件里没有新键时按默认（开）处理，升级不该让已有部署忽然少个入口。
+// ui-prefs.json 是「不写库」的几个界面开关的落脚点。两条约束：写回时三个字段必须全写，
+// 漏一个就会在保存别的开关时把它悄悄重置回默认；老文件缺新键时按默认（开）处理，
+// 升级不该让已有部署忽然少个入口
 func TestUIPrefsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 
@@ -32,7 +31,7 @@ func TestUIPrefsRoundTrip(t *testing.T) {
 		t.Fatalf("往返后其它开关被改动: %+v", got)
 	}
 
-	// 老版本留下的文件（没有 live2dEnabled 键）
+	// 缺 live2dEnabled 键的旧配置文件
 	legacy := `{"showVoiceChatButton": false}`
 	if err := os.WriteFile(filepath.Join(dir, uiPrefsFileName), []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)

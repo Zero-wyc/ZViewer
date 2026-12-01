@@ -109,8 +109,8 @@ func TestBilibiliSharedResolveAccess(t *testing.T) {
 	t.Run("closed room owner", func(t *testing.T) { request(owner, "user", id, video, 200, true) })
 }
 
-// TestCliHostResolveGuards 覆盖 CLI「房主直链」的四道闸门：
-// 必须带 movieId、管理员开关、房主必须有 B站 身份、正常放行且用房主 Cookie。
+// TestCliHostResolveGuards 覆盖 CLI 房主直链的四道闸门：
+// 必须带 movieId、管理员开关、房主须有 B站 身份、放行时用房主 Cookie
 func TestCliHostResolveGuards(t *testing.T) {
 	e := newTestEnv(t)
 	defer e.teardown()

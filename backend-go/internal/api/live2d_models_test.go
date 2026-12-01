@@ -13,10 +13,10 @@ import (
 	"testing"
 )
 
-// makeLive2DZip 造一个最小可用的模型包。
+// makeLive2DZip 造一个最小可用的模型包
 //
-// 结构故意做成「外层目录 + 入口 + 贴图子目录」：这是官方模型素材最常见的
-// 打包形状，也能顺带验证「摊平一层目录」这条逻辑。
+// 结构是「外层目录 + 入口 + 贴图子目录」，官方模型素材最常见的形状，
+// 也顺带验证摊平一层目录
 func makeLive2DZip(t *testing.T, extra map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -66,14 +66,13 @@ func makeLive2DZip(t *testing.T, extra map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// setupLive2DLibrary 建环境 + 一个普通用户令牌。
+// setupLive2DLibrary 建环境 + 一个普通用户令牌
 //
-// 模型库是**服务端公共**的，上传/删除不再需要房间，所以这里也不建房间。
+// 模型库是服务端公共的，上传与删除都不需要房间，这里不建房间
 func setupLive2DLibrary(t *testing.T) (*testEnv, string, int64) {
 	t.Helper()
 	env := newTestEnv(t)
-	// 与现有用例一致：不 defer 的话 Windows 上 sqlite 还占着句柄，
-	// t.TempDir 的清理会失败（子测试尤其容易踩到）。
+	// 不注册 Cleanup 的话 Windows 上 sqlite 还占着句柄，t.TempDir 清理会失败
 	t.Cleanup(env.teardown)
 	user := env.seedUser(t, "l2d-user", "pw123456", "user", "active")
 	return env, env.token(t, user, "user", "l2d-user"), user
@@ -102,8 +101,7 @@ func TestLive2DUploadAndServe(t *testing.T) {
 		t.Fatalf("显示名应取压缩包名，得到 %q", label)
 	}
 
-	// 落盘形状：直接躺在库根下（不再有房间号这一层），入口固定名、
-	// 贴图保留子目录、macOS 垃圾文件已被丢弃。
+	// 落盘形状：直接躺在库根下，入口固定名，贴图保留子目录，macOS 垃圾已丢弃
 	dir := filepath.Join(env.uploads, "live2d", id)
 	expect := []string{
 		"model.model3.json",
@@ -129,7 +127,7 @@ func TestLive2DUploadAndServe(t *testing.T) {
 		}
 	}
 
-	// 入口重命名后，JSON 必须还能被解析（内容未被改写）。
+	// 入口重命名后 JSON 仍可解析，内容未被改写
 	raw, err := os.ReadFile(filepath.Join(dir, "model.model3.json"))
 	if err != nil {
 		t.Fatalf("读取入口失败: %v", err)
@@ -139,7 +137,7 @@ func TestLive2DUploadAndServe(t *testing.T) {
 		t.Fatalf("入口不是合法 JSON: %v", err)
 	}
 
-	// 静态下发：公开可访问、带 nosniff、带长期缓存。
+	// 静态下发公开可访问，带 nosniff 与长期缓存
 	req, _ := http.NewRequest(http.MethodGet, "/uploads/live2d/"+id+"/model.model3.json", nil)
 	rec := httptest.NewRecorder()
 	env.handler.ServeHTTP(rec, req)
@@ -153,7 +151,7 @@ func TestLive2DUploadAndServe(t *testing.T) {
 		t.Errorf("缺少长期缓存头: %q", got)
 	}
 
-	// .meta.json 里带上传者 userId，它绝不能随模型一起被公开下载。
+	// .meta.json 带上传者 userId，不能随模型被公开下载
 	metaReq, _ := http.NewRequest(http.MethodGet, "/uploads/live2d/"+id+"/.meta.json", nil)
 	metaRec := httptest.NewRecorder()
 	env.handler.ServeHTTP(metaRec, metaReq)
@@ -161,7 +159,7 @@ func TestLive2DUploadAndServe(t *testing.T) {
 		t.Errorf("元数据文件应 404，得到 %d", metaRec.Code)
 	}
 
-	// 目录列表没有用途，直接 404（否则等于把整包文件清单公开）。
+	// 目录列表直接 404，否则等于公开整包文件清单
 	dirReq, _ := http.NewRequest(http.MethodGet, "/uploads/live2d/"+id+"/", nil)
 	dirRec := httptest.NewRecorder()
 	env.handler.ServeHTTP(dirRec, dirReq)
@@ -169,7 +167,7 @@ func TestLive2DUploadAndServe(t *testing.T) {
 		t.Errorf("目录列表应 404，得到 %d", dirRec.Code)
 	}
 
-	// 列表能看到这个模型；上传者本人拿到 canManage（能再传）与 deletable（能删）。
+	// 上传者本人拿到 canManage 与 deletable
 	list := env.do(t, http.MethodGet, "/api/live2d/models", token, nil)
 	if list.status != http.StatusOK {
 		t.Fatalf("列表应成功: %d %s", list.status, list.raw)
@@ -190,8 +188,8 @@ func TestLive2DUploadAndServe(t *testing.T) {
 	}
 }
 
-// 库是全服务端共用的：A 传的模型，B（另一个用户、没进过任何房间）也能看到、
-// 也能自己再传一个。游客只能看，不能往库里写。
+// 库是全服务端共用的：A 传的模型，B 没进过任何房间也能看到、也能自己再传；
+// 游客只能看，不能写
 func TestLive2DLibrarySharedAcrossUsers(t *testing.T) {
 	env, tokenA, _ := setupLive2DLibrary(t)
 	if resp := uploadLive2D(t, env, tokenA, makeLive2DZip(t, nil)); resp.status != http.StatusOK {
@@ -217,7 +215,7 @@ func TestLive2DLibrarySharedAcrossUsers(t *testing.T) {
 		t.Fatalf("B 也应能上传，得到 %d: %s", resp.status, resp.raw)
 	}
 
-	// 游客：能看（要加载别人选的模型），不能写。
+	// 游客能看，不能写
 	guest := env.guestToken(t)
 	if list := env.do(t, http.MethodGet, "/api/live2d/models", guest, nil); list.status != http.StatusOK {
 		t.Fatalf("游客列表应成功: %d %s", list.status, list.raw)
@@ -266,7 +264,7 @@ func TestLive2DUploadRejectsUnsafePackages(t *testing.T) {
 			if msg := resp.message(); !strings.Contains(msg, tc.want) {
 				t.Fatalf("错误信息应包含 %q，得到 %q", tc.want, msg)
 			}
-			// 被拒绝的包不能在磁盘上留下任何东西（临时目录也要清掉）。
+			// 被拒绝的包不能在磁盘上留下任何东西，临时目录也要清掉
 			entries, _ := os.ReadDir(filepath.Join(env.uploads, "live2d"))
 			for _, entry := range entries {
 				t.Errorf("拒绝后不应残留目录: %s", entry.Name())
@@ -304,7 +302,7 @@ func TestLive2DDeleteModel(t *testing.T) {
 	}
 	path := fmt.Sprintf("/api/live2d/models/%s", id)
 
-	// 别人删不了：模型库是公共的，但删除仍然只限本人或管理员。
+	// 删除只限本人或管理员，库是公共的也一样
 	other := env.seedUser(t, "l2d-thief", "pw123456", "user", "active")
 	otherToken := env.token(t, other, "user", "l2d-thief")
 	if resp := env.do(t, http.MethodDelete, path, otherToken, nil); resp.status != http.StatusForbidden {
@@ -327,7 +325,7 @@ func TestLive2DDeleteModel(t *testing.T) {
 	}
 }
 
-// 管理员可以收拾任何一条：库里出了问题（模型损坏/传错）得有人能删。
+// 管理员可以删任何一条：模型损坏或传错时得有人能收拾
 func TestLive2DDeleteByRoot(t *testing.T) {
 	env, token, _ := setupLive2DLibrary(t)
 	up := uploadLive2D(t, env, token, makeLive2DZip(t, nil))
@@ -341,8 +339,8 @@ func TestLive2DDeleteByRoot(t *testing.T) {
 	}
 }
 
-// TestLive2DModelIDRejectsTraversal 守住 id 正则：删除接口如果放过 `..%2F`，
-// 一条请求就能删掉整个 live2d 根目录。
+// TestLive2DModelIDRejectsTraversal 守住 id 正则：
+// 删除接口放过 ..%2F 的话，一条请求就能删掉整个 live2d 根目录
 func TestLive2DModelIDRejectsTraversal(t *testing.T) {
 	env, token, _ := setupLive2DLibrary(t)
 	resp := env.do(t, http.MethodDelete, "/api/live2d/models/..%2Fother", token, nil)

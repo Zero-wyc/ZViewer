@@ -10,15 +10,11 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// handleResolveBilibiliLive 解析 B站 直播间取流地址。
+// handleResolveBilibiliLive 解析 B站 直播间取流地址
 //
-// 与点播的 resolve-bilibili 不同，这里直接返回 JSON 而不是 NDJSON：
-// 直播只需两次上游请求（房间信息 + 取流），没有「选 CDN / 校验可用性」
-// 的长流程，流式进度没有可展示的内容。
-//
-// 响应里的 videoUrl 是 B站 直播 CDN 的签名地址，必须带 Referer
-// live.bilibili.com 才能拉流——浏览器直连必然被拒，前端会把 format=flv
-// 的 B站 域名地址统一包成服务器代理。
+// 直接回 JSON 而非 NDJSON：直播只有房间信息与取流两次上游请求，没有可展示的进度
+// videoUrl 是带签名的 CDN 地址，必须带 Referer live.bilibili.com，浏览器直连被拒，
+// 前端把 format=flv 的 B站 域名地址统一包成服务器代理
 func (s *Server) handleResolveBilibiliLive(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	rawURL := query.Get("url")
@@ -27,8 +23,7 @@ func (s *Server) handleResolveBilibiliLive(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// 观众端播放时带 movieId：与点播一致，改用房主的 B站 身份取流
-	//（大会员账号能拿到原画，匿名只有低清晰度）。
+	// 观众端带 movieId 时改用房主的 B站 身份取流，大会员能拿原画，匿名只有低清晰度
 	var sharedMovie *store.Movie
 	if _, supplied := query["movieId"]; supplied {
 		var ok bool
@@ -110,7 +105,7 @@ func (s *Server) handleResolveBilibiliLive(w http.ResponseWriter, r *http.Reques
 	httpx.JSON(w, http.StatusOK, payload)
 }
 
-// liveMovieMatches 校验直播间是否就是该影片记录的房间。
+// liveMovieMatches 校验直播间是否属于该影片记录
 func (s *Server) liveMovieMatches(r *http.Request, movie *store.Movie, roomID int64) bool {
 	if movie.Source == nil || *movie.Source != "bilibili" {
 		return false

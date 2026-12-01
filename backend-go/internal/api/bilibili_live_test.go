@@ -15,7 +15,7 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// liveTransport 返回直播间信息与取流响应，记录请求头以校验 Referer / Cookie 注入。
+// liveTransport 返回直播间信息与取流响应，记录请求头以校验 Referer 与 Cookie
 type liveTransport struct {
 	mu        sync.Mutex
 	referers  []string
@@ -56,7 +56,7 @@ func (tr *liveTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// TestBilibiliLiveResolve 覆盖直播取流端点：参数校验、房主 Cookie 借用、影片归属校验。
+// TestBilibiliLiveResolve 覆盖直播取流端点：参数校验、房主 Cookie 借用、影片归属校验
 func TestBilibiliLiveResolve(t *testing.T) {
 	e := newTestEnv(t)
 	defer e.teardown()
@@ -86,7 +86,7 @@ func TestBilibiliLiveResolve(t *testing.T) {
 	srv := api.New(api.Deps{Cfg: cfg, DB: e.conn, Users: e.users, Settings: store.NewSettings(e.conn), Tokens: e.tokens, Auth: auth.NewAuthenticator(e.tokens, e.users), Movies: store.NewMovies(e.conn), Rooms: store.NewRooms(e.conn), Bilibili: svc})
 	e.handler = srv.Handler()
 
-	// 1) 房主直接解析：返回开播信息与 FLV 地址，上游必须带 live Referer。
+	// 1) 房主直接解析：返回开播信息与 FLV 地址，上游必须带 live Referer
 	resp := e.do(t, http.MethodGet, "/api/stream/resolve-bilibili-live?url=https%3A%2F%2Flive.bilibili.com%2F32153039", e.token(t, owner, "user", "fixture"), nil)
 	if resp.status != 200 {
 		t.Fatalf("status=%d body=%+v", resp.status, resp.body)
@@ -108,7 +108,7 @@ func TestBilibiliLiveResolve(t *testing.T) {
 	}
 	tr.mu.Unlock()
 
-	// 2) 观众带 movieId：改用房主 Cookie，且影片必须属于所请求的直播间。
+	// 2) 观众带 movieId：改用房主 Cookie，且影片必须属于所请求的直播间
 	tr.mu.Lock()
 	tr.cookies = nil
 	tr.mu.Unlock()
@@ -128,7 +128,7 @@ func TestBilibiliLiveResolve(t *testing.T) {
 		t.Fatal("room owner bilibili cookie was not used for live resolve")
 	}
 
-	// 3) 影片与房间号不匹配：必须 400 且不打上游。
+	// 3) 影片与房间号不匹配：必须 400 且不打上游
 	tr.mu.Lock()
 	tr.referers = nil
 	tr.playCalls = 0
@@ -138,7 +138,7 @@ func TestBilibiliLiveResolve(t *testing.T) {
 		t.Fatalf("mismatch status=%d body=%+v", resp.status, resp.body)
 	}
 
-	// 4) 非直播间链接：400。
+	// 4) 非直播间链接：400
 	if resp := e.do(t, http.MethodGet, "/api/stream/resolve-bilibili-live?url=https%3A%2F%2Fwww.bilibili.com%2Fvideo%2FBV1xx411c7mD", e.token(t, owner, "user", "fixture"), nil); resp.status != 400 {
 		t.Fatalf("non-live status=%d body=%+v", resp.status, resp.body)
 	}

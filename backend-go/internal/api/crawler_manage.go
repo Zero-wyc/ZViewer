@@ -1,10 +1,6 @@
-/**
- * 爬虫引擎管理接口：状态、规则 CRUD、账号、验证会话、配置与模型列表。
- *
- * 对应 Python 引擎 api.py 的管理段（agent 段在 crawler_agent.go）。桌面 GUI
- * 的「爬虫引擎」页直接调这些路径；全部优先走进程内的 localBundle，没有
- * 本地引擎时回退转发 3789。
- */
+// 爬虫引擎管理接口：状态、规则 CRUD、账号、验证会话、配置与模型列表
+//
+// 桌面 GUI 的「爬虫引擎」页直接调这些路径，优先走进程内 localBundle，没有本地引擎时转发 3789
 package api
 
 import (
@@ -18,7 +14,7 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// registerCrawlerManageRoutes 挂载管理路由（admin only）。
+// registerCrawlerManageRoutes 挂载管理路由，仅管理员
 func (s *Server) registerCrawlerManageRoutes(mux *http.ServeMux) {
 	admin := s.Auth.RequireDesktopOrAdmin
 	mux.HandleFunc("GET /api/crawler/status", admin(s.handleCrawlerStatus))
@@ -49,8 +45,6 @@ func (s *Server) registerCrawlerManageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/crawler/models", admin(s.handleCrawlerModelsGet))
 	mux.HandleFunc("POST /api/crawler/models", admin(s.handleCrawlerModelsPost))
 }
-
-// ---------------------------------------------------------------- 状态
 
 func (s *Server) handleCrawlerStatus(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
@@ -98,10 +92,9 @@ func (s *Server) handleCrawlerStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleCrawlerToolsGet 列出工具集（名称/说明/入参 Schema）。
+// handleCrawlerToolsGet 列出工具集，名称、说明与入参 Schema
 //
-// 数据源就是 Agent 与 MCP 共用的那份注册表：桌面端的「MCP 工具」弹窗拿它
-// 显示清单，客户端 tools/list 拿到的也是同一批——两边不会说两套话。
+// 数据源是 Agent 与 MCP 共用的注册表，桌面弹窗与客户端 tools/list 看到的是同一批
 func (s *Server) handleCrawlerToolsGet(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
 	if bundle == nil {
@@ -122,7 +115,6 @@ func (s *Server) handleCrawlerToolsGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ---------------------------------------------------------------- 规则
 func (s *Server) handleCrawlerRulesList(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
 	if bundle == nil {
@@ -166,7 +158,7 @@ func (s *Server) handleCrawlerRuleSave(w http.ResponseWriter, r *http.Request) {
 	}
 	raw := body.Rule
 	if raw == nil {
-		// 也允许直接把规则对象当请求体（与 Python 的兼容分支一致）。
+		// 也允许直接把规则对象当请求体
 		var direct map[string]any
 		if decodeErr := httpx.DecodeJSON(r, &direct); decodeErr == nil {
 			raw = direct
@@ -237,10 +229,9 @@ func (s *Server) handleCrawlerRuleDelete(w http.ResponseWriter, r *http.Request)
 	httpx.OK(w, map[string]any{"success": true, "deleted": true, "ruleId": ruleID})
 }
 
-// handleCrawlerRulesBatchDelete 批量删除规则。
+// handleCrawlerRulesBatchDelete 批量删除规则
 //
-// 逐条走 Store.Delete 而不是整目录重写：删哪条由调用方给定，存不存在都无害
-// （界面手里的列表可能已经过期）；只有真正的 IO 错误才记进 failed。
+// 逐条走 Store.Delete，界面手里的列表可能过期，不存在的 id 计入 missing，只有 IO 错误进 failed
 func (s *Server) handleCrawlerRulesBatchDelete(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
 	if bundle == nil {
@@ -258,7 +249,7 @@ func (s *Server) handleCrawlerRulesBatchDelete(w http.ResponseWriter, r *http.Re
 		httpx.BadRequest(w, "缺少要删除的规则 id")
 		return
 	}
-	// 上限定在 500：正常规则库到不了这个量级，超了更可能是调用方拼错了。
+	// 上限 500 条，正常规则库远低于此
 	if len(body.IDs) > 500 {
 		httpx.BadRequest(w, "一次最多删除 500 条规则")
 		return
@@ -295,8 +286,6 @@ func (s *Server) handleCrawlerRulesBatchDelete(w http.ResponseWriter, r *http.Re
 		"failed":  failed,
 	})
 }
-
-// ---------------------------------------------------------------- 账号
 
 func (s *Server) handleCrawlerAccountsList(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
@@ -368,8 +357,6 @@ func (s *Server) handleCrawlerAccountDelete(w http.ResponseWriter, r *http.Reque
 	httpx.OK(w, map[string]any{"success": true, "deleted": true, "accountId": accountID})
 }
 
-// ---------------------------------------------------------------- 验证会话
-
 func (s *Server) handleCrawlerChallenges(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
 	if bundle == nil {
@@ -391,9 +378,7 @@ func (s *Server) handleCrawlerChallengeClear(w http.ResponseWriter, r *http.Requ
 	httpx.OK(w, map[string]any{"success": true, "cleared": cleared})
 }
 
-// ---------------------------------------------------------------- 配置
-
-// crawlerConfigView 返回可以给界面看的配置（API Key 掩码 + llmConfigured）。
+// crawlerConfigView 返回可给界面看的配置，API Key 打码并附 llmConfigured
 func crawlerConfigView(config *crawler.EngineConfig) map[string]any {
 	view := map[string]any{}
 	for key, value := range config.Raw {
@@ -447,7 +432,7 @@ func (s *Server) handleCrawlerConfigPut(w http.ResponseWriter, r *http.Request) 
 		writeCrawlerError(w, err)
 		return
 	}
-	// 界面回传的掩码值表示「沿用已保存的 Key」，不能写回成掩码串。
+	// 回传的掩码值表示沿用已保存的 Key，不能写回成掩码串
 	if llm, ok := patch["llm"].(map[string]any); ok {
 		if value, exists := llm["api_key"]; exists {
 			if text, _ := value.(string); text == "" || text == crawler.MaskSecret(config.LLM.APIKey) {
@@ -458,15 +443,13 @@ func (s *Server) handleCrawlerConfigPut(w http.ResponseWriter, r *http.Request) 
 	merged := crawler.DeepMerge(config.Raw, patch)
 	config.Raw = merged
 	config.ApplyRaw(merged)
-	// agent 段由 AgentConfig 决定，写回时统一从结构体生成。
+	// agent 段由 AgentConfig 决定，写回时从结构体生成
 	if err := config.Save(bundle.Root); err != nil {
 		writeCrawlerError(w, err)
 		return
 	}
 	httpx.OK(w, map[string]any{"success": true, "config": crawlerConfigView(config)})
 }
-
-// ---------------------------------------------------------------- 模型
 
 func (s *Server) handleCrawlerModelsGet(w http.ResponseWriter, r *http.Request) {
 	if localBundle() == nil {
@@ -491,7 +474,7 @@ func (s *Server) handleCrawlerModelsPost(w http.ResponseWriter, r *http.Request)
 	s.crawlerModels(w, r.Context(), firstString(body.APIKey, body.APIKey2), firstString(body.BaseURL, body.BaseURL2))
 }
 
-// crawlerModels 用（可临时覆盖的）Key 拉模型列表；覆盖参数用于界面「获取模型」。
+// crawlerModels 用可覆盖的 Key 拉模型列表，供界面「获取模型」
 func (s *Server) crawlerModels(w http.ResponseWriter, ctx context.Context, apiKey, baseURL string) {
 	bundle := localBundle()
 	if bundle == nil {
@@ -521,8 +504,6 @@ func (s *Server) crawlerModels(w http.ResponseWriter, ctx context.Context, apiKe
 	}
 	httpx.OK(w, map[string]any{"success": true, "models": models, "count": len(models)})
 }
-
-// ---------------------------------------------------------------- 规则包
 
 func (s *Server) handleCrawlerRulesExport(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
@@ -576,8 +557,7 @@ func (s *Server) handleCrawlerRulesImport(w http.ResponseWriter, r *http.Request
 		ClearAccounts: clearAccounts,
 		ClearRooms:    clearRooms,
 	}
-	// 账号库初始化失败时 bundle.Accounts 为 nil：此时不给 HasAccount，
-	// 报告就不去猜「缺账号」，避免整包规则都被打上无根据的警告。
+	// 账号库初始化失败时 bundle.Accounts 为 nil，不给 HasAccount，报告就不会凭空警告缺账号
 	if bundle.Accounts != nil {
 		opts.HasAccount = func(accountID string) bool {
 			return bundle.Accounts.Get(accountID) != nil
@@ -590,8 +570,6 @@ func (s *Server) handleCrawlerRulesImport(w http.ResponseWriter, r *http.Request
 	}
 	httpx.OK(w, report)
 }
-
-// ---------------------------------------------------------------- 浏览器
 
 func (s *Server) handleCrawlerBrowserStatus(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
@@ -667,10 +645,7 @@ func (s *Server) handleCrawlerBrowserClearProfile(w http.ResponseWriter, r *http
 	httpx.OK(w, map[string]any{"success": true, "browser": bundle.Browser.Status(), "cleared": result["cleared"]})
 }
 
-// handleCrawlerSubmissions 返回空列表。
-//
-// 「成员提交站点」功能已从网页端移除（只保留 agent 直接建规则），
-// 但 GUI 的提交页仍会拉这个列表；返回空数组让它渲染成「暂无提交」。
+// handleCrawlerSubmissions 返回空列表；成员提交站点功能已移除，GUI 提交页仍会拉这个列表
 func (s *Server) handleCrawlerSubmissions(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "submissions": []map[string]any{}, "count": 0})
 }

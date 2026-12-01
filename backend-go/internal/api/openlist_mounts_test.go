@@ -10,10 +10,9 @@ import (
 	"zviewer/backend/internal/openlist"
 )
 
-// fakeAList 是最小的 AList 服务器：登录 / 列目录 / 取文件 / 搜索 / me。
+// fakeAList 是最小的 AList 服务器：登录、列目录、取文件、搜索、me
 //
-// 为什么不用真 AList：这些端点的语义全在「我们怎么拼请求、怎么翻译错误」，
-// 上游行为用固定响应就能锁定；真机反而不可复现。
+// 这些端点的语义全在「怎么拼请求、怎么翻译错误」，固定响应就能锁定，真机反而不可复现
 type fakeAList struct {
 	srv      *httptest.Server
 	requests []string
@@ -85,7 +84,7 @@ func newFakeAList(t *testing.T) *fakeAList {
 			"base_path": "/", "role": 0, "disabled": false, "otp": false,
 		})
 	})
-	// 直链本体：Range 透传
+	// 直链本体，Range 透传
 	mux.HandleFunc("GET /d/Sample.mp4", func(w http.ResponseWriter, r *http.Request) {
 		body := []byte("0123456789")
 		if r.Header.Get("Range") == "bytes=2-5" {
@@ -109,7 +108,7 @@ func writeAList(w http.ResponseWriter, data any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": data})
 }
 
-// seedOpenListMount 直接插库：绕过创建端点，专注被测端点本身。
+// seedOpenListMount 直接插库，绕过创建端点，专注被测端点本身
 func (e *testEnv) seedOpenListMount(
 	t *testing.T, userID int64, serverURL, path string, username, password *string, directLink bool,
 ) int64 {
@@ -130,10 +129,6 @@ func (e *testEnv) seedOpenListMount(
 }
 
 func strPtr(v string) *string { return &v }
-
-// ===========================================================================
-// 挂载 CRUD
-// ===========================================================================
 
 func TestOpenListCreateMountHashesPassword(t *testing.T) {
 	env := newTestEnv(t)
@@ -160,8 +155,7 @@ func TestOpenListCreateMountHashesPassword(t *testing.T) {
 	if _, has := mount["password"]; has {
 		t.Errorf("mount 不应下发 password 字段: %s", resp.raw)
 	}
-	// 地址要补 /dav：与 Node 的 normalizeOpenListServerUrl 一致，
-	// 否则「用户填 192.168.1.5:5244」和「挂载表里的 /dav 地址」永远匹配不上。
+	// 地址要补 /dav，否则用户填的 192.168.1.5:5244 与挂载表里的 /dav 地址永远对不上
 	if got, _ := mount["serverUrl"].(string); got != alist.srv.URL+"/dav" {
 		t.Errorf("serverUrl = %q，期望补 /dav", got)
 	}
@@ -214,7 +208,7 @@ func TestOpenListMountValidationAndOwnership(t *testing.T) {
 
 	id := env.seedOpenListMount(t, owner, alist.srv.URL+"/dav", "/", strPtr("alice"), strPtr(openlist.HashPassword("pw")), false)
 
-	// 别人的挂载一律 404（不能回 403：那等于确认了这条记录存在）
+	// 别人的挂载一律 404，回 403 等于确认记录存在
 	for _, path := range []string{
 		"/api/openlist/mounts/" + itoa64(id) + "/browse",
 		"/api/openlist/resolve?mountId=" + itoa64(id) + "&path=/a.mp4",
@@ -246,7 +240,7 @@ func TestOpenListMountTestAndDelete(t *testing.T) {
 	if resp.status != http.StatusOK || resp.body["success"] != true {
 		t.Fatalf("测试连接应 200/success，得到 %d（%s）", resp.status, resp.raw)
 	}
-	// Node 只回 { success: true }，多下发字段会让前端 DTO 校验失败
+	// 只回 success，多下发字段会让前端 DTO 校验失败
 	if _, has := resp.body["itemCount"]; has {
 		t.Errorf("不应下发 itemCount: %s", resp.raw)
 	}
@@ -266,16 +260,12 @@ func TestOpenListMountTestAndDelete(t *testing.T) {
 	if mounts, _ := list.body["mounts"].([]any); len(mounts) != 0 {
 		t.Errorf("删除后应为空，得到 %s", list.raw)
 	}
-	// 再删一次必须 404（Node 的 findOneBy + remove 语义）
+	// 再删一次必须 404
 	del = env.do(t, http.MethodDelete, "/api/openlist/mounts/"+itoa64(id), token, nil)
 	if del.status != http.StatusNotFound {
 		t.Errorf("重复删除应 404，得到 %d", del.status)
 	}
 }
-
-// ===========================================================================
-// 浏览 / 解析 / 直链 / me / 搜索
-// ===========================================================================
 
 func TestOpenListBrowseAndResolve(t *testing.T) {
 	env := newTestEnv(t)
@@ -340,8 +330,7 @@ func TestOpenListDirectURLRejectsInternalAddress(t *testing.T) {
 	id := env.seedOpenListMount(t, uid, "http://192.168.1.9:5244/dav", "/",
 		strPtr("alice"), nil, true)
 
-	// 内网地址即使挂载上写着 directLink=true 也不能给直链：
-	// 浏览器根本连不到 192.168.x.x，给了只会让播放器卡在加载中。
+	// 内网地址即使挂载写着 directLink=true 也不能给直链，浏览器连不到 192.168.x.x
 	resp := env.do(t, http.MethodGet,
 		"/api/openlist/direct-url?mountId="+itoa64(id)+"&path=/a.mp4", token, nil)
 	if resp.status != http.StatusBadRequest {
@@ -373,7 +362,7 @@ func TestOpenListMeAndSearch(t *testing.T) {
 	if info["username"] != "alice" {
 		t.Errorf("info = %v", me.body["info"])
 	}
-	// AList 的 snake_case 必须原样透传（前端按 base_path 显示根目录）
+	// AList 的 snake_case 必须原样透传，前端按 base_path 显示根目录
 	if _, has := info["base_path"]; !has {
 		t.Errorf("info 丢了 base_path: %v", info)
 	}
@@ -388,21 +377,17 @@ func TestOpenListMeAndSearch(t *testing.T) {
 		t.Fatalf("应 1 条命中，得到 %s", search.raw)
 	}
 	hit, _ := entries[0].(map[string]any)
-	// camelCase：Node 把 AList 的 is_dir 重组成 isDir
+	// 搜索命中项的 AList is_dir 重组成 camelCase 的 isDir
 	if hit["name"] != "Sample.mp4" || hit["isDir"] != false {
 		t.Errorf("命中项 = %v", hit)
 	}
-	// 搜索没命中时不能是 404（Node 用 notFound:false）
+	// 空关键词是参数错误，回 400 而不是 404
 	missing := env.do(t, http.MethodGet,
 		"/api/openlist/search?mountId="+itoa64(id)+"&keywords=", token, nil)
 	if missing.status != http.StatusBadRequest {
 		t.Errorf("空关键词应 400，得到 %d（%s）", missing.status, missing.raw)
 	}
 }
-
-// ===========================================================================
-// 流代理
-// ===========================================================================
 
 func TestOpenListProxyStreamsRawURL(t *testing.T) {
 	env := newTestEnv(t)
@@ -430,7 +415,7 @@ func TestOpenListProxyStreamsRawURL(t *testing.T) {
 		t.Errorf("ACAO = %q", got)
 	}
 
-	// Range 必须原样透传：seek 依赖它
+	// Range 必须原样透传，seek 依赖它
 	req = httptest.NewRequest(http.MethodGet,
 		"/api/openlist/proxy?mountId="+itoa64(id)+"&path=/Sample.mp4", nil)
 	req.Header.Set("Authorization", "Bearer "+token)

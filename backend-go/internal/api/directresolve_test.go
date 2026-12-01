@@ -32,8 +32,7 @@ func TestExtractDirectTarget(t *testing.T) {
 	if !ok {
 		t.Fatal("合法直链影片应可解析")
 	}
-	// openlist 的 serverUrl 必须先规范化（补 /dav）再匹配挂载表，
-	// 否则挂载里存的规范化地址永远匹配不上。
+	// openlist 的 serverUrl 要先规范化（补 /dav）再匹配挂载表，否则永远对不上
 	if target.ServerURL != "http://nas:5244/dav" {
 		t.Fatalf("openlist serverUrl 未规范化: %q", target.ServerURL)
 	}
@@ -41,7 +40,7 @@ func TestExtractDirectTarget(t *testing.T) {
 		t.Fatalf("解析结果不符: %+v", target)
 	}
 
-	// webdav 不做规范化（原样使用）
+	// webdav 不做规范化，原样使用
 	webdavMovie := base()
 	webdavMovie.Source = strPtr("webdav")
 	webdavMovie.ServerURL = strPtr("https://dav.example.com")

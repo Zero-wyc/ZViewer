@@ -12,7 +12,7 @@ func TestFilterCrawlerDisabledSources(t *testing.T) {
 		{"id": "ani_subs_web-selector_0_aaa", "name": "2k动漫"},
 		{"id": "ani_subs_web-selector_0_bbb", "name": "嘀嗒影视"},
 	}
-	// 内置库的 id 会随配置顺序漂移，按名字记的黑名单也必须生效。
+	// 内置库的 id 随配置顺序漂移，按名字记的黑名单也要生效
 	got := filterCrawlerDisabledSources(sources, []string{"2k动漫"})
 	if len(got) != 1 || got[0]["name"] != "嘀嗒影视" {
 		t.Fatalf("按名称过滤失败：%+v", got)
@@ -37,7 +37,7 @@ func TestProbeWithTimeout(t *testing.T) {
 		t.Fatalf("失败探测结果不对：ok=%v reason=%q", ok, reason)
 	}
 
-	// 用一个不依赖固定秒数的通道同步，避免 CI 上 12s 太久。
+	// 用通道同步超时用例，不依赖固定秒数
 	release := make(chan struct{})
 	probeCtx, probeCancel := context.WithTimeout(ctx, time.Millisecond)
 	defer probeCancel()

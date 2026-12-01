@@ -17,12 +17,10 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// registerMovieRoutes 挂载影片 REST 路由。
+// registerMovieRoutes 挂载影片 REST 路由
 //
-// 路径与 modules/movie/movie.routes.ts 一致。Go 的 ServeMux 对 `{movieId}`
-// 与字面量 `reorder` 的优先级按「更具体者优先」判定，所以 `POST .../reorder`
-// 不会被 `POST .../{movieId}` 吞掉——但 DELETE 的 `/movies` 与
-// `/movies/{movieId}` 必须分别注册（Node 那边是靠声明顺序保证的）。
+// ServeMux 按「更具体者优先」选路由，POST .../reorder 不会被 POST .../{movieId} 吞掉；
+// DELETE 的 /movies 与 /movies/{movieId} 必须分别注册
 func (s *Server) registerMovieRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/rooms/{roomId}/movies", s.Auth.Require(s.handleListMovies))
 	mux.HandleFunc("POST /api/rooms/{roomId}/movies", s.Auth.Require(s.handleCreateMovie))
@@ -31,20 +29,15 @@ func (s *Server) registerMovieRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/rooms/{roomId}/movies", s.Auth.Require(s.handleClearMovies))
 	mux.HandleFunc("DELETE /api/rooms/{roomId}/movies/{movieId}", s.Auth.Require(s.handleDeleteMovie))
 
-	// 房间级「允许成员点片」权限：GET 房间内可见，PUT 仅 root/房主。
+	// 点片权限：GET 房间内可读，PUT 仅 root/房主
 	mux.HandleFunc("GET /api/rooms/{roomId}/movie-permission", s.Auth.Require(s.handleGetMoviePermission))
 	mux.HandleFunc("PUT /api/rooms/{roomId}/movie-permission", s.Auth.Require(s.handleUpdateMoviePermission))
 }
 
-// ==================== DTO ====================
-
-// movieDTO 是影片的对外表示，字段名与 types 逐字对齐。
+// movieDTO 是影片的对外表示，字段名与 types 逐字对齐
 //
-// 两个约定必须保住：
-//   - username / password **恒为 null**：凭证只在服务端流转，连 socket 广播
-//     也不下发（否则任何观众都能拿到房主的 NAS 账号）。
-//   - acceptQuality / pages / sourceMeta 在 DB 里是 JSON 字符串，对前端必须
-//     还原成数组/对象；解析失败时给 null，不要给半个可用的结构。
+// username / password 恒为 null：凭证只在服务端流转，socket 广播也不下发
+// acceptQuality / pages / sourceMeta 在 DB 里是 JSON 字符串，对外要还原成数组或对象，解析失败给 null
 type movieDTO struct {
 	ID                int64           `json:"id"`
 	RoomID            string          `json:"roomId"`
@@ -115,7 +108,7 @@ func toMovieDTO(m *store.Movie) movieDTO {
 	}
 }
 
-// isoMillis 复刻 JS 的 Date#toISOString（毫秒固定三位、带 Z）。
+// isoMillis 按 JS Date#toISOString 的格式输出，毫秒固定三位并带 Z
 func isoMillis(t time.Time) string {
 	if t.IsZero() {
 		return "0001-01-01T00:00:00.000Z"
@@ -123,7 +116,7 @@ func isoMillis(t time.Time) string {
 	return t.UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
-// jsonArrayOrNull 只在值确实是 JSON 数组时透传，其余一律 null。
+// jsonArrayOrNull 只在值确实是 JSON 数组时透传，其余一律 null
 func jsonArrayOrNull(raw *string) json.RawMessage {
 	if raw == nil {
 		return jsonNull
@@ -135,12 +128,10 @@ func jsonArrayOrNull(raw *string) json.RawMessage {
 	return json.RawMessage(trimmed)
 }
 
-// sourceMetaOrNull 要求对象且含可重新解析的身份字段——缺了它的 sourceMeta
-// 前端拿去重解析会立刻失败，不如直接当没有。
+// sourceMetaOrNull 要求对象且含可重新解析的身份字段，缺了它前端拿去重解析会立刻失败
 //
-// ani/kazumi/cms/crawler 用 sourceId；HPP 插件源（kind=hghub）没有 sourceId，
-// 改用 plugin 定位插件，必须原样透传，否则 hghub 影片从列表/刷新/观众端播放
-// 都会报「插件源影片元数据缺失」，只剩添加瞬间能播。
+// ani/kazumi/cms/crawler 用 sourceId；hghub 插件源没有 sourceId，改用 plugin 定位，
+// 必须原样透传，否则 hghub 影片在列表、刷新、观众端播放都报「插件源影片元数据缺失」
 func sourceMetaOrNull(raw *string) json.RawMessage {
 	if raw == nil {
 		return jsonNull
@@ -169,9 +160,7 @@ func sourceMetaOrNull(raw *string) json.RawMessage {
 
 var jsonNull = json.RawMessage("null")
 
-// ==================== 权限 ====================
-
-// canControlRoom 对应 movie.routes.ts#canControlRoom：root 或房间 owner。
+// canControlRoom 判断 root 或房间 owner
 func canControlRoom(claims *auth.Claims, room *store.Room) bool {
 	if claims == nil {
 		return false
@@ -182,10 +171,10 @@ func canControlRoom(claims *auth.Claims, room *store.Room) bool {
 	return claims.UserID > 0 && room.OwnerUserID != nil && *room.OwnerUserID == claims.UserID
 }
 
-// canReadRoom 对应 services/room-access.ts#canReadRoom。
+// canReadRoom 判断能否读取房间内容
 //
-// 顺序有意义：先看 root/owner（房间关闭也能管），再要求房间处于 active，
-// 最后才是「有没有未结束的会话」。游客必须按 guestId 匹配会话。
+// 顺序有意义：先 root/owner（房间关闭也能管），再要求房间 active，最后才看有没有未结束的会话；
+// 游客按 guestId 匹配会话
 func (s *Server) canReadRoom(ctx context.Context, roomID string, claims *auth.Claims) (bool, error) {
 	if claims == nil {
 		return false, nil
@@ -212,7 +201,7 @@ func (s *Server) canReadRoom(ctx context.Context, roomID string, claims *auth.Cl
 	return s.Rooms.HasActiveSession(ctx, roomID, claims.UserID, claims.GuestID)
 }
 
-// requireRoomRead 返回 false 时已写好响应。
+// requireRoomRead 校验房间存在且可读，返回 false 时已写好响应
 func (s *Server) requireRoomRead(w http.ResponseWriter, r *http.Request, roomID string) bool {
 	ok, err := s.Rooms.Exists(r.Context(), roomID)
 	if err != nil {
@@ -235,22 +224,19 @@ func (s *Server) requireRoomRead(w http.ResponseWriter, r *http.Request, roomID 
 	return true
 }
 
-// requireRoomControl 校验「房间存在 + root/owner」，并返回房间。
+// requireRoomControl 校验房间存在且调用者是 root/房主，并返回房间
 func (s *Server) requireRoomControl(w http.ResponseWriter, r *http.Request, roomID, scope string) (*store.Room, bool) {
 	return s.requireRoomControlMsg(w, r, roomID, scope, "无权限：仅 root 或房间创建者可操作影片")
 }
 
-// ==================== 点片权限 ====================
-
-// moviePermissionOf 解析房间列里的点片权限原始 JSON（语义由 room 包负责）。
+// moviePermissionOf 解析房间列里的点片权限原始 JSON，语义由 room 包定义
 func moviePermissionOf(raw string) room.MoviePermission {
 	return room.ParseMoviePermission(raw)
 }
 
-// moviePermissionBody 是 PUT movie-permission 的入参。
+// moviePermissionBody 是 PUT movie-permission 的入参
 //
-// userId/guestId 与 allowed 必须成对出现：只给一半无法表达「加白还是加黑」。
-// 游客没有 userId，前端用 guestId 指定具体的人。
+// userId/guestId 与 allowed 必须成对出现，只给一半无法表达是加白还是加黑；游客用 guestId 指定
 type moviePermissionBody struct {
 	AllowMembers *bool   `json:"allowMembers"`
 	UserID       *int64  `json:"userId"`
@@ -258,10 +244,9 @@ type moviePermissionBody struct {
 	Allowed      *bool   `json:"allowed"`
 }
 
-// canRequestMovie 判定成员（非 root/房主）能否向房间点片。
+// canRequestMovie 判定成员（非 root/房主）能否向房间点片
 //
-// RoomSvc 未装配（最小装配/单测）时保守拒绝；此时 root/房主仍走原来的
-// canControlRoom 分支，不受影响。
+// RoomSvc 未装配时拒绝；root/房主走 canControlRoom，不经过这里
 func (s *Server) canRequestMovie(ctx context.Context, claims *auth.Claims, roomID string) bool {
 	if s.RoomSvc == nil || claims == nil {
 		return false
@@ -274,7 +259,7 @@ func (s *Server) canRequestMovie(ctx context.Context, claims *auth.Claims, roomI
 	return s.RoomSvc.CanRequestMovieAs(ctx, userID, claims.GuestID, claims.Role, roomID)
 }
 
-// handleGetMoviePermission 返回房间当前的点片权限（房间内可读即可）。
+// handleGetMoviePermission 返回房间当前的点片权限，房间内可读即可
 func (s *Server) handleGetMoviePermission(w http.ResponseWriter, r *http.Request) {
 	roomID := r.PathValue("roomId")
 	if !s.requireRoomRead(w, r, roomID) {
@@ -292,7 +277,7 @@ func (s *Server) handleGetMoviePermission(w http.ResponseWriter, r *http.Request
 	httpx.OK(w, map[string]any{"success": true, "permission": moviePermissionOf(rm.MoviePermission)})
 }
 
-// handleUpdateMoviePermission 修改房间点片权限（仅 root/房主）。
+// handleUpdateMoviePermission 修改房间点片权限，仅 root/房主
 func (s *Server) handleUpdateMoviePermission(w http.ResponseWriter, r *http.Request) {
 	roomID := r.PathValue("roomId")
 	rm, ok := s.requireRoomControlMsg(w, r, roomID, "PUT /rooms/:roomId/movie-permission", "无权限：仅 root 或房间创建者可修改点片权限")
@@ -330,12 +315,10 @@ func (s *Server) handleUpdateMoviePermission(w http.ResponseWriter, r *http.Requ
 	httpx.OK(w, map[string]any{"success": true, "permission": perm})
 }
 
-// ==================== 请求体 ====================
-
-// movieBody 是新增/更新影片的入参。
+// movieBody 是新增/更新影片的入参
 //
 // 指针类型用来区分「没传」与「传了零值」；三个 JSON 列用 RawMessage，
-// 因为更新时 `null` 是「清空」而「缺失」是「不动」，指针分不出这两者。
+// 因为更新时 null 表示清空、缺失表示不动，指针分不出这两者
 type movieBody struct {
 	URL               *string         `json:"url"`
 	Title             *string         `json:"title"`
@@ -373,8 +356,6 @@ func (b movieBody) sourceType() string {
 	return strings.ToLower(*b.Source)
 }
 
-// ==================== 处理器 ====================
-
 func (s *Server) handleListMovies(w http.ResponseWriter, r *http.Request) {
 	roomID := r.PathValue("roomId")
 	if !s.requireRoomRead(w, r, roomID) {
@@ -404,7 +385,7 @@ func (s *Server) handleCreateMovie(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	claims := auth.ClaimsFrom(r.Context())
-	// root/房主恒允许（原有行为）；其余人要过房间级点片权限，默认关闭。
+	// root/房主恒允许；其余人需房间开启点片权限，默认关闭
 	if !canControlRoom(claims, rm) && !s.canRequestMovie(r.Context(), claims, roomID) {
 		httpx.Forbidden(w, "无权限：房主未允许你点片")
 		return
@@ -546,8 +527,7 @@ func (s *Server) handleUpdateMovie(w http.ResponseWriter, r *http.Request) {
 		httpx.InternalError(w, "PUT /movies/:movieId", err)
 		return
 	}
-	// 切源/改路径/改凭证后立即失效流解析缓存：否则 30s 内 /stream 仍在用
-	// 旧凭证打旧地址，用户会以为「改了没生效」。
+	// 立即失效流解析缓存，否则 30s 内 /stream 仍拿旧凭证打旧地址
 	s.Stream.Invalidate(movieID)
 	s.broadcastMovieList(r.Context(), roomID)
 	httpx.OK(w, map[string]any{"success": true, "movie": s.authorizedMovieDTO(updated)})
@@ -604,8 +584,7 @@ func (s *Server) handleReorderMovies(w http.ResponseWriter, r *http.Request) {
 		httpx.BadRequest(w, "请求体格式无效")
 		return
 	}
-	// 兼容两种格式：orderedIds（前端 roomStore.reorderMovies 用的）与
-	// orders（显式指定 order 值）。
+	// 接受两种格式：orderedIds（前端 roomStore.reorderMovies 用的）与 orders（显式指定 order 值）
 	var orders []store.MovieOrder
 	if body.Orders != nil {
 		orders = body.Orders
@@ -626,10 +605,9 @@ func (s *Server) handleReorderMovies(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true})
 }
 
-// broadcastMovieList 在影片写操作后把最新列表推给房间。
+// broadcastMovieList 在影片写操作后把最新列表推给房间
 //
-// 少了这一步的表现很隐蔽：REST 返回 200、库里也改了，但观众端列表不动，
-// 要刷新页面才看得到——因为前端只监听 movie-list 事件。
+// 前端只监听 movie-list 事件，少了这一步接口仍返 200，但观众端列表要刷新页面才更新
 func (s *Server) broadcastMovieList(ctx context.Context, roomID string) {
 	if s.RoomSvc == nil {
 		return
@@ -639,7 +617,7 @@ func (s *Server) broadcastMovieList(ctx context.Context, roomID string) {
 	}
 }
 
-// parseIDParam 解析正整数路径参数，失败时已写好 400 响应。
+// parseIDParam 解析正整数路径参数，失败时已写好 400 响应
 func parseIDParam(w http.ResponseWriter, raw, name string) (int64, bool) {
 	var id int64
 	if _, err := fmt.Sscan(raw, &id); err != nil || id <= 0 {

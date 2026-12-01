@@ -13,17 +13,16 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// registerStreamRoutes 挂载 /api/stream 下的解析端点。
+// registerStreamRoutes 挂载 /api/stream 下的解析端点
 func (s *Server) registerStreamRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/resolve-bilibili", s.Auth.Require(s.handleResolveBilibili))
-	// 直播取流：独立端点，返回 JSON（无需 NDJSON 进度流）。
+	// 直播取流是独立端点，返回 JSON，不走 NDJSON 进度流
 	mux.HandleFunc("GET /api/stream/resolve-bilibili-live", s.Auth.Require(s.handleResolveBilibiliLive))
 }
 
-// ndjsonWriter 逐行写 NDJSON 并 flush。
+// ndjsonWriter 逐行写 NDJSON 并 flush
 //
-// 不显式设置 Connection / Transfer-Encoding：这些是 hop-by-hop 头，
-// 由 HTTP 服务器自己管；手写会和反向代理的头部冲突，浏览器拿不到增量数据。
+// 不设 Connection / Transfer-Encoding：hop-by-hop 头由 HTTP 服务器管，手写会和反向代理冲突
 type ndjsonWriter struct {
 	w       http.ResponseWriter
 	flusher http.Flusher
@@ -56,24 +55,23 @@ func (n *ndjsonWriter) fail(message, code string) {
 	n.send(map[string]any{"success": false, "status": "error", "message": message, "code": code})
 }
 
-// resolveProgressMessage 是进度行。
+// resolveProgressMessage 是进度行
 type resolveProgressMessage struct {
 	Status  string `json:"status"`
 	Step    string `json:"step,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
-// resolveDoneMessage 是结果行：成功标记 + 解析结果全部字段。
+// resolveDoneMessage 是结果行，带成功标记与解析结果全部字段
 type resolveDoneMessage struct {
 	Success bool   `json:"success"`
 	Status  string `json:"status"`
 	*bilibili.ResolveResult
 }
 
-// handleResolveBilibili 复刻 routes/stream/resolve.ts#GET /resolve-bilibili。
+// handleResolveBilibili 解析 B站 视频或番剧的播放地址
 //
-// 输出走 NDJSON：解析过程有 4~8 秒，逐行推送进度让前端能显示「正在选择可用 CDN...」，
-// 而不是干等一个空响应。
+// 输出走 NDJSON：解析要 4~8 秒，逐行推进度让前端能显示「正在选择可用 CDN...」
 func (s *Server) handleResolveBilibili(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	rawURL := query.Get("url")
@@ -88,7 +86,7 @@ func (s *Server) handleResolveBilibili(w http.ResponseWriter, r *http.Request) {
 		requesterID = claims.UserID
 	}
 
-	// Reject unapproved movie access before any upstream request or credential lookup.
+	// Reject unapproved movie access before any upstream request or credential lookup
 	var sharedMovie *store.Movie
 	if _, supplied := query["movieId"]; supplied {
 		var ok bool
@@ -97,10 +95,10 @@ func (s *Server) handleResolveBilibili(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// 短链展开：b23.tv 分享链接先 302 展开为完整地址，BV 识别与 ?p=N 才能生效。
+	// 短链展开：b23.tv 分享链接先 302 展开，BV 识别与 ?p=N 才能生效
 	expanded := bilibili.ExpandShortLink(r.Context(), rawURL)
 
-	// 提前校验：避免已经开始流式输出后才报 400（那时状态码已无法修改）。
+	// 先校验链接，流式输出开始后状态码就改不了了
 	if bilibili.ExtractBvid(expanded) == "" && bilibili.ExtractBangumiID(expanded) == nil {
 		httpx.BadRequest(w, "无法解析 B站 视频/番剧链接")
 		return
@@ -131,8 +129,7 @@ func (s *Server) handleResolveBilibili(w http.ResponseWriter, r *http.Request) {
 	}
 	forceDashParam := query.Get("forceDash") == "true" || query.Get("forceDash") == "1"
 
-	// 服务器端禁用 DASH 时强制 MP4，并禁止 forceDash
-	//（只影响服务器端解析，CLI 代理模式走独立端点）。
+	// 服务器端禁用 DASH 时强制 MP4 并禁止 forceDash，只影响服务器端解析，CLI 代理走独立端点
 	dashDisabled := false
 	if s.Settings != nil {
 		if settings, err := s.Settings.Get(r.Context()); err == nil {
@@ -142,8 +139,8 @@ func (s *Server) handleResolveBilibili(w http.ResponseWriter, r *http.Request) {
 	preferMp4 := dashDisabled || preferMp4Param
 	forceDash := !dashDisabled && forceDashParam
 
-	// 解析身份默认是请求者自己；带 movieId 时改用影片所属房间房主的 Cookie，
-	// 让观众拿到与房主一致的解析结果（房主是大会员时才有完整会员集）。
+	// 解析身份默认是请求者自己；带 movieId 时改用房主的 Cookie，
+	// 观众才能拿到与房主一致的解析结果（房主是大会员时才有完整会员）
 	cookieOwnerID := requesterID
 	if sharedMovie != nil {
 		if !s.bilibiliMovieMatches(r.Context(), sharedMovie, expanded) {
@@ -155,7 +152,7 @@ func (s *Server) handleResolveBilibili(w http.ResponseWriter, r *http.Request) {
 			httpx.InternalError(w, "解析影片房主", err)
 			return
 		}
-		// A guest-owned room has no stored Bilibili identity: resolve anonymously.
+		// A guest-owned room has no stored Bilibili identity, so resolve anonymously
 		cookieOwnerID = 0
 		if sharedRoom.OwnerUserID != nil {
 			cookieOwnerID = *sharedRoom.OwnerUserID
@@ -167,12 +164,9 @@ func (s *Server) handleResolveBilibili(w http.ResponseWriter, r *http.Request) {
 		cookie = s.Bilibili.Creds.GetCookie(r.Context(), strconv.FormatInt(cookieOwnerID, 10))
 	}
 
-	// cliHost：观众本地 CLI 选择「房主直链」时的标记。
-	//
-	// CLI 本身不持有 ZViewer 登录态，解析由前端带着观众的身份发起；这个
-	// 参数只用于两件事：校验管理员开关、要求房主必须有可用的 B站 身份。
-	// skipCdnCheck：媒体流由观众本机从 CDN 拉取，机房侧的连通性探测结果
-	// 不能代表用户网络，误判会无谓降级成 MP4。
+	// cliHost 标记观众本地 CLI 选择「房主直链」，只用于校验管理员开关与房主的 B站 身份
+	// CLI 不持有 ZViewer 登录态，解析由前端带观众身份发起
+	// skipCdnCheck：媒体流由观众本机从 CDN 拉取，机房侧连通性探测会误判并降级成 MP4
 	cliHost := query.Get("cliHost") == "1" || query.Get("cliHost") == "true"
 	skipCdnCheck := query.Get("skipCdnCheck") == "1" || query.Get("skipCdnCheck") == "true"
 	if cliHost {

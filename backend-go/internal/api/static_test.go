@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// writeDist 造一份最小前端产物：index.html + 一个普通资源 + 一个 ffmpeg 大文件。
+// writeDist 造一份最小前端产物：index.html、一个普通资源、一个 ffmpeg 大文件
 func writeDist(t *testing.T, dist string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dist, "assets"), 0o755); err != nil {
@@ -38,11 +38,7 @@ func rawGet(t *testing.T, env *testEnv, method, target string) *httptest.Respons
 	return rec
 }
 
-// 站点根路径必须回 index.html。
-//
-// 这是被 `scripts/frontend-smoke.sh` 抓出来的真 bug：`path.Clean("/")` 得到 "/"，
-// Join 之后 full == dist（没有尾分隔符），目录穿越防护的 HasPrefix 判定失败，
-// 于是 `/` 回了 404 JSON —— 用户直接访问域名会看到一个 JSON 错误。
+// 站点根路径返回 index.html，不能被目录穿越防护判成越界而回 404
 func TestSpaServesIndexAtRoot(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -62,7 +58,7 @@ func TestSpaFallbackAndAssets(t *testing.T) {
 	defer env.teardown()
 	writeDist(t, env.dist)
 
-	// 前端路由回退到 index.html（刷新 /room/xxx 不能 404）
+	// 前端路由回退到 index.html，刷新 /room/xxx 不能 404
 	for _, target := range []string{"/login", "/room/ABC", "/admin"} {
 		rec := rawGet(t, env, http.MethodGet, target)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ZViewer-SPA") {
@@ -76,7 +72,7 @@ func TestSpaFallbackAndAssets(t *testing.T) {
 		t.Errorf("/assets/app.js 应 200 且是原文件，得到 %d（%s）", rec.Code, rec.Body.String())
 	}
 
-	// ffmpeg 核心要长缓存（32MB，每次播放都重下是最贵的回归）
+	// ffmpeg 核心走 immutable 长缓存，避免每次播放重下 32MB
 	rec = rawGet(t, env, http.MethodGet, "/ffmpeg/core.wasm")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/ffmpeg/core.wasm 应 200，得到 %d", rec.Code)
@@ -91,7 +87,7 @@ func TestSpaKeepsAPINotFound(t *testing.T) {
 	defer env.teardown()
 	writeDist(t, env.dist)
 
-	// /api/* 未命中必须是 JSON 404，绝不能回 index.html（前端会 JSON.parse 崩）
+	// /api/* 未命中回 JSON 404，不能落到 index.html，否则前端 JSON.parse 失败
 	rec := rawGet(t, env, http.MethodGet, "/api/definitely-not-here")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("未知 /api 路径应 404，得到 %d", rec.Code)
@@ -115,7 +111,7 @@ func TestSpaRejectsTraversalAndReportsMissingDist(t *testing.T) {
 	defer env.teardown()
 	writeDist(t, env.dist)
 
-	// 目录穿越：Clean 之后落在 dist 内，但绝不能读到 dist 之外的文件
+	// 目录穿越不能读到 dist 之外的文件
 	secret := filepath.Join(filepath.Dir(env.dist), "secret.txt")
 	if err := os.WriteFile(secret, []byte("TOP-SECRET"), 0o644); err != nil {
 		t.Fatalf("写测试文件失败: %v", err)
@@ -125,7 +121,7 @@ func TestSpaRejectsTraversalAndReportsMissingDist(t *testing.T) {
 		t.Fatalf("目录穿越读到了 dist 外的文件: %s", rec.Body.String())
 	}
 
-	// 产物缺失时明确报错，而不是回一个空 200 让前端白屏
+	// 产物缺失回 404 并给出提示，不能回空 200 让前端白屏
 	empty := newTestEnv(t)
 	defer empty.teardown()
 	rec = rawGet(t, empty, http.MethodGet, "/")
@@ -137,11 +133,8 @@ func TestSpaRejectsTraversalAndReportsMissingDist(t *testing.T) {
 	}
 }
 
-// /live2d/ 下缺文件不能回 SPA。
-//
-// 这条守的是摄像头动捕：wasm 与模型都从 /live2d/face/ 取，一旦缺失却回
-// index.html，MediaPipe 拿到的是 HTML，报的是 magic word 之类的错，
-// 排查时会一路怀疑到浏览器身上。
+// /live2d/ 下缺文件回 404，不能回 index.html。摄像头动捕的 wasm 与模型都从
+// /live2d/face/ 取，回 HTML 时 MediaPipe 只报 magic word 之类的错，会误导排查方向
 func TestLive2DMissingAssetIs404(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()

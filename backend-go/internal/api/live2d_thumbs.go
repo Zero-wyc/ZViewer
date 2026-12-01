@@ -10,62 +10,53 @@ import (
 	"path/filepath"
 	"strings"
 
-	// 贴图可能是 webp（新版 Cubism 导出支持），解码器必须注册进 image.Decode。
+	// 贴图可能是 webp，新版 Cubism 导出支持，解码器要注册进 image.Decode
 	_ "golang.org/x/image/webp"
-	// png/jpeg/gif 走标准库；这里显式引入是为了本文件自洽，
-	// 不依赖同包别的文件恰好 import 过。
+	// png/jpeg/gif 走标准库，显式引入避免依赖同包其它文件的 import
 	_ "image/gif"
 	_ "image/jpeg"
 
 	"golang.org/x/image/draw"
 )
 
-// 模型库缩略图。
+// 模型库缩略图
 //
-// 为什么需要它：选择器里以前只有「名字 + 大小」，用户挑模型等于开盲盒——
-// 挑错了要等最长 45 秒加载失败才知道。缩略图取模型自带的第一张贴图缩到
-// 160px，至少能看出配色与画风。
+// 选择器里只有「名字 + 大小」等于开盲盒，挑错了要等最长 45 秒加载失败才知道；
+// 缩略图取模型自带的第一张贴图缩到 160px，至少能看出配色与画风
 //
-// 它是**贴图图集**，不是渲染出来的成品立绘：图集里各部件是散开的。这仍是
-// 现有条件下唯一能在服务端拿到的视觉信息（在服务端跑 Cubism 渲染不现实），
-// 所以只当「参考」用，界面上也做得小。
+// 它是贴图图集而非渲染出的立绘，部件是散开的，只当参考用；服务端跑 Cubism 渲染不现实
 const (
-	// 缩略图文件名。
-	//
-	// 不能以 "." 开头：静态下发会拒绝任何点开头的路径段（`.meta.json` 正是
-	// 靠这条规则不公开）。双下划线是因为它几乎不可能与模型自带素材重名；
-	// 万一重名，生成前会先检查存在性并跳过，绝不覆盖原包里的文件。
+	// 缩略图文件名，不能以 . 开头：静态下发拒绝点开头的路径段（.meta.json 正靠这条不公开）
+	// 双下划线几乎不会与模型自带素材重名，万一重名就跳过，不覆盖原包文件
 	live2dThumbFile = "__thumb.png"
 
-	// 缩略图长边。界面里最宽只用到 32px，2 倍屏 + 未来放大都够。
+	// 缩略图长边，界面最宽只用到 32px，2 倍屏与放大都够
 	live2dThumbSize = 160
 
-	// 允许解码的贴图像素上限。
+	// 允许解码的贴图像素上限
 	//
-	// 8192² 的 RGBA 解码后是 268MB，几个人同时上传就能把服务端打穿。
-	// 超限的模型只是没有缩略图，功能不受影响。
+	// 8192² 的 RGBA 解码后是 268MB，几个人同时上传就能打穿内存；
+	// 超限的模型只是没有缩略图
 	live2dThumbMaxPixels = 4096 * 4096
 
-	// 同时解码的张数。解码是纯 CPU + 大内存操作，必须限并发。
+	// 同时解码的张数，解码是纯 CPU 加大内存操作，必须限并发
 	live2dThumbParallel = 2
 
-	// 判定「这行/这列有内容」的 alpha 阈值。图集边缘常有半透明的噪点，
-	// 阈值取小了裁不掉。
+	// 判定存在内容的 alpha 阈值，图集边缘常有半透明噪点，阈值取小了裁不掉
 	live2dThumbAlphaCut = 8
 )
 
-// live2dThumbSem 限制并发解码。放在包级是因为上传与启动回填共用。
+// live2dThumbSem 限制并发解码，上传与启动回填共用
 var live2dThumbSem = make(chan struct{}, live2dThumbParallel)
 
-// live2dThumbPath 返回缩略图的磁盘路径。
+// live2dThumbPath 返回缩略图的磁盘路径
 func (s *Server) live2dThumbPath(modelID string) string {
 	return filepath.Join(s.live2dModelDir(modelID), live2dThumbFile)
 }
 
-// live2dHasThumb 判断某个模型有没有可用缩略图。
+// live2dHasThumb 判断模型有没有可用缩略图
 //
-// 用 Stat 而不是记在 .meta.json 里：启动回填（老模型）补出来的缩略图不该
-// 反过来要求改元数据，否则元数据里会留下「当时没有」的过期结论。
+// 用 Stat 判断而不是记在 .meta.json：启动回填补出的缩略图不该反过来要求改元数据
 func (s *Server) live2dHasThumb(modelID string) bool {
 	if !live2dModelIDPattern.MatchString(modelID) {
 		return false
@@ -74,11 +65,10 @@ func (s *Server) live2dHasThumb(modelID string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
-// writeLive2DThumb 在模型目录里生成 __thumb.png。
+// writeLive2DThumb 在模型目录里生成 __thumb.png
 //
-// 调用方一律忽略返回的 error：缩略图是锦上添花，模型没缩略图照样能用。
-// 失败最常见的两种情形也很正常——贴图是加密/非标准格式，或者原包带了
-// 一个同名的 __thumb.png（那就直接跳过，绝不覆盖用户素材）。
+// 调用方一律忽略返回的 error，缩略图不影响模型可用性；
+// 贴图加密、格式非标准或原包已带同名文件都会失败
 func writeLive2DThumb(modelDir string) error {
 	dst := filepath.Join(modelDir, live2dThumbFile)
 	if _, err := os.Stat(dst); err == nil {
@@ -99,8 +89,7 @@ func writeLive2DThumb(modelDir string) error {
 	}
 	thumb := renderLive2DThumb(src)
 
-	// 先写临时文件再改名：静态下发是并发的，直接写会让正在看的客户端
-	// 读到半个 PNG（浏览器那边表现为「图片坏了」，刷新才好）。
+	// 先写临时文件再改名：静态下发是并发的，直接写会让客户端读到半个 PNG
 	tmp, err := os.CreateTemp(modelDir, ".thumb-*")
 	if err != nil {
 		return err
@@ -124,10 +113,10 @@ func writeLive2DThumb(modelDir string) error {
 
 var errLive2DThumbExists = errors.New("已有同名文件，跳过")
 
-// pickLive2DTexture 从 model3.json 里取第一张贴图的相对路径。
+// pickLive2DTexture 从 model3.json 取第一张贴图的相对路径
 //
-// 取第一张而不是「最大的一张」：Cubism 导出顺序里 Textures[0] 就是主体
-// （脸/身体）所在的那张，而尺寸最大的往往是背景或特效层。
+// 取第一张而非最大的一张：Cubism 导出顺序里 Textures[0] 是脸/身体所在的那张，
+// 尺寸最大的往往是背景或特效层
 func pickLive2DTexture(entryPath string) (string, bool) {
 	raw, err := os.ReadFile(entryPath)
 	if err != nil {
@@ -149,10 +138,10 @@ func pickLive2DTexture(entryPath string) (string, bool) {
 	return "", false
 }
 
-// decodeLive2DTexture 把一张贴图解成 image.Image。
+// decodeLive2DTexture 把一张贴图解成 image.Image
 //
-// 先 DecodeConfig 只读文件头拿尺寸，超过像素上限就直接放弃：这一步不会
-// 分配整张位图，是「大贴图不打穿内存」的关键。
+// 先用 DecodeConfig 只读文件头拿尺寸，超限直接放弃：这一步不分配整张位图，
+// 大贴图才不会打穿内存
 func decodeLive2DTexture(modelDir, rel string) (image.Image, error) {
 	clean := path.Clean("/" + strings.ReplaceAll(rel, "\\", "/"))
 	relSlash := strings.TrimPrefix(clean, "/")
@@ -192,9 +181,9 @@ func decodeLive2DTexture(modelDir, rel string) (image.Image, error) {
 	return img, err
 }
 
-// renderLive2DThumb 裁掉透明边、等比缩到长边 160。
+// renderLive2DThumb 裁掉透明边并等比缩到长边 160
 //
-// 裁透明边很值：图集里部件常集中在一角，不裁的话缩略图里主体只占几个像素。
+// 不裁的话，图集里集中在一角的部件在缩略图里只占几个像素
 func renderLive2DThumb(src image.Image) *image.NRGBA {
 	rect := alphaBounds(src)
 	sw, sh := rect.Dx(), rect.Dy()
@@ -209,12 +198,12 @@ func renderLive2DThumb(src image.Image) *image.NRGBA {
 		dw = scaleLive2DThumbSide(sw, sh)
 	}
 	dst := image.NewNRGBA(image.Rect(0, 0, dw, dh))
-	// CatmullRom 在预乘空间插值，透明边缘不会出现黑边。
+	// CatmullRom 在预乘空间插值，透明边缘不会出现黑边
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, rect, draw.Src, nil)
 	return dst
 }
 
-// scaleLive2DThumbSide 按长边等于 160 求短边，至少 1 像素。
+// scaleLive2DThumbSide 按长边 160 求短边，至少 1 像素
 func scaleLive2DThumbSide(side, longest int) int {
 	if longest <= 0 {
 		return 1
@@ -229,10 +218,9 @@ func scaleLive2DThumbSide(side, longest int) int {
 	return out
 }
 
-// alphaBounds 求「非全透明像素」的包围盒。
+// alphaBounds 求非全透明像素的包围盒
 //
-// 只对 NRGBA/RGBA 做精确扫描（PNG 解码出来的就是这两种），其余类型直接
-// 返回整幅：JPEG 没有 alpha，本来也不需要裁。
+// 只对 NRGBA/RGBA 精确扫描，PNG 解码出来就是这两种；JPEG 没有 alpha，本来也不需要裁
 func alphaBounds(img image.Image) image.Rectangle {
 	b := img.Bounds()
 	switch src := img.(type) {
@@ -248,8 +236,7 @@ func alphaBounds(img image.Image) image.Rectangle {
 	return b
 }
 
-// scanAlphaBounds 逐像素扫 alpha。4096² 约四千万次取字节，几十毫秒，
-// 每个模型只会做一次。
+// scanAlphaBounds 逐像素扫 alpha，4096² 约四千万次取字节、几十毫秒，每个模型只做一次
 func scanAlphaBounds(b image.Rectangle, alphaAt func(x, y int) uint8) image.Rectangle {
 	minX, minY := b.Max.X, b.Max.Y
 	maxX, maxY := b.Min.X-1, b.Min.Y-1
@@ -273,16 +260,16 @@ func scanAlphaBounds(b image.Rectangle, alphaAt func(x, y int) uint8) image.Rect
 		}
 	}
 	if maxX < minX || maxY < minY {
-		// 整张全透明：没有可裁的主体，交给上层退回整幅。
+		// 整张全透明，没有可裁的主体，交给上层退回整幅
 		return image.Rectangle{}
 	}
 	return image.Rect(minX, minY, maxX+1, maxY+1)
 }
 
-// warmLive2DThumbs 给「本次改动之前入库」的模型补缩略图。
+// warmLive2DThumbs 给本次改动之前入库的模型补缩略图
 //
-// 必须在后台跑：一个 4096² 贴图解码要几十毫秒到几百毫秒，几十个模型同步
-// 做会让启动卡住十几秒。串行走（配 live2dThumbSem）就是为了不叠内存。
+// 必须在后台跑：一张 4096² 贴图解码要几十到几百毫秒，几十个模型会让启动卡住十几秒；
+// 串行走（配 live2dThumbSem）是为了不叠内存
 func (s *Server) warmLive2DThumbs() {
 	for _, meta := range s.readLive2DModels() {
 		if s.live2dHasThumb(meta.ID) {

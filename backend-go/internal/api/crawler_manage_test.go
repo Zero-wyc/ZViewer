@@ -13,7 +13,7 @@ import (
 	"zviewer/backend/internal/crawler"
 )
 
-// newManageEnv 准备一个带 config.json 的临时爬虫根目录，返回可直接调 handler 的 Server。
+// newManageEnv 准备带 config.json 的临时爬虫根目录，返回可直接调 handler 的 Server
 func newManageEnv(t *testing.T) (*Server, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -97,7 +97,7 @@ func TestManageRulesCRUD(t *testing.T) {
 		t.Fatalf("get = %d %s", recorder.Code, recorder.Body.String())
 	}
 
-	// 更新：enabled=false（GUI 开关走的就是这条）。
+	// 更新 enabled=false，GUI 开关走这条路径
 	updateRequest := httptest.NewRequest("PUT", "/api/crawler/rules/"+ruleID, bytes.NewReader([]byte(`{"patch":{"enabled":false}}`)))
 	updateRequest.SetPathValue("id", ruleID)
 	updateRecorder := httptest.NewRecorder()
@@ -111,7 +111,6 @@ func TestManageRulesCRUD(t *testing.T) {
 		t.Errorf("enabled not patched: %+v", updated["rule"])
 	}
 
-	// 删除。
 	delRequest := httptest.NewRequest("DELETE", "/api/crawler/rules/"+ruleID, nil)
 	delRequest.SetPathValue("id", ruleID)
 	delRecorder := httptest.NewRecorder()
@@ -124,7 +123,7 @@ func TestManageRulesCRUD(t *testing.T) {
 		t.Errorf("rule not deleted: %+v", listed)
 	}
 
-	// 再删一次 → 404。
+	// 再删一次回 404
 	delRecorder = httptest.NewRecorder()
 	server.handleCrawlerRuleDelete(delRecorder, delRequest)
 	if delRecorder.Code != 404 {
@@ -183,7 +182,7 @@ func TestManageConfigMaskedKey(t *testing.T) {
 	}
 	masked := llm["api_key"].(string)
 
-	// 把掩码原样回传 + 改模型：Key 必须保持不变。
+	// 原样回传掩码并改模型，Key 必须保持不变
 	status, body = doJSON(t, server.handleCrawlerConfigPut, "PUT", "/api/crawler/config", map[string]any{
 		"llm": map[string]any{"api_key": masked, "model": "new-model"},
 	})
@@ -225,7 +224,7 @@ func TestCrawlerConfigViewHidesKey(t *testing.T) {
 	}
 }
 
-// 批量删除：一次多条、重复 id 只算一次、缺失 id 不算失败。
+// 批量删除：一次多条、重复 id 只算一次、缺失 id 不算失败
 func TestManageRulesBatchDelete(t *testing.T) {
 	server, _ := newManageEnv(t)
 
@@ -264,7 +263,7 @@ func TestManageRulesBatchDelete(t *testing.T) {
 		t.Errorf("剩下的不是第三条: %+v", left["id"])
 	}
 
-	// 空列表直接拒绝，避免「什么都没删也回 200」被脚本当成成功。
+	// 空列表直接拒绝，不返回 200
 	status, _ = doJSON(t, server.handleCrawlerRulesBatchDelete, "POST", "/api/crawler/rules/batch-delete",
 		map[string]any{"ids": []string{}})
 	if status != http.StatusBadRequest {

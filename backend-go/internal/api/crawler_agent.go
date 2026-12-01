@@ -1,11 +1,6 @@
-/**
- * 爬虫 Agent 的 HTTP 接口：生成规则、后台 run、会话与同步对话。
- *
- * 对应 Python 引擎 api.py 里的 agent 段。全部优先走进程内 localBundle；
- * 没有可用爬虫根目录（老安装）时回退转发 127.0.0.1:3789，行为不变。
- *
- * 鉴权与 Python 的 _require_admin 一致：这些接口只给管理员。
- */
+// 爬虫 Agent 的 HTTP 接口：生成规则、后台 run、会话与同步对话
+//
+// 优先走进程内 localBundle，没有本地引擎时转发到 CRAWLER_ENGINE_URL；只给管理员
 package api
 
 import (
@@ -22,7 +17,7 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// registerCrawlerAgentRoutes 挂载 agent 相关路由（admin only）。
+// registerCrawlerAgentRoutes 挂载 agent 路由，仅管理员
 func (s *Server) registerCrawlerAgentRoutes(mux *http.ServeMux) {
 	admin := s.Auth.RequireDesktopOrAdmin
 	mux.HandleFunc("POST /api/crawler/generate", admin(s.handleCrawlerGenerate))
@@ -36,8 +31,6 @@ func (s *Server) registerCrawlerAgentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/crawler/agent/sessions/{id}", admin(s.handleCrawlerSessionDelete))
 	mux.HandleFunc("POST /api/crawler/agent/chat", admin(s.handleCrawlerChat))
 }
-
-// ---------------------------------------------------------------- 生成规则
 
 func (s *Server) handleCrawlerGenerate(w http.ResponseWriter, r *http.Request) {
 	agent, _, err := localAgentPair()
@@ -57,8 +50,6 @@ func (s *Server) handleCrawlerGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.proxyCrawlerRequest(w, r, 5*time.Minute)
 }
-
-// ---------------------------------------------------------------- 后台 run
 
 func (s *Server) handleCrawlerRunStart(w http.ResponseWriter, r *http.Request) {
 	agent, runs, err := localAgentPair()
@@ -107,8 +98,6 @@ func (s *Server) handleCrawlerRunCancel(w http.ResponseWriter, r *http.Request) 
 	}
 	s.proxyCrawlerRequest(w, r, 30*time.Second)
 }
-
-// ---------------------------------------------------------------- 会话
 
 func (s *Server) handleCrawlerSessionsList(w http.ResponseWriter, r *http.Request) {
 	agent, _, err := localAgentPair()
@@ -180,8 +169,6 @@ func (s *Server) handleCrawlerSessionDelete(w http.ResponseWriter, r *http.Reque
 	s.proxyCrawlerRequest(w, r, 30*time.Second)
 }
 
-// ---------------------------------------------------------------- 同步对话
-
 func (s *Server) handleCrawlerChat(w http.ResponseWriter, r *http.Request) {
 	agent, _, err := localAgentPair()
 	if err == nil && agent != nil {
@@ -190,7 +177,7 @@ func (s *Server) handleCrawlerChat(w http.ResponseWriter, r *http.Request) {
 			httpx.BadRequest(w, "请求体不是有效 JSON")
 			return
 		}
-		// 同步对话可能跑几分钟（自主任务多步工具调用），超时给足。
+		// 同步对话要跑几分钟，自主任务会多步调用工具
 		result, chatErr := agent.Chat(r.Context(), body.chatRequest())
 		if chatErr != nil {
 			writeCrawlerError(w, chatErr)
@@ -202,9 +189,7 @@ func (s *Server) handleCrawlerChat(w http.ResponseWriter, r *http.Request) {
 	s.proxyCrawlerRequest(w, r, 5*time.Minute)
 }
 
-// ---------------------------------------------------------------- 请求体与回退
-
-// crawlerAgentBody 是 agent 各接口共用的请求体。
+// crawlerAgentBody 是 agent 各接口共用的请求体
 type crawlerAgentBody struct {
 	Message          string         `json:"message"`
 	SessionID        string         `json:"sessionId"`
@@ -220,12 +205,12 @@ type crawlerAgentBody struct {
 	Autonomous       bool           `json:"autonomous"`
 }
 
-// Effort 兼容两种字段名（GUI 用驼峰，Python 习惯蛇形）。
+// Effort 兼容两种字段名，GUI 用驼峰，引擎侧习惯蛇形
 func (b *crawlerAgentBody) Effort() string {
 	return strings.TrimSpace(firstString(b.ReasoningEffort, b.ReasoningEffort2))
 }
 
-// ChatRequest 转成引擎的对话请求。
+// chatRequest 转成引擎的对话请求
 func (b *crawlerAgentBody) chatRequest() crawler.ChatRequest {
 	return crawler.ChatRequest{
 		Message:         b.Message,
@@ -247,7 +232,7 @@ func firstString(values ...string) string {
 	return ""
 }
 
-// localAgentPair 是 (agent, runs, error) 的包级入口；没有本地引擎时全 nil。
+// localAgentPair 返回本地 agent 与 run 管理器，没有本地引擎时全为 nil
 func localAgentPair() (*crawler.RuleAgent, *crawler.AgentRunManager, error) {
 	bundle := localBundle()
 	if bundle == nil {
@@ -256,8 +241,7 @@ func localAgentPair() (*crawler.RuleAgent, *crawler.AgentRunManager, error) {
 	return bundle.Agent()
 }
 
-// proxyCrawlerRequest 把请求原样转发给 3789 上的 Python 引擎（老安装回退）。
-// 响应不解析：agent 接口的 JSON 形状由引擎保证，客户端直接透传。
+// proxyCrawlerRequest 把请求原样转发给独立引擎，响应不解析直接透传
 func (s *Server) proxyCrawlerRequest(w http.ResponseWriter, r *http.Request, timeout time.Duration) {
 	target := crawlerEngineURL() + r.URL.RequestURI()
 	var reader io.Reader

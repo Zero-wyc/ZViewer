@@ -1,7 +1,6 @@
-// Package api 组装 HTTP 路由。
+// Package api 组装 HTTP 路由
 //
-// 装配顺序刻意与 routes/register.ts 对齐：中间件 → API → 健康检查 →
-// 静态资源 → SPA 回退。顺序即行为，改动前请先确认老实现。
+// 装配顺序：中间件 → API → 健康检查 → 静态资源 → SPA 回退，顺序即行为
 package api
 
 import (
@@ -42,7 +41,7 @@ import (
 	"zviewer/backend/internal/webdav"
 )
 
-// Deps 是 Server 的依赖集合，全部由 main 注入，便于测试替换。
+// Deps 是 Server 的依赖集合，由 main 注入，便于测试替换
 type Deps struct {
 	Cfg      *config.Config
 	DB       *sql.DB
@@ -55,100 +54,97 @@ type Deps struct {
 	Mounts   *store.Mounts
 	Tracks   *store.Tracks
 	Metas    *store.Metas
-	// Bus 是房间事件广播器（生产由 realtime.SocketHub 实现）。
-	// 未注入时退化为 realtime.Noop：只为「最小装配」的场景兜底，生产路径不会是 Noop。
+	// Bus 是房间事件广播器，生产由 realtime.SocketHub 实现
+	// 未注入时退化为 realtime.Noop，只服务最小装配与单测
 	Bus realtime.Bus
-	// Stream 是影片流凭证解析器（/api/<source>/stream 共用）。
+	// Stream 是影片流凭证解析器，/api/<source>/stream 共用
 	Stream *proxy.StreamResolver
-	// OpenList 是 AList 客户端（token / raw_url 三层缓存都在里面）。
+	// OpenList 是 AList 客户端，内含 token 与 raw_url 三层缓存
 	OpenList *openlist.Client
 	Tokens   *auth.Manager
 	Auth     *auth.Authenticator
-	// Bilibili 是 B站 解析服务（迁移期由 Go 侧独立持有，不通过 Node 转手）。
+	// Bilibili 是 B站 解析服务
 	Bilibili *bilibili.Service
-	// RoomSvc 是房间实时业务（生命周期 / 会话 / 运行时状态）。
+	// RoomSvc 是房间实时业务，管生命周期、会话与运行时状态
 	RoomSvc *room.Service
-	// ServerFolders 是服务器文件管理的自定义根目录表。
+	// ServerFolders 是服务器文件管理的自定义根目录表
 	ServerFolders *store.ServerFolders
-	// Files 是服务器文件的根目录注册表（含 30s TTL 缓存与路径安全解析）。
+	// Files 是服务器文件的根目录注册表，含 30s TTL 缓存与路径安全解析
 	Files *serverfiles.Registry
-	// Subtitles 是字幕取数服务（搜索 / 浏览 / 加载 / Emby 内嵌轨道）。
+	// Subtitles 是字幕取数服务：搜索、浏览、加载、Emby 内嵌轨道
 	Subtitles *subtitle.Service
-	// CMS 是 CMS 采集源注册表（TVBox 配置 → 苹果 CMS 站点）。
+	// CMS 是 CMS 采集源注册表，TVBox 配置映射到苹果 CMS 站点
 	CMS *cms.Service
-	// Anime 是动漫源注册表（B站番剧 + RSS + 第三方 HTTP 源）。
+	// Anime 是动漫源注册表：B站番剧、RSS、第三方 HTTP 源
 	Anime *anime.Service
-	// AniSubs 是 ani-subs 订阅源注册表（web-selector 抓站 + RSS）。
+	// AniSubs 是 ani-subs 订阅源注册表：web-selector 抓站 + RSS
 	AniSubs *anisubs.Service
-	// Kazumi 是 Kazumi 规则源注册表（XPath 抓站 + API 规则）。
+	// Kazumi 是 Kazumi 规则源注册表：XPath 抓站 + API 规则
 	Kazumi *kazumi.Service
-	// HGHub 是 HPP 插件源（第三方 .js 插件，与三个内置库并列的第四个来源）。
+	// HGHub 是 HPP 插件源，第三方 .js 插件，与三个内置源并列
 	HGHub *hghub.Service
-	// Danmaku 是多源弹幕注册表（B站视频/番剧 + 巴哈姆特 + 弹弹play）。
+	// Danmaku 是多源弹幕注册表：B站视频与番剧、巴哈姆特、弹弹play
 	Danmaku *danmaku.Service
-	// NCM 是一起听的网易云服务（凭证 + 转发 + 音质降级链 + 音频流）。
+	// NCM 是一起听的网易云服务：凭证、转发、音质降级链、音频流
 	NCM *ncm.Service
-	// Updater 是网页端一键更新（GitHub Releases + 平台更新脚本）。
+	// Updater 是网页端一键更新：GitHub Releases + 平台更新脚本
 	Updater *updater.Service
-	// VoiceRTC 是语音控制面（自建 SFU）。为 nil 时 /api/voice/status 报不可用。
+	// VoiceRTC 是语音控制面（自建 SFU），为 nil 时 /api/voice/status 报不可用
 	VoiceRTC *voicertc.Service
-	// NMS 是 OBS 推流的媒体服务（默认进程内托管，可用性 + 推流地址）。
+	// NMS 是 OBS 推流的媒体服务，默认进程内托管，负责可用性与推流地址
 	NMS *nms.Service
-	// Socket 是 Socket.IO 服务端；为 nil 时不挂载实时层（REST 仍可用）。
+	// Socket 是 Socket.IO 服务端，为 nil 时不挂载实时层，REST 仍可用
 	Socket *sio.Server
-	// PiikShare 是 Piik 信令桥接层；为 nil 时 /signal 与凭证端点报不可用。
+	// PiikShare 是 Piik 信令桥接层，为 nil 时 /signal 与凭证端点报不可用
 	PiikShare *piikbridge.Bridge
 }
 
-// Server 持有路由所需的全部依赖。
+// Server 持有路由所需的全部依赖
 type Server struct {
 	Deps
 
-	// passwordLimiter 是改密端点限流器（每用户 1 分钟 3 次）。
-	// 放进程内存即可：单机部署，重启后计数清零只会放宽限制。
+	// passwordLimiter 是改密端点限流器，每用户 1 分钟 3 次
+	// 放进程内存即可：单机部署，重启后计数清零只会放宽限制
 	passwordLimiter *ratelimit.Limiter
 
-	// WebDAV 的两级缓存：属性 30s（seek 时不重复 PROPFIND）、目录 60s。
+	// WebDAV 两级缓存：属性 30s（seek 时不重复 PROPFIND）、目录 60s
 	webdavStats *webdav.StatCache
 	webdavDirs  *webdav.DirCache
-	// OpenList 的目录缓存（60s，对齐 Node 的 openListDirCache）：
-	// 浏览界面反复进出/翻页时免重复打上游 AList API。
+	// OpenList 目录缓存 60s，浏览界面反复进出、翻页时免重复打上游 AList API
 	openListDirs *ttlcache.Cache[*openlist.DirListing]
 
-	// FTP 的两级缓存：stat 30s（seek 时不重复登录+SIZE）、目录 60s。
+	// FTP 两级缓存：stat 30s（seek 时不重复登录+SIZE）、目录 60s
 	ftpStats *ftp.StatCache
 	ftpDirs  *ftp.DirCache
-	// ftpTickets 是临时 FTP 连接的播放票据（凭证不进播放 URL）。
+	// ftpTickets 是临时 FTP 连接的播放票据，凭证不进播放 URL
 	ftpTickets *ftpTickets
 
-	// 直链实时解析：5 分钟 TTL 缓存 + 单飞去重。
+	// 直链实时解析：5 分钟 TTL 缓存 + 单飞去重
 	directResolveState
 }
 
-// New 构造 Server。
+// New 构造 Server
 func New(deps Deps) *Server {
 	if deps.Bus == nil {
-		// 没有实时层时退化为丢弃事件，不能让 handler 撞上 nil 接口。
+		// 没有实时层时退化为丢弃事件，handler 不会撞上 nil 接口
 		deps.Bus = realtime.Noop{}
 	}
-	// 更新器要项目根定位更新包落点。main 不显式注入时按配置兜底，
-	// 单测构造 Server 就不用关心这个字段（必须在拷贝进 Server 之前完成）。
+	// 更新器要项目根定位更新包落点，main 不显式注入时默认按配置构造
+	// 必须在拷贝进 Server 之前完成
 	if deps.Updater == nil {
 		deps.Updater = updater.New(deps.Cfg.ProjectRoot, deps.Settings)
 	}
 	if deps.NMS == nil {
-		// 单测构造 Server 时不必关心推流配置：默认按环境变量解析，
-		// 未启动 / 外部服务不可达时只是报告不可用（不影响其它路由）。
+		// 默认按环境变量解析，未启动或外部服务不可达时只报告不可用，不影响其它路由
 		deps.NMS = nms.New(nms.ConfigFromEnv())
 	}
 	if deps.OpenList == nil {
-		// 客户端自带 token / raw_url 缓存，全进程共用一个实例；
-		// 单测构造 Server 时不显式注入，避免每个用例都要记得传。
+		// 客户端自带 token 与 raw_url 缓存，全进程共用一个实例，单测不必显式注入
 		deps.OpenList = openlist.NewClient()
 	}
 	s := &Server{
 		Deps: deps,
-		// 与 middleware/rate-limit.ts#passwordLimiter 参数一致
+
 		passwordLimiter: ratelimit.New(3, time.Minute),
 		webdavStats:     webdav.NewStatCache(),
 		webdavDirs:      webdav.NewDirCache(),
@@ -162,22 +158,20 @@ func New(deps Deps) *Server {
 		},
 	}
 	s.NMS.SetAuthorizers(s.authorizePublish, s.authorizeFLV)
-	// 房间层需要「按房间读影片 DTO」，DTO 定义在 api 包里，只能反向注入。
+	// 房间层要按房间读影片 DTO，DTO 定义在 api 包，只能反向注入
 	if deps.RoomSvc != nil {
 		deps.RoomSvc.SetMovieLister(s.movieList)
-		// 模型库落在 uploads 目录，room 包不该知道磁盘布局。
+		// 模型库落在 uploads 目录，room 包不感知磁盘布局
 		deps.RoomSvc.SetLive2DModelChecker(s.live2DModelExists)
 	}
-	// 模型库从「房间私有」改成「服务端公共」时的磁盘迁移：老布局
-	// live2d/<roomId>/<modelId>/ 会被列表整批跳过，启动时搬平一次。
+	// 老布局 live2d/<roomId>/<modelId>/ 会被列表整批跳过，启动时搬平一次
 	s.migrateLegacyLive2DModels()
-	// 缩略图是后加的能力，老模型靠这条后台任务补齐：不能同步做——一张
-	// 4096² 贴图解一次要几百毫秒，几十个模型会让启动卡住十几秒。
+	// 老模型缺缩略图，由这条后台任务补齐；一张 4096² 贴图解一次要几百毫秒，同步做会拖住启动
 	go s.warmLive2DThumbs()
 	return s
 }
 
-// Handler 返回完整可用的 http.Handler。
+// Handler 返回完整可用的 http.Handler
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -186,7 +180,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerProxyRoutes(mux)
 	s.registerMovieRoutes(mux)
 	s.registerRoomRoutes(mux)
-	// 房间级 Live2D 模型库（上传/列表/删除），与实时同步的 live2d-* 事件配套。
+	// Live2D 模型库的上传、列表、删除，与实时同步的 live2d-* 事件配套
 	s.registerLive2DModelRoutes(mux)
 	s.registerWebDAVRoutes(mux)
 	s.registerFTPRoutes(mux)
@@ -211,35 +205,33 @@ func (s *Server) Handler() http.Handler {
 	s.registerHghubRoutes(mux)
 	s.registerDanmakuRoutes(mux)
 	s.registerMusicRoutes(mux)
-	// 桌面壳（Windows 控制台）：能力探测 + 评论独立窗拉起。
+	// 桌面壳（Windows 控制台）：能力探测与评论独立窗拉起
 	s.registerDesktopWindowRoutes(mux)
 	s.registerUpdaterRoutes(mux)
 	s.registerVoiceRoutes(mux)
-	// 爬虫引擎代理：网页端经此转发本机桌面引擎，无引擎时接口返回 503。
+	// 爬虫引擎代理：网页端经此转发本机桌面引擎，无引擎时返回 503
 	s.registerCrawlerRoutes(mux)
 	s.registerPiikShareRoutes(mux)
 	s.registerPiikVoiceRoutes(mux)
-	// 推流（OBS）：REST 下发配置，/live 反代到媒体服务（默认是进程内那个）。
-	// /live 必须在 mux.Handle("/", SPA 回退) 之前注册，否则会被回成 index.html。
+	// 推流（OBS）：REST 下发配置，/live 反代到媒体服务，默认是进程内那个
+	// /live 必须注册在 SPA 回退之前，否则会被回成 index.html
 	s.registerStreamPushRoutes(mux)
 	s.registerLiveRoutes(mux)
 	s.registerSocketRoutes(mux)
 	mux.HandleFunc("GET /health", s.handleHealth)
 
-	// 头像静态资源无需鉴权（通过 URL 公开访问）
+	// 头像静态资源无需鉴权，URL 公开访问
 	mux.Handle("/uploads/avatars/", s.avatarsHandler())
-	// 房间 Live2D 模型：同样公开（观众/游客都要加载），目录名带随机后缀
+	// Live2D 模型同样公开，观众与游客都要加载；目录名带随机后缀
 	mux.Handle("/uploads/live2d/", s.live2dModelsHandler())
-	// 前端产物 + SPA 回退
+	// 前端产物与 SPA 回退
 	mux.Handle("/", s.spaHandler())
 
 	// 中间件：由外向内 = 恢复 → 日志 → CORS → 路由
 	return s.recoverer(s.requestLogger(s.cors(mux)))
 }
 
-// ==================== 中间件 ====================
-
-// recoverer 兜住 panic，避免单个请求打挂整个进程。
+// recoverer 兜住 panic，单个请求出错不打挂整个进程
 func (s *Server) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -252,8 +244,7 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 	})
 }
 
-// requestLogger 记录 /api/ 请求的方法、状态、体积与耗时。
-// 与 Node 版一样跳过 /health 与 /uploads/，减少噪音。
+// requestLogger 记录 /api/ 请求的方法、状态、体积与耗时，跳过 /health 与 /uploads/
 func (s *Server) requestLogger(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/uploads/") {
@@ -261,9 +252,8 @@ func (s *Server) requestLogger(next http.Handler) http.Handler {
 			return
 		}
 		start := time.Now()
-		// status 留 0：由第一次 WriteHeader 决定；若整个请求没显式写头，
-		// 日志里按隐式 200 处理。预置成 200 会让所有错误响应都记成 200，
-		// 排查「接口一直返回 200 但前端报错」时会直接把人带偏。
+		// status 留 0 由第一次 WriteHeader 决定，未显式写头时按隐式 200 记录
+		// 预置成 200 会把所有错误响应都记成 200，排查时会被带偏
 		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
@@ -281,10 +271,9 @@ func (s *Server) requestLogger(next http.Handler) http.Handler {
 	})
 }
 
-// cors 按 CORS_ORIGIN 配置下发跨域头。
+// cors 按 CORS_ORIGIN 配置下发跨域头
 //
-// credentials=true 时不能返回 "*"，必须反射请求的 Origin，
-// 否则浏览器会拒绝携带 cookie（登录态直接失效）。
+// credentials=true 时不能返回 "*"，必须反射请求的 Origin，否则浏览器拒绝携带 cookie
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -308,7 +297,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
-// statusRecorder 记录状态码与已写字节数，供访问日志使用。
+// statusRecorder 记录状态码与已写字节数，供访问日志使用
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -322,10 +311,9 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// Unwrap 让 http.ResponseController 能穿透到真实 ResponseWriter。
+// Unwrap 让 http.ResponseController 能穿透到真实 ResponseWriter
 //
-// 代理/SSE 的流式输出依赖 SetWriteDeadline、Flush 等能力；ResponseController
-// 找不到 Unwrap 会直接报 unsupported，包一层就等于把流式能力包没了。
+// 代理与 SSE 依赖 SetWriteDeadline、Flush，找不到 Unwrap 会直接报 unsupported
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func (r *statusRecorder) Write(p []byte) (int, error) {
@@ -334,7 +322,7 @@ func (r *statusRecorder) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Flush 透传，避免流式响应（代理、SSE）被包装层缓冲。
+// Flush 透传，避免流式响应（代理、SSE）被包装层缓冲
 func (r *statusRecorder) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()

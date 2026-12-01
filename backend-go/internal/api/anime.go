@@ -10,15 +10,7 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// 动漫源路由，对应 routes/animeSources.ts（挂载在 /api/stream/anime）。
-//
-//   GET  /sources    列出数据源
-//   GET  /search     按关键词搜索
-//   GET  /episodes   取分集
-//   POST /resolve    解析播放地址
-//
-// /proxy 在 proxy.go 里与另外三个数据源共用同一实现。
-
+// 番剧数据源路由，挂载在 /api/stream/anime；/proxy 在 proxy.go 与另外三个数据源共用
 func (s *Server) registerAnimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/anime/sources", s.Auth.Require(s.handleAnimeSources))
 	mux.HandleFunc("GET /api/stream/anime/search", s.Auth.Require(s.handleAnimeSearch))
@@ -26,10 +18,7 @@ func (s *Server) registerAnimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/stream/anime/resolve", s.Auth.Require(s.handleAnimeResolve))
 }
 
-// animeUpstreamFail 数据源报错统一回 502。
-//
-// 文案优先用上游错误本身（前端会直接展示「该源不可用」的具体原因），
-// 空错误才退回兜底文案。
+// animeUpstreamFail 上游报错统一回 502，文案优先用上游错误本身，为空时用 fallback
 func animeUpstreamFail(w http.ResponseWriter, scope string, err error, fallback string) {
 	log.Printf("[animeSources] %s error: %v", scope, err)
 	message := fallback
@@ -39,7 +28,7 @@ func animeUpstreamFail(w http.ResponseWriter, scope string, err error, fallback 
 	httpx.Fail(w, http.StatusBadGateway, message)
 }
 
-// handleAnimeSources 列出可用番剧数据源。
+// handleAnimeSources 列出可用番剧数据源
 func (s *Server) handleAnimeSources(w http.ResponseWriter, r *http.Request) {
 	sources, err := s.Anime.List(r.Context())
 	if err != nil {
@@ -50,7 +39,7 @@ func (s *Server) handleAnimeSources(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "sources": sources})
 }
 
-// animeProvider 解析 source 参数并取数据源；失败时已写好响应，返回 nil。
+// animeProvider 解析 source 参数并取数据源；失败时已写好响应，返回 nil
 func (s *Server) animeProvider(w http.ResponseWriter, r *http.Request, sourceParam string) anime.Provider {
 	trimmed := strings.TrimSpace(sourceParam)
 	if trimmed == "" {
@@ -65,7 +54,7 @@ func (s *Server) animeProvider(w http.ResponseWriter, r *http.Request, sourcePar
 	return provider
 }
 
-// handleAnimeSearch 搜索番剧。
+// handleAnimeSearch 搜索番剧
 func (s *Server) handleAnimeSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	provider := s.animeProvider(w, r, query.Get("source"))
@@ -89,7 +78,7 @@ func (s *Server) handleAnimeSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "results": results})
 }
 
-// handleAnimeEpisodes 取分集列表。
+// handleAnimeEpisodes 取分集列表
 func (s *Server) handleAnimeEpisodes(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	provider := s.animeProvider(w, r, query.Get("source"))
@@ -113,7 +102,7 @@ func (s *Server) handleAnimeEpisodes(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "episodes": episodes})
 }
 
-// animeResolveResponse 是解析成功的响应体。
+// animeResolveResponse 是解析成功的响应体
 type animeResolveResponse struct {
 	Success    bool              `json:"success"`
 	URL        string            `json:"url"`
@@ -125,13 +114,13 @@ type animeResolveResponse struct {
 	Duration   *float64          `json:"duration,omitempty"`
 }
 
-// handleAnimeResolve 解析播放地址。
+// handleAnimeResolve 解析播放地址
 func (s *Server) handleAnimeResolve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Source  any             `json:"source"`
 		Episode json.RawMessage `json:"episode"`
 	}
-	// 请求体缺失/非法按空对象处理（Node 是 req.body 为空时的兜底）。
+	// 请求体缺失或非法按空对象处理
 	_ = httpx.DecodeJSON(r, &body)
 
 	source, _ := body.Source.(string)
@@ -140,8 +129,7 @@ func (s *Server) handleAnimeResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// `!episode || typeof episode !== 'object'`：数组也算 object，会一路传到底
-	// （只是取不到任何字段），这里保持一致。
+	// episode 须为 JSON 对象；数组按空对象放行，其它类型回 400
 	raw, ok := decodeEpisodeObject(body.Episode)
 	if !ok {
 		httpx.Fail(w, http.StatusBadRequest, "缺少 episode 参数")
@@ -170,9 +158,7 @@ func (s *Server) handleAnimeResolve(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// normalizeAnimeEpisode 把前端传来的 episode 规整成内部结构。
-//
-// 规则见 normalizeEpisodeFields（与 anisubs 的 /resolve 共用）。
+// normalizeAnimeEpisode 把 episode 规整成内部结构，字段规则见 normalizeEpisodeFields
 func normalizeAnimeEpisode(raw map[string]any) anime.Episode {
 	id, title, episodeNumber, params := normalizeEpisodeFields(raw)
 	return anime.Episode{

@@ -25,15 +25,15 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 头像上传约束，与 Node 版 multer 配置逐项对齐。
+// 头像上传约束
 const (
 	avatarFieldName = "avatar"
 	avatarMaxBytes  = 5 * 1024 * 1024
 )
 
-// avatarAllowedTypes 是允许的 MIME。
+// avatarAllowedTypes 是允许的 MIME
 //
-// 上传按图片解码器校验实际内容；此 MIME 表用于静态资源的防嗅探输出。
+// 上传时按图片解码器校验实际内容，这张表用于静态资源的 Content-Type 输出
 var avatarAllowedTypes = map[string]bool{
 	"image/jpeg": true,
 	"image/png":  true,
@@ -41,11 +41,9 @@ var avatarAllowedTypes = map[string]bool{
 	"image/webp": true,
 }
 
-// avatarExtPattern 从原始文件名里取扩展名时的白名单。
+// avatarExtPattern 是取扩展名时的白名单，只放行字母数字
 //
-// Node 版直接用 path.extname().toLowerCase()，理论上能塞进奇怪字符
-// （文件落在服务端磁盘上，这是条真实的写入路径）。Go 侧收紧成字母数字，
-// 合法输入的结果与 Node 完全一致。
+// 文件会落在服务端磁盘，扩展名不能带出奇怪字符
 var avatarExtPattern = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
 
 func (s *Server) registerProfileRoutes(mux *http.ServeMux) {
@@ -55,10 +53,10 @@ func (s *Server) registerProfileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/auth/avatar", s.Auth.Require(s.handleDeleteAvatar))
 }
 
-// handleChangePassword 复刻 routes/auth.ts#PATCH /password。
+// handleChangePassword 修改密码
 //
-// 顺序不能动：限流 → 游客拦截 → 参数校验 → 原密码校验 → 改密 → 吊销旧令牌。
-// 吊销排在改密之后，否则中间那段时间旧 token 仍可用的窗口就被白送了。
+// 顺序不能动：限流 → 游客拦截 → 参数校验 → 原密码校验 → 改密 → 吊销旧令牌
+// 吊销必须排在改密之后，否则这段时间旧 token 仍可用
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -66,7 +64,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 每用户 1 分钟最多 3 次。游客共享 pw:0 桶，与 Node 版 keyGenerator 行为一致。
+	// 每用户 1 分钟最多 3 次；游客没有 userId，共用 pw:0 桶
 	key := "pw:" + strconv.FormatInt(claims.UserID, 10)
 	if res := s.passwordLimiter.Allow(key); !res.Allowed {
 		w.Header().Set("Retry-After", strconv.Itoa(int(res.RetryAfter.Seconds())+1))
@@ -117,8 +115,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		httpx.InternalError(w, "change-password/save", err)
 		return
 	}
-	// 失败也要继续往下走：密码已经改成功，吊销失败最多是旧 token 多活一会儿，
-	// 但不该让用户看到"修改失败"然后拿新密码登不上。
+	// 吊销失败只记审计：密码已改成功，不能让用户看到失败后用新密码登不上
 	if err := s.Users.InvalidateTokens(ctx, user.ID); err != nil {
 		logAuditError(err)
 	}
@@ -142,11 +139,9 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, payload)
 }
 
-// handleChangeUsername 复刻 routes/auth.ts#PATCH /username（仅 root）。
+// handleChangeUsername 修改用户名，仅 root
 //
-// Node 版这里只校验"非空"，不复用注册时的 2–24 位格式规则。
-// 这是历史行为：root 改名走的是独立入口，前端也只做 trim 后非空判断。
-// 为了不出现"网页能改、桌面端不能改"，Go 侧保持一致，不额外加校验。
+// 只校验非空，不复用注册时的 2–24 位规则：root 改名是独立入口，前端也只判断 trim 后非空
 func (s *Server) handleChangeUsername(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -188,7 +183,7 @@ func (s *Server) handleChangeUsername(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		// 并发下两个请求可能同时通过查重，唯一索引兜底后翻译成 409
+		// 并发下两个请求可能同时通过查重，唯一索引冲突翻译成 409
 		if strings.Contains(strings.ToUpper(err.Error()), "UNIQUE") {
 			httpx.Fail(w, http.StatusConflict, "用户名已存在")
 			return
@@ -213,11 +208,10 @@ func (s *Server) handleChangeUsername(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleUploadAvatar 复刻 routes/auth.ts#POST /avatar。
+// handleUploadAvatar 上传头像
 //
-// 文件名格式 `<userId>-<毫秒时间戳><ext>` 必须保持：旧头像清理逻辑
-// 靠 /uploads/avatars/ 前缀 + 目录内 basename 定位，改了命名规则不影响功能，
-// 但会让"同一秒内多次上传"更容易撞名，保持原样更省事。
+// 文件名固定为 <userId>-<毫秒时间戳><ext>：旧头像清理靠目录内 basename 定位，
+// 换命名规则会让同一秒内多次上传更容易撞名
 func (s *Server) handleUploadAvatar(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -229,8 +223,7 @@ func (s *Server) handleUploadAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// MaxBytesReader 要略大于文件上限：multipart 边界与其它字段也占字节，
-	// 卡在 5MB 整会把"刚好 5MB 的文件"判成超限。
+	// 上限放宽 1MB：multipart 边界与其它字段也占字节，卡死 5MB 会把刚好 5MB 的文件判成超限
 	r.Body = http.MaxBytesReader(w, r.Body, avatarMaxBytes+1<<20)
 	if err := r.ParseMultipartForm(avatarMaxBytes); err != nil {
 		httpx.BadRequest(w, "头像上传失败："+multipartErrorText(err))
@@ -299,7 +292,7 @@ func (s *Server) handleUploadAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 新文件已落盘再删旧文件：反过来一旦新文件写失败，用户就没有头像了。
+	// 新文件落盘后再删旧文件，写失败时用户仍有头像
 	s.removeAvatarFile(user.Avatar)
 
 	avatarURL := "/uploads/avatars/" + filename
@@ -316,7 +309,7 @@ func (s *Server) handleUploadAvatar(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleDeleteAvatar 复刻 routes/auth.ts#DELETE /avatar：删文件并置空。
+// handleDeleteAvatar 删除头像文件并置空
 func (s *Server) handleDeleteAvatar(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -353,10 +346,10 @@ func (s *Server) handleDeleteAvatar(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// removeAvatarFile 删除自定义头像文件。
+// removeAvatarFile 删除自定义头像文件
 //
-// 只处理 /uploads/avatars/ 前缀的路径：root 的默认头像是前端常量
-// （/root-avatar.jpg 之类），一旦误删就得靠重装恢复。删除失败不阻断流程。
+// 只处理 /uploads/avatars/ 前缀的路径：root 默认头像是前端常量，误删只能靠重装恢复；
+// 删除失败不阻断流程
 func (s *Server) removeAvatarFile(avatar *string) {
 	if avatar == nil || !strings.HasPrefix(*avatar, "/uploads/avatars/") {
 		return
@@ -368,7 +361,7 @@ func (s *Server) removeAvatarFile(avatar *string) {
 	_ = os.Remove(filepath.Join(s.Cfg.AvatarsDir, name))
 }
 
-// avatarExt 取原始文件名的扩展名，缺失或不合规时退回 .png（与 Node 版一致）。
+// avatarExt 取原始文件名的扩展名，缺失或不合规时退回 .png
 func avatarExt(originalName string) string {
 	ext := strings.ToLower(filepath.Ext(originalName))
 	if avatarExtPattern.MatchString(ext) {
@@ -377,9 +370,9 @@ func avatarExt(originalName string) string {
 	return ".png"
 }
 
-// passwordStrengthHint 复刻 routes/auth.ts#passwordStrengthHint。
+// passwordStrengthHint 返回密码强度软提示，不阻断提交
 //
-// 软提示，不阻断。评分维度：长度 ≥8 / ≥12、小写、大写、数字、特殊字符。
+// 评分维度：长度 ≥8、≥12、小写、大写、数字、特殊字符
 func passwordStrengthHint(password string) string {
 	score := 0
 	runeLen := len([]rune(password))
@@ -418,7 +411,7 @@ func passwordStrengthHint(password string) string {
 	}
 }
 
-// multipartErrorText 把解析错误翻译成用户能看懂的文案。
+// multipartErrorText 把 multipart 解析错误翻译成提示文案
 func multipartErrorText(err error) string {
 	msg := err.Error()
 	switch {

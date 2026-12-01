@@ -10,17 +10,13 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// registerCLIRoutes 挂载 CLI 本地代理专用端点（复刻 routes/cli.ts）。
-//
-// 这个端点**不做 ZViewer 鉴权**：调用方是用户本机运行的 ZViewer CLI，
-// 它用自己的 B站 Cookie（请求头直接带上来）解析高画质，再由 CLI 把流转给
-// 浏览器。加 ZViewer 登录态反而会让「只想用 CLI 看视频」的用户卡住。
+// registerCLIRoutes 挂载 CLI 本地代理端点，不做 ZViewer 鉴权
+// 调用方是用户本机的 ZViewer CLI，自带 B站 Cookie 解析高画质
 func (s *Server) registerCLIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/cli/resolve", s.handleCLIResolve)
 }
 
-// handleCLIResolve 解析 B站 视频并返回直链（与 /api/stream/resolve-bilibili
-// 的 done 消息同构，但非流式：CLI 不需要进度）。
+// handleCLIResolve 解析 B站 视频并返回直链，字段与 resolve-bilibili 的 done 消息同构，但不流式
 func (s *Server) handleCLIResolve(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	bvid := query.Get("bvid")
@@ -48,7 +44,7 @@ func (s *Server) handleCLIResolve(w http.ResponseWriter, r *http.Request) {
 	preferMp4 := query.Get("preferMp4") == "true" || query.Get("preferMp4") == "1"
 	forceDash := query.Get("forceDash") == "true" || query.Get("forceDash") == "1"
 
-	// CLI 用的是用户自己的 Cookie，整串原样透传给解析链。
+	// 用调用方自己的 Cookie，整串原样透传给解析链
 	cookie := r.Header.Get("Cookie")
 
 	result, err := s.Bilibili.Resolve(r.Context(), bilibili.ResolveOptions{
@@ -56,8 +52,7 @@ func (s *Server) handleCLIResolve(w http.ResponseWriter, r *http.Request) {
 		Cookie: cookie,
 		Qn:     qn,
 		Cid:    cid,
-		// CLI 走本地代理播放：视频流由用户本机拉取，服务端的 CDN 探测结果
-		// 不能代表用户网络，误判会导致降级成 MP4。
+		// 视频流由用户本机拉取，服务端探测 CDN 的结果不能代表用户网络，误判会降级成 MP4
 		SkipCdnCheck: true,
 		PreferMp4:    preferMp4,
 		ForceDash:    forceDash,

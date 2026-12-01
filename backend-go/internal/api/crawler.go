@@ -1,10 +1,6 @@
-/**
- * 爬虫引擎入口：全网搜片、播放解析、人机验证与 Agent 管理接口。
- *
- * 引擎已并入本进程（internal/crawler）：规则、搜索、播放解析、Agent 与离屏
- * 浏览器都在这里完成。老安装（只有 runtime/crawler、没有本地引擎）仍会回退
- * 转发到 127.0.0.1:3789 的独立引擎，行为不变。
- */
+// 爬虫入口：全网搜片、播放解析、人机验证与 Agent 管理接口
+//
+// 引擎跑在 internal/crawler 进程内，没有本地引擎时转发到 CRAWLER_ENGINE_URL（默认 127.0.0.1:3789）
 package api
 
 import (
@@ -23,7 +19,7 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// crawlerEngineURL 返回爬虫引擎地址，可用 CRAWLER_ENGINE_URL 覆盖。
+// crawlerEngineURL 返回爬虫引擎地址，可用 CRAWLER_ENGINE_URL 覆盖
 func crawlerEngineURL() string {
 	value := strings.TrimSpace(os.Getenv("CRAWLER_ENGINE_URL"))
 	if value == "" {
@@ -32,25 +28,22 @@ func crawlerEngineURL() string {
 	return strings.TrimRight(value, "/")
 }
 
-// registerCrawlerRoutes 挂载爬虫相关路由。
-//
-// 解析/生成规则全部在引擎侧完成，网页端只负责发关键词与展示引擎已经解析好
-// 的搜索结果；后端只做身份、房间权限与转发。成员提交站点的入口已移除。
+// registerCrawlerRoutes 挂载爬虫路由，规则解析与结果抽取都在引擎侧，后端只做身份、房间权限与转发
 func (s *Server) registerCrawlerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/crawler/sites", s.Auth.Require(s.handleCrawlerSites))
 	mux.HandleFunc("POST /api/crawler/search", s.Auth.Require(s.handleCrawlerSearch))
 	mux.HandleFunc("POST /api/crawler/play/resolve", s.Auth.Require(s.handleCrawlerResolvePlay))
-	// 人机验证页：iframe 无法携带 Authorization，所以按不可猜测的会话 ID 放行。
-	// 引擎只允许代访问该会话创建时的站点，Go 侧只做原样转发。
+	// 人机验证页在 iframe 里打开，带不了 Authorization，按不可猜测的会话 ID 放行
+	// 引擎只允许访问该会话创建时的站点，这里只做原样转发
 	mux.HandleFunc("/api/crawler/challenge/", s.handleCrawlerChallengeProxy)
 	s.registerCrawlerAgentRoutes(mux)
 	s.registerCrawlerManageRoutes(mux)
-	// 登录会话也放在引擎进程里：Cookie 不落在浏览器，Linux 无浏览器同样可用。
+	// 登录会话放在引擎进程里，Cookie 不落浏览器，Linux 无浏览器也能用
 	s.registerCrawlerLoginRoutes(mux)
 	s.registerCrawlerLibraryRoutes(mux)
 }
 
-// handleCrawlerChallengeProxy 原样转发验证页、静态资源、Cookie 与验证接口。
+// handleCrawlerChallengeProxy 原样转发验证页、静态资源、Cookie 与验证接口
 func (s *Server) handleCrawlerChallengeProxy(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.URL.Path, "/api/crawler/challenge/") {
 		httpx.NotFound(w, "未知接口")
@@ -94,8 +87,8 @@ func (s *Server) handleCrawlerChallengeProxy(w http.ResponseWriter, r *http.Requ
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, 16<<20))
 }
 
-// crawlerRole 把网页端身份映射成引擎的可见性角色：只有 root/admin 能看
-// visibility=root 的规则，其余（含游客）一律按 guest 过滤。
+// crawlerRole 把身份映射成引擎的可见性角色，只有 root 与 admin 能看 visibility=root 的规则
+// 其余身份含游客一律按 guest 过滤
 func crawlerRole(claims *auth.Claims) string {
 	if claims != nil && (claims.Role == auth.RoleRoot || claims.Role == auth.RoleAdmin) {
 		return "root"
@@ -103,7 +96,7 @@ func crawlerRole(claims *auth.Claims) string {
 	return "guest"
 }
 
-// crawlerProxy 把请求转发给本机引擎并解析 JSON。调用方已做完鉴权。
+// crawlerProxy 把请求转发给本机引擎并解析 JSON。调用方已做完鉴权
 func (s *Server) crawlerProxy(ctx context.Context, method, path string, body any, timeout time.Duration) (map[string]any, int, error) {
 	var reader io.Reader
 	if body != nil {
@@ -135,7 +128,7 @@ func (s *Server) crawlerProxy(ctx context.Context, method, path string, body any
 	return result, resp.StatusCode, nil
 }
 
-// handleCrawlerSites 返回当前房间可用的站点规则（已按身份过滤可见性）。
+// handleCrawlerSites 返回当前房间可用的站点规则，已按身份过滤可见性
 func (s *Server) handleCrawlerSites(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -159,7 +152,7 @@ func (s *Server) handleCrawlerSites(w http.ResponseWriter, r *http.Request) {
 	query := url.Values{}
 	query.Set("roomId", roomID)
 	query.Set("role", crawlerRole(claims))
-	// 本地引擎优先：Go 版已完成规则解析、可见性过滤与结果抽取，省掉一次进程间转发。
+	// 有本地引擎时直接查，省掉一次进程间转发
 	if service := localCrawler(); service != nil {
 		sites := service.ListSites(roomID, crawlerRole(claims))
 		httpx.OK(w, map[string]any{"success": true, "sites": sites, "count": len(sites)})
@@ -187,13 +180,12 @@ type crawlerSearchBody struct {
 	Keyword string `json:"keyword"`
 	RoomID  string `json:"roomId"`
 	Limit   int    `json:"limit"`
-	// Library 选来源库：缺省/空/local 走本地规则（需要 site）；anisubs /
-	// kazumi / cms 走内置库（不需要 site，按库内全部源并发搜索）。
+	// Library 选来源库，缺省或 local 走本地规则需带 site
+	// anisubs、kazumi、cms、hghub 走内置库，不需要 site，按库内全部源并发搜索
 	Library string `json:"library"`
 }
 
-// handleCrawlerSearch 在指定站点执行一次搜索。规则解析、请求构造与字段抽取
-// 全部在引擎里完成，后端不解析页面。
+// handleCrawlerSearch 在指定站点搜索，规则解析、请求构造与字段抽取都在引擎里
 func (s *Server) handleCrawlerSearch(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -218,7 +210,7 @@ func (s *Server) handleCrawlerSearch(w http.ResponseWriter, r *http.Request) {
 		httpx.BadRequest(w, "未知的来源库: "+body.Library)
 		return
 	}
-	// 内置库按库内全部源搜索，不需要站点；本地规则必须指定站点。
+	// 内置库按库内全部源搜索，本地规则必须指定站点
 	if body.Library == crawlerLibraryLocal {
 		if body.Site == "" || body.Keyword == "" {
 			httpx.BadRequest(w, "缺少站点或搜索关键词")
@@ -268,7 +260,7 @@ func (s *Server) handleCrawlerSearch(w http.ResponseWriter, r *http.Request) {
 		"role":    crawlerRole(claims),
 		"limit":   body.Limit,
 	}
-	// 本地引擎优先：规则解析、关键词编码、验证页识别都在进程内完成。
+	// 有本地引擎时，规则解析、关键词编码、验证页识别都在进程内完成
 	if service := localCrawler(); service != nil {
 		result, searchErr := service.Search(body.Site, body.Keyword, body.RoomID, crawlerRole(claims), body.Limit, nil, true)
 		if searchErr != nil {
@@ -306,8 +298,7 @@ type crawlerResolvePlayBody struct {
 	RoomID string `json:"roomId"`
 }
 
-// handleCrawlerResolvePlay 把详情页/播放页解析成可播放地址。解析规则、接口
-// 调用与浏览器兜底都在引擎侧完成，后端只校验房间权限并转发。
+// handleCrawlerResolvePlay 把详情页、播放页解析成可播放地址，解析在引擎侧完成
 func (s *Server) handleCrawlerResolvePlay(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
 	if claims == nil {
@@ -348,7 +339,7 @@ func (s *Server) handleCrawlerResolvePlay(w http.ResponseWriter, r *http.Request
 		"roomId": body.RoomID,
 		"role":   crawlerRole(claims),
 	}
-	// 本地引擎优先：直链嗅探、规则接口、脚本解析都在进程内完成。
+	// 有本地引擎时，直链嗅探、规则接口、脚本解析都在进程内完成
 	if resolver := localPlayResolver(); resolver != nil {
 		result, resolveErr := resolver.Resolve(body.URL, body.RoomID, crawlerRole(claims), nil)
 		if resolveErr != nil {

@@ -1,14 +1,6 @@
-// 字幕自动搜索 / 目录浏览 / 内嵌字幕路由。
+// 字幕自动搜索、目录浏览与内嵌字幕路由，挂载在 /api/subtitles
 //
-// 迁移自 backend/src/routes/subtitles.ts，挂载路径 /api/subtitles：
-//
-//	GET /search?movieId=                   搜索影片同目录下的同名字幕
-//	GET /browse?movieId=&path=             浏览影片所在目录
-//	GET /load?movieId=&path=               读取字幕文件内容
-//	GET /embedded-tracks?movieId=          列出 Emby 内嵌字幕轨道
-//	GET /embedded-extract?movieId=&index=  提取内嵌字幕轨道内容
-//
-// 每源编排已下沉 internal/subtitle，这里只做参数校验、源类型门禁与响应组装。
+// 每源编排在 internal/subtitle，这里只做参数校验、源类型门禁与响应组装
 package api
 
 import (
@@ -33,18 +25,10 @@ func (s *Server) registerSubtitleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/subtitles/embedded-extract", s.Auth.Require(s.handleSubtitleEmbeddedExtract))
 }
 
-// sendSubtitleError 按 *subtitle.ServiceError 的状态码回写，其余用 fallback。
+// sendSubtitleError 按 *subtitle.ServiceError 的状态码回写，其余用 fallbackStatus
 //
-// 刻意不用 httpx.InternalError：Node 侧字幕路由的 catch 是直接
-//
-//	res.status(500).json({ message: err.message })
-//
-// 也就是说上游（WebDAV / FTP / Emby）的原始错误文案会原样透给前端。
-// 换成通用「服务器内部错误」会让用户彻底无从下手（比如「AList 认证失败」
-// 被吞成「服务器内部错误」，用户永远不知道该去改挂载密码）。
-//
-// fallbackStatus 按端点区分：/browse 与 /load 的 catch 默认 500，
-// 两条 /embedded-* 的 catch 默认 400（见 routes/subtitles.ts 各 catch 块）。
+// 上游（WebDAV、FTP、Emby）的原始错误文案要原样透给前端，换成通用文案用户无从下手
+// 413 额外带 SUBTITLE_TOO_LARGE；/embedded-* 的 catch 默认 400，其余端点默认 500
 func sendSubtitleError(w http.ResponseWriter, scope string, err error, message string, fallbackStatus int) {
 	status := fallbackStatus
 	var se *subtitle.ServiceError
@@ -63,7 +47,7 @@ func sendSubtitleError(w http.ResponseWriter, scope string, err error, message s
 	httpx.Fail(w, status, message)
 }
 
-// handleSubtitleSearch 复刻 routes/subtitles.ts#GET /search。
+// handleSubtitleSearch 搜索影片同目录下的同名字幕
 func (s *Server) handleSubtitleSearch(w http.ResponseWriter, r *http.Request) {
 	movie, ok := s.requireMovieReadAccess(w, r)
 	if !ok {
@@ -80,7 +64,7 @@ func (s *Server) handleSubtitleSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "subtitles": results})
 }
 
-// handleSubtitleBrowse 复刻 routes/subtitles.ts#GET /browse。
+// handleSubtitleBrowse 浏览影片所在目录
 func (s *Server) handleSubtitleBrowse(w http.ResponseWriter, r *http.Request) {
 	movie, ok := s.requireMovieReadAccess(w, r)
 	if !ok {
@@ -96,7 +80,7 @@ func (s *Server) handleSubtitleBrowse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 目标目录：优先 query path，否则用影片所在目录。
+	// 目标目录优先取 query path，否则用影片所在目录
 	targetPath := subtitle.Dirname(*movie.Path)
 	if raw := strings.TrimSpace(r.URL.Query().Get("path")); raw != "" {
 		targetPath = raw
@@ -119,7 +103,7 @@ func (s *Server) handleSubtitleBrowse(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSubtitleLoad 复刻 routes/subtitles.ts#GET /load。
+// handleSubtitleLoad 读取字幕文件内容
 func (s *Server) handleSubtitleLoad(w http.ResponseWriter, r *http.Request) {
 	movie, ok := s.requireMovieReadAccess(w, r)
 	if !ok {
@@ -153,10 +137,9 @@ func (s *Server) handleSubtitleLoad(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSubtitleEmbeddedTracks 复刻 routes/subtitles.ts#GET /embedded-tracks。
+// handleSubtitleEmbeddedTracks 列出 Emby 内嵌字幕轨道
 //
-// 只有 emby / jellyfin 有后端探测能力；其余源的内嵌字幕提取已前端化
-// （浏览器端自行 MKV demux），后端再探测没有意义。
+// 只有 emby 与 jellyfin 有后端探测能力，其余源的内嵌字幕提取已前端化
 func (s *Server) handleSubtitleEmbeddedTracks(w http.ResponseWriter, r *http.Request) {
 	movie, ok := s.requireMovieReadAccess(w, r)
 	if !ok {
@@ -169,7 +152,7 @@ func (s *Server) handleSubtitleEmbeddedTracks(w http.ResponseWriter, r *http.Req
 	}
 	tracks, fileSize, err := s.Subtitles.ListEmbyEmbeddedTracks(r.Context(), movie, r.URL.Query().Get("ms"))
 	if err != nil {
-		// Node 这条路径的 catch 固定回 400，不打 500。
+		// 这条路径失败固定回 400，不返回 500
 		httpx.Fail(w, http.StatusBadRequest, subtitleErrorMessage(err, "获取内嵌字幕轨道失败"))
 		return
 	}
@@ -183,19 +166,13 @@ func (s *Server) handleSubtitleEmbeddedTracks(w http.ResponseWriter, r *http.Req
 	httpx.OK(w, result)
 }
 
-// handleSubtitleEmbeddedExtract 复刻 routes/subtitles.ts#GET /embedded-extract。
+// handleSubtitleEmbeddedExtract 提取内嵌字幕轨道内容
 func (s *Server) handleSubtitleEmbeddedExtract(w http.ResponseWriter, r *http.Request) {
 	movie, ok := s.requireMovieReadAccess(w, r)
 	if !ok {
 		return
 	}
-	// movieId 已被中间件保证合法，这里只需 index 是有限数。
-	//
-	// 必须区分「参数缺失」与「参数为空串」：
-	//   - `?movieId=4`            → req.query.index 是 undefined → Number()=NaN → 400
-	//   - `?movieId=4&index=`     → ''                → Number('')=0   → 合法（轨道 0）
-	// 只看「解析出来是不是有限数」会把前者误判成 0，进而落到
-	// 「该影片未挂载服务器信息」，与 Node 的文案分叉。
+	// index 必须区分缺失与空串：缺失回 400，空串按 0 处理（轨道 0）
 	query := r.URL.Query()
 	if !query.Has("index") {
 		httpx.BadRequest(w, "缺少或无效的 movieId/index 参数")
@@ -231,7 +208,7 @@ func (s *Server) handleSubtitleEmbeddedExtract(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// subtitleErrorMessage 取错误文案（空时用兜底）。
+// subtitleErrorMessage 取错误文案，空时用默认
 func subtitleErrorMessage(err error, fallback string) string {
 	if err == nil {
 		return fallback
@@ -242,17 +219,9 @@ func subtitleErrorMessage(err error, fallback string) string {
 	return fallback
 }
 
-// jsNumber 复刻 JS 的 `Number(str)` 语义中本端点会用到的子集。
+// jsNumber 复刻 Number(str) 用到的子集：空串为 0，非法文本返回错误（NaN）
 //
-// 与 strconv.ParseFloat 的差异必须补齐：
-//   - `Number(”)` → 0（ParseFloat 报错）
-//   - `Number('  12  ')` → 12（ParseFloat 认前后空白，行为一致）
-//   - `Number('abc')` → NaN（返回错误，等价）
-//   - `Number(null)` 不适用（query 取不到是空串）
-//
-// 十六进制/Infinity 等形态在这里直接用 ParseFloat 的失败路径挡掉即可：
-// 它们最终都落到「400 缺少或无效的 movieId/index 参数」，与 Node 里
-// `Number.isFinite` 为 false 的结果一致。
+// 十六进制、Infinity 等形态走 ParseFloat 的失败路径，落到 400 缺少或无效的 movieId/index 参数
 func jsNumber(raw string) (float64, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

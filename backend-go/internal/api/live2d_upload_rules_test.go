@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// makeLive2DZipWithEntry 用指定的 model3.json 内容造包，用于验证自动补登记。
+// makeLive2DZipWithEntry 用指定的 model3.json 内容造包，用于验证自动补登记
 func makeLive2DZipWithEntry(t *testing.T, entry string, extra map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -57,8 +57,8 @@ func readEntryJSON(t *testing.T, dir string) (map[string]any, map[string]any) {
 }
 
 // TestLive2DUploadSkipsHostMetadata 守住 VTube Studio 导出目录的上传：
-// .vbridger / .vtube.json / items_pinned_to_model.json 这些宿主配置不属于
-// Cubism 模型，过去会让整包被「不支持的文件类型」退回。
+// .vbridger、.vtube.json、items_pinned_to_model.json 不属于 Cubism 模型，
+// 按危险后缀整包拒绝会让这类包传不上去
 func TestLive2DUploadSkipsHostMetadata(t *testing.T) {
 	env, token, _ := setupLive2DLibrary(t)
 	resp := uploadLive2D(t, env, token, makeLive2DZip(t, map[string]string{
@@ -79,15 +79,15 @@ func TestLive2DUploadSkipsHostMetadata(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "AdvancedARKitSettings.vbridger")); err == nil {
 		t.Error("非模型文件不应落盘")
 	}
-	// .json 属于白名单，照常落地（.vtube.json 只是数据，留着无害）
+	// .json 在白名单里，照常落地
 	if _, err := os.Stat(filepath.Join(dir, "hiyori.vtube.json")); err != nil {
 		t.Errorf(".json 文件应保留: %v", err)
 	}
 }
 
-// TestLive2DUploadRegistersExpressionsAndIdle 覆盖「VTS 导出不写登记」这一常见形状：
-// 表情躺在 Exp3/、动画躺在 Animation/，model3.json 只列 Moc/Textures。
-// 不补登记的话，模型在任何 Cubism 载入器里都是「能显示但没有表情、不会待机」。
+// TestLive2DUploadRegistersExpressionsAndIdle 覆盖「VTS 导出不写登记」的形状：
+// 表情在 Exp3/、动画在 Animation/，model3.json 只列 Moc/Textures；
+// 不补登记的话模型能显示但没有表情、不会待机
 func TestLive2DUploadRegistersExpressionsAndIdle(t *testing.T) {
 	env, token, _ := setupLive2DLibrary(t)
 	body := makeLive2DZipWithEntry(t,
@@ -138,7 +138,7 @@ func TestLive2DUploadRegistersExpressionsAndIdle(t *testing.T) {
 }
 
 // TestLive2DUploadKeepsExplicitRegistrations 守住「已有登记一个字节都不改」：
-// 作者显式写了表情/动作，服务端不该再往里塞。
+// 作者显式写了表情或动作，服务端不再追加
 func TestLive2DUploadKeepsExplicitRegistrations(t *testing.T) {
 	env, token, _ := setupLive2DLibrary(t)
 	entry := `{"Version":3,"FileReferences":{"Moc":"deep.moc3",` +

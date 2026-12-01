@@ -15,14 +15,9 @@ import (
 	"zviewer/backend/internal/updater"
 )
 
-// registerAdminRoutes 挂载管理端端点（对应 routes/admin.ts，12 个）。
+// registerAdminRoutes 挂载管理端端点
 //
-// 鉴权分两档，文案是 Node 的原文，逐字不同：
-//   - 整个路由组先过 RequireAdmin → 403「无权限：仅管理员可操作」；
-//   - 组内以 root 为限的端点再套 RequireRootExact → 403「无权限：仅 root 可操作」。
-//
-// 不要为了"统一"把它们并成 RequireRoot（那是 serverFiles 用的
-// 「无权限：仅超级管理员可操作」），三套文案在前端都是直接展示的。
+// 整组先过 RequireAdmin，root 专属端点再套 RequireRootExact；两套 403 文案前端直接展示
 func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/users", s.Auth.RequireAdmin(s.handleAdminListUsers))
 	mux.HandleFunc("PATCH /api/admin/users/{id}/role", s.Auth.RequireAdmin(s.Auth.RequireRootExact(s.handleAdminUpdateRole)))
@@ -32,17 +27,14 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/rooms", s.Auth.RequireAdmin(s.handleAdminListRooms))
 	mux.HandleFunc("DELETE /api/admin/rooms/{roomId}", s.Auth.RequireAdmin(s.handleAdminDeleteRoom))
 	mux.HandleFunc("POST /api/admin/rooms/{roomId}/reopen", s.Auth.RequireAdmin(s.handleAdminReopenRoom))
-	// 房管名单：管理端直接读写 room.moderators，不要求目标账号此刻在房间里
-	// （房间里的 appoint-moderator 有这条限制，管理端的存在意义正是处理
-	// 「人不在，但要先把权限给上」的场景）。
+	// 房管名单直接读写 room.moderators，不要求目标账号在线
+	// 房间内的 appoint-moderator 才要求对方在房间
 	mux.HandleFunc("GET /api/admin/rooms/{roomId}/moderators", s.Auth.RequireAdmin(s.handleAdminListRoomModerators))
 	mux.HandleFunc("POST /api/admin/rooms/{roomId}/moderators", s.Auth.RequireAdmin(s.handleAdminGrantRoomModerator))
 	mux.HandleFunc("DELETE /api/admin/rooms/{roomId}/moderators/{userId}", s.Auth.RequireAdmin(s.handleAdminRevokeRoomModerator))
 	mux.HandleFunc("POST /api/admin/rooms/batch-delete", s.Auth.RequireAdmin(s.Auth.RequireRootExact(s.handleAdminBatchDeleteRooms)))
 
-	// delete-all / cleanup-unused 在 Node 里只挂 rootOnly（没有组内 admin 档），
-	// 但它们仍在 `router.use(authenticateToken, adminOnly)` 之下，
-	// 所以非管理员先撞 adminOnly 的 403。RequireAdmin 在外层正好复刻这个顺序。
+	// delete-all 额外套 RequireRootExact；非管理员先撞 RequireAdmin 的 403
 	mux.HandleFunc("POST /api/admin/rooms/delete-all", s.Auth.RequireAdmin(s.Auth.RequireRootExact(s.handleAdminDeleteAllRooms)))
 	mux.HandleFunc("POST /api/admin/rooms/cleanup-unused", s.Auth.RequireAdmin(s.handleAdminCleanupUnused))
 
@@ -50,12 +42,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/admin/settings", s.Auth.RequireAdmin(s.handleAdminUpdateSettings))
 }
 
-// ---------------------------------------------------------------------------
-// 用户管理
-// ---------------------------------------------------------------------------
-
-// adminUserDTO 刻意不是 store.User：passwordHash / tokenInvalidBefore
-// 绝不能出现在管理端响应里（Node 用 `select` 只取 7 列）。
+// adminUserDTO 不是 store.User：passwordHash 与 tokenInvalidBefore 不能出现在管理端响应里
 type adminUserDTO struct {
 	ID        int64   `json:"id"`
 	Username  string  `json:"username"`
@@ -87,27 +74,23 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "users": out})
 }
 
-// adminIDStatus 是 adminParseUserID 的三种结果。
+// adminIDStatus 是 adminParseUserID 的三种结果
 type adminIDStatus int
 
 const (
-	// adminIDNaN 表示 JS 的 `Number.isNaN(Number(raw))` 为真 → 400。
+	// adminIDNaN 无法解析为数字，回 400
 	adminIDNaN adminIDStatus = iota
-	// adminIDNoMatch 表示能解析成数、但不可能命中整数主键（如 1.5，
-	// 或空串解析出的 0）。Node 会拿它去查库然后得 404，这里同样交给 404。
+	// adminIDNoMatch 能解析但不是整数主键（如 1.5、空串得到的 0），按查不到回 404
 	adminIDNoMatch
-	// adminIDOK 表示是可用的整数主键。
+	// adminIDOK 可用的整数主键
 	adminIDOK
 )
 
-// adminParseUserID 复刻 `Number(req.params.id)` + `Number.isNaN` 的判定。
-//
-// 三者必须区分开，否则 400「用户 ID 不正确」与 404「用户不存在」会互相串线：
-// JS 里 "abc" 是 NaN（400），而 "1.5" 是合法数字、查库查不到（404）。
+// adminParseUserID 解析路径里的用户 ID，非数字回 400，合法数字交给查库
 func adminParseUserID(raw string) (int64, adminIDStatus) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		// Number('') === 0，随后查 id=0 必然不存在。
+		// 空串按 0 处理，查库必然不存在
 		return 0, adminIDNoMatch
 	}
 	value, err := strconv.ParseFloat(trimmed, 64)
@@ -120,7 +103,7 @@ func adminParseUserID(raw string) (int64, adminIDStatus) {
 	return int64(value), adminIDOK
 }
 
-// writeAdminIDError 按解析结果写 400 或返回 false（表示可以继续往下查库）。
+// writeAdminIDError 解析失败时写 400 并返回 true
 func writeAdminIDError(w http.ResponseWriter, status adminIDStatus) bool {
 	if status == adminIDNaN {
 		httpx.BadRequest(w, "用户 ID 不正确")
@@ -157,7 +140,7 @@ func (s *Server) handleAdminUpdateRole(w http.ResponseWriter, r *http.Request) {
 		httpx.InternalError(w, "admin-role", err)
 		return
 	}
-	// root 身份只能属于用户名 root，且不能被修改。
+	// root 账户不能被修改
 	if user.Role == "root" || user.Username == "root" {
 		httpx.BadRequest(w, "不能修改 root 账户")
 		return
@@ -167,8 +150,7 @@ func (s *Server) handleAdminUpdateRole(w http.ResponseWriter, r *http.Request) {
 		httpx.InternalError(w, "admin-role", err)
 		return
 	}
-	// 改角色必须立刻吊销令牌：JWT 里带着旧 role，不吊销的话被降级的管理员
-	// 在令牌过期前仍然带着 admin 权限通过每一条 RequireAdmin。
+	// 必须立即吊销令牌：JWT 带着旧 role，否则降级的管理员在过期前仍能通过 RequireAdmin
 	if err := s.Users.InvalidateTokens(ctx, id); err != nil {
 		logAuditError(err)
 	}
@@ -226,7 +208,7 @@ func (s *Server) handleAdminApproveUser(w http.ResponseWriter, r *http.Request) 
 		Success:       true,
 	})
 
-	// 响应里的 role / status 是**落库后**的值（guest 会被提升成 user）。
+	// 响应里的 role 与 status 取自落库后的值（guest 会被提升成 user）
 	updated, err := s.Users.FindByID(ctx, id)
 	if err != nil {
 		httpx.InternalError(w, "admin-approve", err)
@@ -266,9 +248,7 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		httpx.InternalError(w, "admin-delete-user", err)
 		return
 	}
-	// 删用户后必须吊销：JWT 无状态，不主动吊销的话被删用户的 access token
-	// 在过期前（最长 1h）仍能通过鉴权——认证入口会查用户存在性兜住，
-	// 但吊销还会顺带立刻断开该用户已连接的 socket。
+	// 删用户后必须吊销令牌（JWT 无状态），同时断开该用户已有的 socket
 	if err := s.Users.InvalidateTokens(ctx, id); err != nil {
 		logAuditError(err)
 	}
@@ -285,10 +265,6 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true})
 }
 
-// ---------------------------------------------------------------------------
-// 房间管理
-// ---------------------------------------------------------------------------
-
 type adminRoomDTO struct {
 	ID              int64   `json:"id"`
 	RoomID          string  `json:"roomId"`
@@ -300,12 +276,11 @@ type adminRoomDTO struct {
 	ViewerCount     int64   `json:"viewerCount"`
 	SharerOnline    bool    `json:"sharerOnline"`
 	OwnerUserID     *int64  `json:"ownerUserId"`
-	// ModeratorCount 让列表卡片直接显示「房管 (n)」，不必为每个房间单开一次请求。
+	// ModeratorCount 房管人数，供列表卡片直接显示
 	ModeratorCount int `json:"moderatorCount"`
-	// CanManage 复刻 adminCanManageRoom 的结果：前端据此禁用按钮，
-	// 避免 admin 点开别家的房间再吃 403。
+	// CanManage 与 adminCanManageRoom 一致，前端据此禁用按钮
 	CanManage bool `json:"canManage"`
-	// MoviePermission 是房间级「允许成员点片」配置（默认关闭）。
+	// MoviePermission 房间级「允许成员点片」配置，默认关闭
 	MoviePermission roompkg.MoviePermission `json:"moviePermission"`
 	LastAccessedAt  string                  `json:"lastAccessedAt"`
 	CreatedAt       string                  `json:"createdAt"`
@@ -320,7 +295,7 @@ func (s *Server) handleAdminListRooms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 批量查在线人数与 sharer 状态，消除 N+1。
+	// 批量查在线人数与 sharer 状态，避免逐房间查询
 	ids := make([]string, 0, len(rooms))
 	for _, room := range rooms {
 		ids = append(ids, room.RoomID)
@@ -360,7 +335,7 @@ func (s *Server) handleAdminListRooms(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "rooms": out})
 }
 
-// adminCanManageRoom 复刻「root 任意 / admin 仅自己创建」的判定。
+// adminCanManageRoom 判定管理权限：root 任意，admin 仅限自己创建的房间
 func adminCanManageRoom(r *http.Request, room *store.Room) bool {
 	claims := claimsOf(r)
 	if claims == nil {
@@ -399,9 +374,7 @@ func (s *Server) handleAdminDeleteRoom(w http.ResponseWriter, r *http.Request) {
 		httpx.InternalError(w, "admin-close-room", err)
 		return
 	}
-	// 这里**不写审计**：Node 的 DELETE /rooms/:roomId 就没有 writeAuditLog
-	// （只有 batch-delete 写了）。补齐会让"逐个删"与"批量删"的审计记录
-	// 数量对不上，用户看到的行为也就跟着不一致。
+	// 单个删除不写审计，只有批量删除记录
 	httpx.OK(w, map[string]any{"success": true})
 }
 
@@ -431,8 +404,8 @@ func (s *Server) handleAdminReopenRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 恢复为 active 即可：观众加入/评论/权限校验/推流入口全部按 status 判断。
-	// 播放记忆在关闭时已清理，重开后从头播放（不做"恢复上次进度"）。
+	// 恢复为 active 即可，观众加入、评论、权限校验、推流入口都按 status 判断
+	// 播放记忆在关闭时已清理，重开后从头播放
 	if err := s.Rooms.SetStatus(ctx, roomID, "active"); err != nil {
 		httpx.InternalError(w, "admin-reopen-room", err)
 		return
@@ -451,24 +424,14 @@ func (s *Server) handleAdminReopenRoom(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true})
 }
 
-// ---------------------------------------------------------------------------
-// 房间房管
-// ---------------------------------------------------------------------------
-
-// adminRoomModeratorDTO 是房管名单里的一条。
-//
-// 房间表只存 userId，用户名由管理端补查：账号被删除后查不到名字，
-// 用「已注销用户」占位而不是把这条记录藏掉——否则界面上的条数会和
-// room.moderators 里的实际人数对不上。
+// adminRoomModeratorDTO 是房管名单的一条，房间表只存 userId，用户名在此补查
+// 账号已删除时用「已注销用户」占位，条数与 moderators 人数一致
 type adminRoomModeratorDTO struct {
 	UserID   int64  `json:"userId"`
 	Username string `json:"username"`
 }
 
-// parseModeratorIDs 解析 room.moderators（JSON 数组）。
-//
-// 解析失败按空名单处理，与 room.Service.Moderators 的口径一致：
-// 一列脏数据不该让整个管理端房间列表 500。
+// parseModeratorIDs 解析 room.moderators，脏数据按空名单处理
 func parseModeratorIDs(raw string) []int64 {
 	if raw == "" {
 		return []int64{}
@@ -483,7 +446,7 @@ func parseModeratorIDs(raw string) []int64 {
 	return ids
 }
 
-// adminRoomModerators 把 userId 列表补成带用户名的 DTO（保持原顺序）。
+// adminRoomModerators 把 userId 列表补成带用户名的 DTO，保持原顺序
 func (s *Server) adminRoomModerators(ctx context.Context, raw string) []adminRoomModeratorDTO {
 	ids := parseModeratorIDs(raw)
 	out := make([]adminRoomModeratorDTO, 0, len(ids))
@@ -492,7 +455,7 @@ func (s *Server) adminRoomModerators(ctx context.Context, raw string) []adminRoo
 	}
 	names, err := s.Users.UsernamesByIDs(ctx, ids)
 	if err != nil {
-		// 补名字失败不该让名单读不出来：退化成「用户#id」。
+		// 补名字失败不影响名单读取，统一退回「已注销用户」
 		names = map[int64]string{}
 	}
 	for _, id := range ids {
@@ -505,9 +468,7 @@ func (s *Server) adminRoomModerators(ctx context.Context, raw string) []adminRoo
 	return out
 }
 
-// adminManageableRoom 取房间并做「root 任意 / admin 仅自己创建」的判定。
-//
-// 第二个返回值为 false 表示已经写好错误响应，调用方直接 return。
+// adminManageableRoom 取房间并校验管理权限，返回 false 时已写好错误响应
 func (s *Server) adminManageableRoom(w http.ResponseWriter, r *http.Request) (*store.Room, bool) {
 	roomID := r.PathValue("roomId")
 	if roomID == "" {
@@ -584,7 +545,7 @@ func (s *Server) handleAdminGrantRoomModerator(w http.ResponseWriter, r *http.Re
 	moderators := parseModeratorIDs(room.Moderators)
 	for _, id := range moderators {
 		if id == target.ID {
-			// 已在名单里：幂等成功，不重复写库也不重复广播。
+			// 已在名单里，幂等返回，不写库也不广播
 			httpx.OK(w, map[string]any{
 				"success":    true,
 				"moderators": s.adminRoomModerators(ctx, room.Moderators),
@@ -639,7 +600,7 @@ func (s *Server) handleAdminRevokeRoomModerator(w http.ResponseWriter, r *http.R
 		}
 	}
 	if len(next) == len(moderators) {
-		// 本来就不在名单里：幂等成功。
+		// 本来就不在名单里，幂等返回
 		httpx.OK(w, map[string]any{
 			"success":    true,
 			"moderators": s.adminRoomModerators(ctx, room.Moderators),
@@ -668,10 +629,7 @@ func (s *Server) handleAdminRevokeRoomModerator(w http.ResponseWriter, r *http.R
 	})
 }
 
-// setRoomModerators 写名单并失效权限缓存。
-//
-// 必须走 room.Service：它顺手清掉 5s 权限缓存，否则新晋房管点不动按钮、
-// 被撤的人还能继续操作。RoomSvc 缺失（最小装配/测试）时退回裸仓储。
+// setRoomModerators 写名单，必须走 room.Service 才能清掉 5s 权限缓存
 func (s *Server) setRoomModerators(ctx context.Context, roomID string, ids []int64) error {
 	if s.RoomSvc != nil {
 		return s.RoomSvc.SetModerators(ctx, roomID, ids)
@@ -679,10 +637,7 @@ func (s *Server) setRoomModerators(ctx context.Context, roomID string, ids []int
 	return s.Rooms.SetModerators(ctx, roomID, ids)
 }
 
-// emitModeratorsChanged 让房间里的房主与观众立刻看到名单变化。
-//
-// 与 socket 侧 appoint/dismiss-moderator 发的是同一个事件、同一种载荷，
-// 前端的 useViewerList 会据此刷新徽标，并给当事人弹「您已被任命为房管」。
+// emitModeratorsChanged 广播名单变化，事件名与载荷同 appoint/dismiss-moderator，前端据此刷新徽标
 func (s *Server) emitModeratorsChanged(roomID string, ids []int64) {
 	if s.RoomSvc == nil || s.RoomSvc.Hub == nil {
 		return
@@ -693,8 +648,7 @@ func (s *Server) emitModeratorsChanged(roomID string, ids []int64) {
 	})
 }
 
-// marshalIDs 把 id 列表转回 JSON 列格式，供 adminRoomModerators 复用解析。
-// 写入路径已经把同一条数据存进库，这里只是避免为「刚写入的 next」再查一次库。
+// marshalIDs 把 id 列表转回 JSON 列格式，避免为刚写入的 next 再查一次库
 func marshalIDs(ids []int64) string {
 	raw, err := json.Marshal(ids)
 	if err != nil {
@@ -709,8 +663,7 @@ func (s *Server) handleAdminBatchDeleteRooms(w http.ResponseWriter, r *http.Requ
 		httpx.BadRequest(w, "请求参数格式不正确")
 		return
 	}
-	// Node 先判 `Array.isArray(roomIds)`：非数组同样落到这条 400，
-	// 不能靠结构体解码失败去报「请求参数格式不正确」。
+	// 非数组同样落到这条 400，不能靠解码失败报「请求参数格式不正确」
 	var roomIDs []string
 	raw, present := body["roomIds"]
 	if present && !isJSONNull(raw) {
@@ -730,7 +683,7 @@ func (s *Server) handleAdminBatchDeleteRooms(w http.ResponseWriter, r *http.Requ
 			continue
 		}
 		if err := s.deleteRoom(ctx, roomID); err != nil {
-			// 单个房间失败不中断整批：Node 也是 catch + console.error 继续。
+			// 单个房间失败不中断整批
 			continue
 		}
 		count++
@@ -786,12 +739,11 @@ func (s *Server) handleAdminCleanupUnused(w http.ResponseWriter, r *http.Request
 	count := 0
 	viewerCounts := s.onlineViewerCounts(ctx, ids, counts.Viewers)
 	for _, room := range rooms {
-		// admin 只能清理自己创建的房间；root 不限。
+		// admin 只能清理自己创建的房间，root 不限
 		if !adminCanManageRoom(r, room) {
 			continue
 		}
-		// closed 的房间关闭时已踢人、必然无人使用，直接清理；
-		// 不这么判会让已关闭房间无限堆积。
+		// closed 的房间关闭时已踢人，直接清理
 		if room.Status == "closed" {
 			if err := s.deleteRoom(ctx, room.RoomID); err == nil {
 				count++
@@ -809,31 +761,24 @@ func (s *Server) handleAdminCleanupUnused(w http.ResponseWriter, r *http.Request
 	httpx.OK(w, map[string]any{"success": true, "count": count})
 }
 
-// deleteRoom 走房间层的物理删除（含内存清理、级联落库、room-closed 广播与踢人）。
+// deleteRoom 物理删除房间，含内存清理、级联落库、room-closed 广播与踢人
 func (s *Server) deleteRoom(ctx context.Context, roomID string) error {
-	// 注意：Live2D 模型库是**服务端公共**的（uploads/live2d/<modelId>），
-	// 与房间无关，删房时一个字节都不能动——那可能是别的房间正在用的角色。
+	// Live2D 模型库是服务端公共的（uploads/live2d/<modelId>），删房时不能动
+	// 那可能是别的房间正在用的角色
 	if s.RoomSvc == nil {
 		return s.Rooms.DeleteCascade(ctx, roomID)
 	}
 	return s.RoomSvc.DeleteRoomAndRelations(ctx, roomID)
 }
 
-// invalidateRoomPermissions 让房间权限缓存立刻失效（重开后生效）。
+// invalidateRoomPermissions 立即失效房间权限缓存
 func (s *Server) invalidateRoomPermissions(roomID string) {
 	if s.RoomSvc != nil {
 		s.RoomSvc.InvalidateRoomPermissions(roomID)
 	}
 }
 
-// ---------------------------------------------------------------------------
-// 系统设置
-// ---------------------------------------------------------------------------
-
-// adminSettingsDTO 是管理端设置响应体。
-//
-// 字段顺序与 routes/admin.ts 一致，方便人工比对；JSON 对拍会先排序，
-// 所以顺序本身不构成契约，**键集合**才是。
+// adminSettingsDTO 是管理端设置响应体
 type adminSettingsDTO struct {
 	AutoDeleteInactiveRooms  bool            `json:"autoDeleteInactiveRooms"`
 	AutoDeleteAfterHours     int             `json:"autoDeleteAfterHours"`
@@ -847,28 +792,21 @@ type adminSettingsDTO struct {
 	BilibiliPgcDefaultMode   string          `json:"bilibiliPgcDefaultMode"`
 	CdnAccelerate            bool            `json:"cdnAccelerate"`
 	CdnProxyURL              string          `json:"cdnProxyUrl"`
-	// UpdateUseGitCode 是「更新源」开关（true=镜像产物仓库 ZviewerRelease，false=GitHub）。
-	// 字段名沿用历史命名；GitCode 指的既是更新源标识，也是产物仓库所在平台。
-	// 它**不在数据库里**：system_settings 是整行表，加列会让存量库读不出来，
-	// 所以落在 config/update-source.json，见 updater.ReadSourcePreference。
+	// UpdateUseGitCode 更新源开关，true 为镜像产物仓库，false 为 GitHub
+	// 不写库，落在 config/update-source.json
 	UpdateUseGitCode          bool            `json:"updateUseGitCode"`
 	PlaysvideoEnabled         bool            `json:"playsvideoEnabled"`
 	RoomMultiInstanceLogin    bool            `json:"roomMultiInstanceLogin"`
 	RoomPermissionMatrix      json.RawMessage `json:"roomPermissionMatrix"`
 	AnnounceAutoPopupOnUpdate bool            `json:"announceAutoPopupOnUpdate"`
-	// 房间界面上的两个悬浮入口开关。与 UpdateUseGitCode 一样**不写库**，
-	// 落在 config/ui-prefs.json（见 uiprefs.go）。
+	// 房间界面的两个悬浮入口开关，不写库，落在 config/ui-prefs.json
 	ShowVoiceChatButton bool `json:"showVoiceChatButton"`
 	ShowTrafficPanel    bool `json:"showTrafficPanel"`
-	// Live2DEnabled 控制房间里是否显示悬浮角色。与上面两个一样**不写库**，
-	// 落在 config/ui-prefs.json；默认开启。
+	// Live2DEnabled 控制房间是否显示悬浮角色，不写库，落在 config/ui-prefs.json，默认开启
 	Live2DEnabled bool `json:"live2dEnabled"`
-	// AllowCliHostResolve 是「允许 CLI 使用房主 B站 身份解析」开关。
-	// 与上面两个一样**不写库**，落在 config/cli-prefs.json（见 cliprefs.go）。
-	// 关闭后，CLI 的房主直链请求会被后端拒绝，观众只能用自己的 Cookie 解析。
+	// AllowCliHostResolve 控制 CLI 能否使用房主的 B 站身份解析，不写库，落在 config/cli-prefs.json
 	AllowCliHostResolve bool `json:"allowCliHostResolve"`
-	// DesktopManaged 是运行时环境标识（非数据库设置）：桌面 GUI 托管时
-	// 前端要禁用网页端更新入口，否则网页更新只换 runtime/ 会和整包版本脱节。
+	// DesktopManaged 运行时环境标识，非数据库设置；桌面 GUI 托管时前端需禁用网页端更新入口
 	DesktopManaged bool `json:"desktopManaged"`
 }
 
@@ -916,7 +854,7 @@ func (s *Server) handleAdminGetSettings(w http.ResponseWriter, r *http.Request) 
 	httpx.OK(w, map[string]any{"success": true, "settings": adminSettingsOf(cfg, s.updateUseGitCode(), s.uiPrefs(), s.cliPrefs())})
 }
 
-// updateUseGitCode 读取当前更新源开关；Updater 未装配时按默认（GitCode）返回。
+// updateUseGitCode 读取更新源开关，Updater 未装配时按默认（GitCode）返回
 func (s *Server) updateUseGitCode() bool {
 	if s.Updater == nil {
 		return true
@@ -924,22 +862,21 @@ func (s *Server) updateUseGitCode() bool {
 	return updater.ReadSourcePreference(s.Updater.Root)
 }
 
-// 房间权限矩阵的合法动作与角色字段（与 routes/admin.ts 的两个常量表一致）。
+// 房间权限矩阵的合法动作与角色字段
 var (
 	adminMatrixActions = []string{"addMovie", "manageMovie", "musicQueue", "kickViewer", "muteViewer"}
 	adminMatrixFields  = []string{"moderator", "admin", "user"}
 )
 
 func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	// 用 RawMessage 保留"字段缺失 vs 显式 null vs 类型不符"三者差异：
-	// Node 全部靠 `!== undefined` 判定，结构体零值分不出来。
+	// 用 RawMessage 区分字段缺失、显式 null 与类型不符，结构体零值分不出来
 	var body map[string]json.RawMessage
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.BadRequest(w, "请求参数格式不正确")
 		return
 	}
 
-	// ---- 校验顺序与 Node 逐条对应（先报先返回）----
+	// 按此顺序校验，先报先返回
 	if raw, ok := body["roomDefaultMusicVolume"]; ok {
 		n, ok := rawInt(raw)
 		if !ok || n < 0 || n > 100 {
@@ -1029,8 +966,7 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	// 到这里校验大部分已过；Node 也是在此处才 getSystemSettings()（表为空则
-	// 立刻建一条默认行），随后的两条内联校验失败时该默认行已经存在。
+	// 后面几条内联校验失败时默认行已经存在
 	ctx := r.Context()
 	cfg, err := s.Settings.GetOrCreate(ctx)
 	if err != nil {
@@ -1044,7 +980,7 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 		cfg.RoomDefaultMusicVolume, _ = rawInt(raw)
 	}
 	if hasMatrix {
-		// 显式 null 表示清空（写库为 NULL）。
+		// 显式 null 表示清空，写库为 NULL
 		if isJSONNull(matrixRaw) {
 			cfg.RoomPermissionMatrix = nil
 		} else {
@@ -1102,7 +1038,7 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 		}
 		cfg.AnnounceAutoPopupOnUpdate = v
 	}
-	// 更新源开关落在 config/update-source.json（不写库），与数据库整行保存解耦。
+	// 更新源开关落在 config/update-source.json，不写库
 	if raw, ok := body["updateUseGitCode"]; ok {
 		v, ok := rawBool(raw)
 		if !ok {
@@ -1113,7 +1049,7 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 			httpx.InternalError(w, "admin-update-settings", errors.New("更新器未初始化"))
 			return
 		}
-		// 前端每次保存都会带上这个键，值没变就不落盘（少一次写文件与 mtime 变化）。
+		// 前端每次保存都带上这个键，值没变就不落盘
 		if updater.ReadSourcePreference(s.Updater.Root) != v {
 			if err := updater.WriteSourcePreference(s.Updater.Root, v); err != nil {
 				httpx.InternalError(w, "admin-update-settings", err)
@@ -1122,7 +1058,7 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	// 房间悬浮入口的两个开关落在 config/ui-prefs.json（不写库）：未提交的键保持原值。
+	// 悬浮入口开关落在 config/ui-prefs.json，未提交的键保持原值
 	prefs := s.uiPrefs()
 	prefsChanged := false
 	if raw, ok := body["showVoiceChatButton"]; ok {
@@ -1153,7 +1089,7 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 		prefsChanged = true
 	}
 
-	// 「允许 CLI 使用房主身份解析」落在 config/cli-prefs.json（不写库）。
+	// CLI 房主解析开关落在 config/cli-prefs.json，不写库
 	cliPrefs := s.cliPrefs()
 	cliPrefsChanged := false
 	if raw, ok := body["allowCliHostResolve"]; ok {
@@ -1185,21 +1121,15 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 	httpx.OK(w, map[string]any{"success": true, "settings": adminSettingsOf(cfg, s.updateUseGitCode(), prefs, cliPrefs)})
 }
 
-// ---------------------------------------------------------------------------
-// JSON 取值助手
-//
-// 全部按 encoding/json 的解码语义工作：`null` 解到 bool/int/string 会报错，
-// 与 Node 的 `typeof` 判定等价（`typeof null === 'object'`，所以 null 永远
-// 不是 boolean / number / string）。
-// ---------------------------------------------------------------------------
+// 按 encoding/json 的解码语义取值：null 解到 bool/int/string 会报错
 
-// isJSONNull 判断原始 JSON 是否是字面量 null。
+// isJSONNull 判断原始 JSON 是否为字面量 null
 func isJSONNull(raw json.RawMessage) bool {
 	trimmed := strings.TrimSpace(string(raw))
 	return trimmed == "null"
 }
 
-// rawBool 取布尔值；缺失或类型不符返回 (false, false)。
+// rawBool 取布尔值，缺失或类型不符返回 false, false
 func rawBool(raw json.RawMessage) (bool, bool) {
 	if len(raw) == 0 {
 		return false, false
@@ -1211,7 +1141,7 @@ func rawBool(raw json.RawMessage) (bool, bool) {
 	return v, true
 }
 
-// rawInt 取整数：`50.5` 与 `"50"` 都算类型不符（对应 Number.isInteger）。
+// rawInt 取整数，50.5 与 "50" 都算类型不符（对应 Number.isInteger）
 func rawInt(raw json.RawMessage) (int, bool) {
 	if len(raw) == 0 {
 		return 0, false
@@ -1226,7 +1156,7 @@ func rawInt(raw json.RawMessage) (int, bool) {
 	return int(f), true
 }
 
-// rawString 取字符串。
+// rawString 取字符串
 func rawString(raw json.RawMessage) (string, bool) {
 	if len(raw) == 0 {
 		return "", false
@@ -1238,16 +1168,13 @@ func rawString(raw json.RawMessage) (string, bool) {
 	return v, true
 }
 
-// isJSONObject 判断是否为 JSON 对象（数组与标量都不算）。
+// isJSONObject 判断是否为 JSON 对象，数组与标量不算
 func isJSONObject(raw json.RawMessage) bool {
 	var m map[string]json.RawMessage
 	return json.Unmarshal(raw, &m) == nil
 }
 
-// validPermissionMatrix 复刻 Node 的矩阵校验：
-// 键必须在动作白名单内，值必须是对象，对象内每个键必须在角色白名单内且为布尔值。
-//
-// 缺字段是合法的（只校验出现的键），所以前端可以只提交要改的那几格。
+// validPermissionMatrix 校验权限矩阵：动作与角色键在白名单内且值为布尔，缺字段合法
 func validPermissionMatrix(raw json.RawMessage) bool {
 	if !isJSONObject(raw) {
 		return false
@@ -1288,19 +1215,15 @@ func containsString(list []string, target string) bool {
 	return false
 }
 
-// hasWSOrWSSPrefix 等价于 Node 的 /^wss?:\/\//i。
+// hasWSOrWSSPrefix 等价于 /^wss?:\/\//i
 func hasWSOrWSSPrefix(v string) bool {
 	lower := strings.ToLower(v)
 	return strings.HasPrefix(lower, "ws://") || strings.HasPrefix(lower, "wss://")
 }
 
-// ---------------------------------------------------------------------------
-// 操作者身份（审计用）
-// ---------------------------------------------------------------------------
-
-// claimsUserID 返回操作者用户 ID；游客（userId<=0）返回 nil。
+// claimsUserID 返回操作者用户 ID，游客返回 nil
 //
-// 审计表的 actorUserId 是可空外键，写 0 会挂上一条指向不存在用户的记录。
+// 审计表 actorUserId 可空，写 0 会指向不存在的用户
 func claimsUserID(r *http.Request) *int64 {
 	claims := claimsOf(r)
 	if claims == nil || claims.UserID <= 0 {

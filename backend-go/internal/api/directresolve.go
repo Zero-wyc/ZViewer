@@ -20,11 +20,10 @@ import (
 	"zviewer/backend/internal/webdav"
 )
 
-// directResolveCacheTTL 与 openlist /proxy 的 raw_url 缓存一致：
-// AList 签名直链短期有效，缓存过久会把过期直链发给浏览器。
+// directResolveCacheTTL 与 openlist /proxy 的 raw_url 缓存一致，AList 签名直链短期有效
 const directResolveCacheTTL = 5 * time.Minute
 
-// directResolveCacheMax 是缓存条目上限（超出按最久未用淘汰）。
+// directResolveCacheMax 是缓存条目上限，超限时先清过期再整体清空
 const directResolveCacheMax = 500
 
 // Cache entries are shared only for the same target, effective credentials and
@@ -34,19 +33,19 @@ type directResolveCacheEntry struct {
 	expiresAt time.Time
 }
 
-// registerDirectResolveRoutes 挂载直链实时解析端点（复刻 routes/direct-resolve.ts）。
+// registerDirectResolveRoutes 挂载直链实时解析端点
 func (s *Server) registerDirectResolveRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/direct-resolve/movie", s.Auth.Require(s.handleDirectResolveMovie))
 }
 
-// directResolveTarget 是解析输入（从影片记录提取并规范化）。
+// directResolveTarget 是解析输入，从影片记录提取并规范化
 type directResolveTarget struct {
 	Kind      string // openlist / webdav
 	ServerURL string
 	Path      string
 }
 
-// directResolveError 是带业务码的解析失败（路由据此映射状态码）。
+// directResolveError 是带业务码的解析失败，路由据此映射状态码
 type directResolveError struct {
 	Code    string
 	Message string
@@ -58,10 +57,9 @@ func newDirectResolveError(code, message string) *directResolveError {
 	return &directResolveError{Code: code, Message: message}
 }
 
-// handleDirectResolveMovie 按影片记录实时解析 openlist/webdav 直链。
+// handleDirectResolveMovie 按影片记录实时解析 openlist、webdav 直链
 //
-// 存在的理由：movie.url 是「添加影片那一刻」的快照，AList 签名会过期、
-// 源站协议可能变。前端播放时改从这里取新鲜直链，固化 URL 只作兜底。
+// movie.url 是添加影片那一刻的快照，AList 签名会过期，前端播放时从这里取新鲜直链
 func (s *Server) handleDirectResolveMovie(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireMovieReadAccess(w, r); !ok {
 		return
@@ -101,7 +99,7 @@ func (s *Server) handleDirectResolveMovie(w http.ResponseWriter, r *http.Request
 	httpx.OK(w, map[string]any{"success": true, "directUrl": directURL})
 }
 
-// resolveMovieDirectURL 按影片记录解析直链（带 TTL 缓存 + 单飞去重）。
+// resolveMovieDirectURL 按影片记录解析直链，带 TTL 缓存与单飞
 func (s *Server) resolveMovieDirectURL(ctx context.Context, movie *store.Movie) (string, *directResolveError) {
 	target, ok := extractDirectTarget(movie)
 	if !ok {
@@ -126,7 +124,7 @@ func (s *Server) resolveMovieDirectURL(ctx context.Context, movie *store.Movie) 
 		}
 		delete(s.directCache, key)
 	}
-	// 单飞：同一 key 并发解析只打一次上游（多人同时进房很常见）。
+	// 单飞：同一 key 并发解析只打一次上游
 	if pending, inflight := s.directInflight[key]; inflight {
 		s.directMu.Unlock()
 		select {
@@ -166,10 +164,7 @@ type directResolveResult struct {
 	err *directResolveError
 }
 
-// pruneDirectCacheLocked 在缓存超限时清掉已过期条目，仍超限就整体清空。
-//
-// 不做严格 LRU：这里的命中率取决于「同一影片重复播放」，容量 500 已经
-// 远超单机实际影片数，简单策略足够，实现成本低得多。
+// pruneDirectCacheLocked 超限时先清过期条目，仍超限就整体清空，不做严格 LRU
 func (s *Server) pruneDirectCacheLocked() {
 	if len(s.directCache) < directResolveCacheMax {
 		return
@@ -185,10 +180,9 @@ func (s *Server) pruneDirectCacheLocked() {
 	}
 }
 
-// extractDirectTarget 从影片记录提取解析输入；非直链影片返回 false。
+// extractDirectTarget 从影片记录提取解析输入，非直链影片返回 false
 //
-// openlist 的 serverUrl 存的是添加时的原始输入（未规范化），必须先
-// normalize 再匹配挂载表——挂载表里存的是规范化后的地址。
+// openlist 的 serverUrl 是添加时的原始输入，需先规范化再匹配挂载表，表里存的是规范化地址
 func extractDirectTarget(movie *store.Movie) (directResolveTarget, bool) {
 	if !movie.DirectLink || movie.Source == nil {
 		return directResolveTarget{}, false
@@ -270,7 +264,7 @@ func (s *Server) directResolveAccess(ctx context.Context, movie *store.Movie, ta
 	return access, nil
 }
 
-// resolveDirectUncached 真正打上游（调用方已保证 target 与凭证有效）。
+// resolveDirectUncached 请求上游，调用方已保证 target 与凭证有效
 func (s *Server) resolveDirectUncached(ctx context.Context, target directResolveTarget, access directResolveAccess) (string, *directResolveError) {
 	rawDirectURL := ""
 	info, infoErr := s.OpenList.FetchFileInfo(ctx, target.ServerURL, access.username, access.password, target.Path)
@@ -278,11 +272,10 @@ func (s *Server) resolveDirectUncached(ctx context.Context, target directResolve
 		rawDirectURL = info.RawURL
 	} else {
 		if target.Kind == "openlist" {
-			// openlist 不回退拼接（与 /api/openlist/direct-url 一致）。
+			// openlist 不回退拼接，与 /api/openlist/direct-url 一致
 			return "", mapOpenListDirectError(infoErr)
 		}
-		// webdav：明确是 AList 服务器但路径/凭证有问题 → 直接报错不回退；
-		// 其他错误（可能压根不是 AList）→ 回退 WebDAV 拼接直链。
+		// webdav：AList 服务器但路径或凭证有问题时直接报错，其它错误回退 WebDAV 拼接直链
 		var oe *openlist.Error
 		if errors.As(infoErr, &oe) && (oe.Code == openlist.CodeNotFound || oe.Code == openlist.CodeAuthFailed) {
 			return "", mapOpenListDirectError(infoErr)
@@ -293,7 +286,7 @@ func (s *Server) resolveDirectUncached(ctx context.Context, target directResolve
 	if access.mount != nil {
 		return mountutil.UpgradeDirectURLValidated(ctx, s.Mounts, access.mount, rawDirectURL), nil
 	}
-	// 无挂载记录：无法做 httpsDirect 探测，原样返回（保持旧行为）。
+	// 无挂载记录时无法探测 httpsDirect，原样返回
 	return rawDirectURL, nil
 }
 
@@ -317,7 +310,7 @@ func derefString(v *string) string {
 	return *v
 }
 
-// directResolveState 收拢直链缓存与单飞表（嵌入 Server 使用）。
+// directResolveState 收拢直链缓存与单飞表，嵌入 Server 使用
 type directResolveState struct {
 	directMu       sync.Mutex
 	directCache    map[string]directResolveCacheEntry

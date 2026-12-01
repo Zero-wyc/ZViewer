@@ -16,11 +16,10 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// onlineViewerCounts 用与房间准入相同的口径统计观众：只数 socket 还在线的
-// 会话，并顺手回收进程重启/半开连接留下的幽灵记录。
+// onlineViewerCounts 用与房间准入相同的口径统计观众，只数 socket 还在线的会话，
+// 同时回收进程重启或半开连接留下的幽灵记录
 //
-// 列表页与准入必须一致，否则会出现「显示 0 人，进去提示已满」这种自相矛盾
-// 的界面。RoomSvc 未装配时（部分单测）退回 ActiveSessionCounts 的原始值。
+// 列表页与准入必须一致，否则会出现「显示 0 人，进去提示已满」；RoomSvc 未装配时退回原值
 func (s *Server) onlineViewerCounts(ctx context.Context, ids []string, fallback map[string]int64) map[string]int64 {
 	if s.RoomSvc != nil {
 		counts, err := s.RoomSvc.OnlineViewerCounts(ctx, ids)
@@ -32,10 +31,9 @@ func (s *Server) onlineViewerCounts(ctx context.Context, ids []string, fallback 
 	return fallback
 }
 
-// registerRoomRoutes 注册房间与房间内弹幕数据相关端点。
+// registerRoomRoutes 注册房间与房间内弹幕数据相关端点
 //
-// 对应 routes/rooms.ts。房间的「创建/进房/准入审批」全在 socket.io 侧，
-// 这里只有 REST 能覆盖的部分：列表、改名、弹幕轨道、弹幕辅助数据。
+// 创建、进房、准入审批都在 socket.io 侧，这里只有列表、改名、弹幕轨道与弹幕辅助数据
 func (s *Server) registerRoomRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/rooms", s.Auth.Require(s.handleListRooms))
 	mux.HandleFunc("PUT /api/rooms/{roomId}/name", s.Auth.Require(s.handleRenameRoom))
@@ -50,8 +48,6 @@ func (s *Server) registerRoomRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/rooms/{roomId}/danmaku-meta", s.Auth.Require(s.handlePutDanmakuMeta))
 }
 
-// ==================== DTO ====================
-
 type roomDTO struct {
 	ID              int64   `json:"id"`
 	RoomID          string  `json:"roomId"`
@@ -63,7 +59,7 @@ type roomDTO struct {
 	ViewerCount     int64   `json:"viewerCount"`
 	SharerOnline    bool    `json:"sharerOnline"`
 	Mode            string  `json:"mode"`
-	// MoviePermission 是房间级「允许成员点片」配置（默认关闭）。
+	// MoviePermission 是房间级「允许成员点片」配置，默认关闭
 	MoviePermission room.MoviePermission `json:"moviePermission"`
 	LastAccessedAt  string               `json:"lastAccessedAt"`
 	CreatedAt       string               `json:"createdAt"`
@@ -84,10 +80,9 @@ type metaDTO struct {
 	RealtimeLog   json.RawMessage `json:"realtimeLog"`
 }
 
-// jsonArrayOrEmpty 把库里的 JSON 文本还原成数组，坏数据一律当空数组。
+// jsonArrayOrEmpty 把库里的 JSON 文本还原成数组，坏数据一律当空数组
 //
-// 与 store 不同：这里的兜底是「给前端一个能遍历的值」，而不是 null。
-// 前端对 items/blockKeywords 直接 forEach，给 null 会直接抛异常。
+// 默认给空数组而不是 null：前端对 items/blockKeywords 直接 forEach，null 会抛异常
 func jsonArrayOrEmpty(raw string) json.RawMessage {
 	trimmed := strings.TrimSpace(raw)
 	if strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed)) {
@@ -115,12 +110,9 @@ func toMetaDTO(m *store.DanmakuMeta) metaDTO {
 	}
 }
 
-// ==================== 权限 ====================
-
-// requireRoomControlMsg 校验「房间存在 + root/owner」，403 文案由调用方给。
+// requireRoomControlMsg 校验房间存在且调用者是 root/房主，403 文案由调用方给
 //
-// Node 每个端点都有自己的无权限文案（「…可修改房间名称」「…可添加弹幕轨道」），
-// 前端直接把它们当提示弹出来，所以不能统一成一句话。
+// 每个端点的无权限文案不同（「…可修改房间名称」「…可添加弹幕轨道」），前端直接弹给用户
 func (s *Server) requireRoomControlMsg(w http.ResponseWriter, r *http.Request, roomID, scope, forbidden string) (*store.Room, bool) {
 	room, err := s.Rooms.FindByRoomID(r.Context(), roomID)
 	if err != nil {
@@ -137,8 +129,6 @@ func (s *Server) requireRoomControlMsg(w http.ResponseWriter, r *http.Request, r
 	}
 	return room, true
 }
-
-// ==================== 房间列表 / 改名 ====================
 
 func (s *Server) handleListRooms(w http.ResponseWriter, r *http.Request) {
 	rooms, err := s.Rooms.ListActive(r.Context())
@@ -199,8 +189,7 @@ func (s *Server) handleRenameRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 先用改名语句判定存在性，避免「读取 → 判断 → 再写」之间的竞态；
-	// 但 403 文案需要知道房间是否真的存在，所以还是走一次读取。
+	// 403 文案要能区分房间不存在与无权限，所以先读一次房间
 	room, err := s.Rooms.FindByRoomID(r.Context(), roomID)
 	if err != nil {
 		if errors.Is(err, store.ErrRoomNotFound) {
@@ -228,8 +217,6 @@ func (s *Server) handleRenameRoom(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ==================== 弹幕轨道 ====================
-
 func (s *Server) handleListTracks(w http.ResponseWriter, r *http.Request) {
 	roomID := r.PathValue("roomId")
 	if !s.requireRoomRead(w, r, roomID) {
@@ -247,10 +234,9 @@ func (s *Server) handleListTracks(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "tracks": out})
 }
 
-// trackBody 是弹幕轨道入参。
+// trackBody 是弹幕轨道入参
 //
-// Items 用 RawMessage：需要区分「没传」和「传了 null」，前者按 400 处理
-// （Node 用 Array.isArray 判定），后者同样不是数组，行为一致。
+// Items 用 RawMessage 以区分「没传」与「传了 null」，两者都不是数组，一律 400
 type trackBody struct {
 	TrackID *string         `json:"trackId"`
 	Label   *string         `json:"label"`
@@ -260,13 +246,13 @@ type trackBody struct {
 	Hidden  *bool           `json:"hidden"`
 }
 
-// isJSONArray 判断请求体里的数组字段是否真的是数组。
+// isJSONArray 判断请求体里的数组字段是否真的是数组
 func isJSONArray(raw json.RawMessage) bool {
 	trimmed := strings.TrimSpace(string(raw))
 	return strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed))
 }
 
-// toUpsert 把请求体转成落库结构；校验不通过返回 false。
+// toUpsert 把请求体转成落库结构，校验不通过返回 false
 func (b trackBody) toUpsert(roomID string) (store.TrackUpsert, bool) {
 	if b.TrackID == nil || strings.TrimSpace(*b.TrackID) == "" ||
 		b.Label == nil || strings.TrimSpace(*b.Label) == "" ||
@@ -375,8 +361,7 @@ func (s *Server) handleBulkTracks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 逐条解析，格式不合法的条目直接跳过（Node 用 continue）；
-	// 整体替换是有意的：调用方语义是「用这份列表覆盖房间轨道」。
+	// 逐条解析，格式不合法的条目跳过；整体替换是有意的，语义是用这份列表覆盖房间轨道
 	list := make([]store.TrackUpsert, 0, len(body.Tracks))
 	for _, rawTrack := range body.Tracks {
 		var one trackBody
@@ -402,14 +387,13 @@ func (s *Server) handleBulkTracks(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "tracks": out})
 }
 
-// broadcastTracks 广播房间轨道全量快照。
+// broadcastTracks 广播房间轨道全量快照
 //
-// 事件载荷是「全量」而非增量：前端收到后直接覆盖本地状态，
-// 省掉各种增量合并的边界情况（也有利于断线重连后的一次性对齐）。
+// 载荷是全量而非增量，前端收到后直接覆盖本地状态，省掉增量合并的边界情况
 func (s *Server) broadcastTracks(r *http.Request, roomID string) {
 	tracks, err := s.Tracks.ListByRoom(r.Context(), roomID)
 	if err != nil {
-		// 广播失败不该影响已经成功的写操作
+		// 广播失败不影响已完成的写操作
 		return
 	}
 	out := make([]trackDTO, 0, len(tracks))
@@ -421,8 +405,6 @@ func (s *Server) broadcastTracks(r *http.Request, roomID string) {
 		"tracks": out,
 	})
 }
-
-// ==================== 弹幕辅助数据 ====================
 
 func (s *Server) handleGetDanmakuMeta(w http.ResponseWriter, r *http.Request) {
 	roomID := r.PathValue("roomId")
@@ -457,7 +439,7 @@ func (s *Server) handlePutDanmakuMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 未提供的字段保持原值；提供但类型不对的也保持原值（Node 用 Array.isArray 判定）。
+	// 未提供与类型不对的字段都保持原值
 	keywords := store.JSONArrayText([]byte(existing.BlockKeywords), "[]")
 	if isJSONArray(body.BlockKeywords) {
 		var raw []any
@@ -490,13 +472,9 @@ func (s *Server) handlePutDanmakuMeta(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "meta": toMetaDTO(meta)})
 }
 
-// ==================== 工具 ====================
-
-// decodeOptionalJSON 解析可选请求体：空 body 视为 {}，而不是 400。
+// decodeOptionalJSON 解析可选请求体，空 body 视为 {}
 //
-// Node 的 express.json 对空 body 直接给 {}，于是「PUT 名称不带 body」
-// 走的是「名称为空」的 400 文案，而不是「请求体格式无效」。两者前端
-// 提示完全不同，不能混。
+// 空 body 不能报「请求体格式无效」，前端要拿到的是「名称为空」这类业务提示
 func decodeOptionalJSON(r *http.Request, dst any) error {
 	err := httpx.DecodeJSON(r, dst)
 	if errors.Is(err, io.EOF) {

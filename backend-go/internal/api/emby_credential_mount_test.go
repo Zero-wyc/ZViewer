@@ -13,21 +13,14 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// issue #45 的端到端复现：账号密码挂载浏览媒体库。
+// 账号密码挂载浏览媒体库，上游按真实非管理员 Emby 的行为应答：
+// authenticatebyname 正常，/Users/Me 回 500，/Users 回 403，/Users/{id}/Views 回 200
 //
-// 上游按真实 Emby 的行为应答（非管理员账号）：
-//
-//   - authenticatebyname 正常，返回 User.Id；
-//   - /Users/Me → 500（Emby 把 "Me" 当 GUID 解析）；
-//   - /Users    → 403（需要 ManageServer 权限）；
-//   - /Users/{id}/Views → 200。
-//
-// 修复前 ResolveSession 只在「有 API Key」时用库里的 userId，账号密码挂载
-// 必然走 Me()，于是 403，浏览直接失败。
+// 账号密码挂载没有 API Key，只能用登录返回的 userId，不能退回 /Users/Me
 func TestEmbyCredentialMountBrowse(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		storedUser string // 空表示库里没有 embyUserId（老数据）
+		storedUser string // 空表示库里没有 embyUserId
 	}{
 		{name: "stored-user-id", storedUser: "u-viewer"},
 		{name: "row-without-user-id"},
@@ -106,8 +99,7 @@ func TestEmbyCredentialMountBrowse(t *testing.T) {
 	}
 }
 
-// 更新挂载时 userId 的两种走向：改个名字不能把它弄丢，换了账号则必须换成
-// 新账号的 userId（否则浏览会去查别人的媒体库）。
+// 更新挂载时 userId 的两种走向：改名不能丢，换账号必须换成新账号的 userId
 func TestEmbyUpdateMountRefreshesUserIDOnlyOnCredentialChange(t *testing.T) {
 	e := newTestEnv(t)
 	defer e.teardown()
@@ -160,7 +152,7 @@ func TestEmbyUpdateMountRefreshesUserIDOnlyOnCredentialChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 只改名字：表单会把 serverUrl / username 一并带上，密码也照填原值。
+	// 只改名字，表单仍会带上 serverUrl、username 和原密码
 	res := e.do(t, "PUT", fmt.Sprintf("/api/emby/mounts/%d", mount.ID), token, map[string]any{
 		"name": "客厅 NAS", "serverUrl": base, "username": "alice", "password": "pw-a",
 	})
@@ -171,7 +163,7 @@ func TestEmbyUpdateMountRefreshesUserIDOnlyOnCredentialChange(t *testing.T) {
 		t.Errorf("仅改名不应改变 userId，实际 %q", got)
 	}
 
-	// 换账号：userId 必须跟着换成新账号的。
+	// 换账号时 userId 必须跟着换
 	res = e.do(t, "PUT", fmt.Sprintf("/api/emby/mounts/%d", mount.ID), token, map[string]any{
 		"name": "客厅 NAS", "serverUrl": base, "username": "bob", "password": "pw-b",
 	})
@@ -182,7 +174,7 @@ func TestEmbyUpdateMountRefreshesUserIDOnlyOnCredentialChange(t *testing.T) {
 		t.Errorf("换账号后 userId 应为 u-bob，实际 %q", got)
 	}
 
-	// 换账号之后浏览必须走新账号的媒体库，且全程不碰 /Users。
+	// 浏览必须走新账号的媒体库，且全程不碰 /Users
 	res = e.do(t, "GET", fmt.Sprintf("/api/emby/mounts/%d/browse", mount.ID), token, nil)
 	if res.status != http.StatusOK {
 		t.Fatalf("浏览失败 %d: %s", res.status, res.raw)
@@ -203,7 +195,7 @@ func TestEmbyUpdateMountRefreshesUserIDOnlyOnCredentialChange(t *testing.T) {
 	}
 }
 
-// reloadMount 读出库里当前的 embyUserId（空串表示 NULL）。
+// reloadMount 读出库里当前的 embyUserId，空串表示 NULL
 func reloadMount(t *testing.T, mounts *store.Mounts, id, owner int64) string {
 	t.Helper()
 	got, err := mounts.FindOwned(context.Background(), id, owner, "emby")

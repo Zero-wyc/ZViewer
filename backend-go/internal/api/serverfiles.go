@@ -21,11 +21,10 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// registerServerFilesRoutes 挂载 /api/server-files/*（复刻 routes/serverFiles.ts）。
+// registerServerFilesRoutes 挂载 /api/server-files/*
 //
-// 鉴权分两档：管理类端点（根目录维护 / 浏览 / 上传 / 改名 / 删除 / B站下载）
-// 仅 root；播放类端点（/resolve、/proxy）任何已登录用户可访问，否则观众
-// 加载不了房主推送的服务器本地视频。
+// 鉴权分两档：管理类端点（根目录、浏览、上传、改名、删除、B站下载）仅 root；
+// /resolve 与 /proxy 任何已登录用户可访问，否则观众加载不了房主推送的本地视频
 func (s *Server) registerServerFilesRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/server-files/roots", s.Auth.RequireRoot(s.handleSFListRoots))
 	mux.HandleFunc("POST /api/server-files/roots", s.Auth.RequireRoot(s.handleSFAddRoot))
@@ -44,10 +43,10 @@ func (s *Server) registerServerFilesRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/server-files/proxy", s.Auth.Require(s.handleSFProxy))
 }
 
-// illegalNameChars 是文件名里不允许出现的字符（Windows 保留字符 + 路径分隔符）。
+// illegalNameChars 是文件名不允许出现的字符：Windows 保留字符与路径分隔符
 var illegalNameChars = regexp.MustCompile(`[\\/:*?"<>|]`)
 
-// sfRootDTO 是根目录的下发结构。
+// sfRootDTO 是根目录的下发结构
 type sfRootDTO struct {
 	Key      string `json:"key"`
 	Name     string `json:"name"`
@@ -56,8 +55,7 @@ type sfRootDTO struct {
 	Exists   bool   `json:"exists"`
 }
 
-// sfEntryDTO 是一条目录项。Size 用指针：目录不带 size 键
-// （Node 里是 `undefined`，JSON.stringify 会整键丢弃）。
+// sfEntryDTO 是一条目录项；Size 用指针，目录不带 size 键
 type sfEntryDTO struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
@@ -66,13 +64,11 @@ type sfEntryDTO struct {
 	ModifiedAt string `json:"modifiedAt"`
 }
 
-// sfSystemEntryDTO 是系统盘符 / 目录项（browse-system 专用）。
+// sfSystemEntryDTO 是系统盘符或目录项，browse-system 专用
 type sfSystemEntryDTO struct {
 	Name    string `json:"name"`
 	AbsPath string `json:"absPath"`
 }
-
-// ==================== 1. 根目录管理 ====================
 
 func (s *Server) handleSFListRoots(w http.ResponseWriter, r *http.Request) {
 	roots, err := s.Files.Load(r.Context())
@@ -178,8 +174,6 @@ func (s *Server) handleSFDeleteRoot(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true})
 }
 
-// ==================== 2. 浏览目录 ====================
-
 func (s *Server) handleSFBrowse(w http.ResponseWriter, r *http.Request) {
 	roots, err := s.Files.Load(r.Context())
 	if err != nil {
@@ -204,14 +198,13 @@ func (s *Server) handleSFBrowse(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// listEntries 列目录项：隐藏文件（点开头）剔除，目录在前，其余按中文排序。
+// listEntries 列目录项：剔除点开头的隐藏文件，目录在前，其余按中文排序
 //
-// stat 失败的子项直接跳过（断链的符号链接、权限不足的文件），
-// 与 Node 里 `catch { return null }` 后 filter 掉 null 等价。
+// stat 失败的子项（断链符号链接、权限不足）直接跳过
 func listEntries(root serverfiles.RootInfo, abs string) ([]sfEntryDTO, error) {
 	info, err := serverfiles.Stat(root, abs)
 	if err != nil || !info.IsDir() {
-		// 目录不存在 / 不是目录：Node 回 200 + 空列表，前端据此显示空态。
+		// 目录不存在或不是目录时回 200 加空列表，前端据此显示空态
 		return []sfEntryDTO{}, nil
 	}
 	items, err := serverfiles.ReadDir(root, abs)
@@ -251,12 +244,10 @@ func listEntries(root serverfiles.RootInfo, abs string) ([]sfEntryDTO, error) {
 	return entries, nil
 }
 
-// ==================== 2.5 系统级目录浏览 ====================
-
-// handleSFBrowseSystem 浏览服务器任意目录（仅目录），供「添加根目录」时选路径。
+// handleSFBrowseSystem 浏览服务器任意目录，仅目录，供添加根目录时选路径
 //
-// 不受注册根限制是有意为之：用户添加根目录之前不可能有它的根条目。
-// 端点仅 root 可访问，且只回目录名，不回文件内容。
+// 不受注册根限制：添加根目录之前不可能有它的根条目
+// 端点仅 root 可访问，且只回目录名，不回文件内容
 func (s *Server) handleSFBrowseSystem(w http.ResponseWriter, r *http.Request) {
 	rawPath := strings.TrimSpace(r.URL.Query().Get("absPath"))
 	isWindows := runtime.GOOS == "windows"
@@ -298,7 +289,7 @@ func (s *Server) handleSFBrowseSystem(w http.ResponseWriter, r *http.Request) {
 
 	parentPath := ""
 	if isWindows {
-		// D:\folder 的父级是 D:\，而 D:\ 自身没有「上一级」。
+		// D:\folder 的父级是 D:\，D:\ 自身没有上一级
 		if vol := filepath.VolumeName(resolved); vol != "" && resolved != vol+string(filepath.Separator) {
 			parentPath = filepath.Dir(resolved)
 		}
@@ -315,7 +306,7 @@ func (s *Server) handleSFBrowseSystem(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// windowsDrives 枚举存在的盘符（A:..Z:）。
+// windowsDrives 枚举存在的盘符 A: 到 Z:
 func windowsDrives() []sfSystemEntryDTO {
 	drives := make([]sfSystemEntryDTO, 0, 4)
 	for code := 'A'; code <= 'Z'; code++ {
@@ -328,7 +319,7 @@ func windowsDrives() []sfSystemEntryDTO {
 	return drives
 }
 
-// childDirectories 列出某目录下的子目录（隐藏目录剔除，按中文排序）。
+// childDirectories 列出子目录，剔除隐藏目录，按中文排序
 func childDirectories(dir string) []sfSystemEntryDTO {
 	items, err := os.ReadDir(dir)
 	if err != nil {
@@ -350,12 +341,10 @@ func childDirectories(dir string) []sfSystemEntryDTO {
 	return entries
 }
 
-// ==================== 3. 上传 ====================
-
 func (s *Server) handleSFUpload(w http.ResponseWriter, r *http.Request) {
 	reader, err := r.MultipartReader()
 	if err != nil {
-		// 非 multipart 请求：multer 侧同样是「req.files 为空」→ 同一句文案。
+		// 非 multipart 请求与没有文件走同一句提示
 		httpx.BadRequest(w, "未接收到文件")
 		return
 	}
@@ -370,8 +359,6 @@ func (s *Server) handleSFUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.OK(w, map[string]any{"success": true, "files": files})
 }
-
-// ==================== 4. 新建文件夹 ====================
 
 func (s *Server) handleSFCreateFolder(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -414,8 +401,6 @@ func (s *Server) handleSFCreateFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.OK(w, map[string]any{"success": true, "path": serverfiles.ToPrefixedPath(root, targetAbs)})
 }
-
-// ==================== 5. 重命名 ====================
 
 func (s *Server) handleSFRename(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -461,8 +446,6 @@ func (s *Server) handleSFRename(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "path": serverfiles.ToPrefixedPath(root, newAbs)})
 }
 
-// ==================== 6. 删除 ====================
-
 func (s *Server) handleSFDeleteFile(w http.ResponseWriter, r *http.Request) {
 	target := r.URL.Query().Get("path")
 	if target == "" || target == "/" || strings.HasSuffix(target, ":/") || strings.HasSuffix(target, ":") {
@@ -487,8 +470,6 @@ func (s *Server) handleSFDeleteFile(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.OK(w, map[string]any{"success": true})
 }
-
-// ==================== 7. 解析为播放地址 ====================
 
 func (s *Server) handleSFResolve(w http.ResponseWriter, r *http.Request) {
 	target, allowed := s.serverFileTarget(w, r)
@@ -519,20 +500,18 @@ func (s *Server) handleSFResolve(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{
 		"success": true,
 		"title":   name,
-		// 相对路径：前端按当前 origin 解析，反向代理后 http/https 才不会错。
+		// 返回相对路径，前端按当前 origin 解析，反向代理后 http/https 才不会错
 		"videoUrl": "/api/server-files/proxy?" + r.URL.RawQuery,
 		"format":   format,
-		// 音轨探测已前端化（浏览器内 MKV demux），服务端不再返回。
+		// 音轨探测在浏览器内做 MKV demux，服务端不再返回
 		"audioCodec": nil,
 		"duration":   nil,
 		"size":       info.Size(),
 	})
 }
 
-// ==================== 8. 流式代理播放 ====================
-
-// AVPlayer 预读限速参数：原生播放器拿到 AVPlayerItem 后会持续预读整个文件，
-// 不限速会把带宽吃满。数值与 serverFiles.ts 保持一致。
+// AVPlayer 限速参数：原生播放器拿到 AVPlayerItem 后会持续预读整个文件，
+// 不限速会把带宽吃满
 const (
 	avplayerMaxBytesPerSecond int64 = 8 * 1024 * 1024
 	avplayerInitialBurstBytes int64 = 16 * 1024 * 1024
@@ -584,7 +563,7 @@ func (s *Server) handleSFProxy(w http.ResponseWriter, r *http.Request) {
 	contentType := proxy.ContentTypeForFormat(format)
 
 	if r.Method == http.MethodHead {
-		// 前端 direct-engine attach 时的元信息探测：只回头，不读一个字节。
+		// 前端 direct-engine attach 的元信息探测：只回头，不读文件
 		proxy.SetWildcardCORS(w)
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Accept-Ranges", "bytes")
@@ -596,8 +575,8 @@ func (s *Server) handleSFProxy(w http.ResponseWriter, r *http.Request) {
 	avPlayer := r.URL.Query().Get("rangeMode") == "avplayer"
 	rangeHeader := r.Header.Get("Range")
 	if rangeHeader != "" {
-		// avplayer 模式要完整范围（原生播放器会校验 Content-Range），
-		// 其余模式按 8MiB 分片上限截断，避免客户端中途取消时浪费流量。
+		// avplayer 模式要完整范围，原生播放器会校验 Content-Range；
+		// 其余模式按 8MiB 分片上限截断，客户端中途取消时少浪费流量
 		maxChunk := proxy.MaxRangeChunkBytes
 		if avPlayer {
 			maxChunk = 0
@@ -659,12 +638,10 @@ func (s *Server) handleSFProxy(w http.ResponseWriter, r *http.Request) {
 	proxy.PipeRangeStream(w, r, opts)
 }
 
-// ==================== 9. B站 视频下载 ====================
-
-// handleSFBilibiliDownload 解析 B站 视频并下载到服务器目录（NDJSON 进度）。
+// handleSFBilibiliDownload 解析 B站 视频并下载到服务器目录，进度走 NDJSON
 //
 // 只走 MP4 单文件直链（最高 720P）：DASH 分离流要服务端 FFmpeg 合并，
-// 而服务端 FFmpeg 已随「浏览器内转码」方案移除。高画质请用 CLI 模式下载。
+// 而服务端 FFmpeg 已随「浏览器内转码」方案移除，高画质请用 CLI 模式下载
 func (s *Server) handleSFBilibiliDownload(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		URL       string   `json:"url"`
@@ -741,7 +718,7 @@ func (s *Server) handleSFBilibiliDownload(w http.ResponseWriter, r *http.Request
 		Qn:        qn,
 		Page:      page,
 		PreferMp4: true,
-		// 下载本身就是连通性验证，跳过 CDN HEAD 探测（省 3.5s）。
+		// 下载本身就是连通性验证，跳过 CDN HEAD 探测
 		SkipCdnCheck: true,
 		OnProgress: func(msg bilibili.ResolveProgress) {
 			writer.send(map[string]any{"status": "parsing", "step": msg.Step, "message": msg.Message})
@@ -756,7 +733,7 @@ func (s *Server) handleSFBilibiliDownload(w http.ResponseWriter, r *http.Request
 		fail("解析失败：未获取到视频直链", "")
 		return
 	}
-	// VIP 强校验：后端已按会员过滤清晰度，这里再兜一层防前端绕过。
+	// VIP 强校验：后端已按会员过滤清晰度，这里防前端绕过
 	if qn > 0 && bilibili.IsVipOnlyQn(qn) && result.VipStatus != 1 {
 		fail("该清晰度需要大会员账号，请先在个人中心绑定大会员账号后重试，或选择 1080P 及以下清晰度", "VIP_REQUIRED")
 		return
@@ -808,9 +785,7 @@ func (s *Server) handleSFBilibiliDownload(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// ==================== 内部辅助 ====================
-
-// resolveWritable 解析路径并校验根可写；失败时已写好响应。
+// resolveWritable 解析路径并校验根可写，失败时已写好响应
 func (s *Server) resolveWritable(w http.ResponseWriter, r *http.Request, input string) (string, serverfiles.RootInfo, bool) {
 	roots, err := s.Files.Load(r.Context())
 	if err != nil {
@@ -829,7 +804,7 @@ func (s *Server) resolveWritable(w http.ResponseWriter, r *http.Request, input s
 	return abs, root, true
 }
 
-// withinRoot 判断绝对路径是否仍在根目录内（含根本身）。
+// withinRoot 判断绝对路径是否仍在根目录内，含根本身
 func withinRoot(root serverfiles.RootInfo, abs string) bool {
 	rel, err := filepath.Rel(root.AbsPath, abs)
 	if err != nil {
@@ -843,7 +818,7 @@ func dirExists(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// samePath 按平台语义比较两个绝对路径（Windows 大小写不敏感）。
+// samePath 按平台语义比较绝对路径，Windows 大小写不敏感
 func samePath(a, b string) bool {
 	if runtime.GOOS == "windows" {
 		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
@@ -851,7 +826,7 @@ func samePath(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
-// parsePositiveID 解析正整数路径参数；失败时已写好 400 响应。
+// parsePositiveID 解析正整数路径参数，失败时已写好 400 响应
 func parsePositiveID(w http.ResponseWriter, raw, message string) (int64, bool) {
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
@@ -861,13 +836,13 @@ func parsePositiveID(w http.ResponseWriter, raw, message string) (int64, bool) {
 	return id, true
 }
 
-// itoa64 是 strconv.FormatInt 的短封装（本文件用得极多）。
+// itoa64 是 strconv.FormatInt 的短封装
 func itoa64(v int64) string { return strconv.FormatInt(v, 10) }
 
-// claimsOf 取当前请求的登录态（未登录返回 nil）。
+// claimsOf 取当前请求的登录态，未登录返回 nil
 func claimsOf(r *http.Request) *auth.Claims { return auth.ClaimsFrom(r.Context()) }
 
-// bilibiliExpand 展开 b23.tv 短链（失败时原样返回）。
+// bilibiliExpand 展开 b23.tv 短链，失败时原样返回
 func bilibiliExpand(r *http.Request, raw string) string {
 	if raw == "" {
 		return ""
@@ -875,11 +850,11 @@ func bilibiliExpand(r *http.Request, raw string) string {
 	return bilibili.ExpandShortLink(r.Context(), raw)
 }
 
-// bilibiliExtractBvid 提取 BV/av 号（空串表示无法识别）。
+// bilibiliExtractBvid 提取 BV 或 av 号，空串表示无法识别
 func bilibiliExtractBvid(input string) string { return bilibili.ExtractBvid(input) }
 
-// A movie ID maps to the stored path after room admission. A supplied path is
-// never an alternative fallback for an unapproved viewer.
+// A movie ID maps to the stored path after room admission
+// A supplied path is never an alternative fallback for an unapproved viewer
 func (s *Server) serverFileTarget(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if r.URL.Query().Get("movieId") != "" {
 		movie, ok := s.requireMovieReadAccess(w, r)

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// seedMovie 直接插库：字幕端点只关心 movie 行的 source / path / serverUrl。
+// seedMovie 直接插库，字幕端点只关心 movie 行的 source、path、serverUrl
 func (e *testEnv) seedMovie(t *testing.T, roomID, source, path string) int64 {
 	t.Helper()
 	res, err := e.conn.Exec(
@@ -24,7 +24,7 @@ func (e *testEnv) seedMovie(t *testing.T, roomID, source, path string) int64 {
 	return id
 }
 
-// writeUpload 在 uploads 根下写文件（相对路径用正斜杠）。
+// writeUpload 在 uploads 根下写文件，相对路径用正斜杠
 func (e *testEnv) writeUpload(t *testing.T, rel, content string) {
 	t.Helper()
 	full := filepath.Join(e.uploads, filepath.FromSlash(rel))
@@ -36,12 +36,10 @@ func (e *testEnv) writeUpload(t *testing.T, rel, content string) {
 	}
 }
 
-// TestSubtitlesMovieGuard 覆盖中间件层的 401/400/404/403 四道门。
+// TestSubtitlesMovieGuard 覆盖中间件层的 401/400/404/403 四道门
 //
-// Node 侧 `router.use(authenticateToken, requireMovieReadAccess)` 是路由级
-// 中间件，先于 handler 执行，所以「缺 movieId」永远是中间件的
-// 「movieId 参数无效」，而不是各 handler 自己的「缺少 movieId 参数」。
-// 这条容易被顺手「优化」掉，必须钉住。
+// requireMovieReadAccess 是路由级中间件，先于 handler 执行，缺 movieId 永远回中间件的
+// 「movieId 参数无效」，而不是各 handler 的「缺少 movieId 参数」
 func TestSubtitlesMovieGuard(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -94,7 +92,7 @@ func containsQuestion(s string) bool {
 	return false
 }
 
-// TestSubtitlesServerFiles 覆盖 server-files 源的 search/browse/load。
+// TestSubtitlesServerFiles 覆盖 server-files 源的 search、browse、load
 func TestSubtitlesServerFiles(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -109,7 +107,7 @@ func TestSubtitlesServerFiles(t *testing.T) {
 	env.writeUpload(t, "anime/.hidden", "h")
 	movieID := env.seedMovie(t, "SUBROOM", "server-files", "uploads:/anime/EP01.mkv")
 
-	// search：只命中 EP01 的字幕。
+	// search 只命中 EP01 的字幕
 	resp := env.do(t, http.MethodGet,
 		"/api/subtitles/search?movieId="+itoa(movieID), ownerToken, nil)
 	if resp.status != http.StatusOK {
@@ -124,7 +122,7 @@ func TestSubtitlesServerFiles(t *testing.T) {
 		t.Fatalf("search 结果不正确: %s", resp.raw)
 	}
 
-	// browse：默认浏览影片所在目录；隐藏文件被过滤。
+	// browse 默认浏览影片所在目录，隐藏文件被过滤
 	resp = env.do(t, http.MethodGet,
 		"/api/subtitles/browse?movieId="+itoa(movieID), ownerToken, nil)
 	if resp.status != http.StatusOK {
@@ -149,7 +147,7 @@ func TestSubtitlesServerFiles(t *testing.T) {
 	if len(names) != 3 {
 		t.Fatalf("应有 3 个可见文件，得到 %d: %s", len(names), resp.raw)
 	}
-	// 非字幕文件没有 size 以外的问题：isSubtitle 必须是 false。
+	// 非字幕文件也要有 size，且 isSubtitle 为 false
 	if e := names["EP01.mkv"]; e == nil || e["isSubtitle"] != false {
 		t.Fatalf("EP01.mkv 的 isSubtitle 应为 false: %s", resp.raw)
 	}
@@ -157,7 +155,7 @@ func TestSubtitlesServerFiles(t *testing.T) {
 		t.Fatalf("EP01.chs.srt 的 isSubtitle 应为 true: %s", resp.raw)
 	}
 
-	// browse 指定子目录（不存在的目录 → 空列表 + parentPath null）。
+	// browse 指定子目录，目录不存在时回空列表与 parentPath null
 	resp = env.do(t, http.MethodGet,
 		"/api/subtitles/browse?movieId="+itoa(movieID)+"&path=uploads:/nope", ownerToken, nil)
 	if resp.status != http.StatusOK {
@@ -170,7 +168,7 @@ func TestSubtitlesServerFiles(t *testing.T) {
 		t.Fatalf("不存在目录应返回空列表，得到 %s", resp.raw)
 	}
 
-	// load：读内容。
+	// load 读内容
 	resp = env.do(t, http.MethodGet,
 		"/api/subtitles/load?movieId="+itoa(movieID)+"&path=uploads:/anime/EP01.chs.srt",
 		ownerToken, nil)
@@ -184,14 +182,14 @@ func TestSubtitlesServerFiles(t *testing.T) {
 		t.Fatalf("load 内容为空: %s", resp.raw)
 	}
 
-	// load 缺 path → 400「缺少 path 参数」。
+	// load 缺 path 回 400「缺少 path 参数」
 	resp = env.do(t, http.MethodGet,
 		"/api/subtitles/load?movieId="+itoa(movieID), ownerToken, nil)
 	if resp.status != http.StatusBadRequest || resp.message() != "缺少 path 参数" {
 		t.Fatalf("load 缺 path 应 400/缺少 path 参数，得到 %d/%q", resp.status, resp.message())
 	}
 
-	// load 文件不存在 → 404「字幕文件不存在」。
+	// load 文件不存在回 404「字幕文件不存在」
 	resp = env.do(t, http.MethodGet,
 		"/api/subtitles/load?movieId="+itoa(movieID)+"&path=uploads:/anime/nope.srt",
 		ownerToken, nil)
@@ -200,7 +198,7 @@ func TestSubtitlesServerFiles(t *testing.T) {
 	}
 }
 
-// TestSubtitlesSourceGates 覆盖非文件源 / 非 Emby 源的 400 文案。
+// TestSubtitlesSourceGates 覆盖非文件源与非 Emby 源的 400 文案
 func TestSubtitlesSourceGates(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -209,7 +207,7 @@ func TestSubtitlesSourceGates(t *testing.T) {
 	ownerToken := env.token(t, ownerID, "root", "owner")
 	env.seedRoom(t, "SUBROOM", "active", &ownerID)
 
-	// bilibili 源：search 返回空列表（不是错误），browse / load 400。
+	// bilibili 源 search 回空列表不算错误，browse 与 load 回 400
 	biliID := env.seedMovie(t, "SUBROOM", "bilibili", "")
 	resp := env.do(t, http.MethodGet,
 		"/api/subtitles/search?movieId="+itoa(biliID), ownerToken, nil)
@@ -232,7 +230,7 @@ func TestSubtitlesSourceGates(t *testing.T) {
 		t.Fatalf("bilibili load 应 400，得到 %d/%q", resp.status, resp.message())
 	}
 
-	// 文件源但没有 path → 400「影片没有路径信息」。
+	// 文件源没有 path 时回 400「影片没有路径信息」
 	noPathID := env.seedMovie(t, "SUBROOM", "server-files", "")
 	resp = env.do(t, http.MethodGet,
 		"/api/subtitles/browse?movieId="+itoa(noPathID), ownerToken, nil)
@@ -240,7 +238,7 @@ func TestSubtitlesSourceGates(t *testing.T) {
 		t.Fatalf("缺 path 的影片 browse 应 400，得到 %d/%q", resp.status, resp.message())
 	}
 
-	// 内嵌字幕：非 Emby 源 → 400（两条文案不同，不能混用）。
+	// 内嵌字幕非 Emby 源回 400，探测与提取的文案不同
 	resp = env.do(t, http.MethodGet,
 		"/api/subtitles/embedded-tracks?movieId="+itoa(biliID), ownerToken, nil)
 	if resp.status != http.StatusBadRequest ||
@@ -254,7 +252,7 @@ func TestSubtitlesSourceGates(t *testing.T) {
 		t.Fatalf("非 emby embedded-extract 应 400，得到 %d/%q", resp.status, resp.message())
 	}
 
-	// index 非法 → 400「缺少或无效的 movieId/index 参数」。
+	// index 非法回 400「缺少或无效的 movieId/index 参数」
 	embyID := env.seedMovie(t, "SUBROOM", "emby", "item-1")
 	resp = env.do(t, http.MethodGet,
 		"/api/subtitles/embedded-extract?movieId="+itoa(embyID)+"&index=abc", ownerToken, nil)
@@ -264,4 +262,4 @@ func TestSubtitlesSourceGates(t *testing.T) {
 	}
 }
 
-// itoa 见 admin_integration_test.go（同一个测试包内复用）。
+// itoa 见 admin_integration_test.go，同一个测试包内复用

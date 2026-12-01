@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// ani-subs 端点的 HTTP 层验证（路由校验 + 订阅注册表 + 抓站全链路）。
+// ani-subs 端点的 HTTP 层验证：路由鉴权、订阅注册表、抓站全链路
 
-// 假站：搜索页 → 详情页 → 剧集页，最外层是订阅 JSON。
+// 假站按搜索页、详情页、剧集页三层组织，最外层是订阅 JSON
 func newAniSubsSite(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -40,7 +40,7 @@ func newAniSubsSite(t *testing.T) *httptest.Server {
 		_, _ = w.Write([]byte(`<script>const u = "https://cdn.example.com/1.m3u8";</script>`))
 	})
 	mux.HandleFunc("/p/2", func(w http.ResponseWriter, r *http.Request) {
-		// 这一集页面里没有可播地址 → 404。
+		// 这一集页面里没有可播地址
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(`<html>nothing</html>`))
 	})
@@ -57,7 +57,7 @@ func newAniSubsSite(t *testing.T) *httptest.Server {
 	return server
 }
 
-// siteURL 让订阅里的地址指向假站自己。
+// siteURL 让订阅里的地址指向假站自身
 func siteURL(r *http.Request) string {
 	return "http://" + r.Host
 }
@@ -85,7 +85,7 @@ func TestAniSubsParamValidation(t *testing.T) {
 
 	env := newTestEnv(t)
 	defer env.teardown()
-	// 用假订阅：默认订阅会去真打外网，源表不可预期。
+	// 用假订阅，默认订阅会请求外网，源表不可预期
 	env.setDataSourceConfig(t, `{"aniSubsSubscriptions":["`+site.URL+`/sub.json"]}`)
 
 	id := env.seedUser(t, "anisubs-user", "pass-1234", "user", "active")
@@ -137,7 +137,7 @@ func TestAniSubsParamValidation(t *testing.T) {
 	}
 }
 
-// TestAniSubsWebSelectorFlow 用假站跑通 搜索 → 分集 → 解析。
+// TestAniSubsWebSelectorFlow 用假站跑通搜索、分集、解析
 func TestAniSubsWebSelectorFlow(t *testing.T) {
 	site := newAniSubsSite(t)
 
@@ -148,7 +148,6 @@ func TestAniSubsWebSelectorFlow(t *testing.T) {
 	id := env.seedUser(t, "anisubs-flow", "pass-1234", "user", "active")
 	token := env.token(t, id, "user", "anisubs-flow")
 
-	// 注册表
 	resp := env.do(t, http.MethodGet, "/api/stream/anisubs/sources", token, nil)
 	if resp.status != http.StatusOK {
 		t.Fatalf("sources 期望 200，实际 %d %s", resp.status, resp.raw)
@@ -162,7 +161,6 @@ func TestAniSubsWebSelectorFlow(t *testing.T) {
 		t.Errorf("首个数据源 = %v", first)
 	}
 
-	// 搜索
 	resp = env.do(t, http.MethodGet,
 		"/api/stream/anisubs/search?source=ani_subs_web-selector_0&keyword=%E5%AD%A4%E7%8B%AC", token, nil)
 	if resp.status != http.StatusOK {
@@ -180,7 +178,6 @@ func TestAniSubsWebSelectorFlow(t *testing.T) {
 		t.Errorf("封面 = %v", item["cover"])
 	}
 
-	// 分集
 	resp = env.do(t, http.MethodGet,
 		"/api/stream/anisubs/episodes?source=ani_subs_web-selector_0&identifier="+item["id"].(string), token, nil)
 	if resp.status != http.StatusOK {
@@ -195,7 +192,7 @@ func TestAniSubsWebSelectorFlow(t *testing.T) {
 		t.Errorf("第二集 = %v", second)
 	}
 
-	// 解析第一集：命中地址
+	// 第一集命中地址
 	resp = env.do(t, http.MethodPost, "/api/stream/anisubs/resolve", token, map[string]any{
 		"source": "ani_subs_web-selector_0", "episode": episodes[0],
 	})
@@ -210,7 +207,7 @@ func TestAniSubsWebSelectorFlow(t *testing.T) {
 		t.Errorf("headers = %v，期望回落剧集页地址", headers)
 	}
 
-	// 解析第二集：页面里没有地址 → 404
+	// 第二集页面里没有地址，回 404
 	resp = env.do(t, http.MethodPost, "/api/stream/anisubs/resolve", token, map[string]any{
 		"source": "ani_subs_web-selector_0", "episode": episodes[1],
 	})
@@ -219,7 +216,7 @@ func TestAniSubsWebSelectorFlow(t *testing.T) {
 	}
 }
 
-// TestAniSubsRSSFlow RSS 源的单集链路。
+// TestAniSubsRSSFlow RSS 源的单集链路
 func TestAniSubsRSSFlow(t *testing.T) {
 	site := newAniSubsSite(t)
 
@@ -260,7 +257,7 @@ func TestAniSubsRSSFlow(t *testing.T) {
 	if resp.status != http.StatusOK || resp.body["url"] != "https://cdn.example.com/1.mp4" {
 		t.Fatalf("解析 = %d %v", resp.status, resp.body)
 	}
-	// RSS 直链没有 headers（Node 侧同样不下发）。
+	// RSS 直链不下发 headers
 	if _, exists := resp.body["headers"]; exists {
 		t.Errorf("RSS 源不该下发 headers: %v", resp.body)
 	}

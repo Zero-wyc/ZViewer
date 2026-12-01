@@ -16,20 +16,19 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// openListMountType 是 UserMount.type 的一个取值。
+// openListMountType 是 UserMount.type 的取值
 const openListMountType = "openlist"
 
-// openListDisplayName 用于错误文案（"获取 OpenList 挂载列表失败"）。
+// openListDisplayName 用于错误文案
 const openListDisplayName = "OpenList"
 
-// openListProxyPrefix 是 /resolve 返回给前端的相对路径。
+// openListProxyPrefix 是 /resolve 返回给前端的相对路径
 const openListProxyPrefix = "/api/openlist"
 
-// registerOpenListMountRoutes 注册 OpenList 的挂载管理与解析端点。
+// registerOpenListMountRoutes 注册 OpenList 的挂载管理与解析端点
 //
-// 对应 routes/openlist.ts：不走 WebDAV 协议，直接用 AList 的 HTTP API。
-// 与 WebDAV 那套的差别只有三处：地址要补 /dav、密码要哈希后落库、
-// 流代理透传的是 fs/get 返回的带签名 raw_url。
+// 不走 WebDAV 协议，直接用 AList 的 HTTP API：地址要补 /dav、密码哈希后落库、
+// 流代理透传的是 fs/get 返回的带签名 raw_url
 func (s *Server) registerOpenListMountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/openlist/mounts", s.Auth.Require(s.handleListOpenListMounts))
 	mux.HandleFunc("POST /api/openlist/mounts/test", s.Auth.Require(s.handleTestOpenListMount))
@@ -44,13 +43,10 @@ func (s *Server) registerOpenListMountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/openlist/search", s.Auth.Require(s.handleOpenListSearch))
 }
 
-// ==================== 参数与辅助 ====================
-
-// normalizeOpenListPassword 复刻 normalizePasswordForStorage：明文 → AList 哈希。
+// normalizeOpenListPassword 把明文密码转成 AList 哈希
 //
-// 存储层始终保存 sha256(明文+salt)，明文不落盘；客户端与服务层靠
-// 「64 位 hex」这个形态识别该走 /api/auth/login/hash 而不是 /api/auth/login。
-// 空值返回 nil（Node 的 `if (!password) return null`）。
+// 存储层保存 sha256(明文+salt)，明文不落盘；服务层靠 64 位 hex 的形态
+// 判断该走 /api/auth/login/hash 而不是 /api/auth/login；空值返回 nil
 func normalizeOpenListPassword(password *string) *string {
 	if password == nil || *password == "" {
 		return nil
@@ -62,18 +58,18 @@ func normalizeOpenListPassword(password *string) *string {
 	return &hashed
 }
 
-// openListParams 用挂载记录组装连接参数（地址走 OpenList 的规范化：
-// 补 scheme、补 /dav —— 库里存的可能是用户手填的 `192.168.1.5:5244`）。
+// openListParams 用挂载记录组装连接参数，地址走 OpenList 规范化
+// 补 scheme 与 /dav，库里存的可能是用户手填的 192.168.1.5:5244
 func openListParams(mount *store.Mount) (serverURL, username, password string) {
 	return openlist.NormalizeServerURL(derefOr(mount.ServerURL, "")),
 		derefOr(mount.Username, ""),
 		derefOr(mount.Password, "")
 }
 
-// mountErrorStatus 是 mapMountErrorCodeToStatus 的 Go 版。
+// mountErrorStatus 把错误码映射成 HTTP 状态
 //
-// notFound=false 用于 /me 与 /search：Node 在这两处显式关掉了 NOT_FOUND → 404，
-// 因为「账号信息/搜索没命中」不是资源不存在，404 会让前端误以为是路由问题。
+// notFound=false 用于 /me 与 /search：账号信息与搜索没命中不是资源不存在，
+// 404 会让前端误以为是路由问题
 func mountErrorStatus(code string, fallback int, notFound bool) int {
 	if code == openlist.CodeAuthFailed {
 		return http.StatusUnauthorized
@@ -84,7 +80,7 @@ func mountErrorStatus(code string, fallback int, notFound bool) int {
 	return fallback
 }
 
-// requireOwnedOpenListMount 取当前用户拥有的挂载，并校验地址已配置。
+// requireOwnedOpenListMount 取当前用户拥有的挂载，并校验地址已配置
 func (s *Server) requireOwnedOpenListMount(w http.ResponseWriter, r *http.Request, mountID int64) (*store.Mount, bool) {
 	claims := auth.ClaimsFrom(r.Context())
 	mount, err := s.Mounts.FindOwned(r.Context(), mountID, claims.UserID, openListMountType)
@@ -102,8 +98,6 @@ func (s *Server) requireOwnedOpenListMount(w http.ResponseWriter, r *http.Reques
 	}
 	return mount, true
 }
-
-// ==================== 挂载 CRUD ====================
 
 func (s *Server) handleListOpenListMounts(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
@@ -131,8 +125,7 @@ func (s *Server) handleTestOpenListMount(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	params := body.params(serverURL, nil)
-	// 注意顺序：先哈希再测试。明文密码打 /api/auth/login 也能通过，
-	// 但这样一来「测试通过、保存后失败」就成了稳定复现的坑。
+	// 先哈希再测试：明文密码打 /api/auth/login 也能通过，会造成「测试通过、保存后失败」
 	password := derefOr(normalizeOpenListPassword(body.Password), "")
 	if err := s.OpenList.TestConnection(
 		r.Context(), openlist.NormalizeServerURL(strings.TrimSpace(serverURL)),
@@ -142,7 +135,7 @@ func (s *Server) handleTestOpenListMount(w http.ResponseWriter, r *http.Request)
 			errText(err, openListDisplayName+" 不可访问"), errCode(err))
 		return
 	}
-	// Node 这里只回 { success: true }（不像 WebDAV 带 itemCount）
+	// 只回 success，不像 WebDAV 那样带 itemCount
 	httpx.OK(w, map[string]any{"success": true})
 }
 
@@ -188,8 +181,7 @@ func (s *Server) handleCreateOpenListMount(w http.ResponseWriter, r *http.Reques
 	if params.Username != "" {
 		input.Username = &params.Username
 	}
-	// 匿名挂载：密码列写 NULL 而不是空串（Node 的 normalizePasswordForStorage
-	// 对空值返回 null，前端据此判断「无需凭证」）
+	// 匿名挂载：密码列写 NULL 而不是空串，前端据此判断「无需凭证」
 	input.Password = normalizedPassword
 
 	mount, err := s.Mounts.Create(r.Context(), input)
@@ -239,7 +231,7 @@ func (s *Server) handleUpdateOpenListMount(w http.ResponseWriter, r *http.Reques
 	}
 	normalizedURL := openlist.NormalizeServerURL(serverURL)
 
-	// 密码三态：传非空 → 规范化后覆盖；传空串 → 清空；不传 → 保持原值
+	// 密码三态：非空则规范化后覆盖、空串则清空、不传则保持原值
 	nextPassword := mount.Password
 	if body.Password != nil {
 		nextPassword = normalizeOpenListPassword(body.Password)
@@ -256,8 +248,7 @@ func (s *Server) handleUpdateOpenListMount(w http.ResponseWriter, r *http.Reques
 		nextUsername = derefOr(mount.Username, "")
 	}
 
-	// 只有地址/凭证/路径变了才重新测连通性：否则「改个名字」也会要求
-	// NAS 在线，挂载暂时不可达时连重命名都做不了。
+	// 只在地址、凭证或路径变化时重测连通性，否则挂载不可达时改个名字都会失败
 	serverChanged := mount.ServerURL == nil || *mount.ServerURL != normalizedURL
 	credChanged := (body.Username != nil && nextUsername != derefOr(mount.Username, "")) ||
 		(body.Password != nil && derefOr(nextPassword, "") != derefOr(mount.Password, ""))
@@ -282,7 +273,7 @@ func (s *Server) handleUpdateOpenListMount(w http.ResponseWriter, r *http.Reques
 		Path:        &nextPath,
 		DirectLink:  effectiveDirect,
 		HttpsDirect: httpsDirect,
-		// OpenList 不用端口 / apiKey / embyUserId：带现值避免被清空
+		// OpenList 不用端口、apiKey、embyUserId，带现值避免被清空
 		Port:       mount.Port,
 		APIKey:     mount.APIKey,
 		EmbyUserID: mount.EmbyUserID,
@@ -333,8 +324,6 @@ func (s *Server) handleDeleteOpenListMount(w http.ResponseWriter, r *http.Reques
 	s.InvalidateMount(mountID)
 	httpx.OK(w, map[string]any{"success": true})
 }
-
-// ==================== 浏览 / 解析 ====================
 
 func (s *Server) handleBrowseOpenListMount(w http.ResponseWriter, r *http.Request) {
 	mountID, ok := parseMountIDParam(w, r.PathValue("id"))
@@ -399,8 +388,7 @@ func (s *Server) handleResolveOpenListFile(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	serverURL, username, password := openListParams(mount)
-	// 与 /proxy、/stream 共用同一个缓存键：投片时的这次 fs/get 会把
-	// raw_url 写进缓存，紧接着的首播直接命中。
+	// 与 /proxy、/stream 共用缓存键：投片时的 fs/get 把 raw_url 写进缓存，首播直接命中
 	cacheKey := openListCacheKey(mountID, targetPath)
 	info, err := s.OpenList.CachedFileInfo(r.Context(), cacheKey, serverURL, username, password, targetPath)
 	if err != nil {
@@ -432,9 +420,8 @@ func (s *Server) handleOpenListDirectURL(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	// 内网地址拒绝返回直链：浏览器根本连不到 192.168.x.x 的 raw_url，
-	// 给了直链只会让播放器停在「加载中」。挂载层的 directLink 可能被旧数据绕过，
-	// 所以这一层必须再拦一次。
+	// 内网地址不返回直链：浏览器连不到 192.168.x.x 的 raw_url，只会停在「加载中」
+	// 挂载层的 directLink 可能被旧数据绕过，这里必须再拦一次
 	if netutil.IsInternalServerURL(derefOr(mount.ServerURL, "")) {
 		failMount(w, http.StatusBadRequest,
 			"该挂载为内网地址，无法使用直链模式，请使用服务器转发", "INTERNAL_NETWORK_FORBIDDEN")
@@ -469,8 +456,7 @@ func (s *Server) handleOpenListMe(w http.ResponseWriter, r *http.Request) {
 			errText(err, "获取 "+openListDisplayName+" 账号信息失败"), errCode(err))
 		return
 	}
-	// Node 用 Express 的 res.json：undefined 会被整个丢掉，null 才会输出。
-	// 匿名挂载时 info 是 null，前端据此隐藏「账号信息」区块。
+	// 匿名挂载时 info 为 null，前端据此隐藏「账号信息」区块；键必须保留，不能省略
 	var payload map[string]any
 	if info == nil {
 		payload = map[string]any{"success": true, "info": nil}
@@ -518,12 +504,9 @@ func (s *Server) handleOpenListSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "entries": result.Entries, "total": result.Total})
 }
 
-// ==================== 流代理 ====================
-
-// openListRawURL 取带缓存的 raw_url，并在失败时失效缓存重试一次。
+// openListRawURL 取带缓存的 raw_url，失败时失效缓存重试一次
 //
-// Node 的 getCachedRawUrl 同样有这一层：缓存里可能存着已过期的签名直链，
-// 不重试的话 5 分钟 TTL 窗口内所有请求都会拿着死 URL 反复失败。
+// 缓存里可能存着已过期的签名直链，不重试的话 5 分钟 TTL 内都会拿着死 URL 反复失败
 func (s *Server) openListRawURL(r *http.Request, cacheKey, serverURL, username, password, targetPath string) (*openlist.FileInfo, error) {
 	info, err := s.OpenList.CachedFileInfo(r.Context(), cacheKey, serverURL, username, password, targetPath)
 	if err == nil {
@@ -559,16 +542,15 @@ func (s *Server) handleOpenListProxyByMount(w http.ResponseWriter, r *http.Reque
 		serverURL, username, password, targetPath)
 }
 
-// openListCacheKey 是 OpenList 签名直链的缓存键。
+// openListCacheKey 是 OpenList 签名直链的缓存键，统一成「挂载 + 路径」而不是 movieId
 //
-// 统一成「挂载 + 路径」而不是 movieId：投片（/resolve、/direct-url）、
-// 播放（/stream）与手动代理（/proxy）共用同一份缓存，任一路径预热后
-// 其余路径都能命中（线上表现为「投片后立刻点播放」少一次 fs/get 往返）。
+// 投片（/resolve、/direct-url）、播放（/stream）与手动代理（/proxy）共用同一份缓存，
+// 任一路径预热后其余都能命中
 func openListCacheKey(mountID int64, targetPath string) string {
 	return "mount:" + strconv.FormatInt(mountID, 10) + "|" + targetPath
 }
 
-// proxyOpenListFile 是 /proxy 与 /stream 共用的转发实现。
+// proxyOpenListFile 是 /proxy 与 /stream 共用的转发实现
 func (s *Server) proxyOpenListFile(
 	w http.ResponseWriter, r *http.Request, logTag, errorMessage, cacheKey,
 	serverURL, username, password, targetPath string,
@@ -589,8 +571,8 @@ func (s *Server) proxyOpenListFile(
 		DefaultContentType: proxy.ContentTypeForFormat(proxy.DetectMediaFormat(name)),
 		LogTag:             logTag,
 		ErrorMessage:       errorMessage,
-		// 上游对 raw_url 回 401/403/410 基本等于「签名直链过期」：
-		// 立刻失效缓存，下一次 Range 请求重新 fs/get 拿新链接。
+		// 上游对 raw_url 回 401/403/410 基本等于签名过期，立刻失效缓存，
+		// 下一次 Range 请求重新 fs/get 拿新链接
 		OnUpstreamStatus: func(status int) {
 			if status == http.StatusUnauthorized || status == http.StatusForbidden ||
 				status == http.StatusGone {
@@ -600,7 +582,7 @@ func (s *Server) proxyOpenListFile(
 	})
 }
 
-// atoiOr 解析整数，失败或非正数时取 fallback。
+// atoiOr 解析整数，失败或非正数时取 fallback
 func atoiOr(raw string, fallback int) int {
 	if raw == "" {
 		return fallback
@@ -612,7 +594,7 @@ func atoiOr(raw string, fallback int) int {
 	return v
 }
 
-// parseMountIDQuery 解析 /me 这类只有 mountId 的 query。
+// parseMountIDQuery 解析 /me 这类只有 mountId 的 query
 func parseMountIDQuery(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	query := r.URL.Query()
 	if _, ok := query["mountId"]; !ok {

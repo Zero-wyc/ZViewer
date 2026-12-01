@@ -23,18 +23,17 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// embyLikeKind 参数化 Emby / Jellyfin 的对外差异。
+// embyLikeKind 参数化 Emby 与 Jellyfin 的对外差异
 //
-// 两个挂载类型共用一套 HTTP handler，但上游协议已经是两套独立实现
-// （见 internal/emby 与 internal/jellyfin 的 Protocol）：Jellyfin 12 不再
-// 接受 /emby 前缀与 X-Emby-Token，路径也从 /Users/{id}/Items 搬到 /Items。
+// 两者共用一套 handler，上游协议是两套独立实现；Jellyfin 12 不接受 /emby 前缀
+// 与 X-Emby-Token，路径也从 /Users/{id}/Items 改为 /Items
 type embyLikeKind struct {
 	MountType string // UserMount.type
 	Label     string // 错误文案里的显示名
 	Prefix    string // /api/{prefix}
-	// FallbackCode 是「非客户端错误」的错误码兜底（EMBY_ERROR / JELLYFIN_ERROR）
+	// FallbackCode 非客户端错误时的默认错误码
 	FallbackCode string
-	// Protocol 是上游协议（路径前缀、鉴权方式、令牌参数名）。
+	// Protocol 上游协议：路径前缀、鉴权方式、令牌参数名
 	Protocol mediaapi.Protocol
 }
 
@@ -49,13 +48,12 @@ var (
 	}
 )
 
-// registerEmbyRoutes 注册 Emby 与 Jellyfin 两套端点（一套 handler 注册两次）。
+// registerEmbyRoutes 注册 Emby 与 Jellyfin 两套端点（一套 handler 注册两次）
 func (s *Server) registerEmbyRoutes(mux *http.ServeMux) {
 	for _, kind := range []embyLikeKind{embyKind, jellyfinKind} {
 		base := "/api/" + kind.Prefix
-		// 海报图免认证：<img> 无法带 Authorization 头，且本项目的 HTTP 部署
-		// 场景下 httpOnly cookie 也不可用（与 /proxy-image 同理）。
-		// tag 是由认证 browse/影片快照签发的资源能力，不能使用上游缓存 hash 代替。
+		// 海报免认证：<img> 无法带 Authorization 头，HTTP 部署下 httpOnly cookie 也不可用
+		// tag 是认证接口签发的资源凭证，不能用上游缓存 hash 代替
 		mux.HandleFunc("GET "+base+"/mounts/{id}/image", s.handleEmbyMountImage(kind))
 
 		mux.HandleFunc("GET "+base+"/mounts", s.Auth.Require(s.handleEmbyListMounts(kind)))
@@ -72,10 +70,7 @@ func (s *Server) registerEmbyRoutes(mux *http.ServeMux) {
 	}
 }
 
-// ==================== 错误映射 ====================
-
-// embyErrorCode 对应 Node 的 extractErrorCode：
-// 只有 EmbyError 才有业务码，其余一律 UNREACHABLE。
+// embyErrorCode 提取业务错误码：
 func embyErrorCode(kind embyLikeKind, err error) string {
 	var embyErr *emby.Error
 	if errors.As(err, &embyErr) {
@@ -87,7 +82,7 @@ func embyErrorCode(kind embyLikeKind, err error) string {
 	return "UNREACHABLE"
 }
 
-// embyErrorMessage 对应 extractErrorMessage：有文案就用原文案。
+// embyErrorMessage 对应 extractErrorMessage：有文案用文案，否则用 fallback
 func embyErrorMessage(err error, fallback string) string {
 	if err != nil && err.Error() != "" {
 		return err.Error()
@@ -95,9 +90,9 @@ func embyErrorMessage(err error, fallback string) string {
 	return fallback
 }
 
-// embyErrorStatus 对应 mapMountErrorCodeToStatus。
+// embyErrorStatus 对应 mapMountErrorCodeToStatus
 //
-// timeout 传 0 表示「不特判 TIMEOUT」（Node 的 timeout 选项未传）。
+// timeout 传 0 表示不特判 TIMEOUT
 func embyErrorStatus(code string, fallback int, notFound bool, timeout int) int {
 	if code == "AUTH_FAILED" {
 		return http.StatusUnauthorized
@@ -111,13 +106,13 @@ func embyErrorStatus(code string, fallback int, notFound bool, timeout int) int 
 	return fallback
 }
 
-// failEmby 输出带 code 的错误（code 为空则不下发该字段）。
+// failEmby 下发带 code 的错误，code 为空时省略该字段
 func failEmby(w http.ResponseWriter, status int, message, code string) {
 	failMount(w, status, message, code)
 }
 
-// embyStreamError 是 /stream 的 StreamMovieError 收尾（对应
-// sendStreamMovieErrorResponse）：熔断命中不打日志、headers 已发只能断连。
+// embyStreamError 是 /stream 的 StreamMovieError 收尾
+// 熔断命中（FromCache）不打日志；headers 已发出时只能断连
 func embyStreamError(w http.ResponseWriter, tag string, err *proxy.StreamError, extra string) {
 	if !err.FromCache {
 		suffix := ""
@@ -129,13 +124,9 @@ func embyStreamError(w http.ResponseWriter, tag string, err *proxy.StreamError, 
 	httpx.FailWithCode(w, err.Status, err.Message, err.Code)
 }
 
-// ==================== 条目 DTO ====================
-
-// embyEntry 是前端可识别的条目（browse / search 共用）。
+// embyEntry 是 browse 与 search 共用的条目 DTO
 //
-// 指针 + omitempty 是硬要求：Node 侧 `filePath: item.Path` 在 Path 缺失时
-// 是 undefined，JSON.stringify 会整键丢掉；用 string 会下发 ""，
-// 前端 `entry.filePath ?? 从文件名解析集号` 的兜底就永远不触发。
+// 字段用指针加 omitempty：缺失字段必须整个键不出现，下发 "" 会让前端的 ?? 默认值失效
 type embyEntry struct {
 	Name               *string `json:"name,omitempty"`
 	Path               *string `json:"path,omitempty"`
@@ -151,7 +142,7 @@ type embyEntry struct {
 	RecursiveItemCount *int    `json:"recursiveItemCount,omitempty"`
 }
 
-// playableTypes 是可以直接播放的条目类型（其余按目录处理）。
+// playableTypes 可直接播放的条目类型，其余按目录处理
 var playableTypes = map[string]bool{
 	"Movie": true, "Video": true, "Episode": true, "TvSeries": true,
 }
@@ -181,9 +172,8 @@ func mapEmbyEntries(items []emby.EmbyItem) []embyEntry {
 		if item.ChildCount != nil {
 			entry.ChildCount = *item.ChildCount
 		}
-		// 只有真的拿到 tag 才下发：Emby 对没有海报的条目返回
-		// `ImageTags: {}`，Node 取到的是 undefined（整键丢弃）。
-		// 这里下发 "" 会让前端的「有 tag 才渲染 <img>」判断失效。
+		// 无海报的条目 Emby 返回空 ImageTags，此时不下发 imageTag：
+		// 下发 "" 会让前端「有 tag 才渲染 <img>」的判断失效
 		if item.ImageTags != nil && item.ImageTags.Primary != "" {
 			tag := item.ImageTags.Primary
 			entry.ImageTag = &tag
@@ -192,7 +182,7 @@ func mapEmbyEntries(items []emby.EmbyItem) []embyEntry {
 		entry.IndexNumber = item.IndexNumber
 		entry.ParentIndexNumber = item.ParentIndexNumber
 		if item.RunTimeTicks != nil {
-			// 1 tick = 100ns；前端要的是秒（Node 用 Math.round）。
+			// 1 tick = 100ns，前端单位为秒（四舍五入）
 			seconds := int(math.Round(float64(*item.RunTimeTicks) / 10_000_000))
 			entry.Duration = &seconds
 		}
@@ -202,11 +192,7 @@ func mapEmbyEntries(items []emby.EmbyItem) []embyEntry {
 	return entries
 }
 
-// ==================== 请求体 ====================
-
-// embyMountBody 用 any 接收，是为了复刻 Node 的真值判断：
-// `!apiKey && (!username || !password)` 对 ""/0/false/null/undefined 都算缺失，
-// 而 `typeof serverUrl !== 'string'` 又要求必须是字符串。
+// embyMountBody 用 any 接收以保留原始 JSON 值，缺失判断按 JS 真值语义
 type embyMountBody struct {
 	Name       any `json:"name"`
 	ServerURL  any `json:"serverUrl"`
@@ -222,7 +208,7 @@ func decodeEmbyBody(r *http.Request) (embyMountBody, error) {
 	body := embyMountBody{}
 	raw := map[string]json.RawMessage{}
 	if err := httpx.DecodeJSON(r, &raw); err != nil {
-		// 空体 / 非法 JSON：Node 的 req.body 会是 {}（express.json 允许空体）
+		// 空体或非法 JSON 视为空对象（express.json 允许空体）
 		return embyMountBody{raw: map[string]json.RawMessage{}}, nil
 	}
 	body.raw = raw
@@ -245,13 +231,13 @@ func decodeAny(raw json.RawMessage) any {
 	return value
 }
 
-// has 判断键是否出现过（对应 Node 的 `x !== undefined`）。
+// has 判断键是否出现过（对应 `x !== undefined`）
 func (b embyMountBody) has(key string) bool {
 	_, ok := b.raw[key]
 	return ok
 }
 
-// jsTruthy 复刻 JS 的真值判断（用于凭证 / 名称的非空校验）。
+// jsTruthy 按 JS 真值语义判断，用于凭证与名称的非空校验
 func jsTruthy(value any) bool {
 	switch v := value.(type) {
 	case nil:
@@ -268,7 +254,7 @@ func jsTruthy(value any) bool {
 	}
 }
 
-// jsString 复刻 String(x)，用于把非字符串凭证交给登录逻辑。
+// jsString 复刻 JS 的 String(x)，把非字符串凭证交给登录逻辑
 func jsString(value any) string {
 	switch v := value.(type) {
 	case nil:
@@ -291,15 +277,13 @@ func jsString(value any) string {
 	}
 }
 
-// stringValue 对应 `typeof x === 'string'` 的取值。
+// stringValue 对应 `typeof x === 'string'` 的取值
 func stringValue(value any) (string, bool) {
 	text, ok := value.(string)
 	return text, ok
 }
 
-// ==================== 挂载辅助 ====================
-
-// requireOwnedEmbyMount 校验 mountId 归属并取挂载（对应 resolveUserMount）。
+// requireOwnedEmbyMount 校验 mountId 归属并取挂载，同时取出 path 参数
 func (s *Server) requireOwnedEmbyMount(
 	w http.ResponseWriter, r *http.Request, kind embyLikeKind,
 ) (*store.Mount, string, bool) {
@@ -341,7 +325,7 @@ func (s *Server) requireOwnedEmbyMount(
 	return mount, targetPath, true
 }
 
-// findOwnedEmbyMount 是 browse / search / resolve 的归属校验。
+// findOwnedEmbyMount 是 browse / search / resolve 的归属校验
 func (s *Server) findOwnedEmbyMount(
 	w http.ResponseWriter, r *http.Request, kind embyLikeKind, rawID string,
 ) (*store.Mount, bool) {
@@ -363,10 +347,9 @@ func (s *Server) findOwnedEmbyMount(
 	return mount, true
 }
 
-// mountSession 取挂载会话（登录缓存保证不会每次请求都打 authenticatebyname）。
+// mountSession 取挂载会话，登录结果有缓存，不会每次请求都重新认证
 //
-// 按挂载类型挑协议：Jellyfin 12 的登录端点与鉴权头都和 Emby 不同，
-// 不能共用同一个客户端。
+// Jellyfin 12 的登录端点与鉴权头都与 Emby 不同，必须按挂载类型选客户端
 func (s *Server) mountSession(r *http.Request, mount *store.Mount) (*mediaapi.Session, error) {
 	if mount.Type == jellyfinKind.MountType {
 		return jellyfin.ResolveSession(r.Context(), mount)
@@ -374,7 +357,7 @@ func (s *Server) mountSession(r *http.Request, mount *store.Mount) (*mediaapi.Se
 	return emby.ResolveSession(r.Context(), mount)
 }
 
-// resolveEmbyDirectLink 在 resolve 里替换掉未升级的直链（保持字段语义集中）。
+// derefEmbyID 取指针值，nil 返回空串
 func derefEmbyID(id *string) string {
 	if id == nil {
 		return ""
@@ -382,18 +365,16 @@ func derefEmbyID(id *string) string {
 	return *id
 }
 
-// sameOptional 判断两个可空凭证字段是否等价。
+// sameOptional 判断两个可空凭证字段是否等价，nil 与 "" 都视为未配置
 //
-// nil 与 "" 都表示「没配」，在认证路径上是同一个意思，所以按值比较时
-// 一并视为相等——否则一次「没改密码」的保存也会触发重新登录。
+// 按值比较，否则一次没改密码的保存也会触发重新登录
 func sameOptional(a, b *string) bool {
 	return derefEmbyID(a) == derefEmbyID(b)
 }
 
-// mountWithPatch 把「整行覆盖」形式的 patch 合成为一条临时挂载记录。
+// mountWithPatch 把 patch 合成为一条临时挂载记录，用于用新凭证解析 userId
 //
-// 用于「凭证刚改过、要拿新凭证去解析 userId」的探针场景：库里那条还是旧
-// 值，直接拿它解析只会得到旧账号的用户。
+// 库里的记录仍是旧值，直接拿它解析只会得到旧账号的用户
 func mountWithPatch(mount *store.Mount, patch store.MountPatch) *store.Mount {
 	probe := *mount
 	probe.Name = patch.Name
@@ -408,8 +389,6 @@ func mountWithPatch(mount *store.Mount, patch store.MountPatch) *store.Mount {
 	probe.HttpsDirect = patch.HttpsDirect
 	return &probe
 }
-
-// ==================== 挂载 CRUD ====================
 
 func (s *Server) handleEmbyListMounts(kind embyLikeKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -456,8 +435,7 @@ func (s *Server) handleEmbyTestMount(kind embyLikeKind) http.HandlerFunc {
 			}
 			token, userID, userName, serverID = result.Token, result.UserID, result.UserName, result.ServerID
 		}
-		// API Key 模式拿不到用户信息，必须问 /Users/Me；账号密码模式
-		// 登录结果已含 userId，跳过这次往返（与 Node 一致）。
+		// API Key 模式拿不到用户信息，需再请求 /Users/Me
 		if userID == "" {
 			client := mediaapi.NewClientWithProtocol(strings.TrimSpace(serverURL), token, kind.Protocol)
 			me, err := client.Me(r.Context())
@@ -495,7 +473,7 @@ func (s *Server) handleEmbyCreateMount(kind embyLikeKind) http.HandlerFunc {
 			return
 		}
 
-		// 先测连接拿 userId 一起落库：之后每次播放都省掉一次 /Users/Me。
+		// 建挂载时先测连接并把 userId 落库，之后播放不再请求 /Users/Me
 		var embyUserID string
 		token := ""
 		if apiKey, isString := stringValue(body.APIKey); isString && strings.TrimSpace(apiKey) != "" {
@@ -533,9 +511,7 @@ func (s *Server) handleEmbyCreateMount(kind embyLikeKind) http.HandlerFunc {
 			APIKey:    optionalTrimmed(body.APIKey),
 			Username:  optionalTrimmed(body.Username),
 			Password:  optionalRaw(body.Password),
-			// Node 这里用的是 `directLink === true`，**没有**套
-			// resolveDirectLinkWithInternalCheck：内网强制中转是影片级
-			// （movie.routes.ts）的判定，不是挂载级。别顺手改。
+			// 只认 directLink === true；内网强制中转是影片级判定，不在挂载级处理
 			DirectLink: body.DirectLink == true,
 		}
 		if embyUserID != "" {
@@ -596,11 +572,9 @@ func (s *Server) handleEmbyUpdateMount(kind embyLikeKind) http.HandlerFunc {
 		if serverURL, ok := stringValue(body.ServerURL); ok && strings.TrimSpace(serverURL) != "" {
 			normalized := netutil.NormalizeServerURLWithScheme(serverURL)
 			patch.ServerURL = &normalized
-			// HTTPS 能力每次保存都重探：用户的既有流程是「配好反向代理再保存
-			// 一次」，不能因为地址没变就沿用旧结论。
+			// 每次保存都重探 HTTPS 能力：用户会先配好反向代理再保存一次
 			patch.HttpsDirect = nil
-			// userId 只在地址真的变了时才作废：表单每次保存都会带上
-			// serverUrl，按「有没有这个字段」判断会让一次改名也重新登录。
+			// 归一只在地址真变时作废 userId，表单每次保存都会带上 serverUrl
 			serverChanged = !sameOptional(&normalized, mount.ServerURL)
 			if serverChanged {
 				patch.EmbyUserID = nil
@@ -619,16 +593,13 @@ func (s *Server) handleEmbyUpdateMount(kind embyLikeKind) http.HandlerFunc {
 			patch.DirectLink = body.DirectLink == true
 		}
 
-		// 凭证变了就必须重新解析 userId：它属于旧账号，留着会让浏览去查
-		// 别人的媒体库（甚至干脆没权限）。
+		// 凭证变了就重新解析 userId，旧值属于旧账号，留着会查到别人的媒体库
 		credentialsChanged := serverChanged ||
 			(body.has("apiKey") && !sameOptional(patch.APIKey, mount.APIKey)) ||
 			(body.has("username") && !sameOptional(patch.Username, mount.Username)) ||
 			(body.has("password") && !sameOptional(patch.Password, mount.Password))
 		if credentialsChanged {
-			// 用**新**凭证解析：库里那条还是旧值，拿它解析只会得到旧账号的
-			// userId，等于把刚改的账号又改了回去。解析不出来就清空，交给
-			// 运行时的登录结果兜底（零往返），绝不让旧 userId 跟着新账号走。
+			// 用 patch 后的临时记录解析；解析失败就清空，交给运行时的登录结果填充
 			patch.EmbyUserID = nil
 			if session, err := s.mountSession(r, mountWithPatch(mount, patch)); err == nil && session.UserID != "" {
 				userID := session.UserID
@@ -690,7 +661,7 @@ func (s *Server) handleEmbyDeleteMount(kind embyLikeKind) http.HandlerFunc {
 	}
 }
 
-// optionalTrimmed 对应 `typeof x === 'string' && x.trim() ? x.trim() : null`。
+// optionalTrimmed 对应 `typeof x === 'string' && x.trim() ? x.trim() : null`
 func optionalTrimmed(value any) *string {
 	text, ok := stringValue(value)
 	if !ok {
@@ -703,7 +674,7 @@ func optionalTrimmed(value any) *string {
 	return &trimmed
 }
 
-// optionalRaw 对应 `typeof x === 'string' && x ? x : null`（密码不 trim）。
+// optionalRaw 对应 `typeof x === 'string' && x ? x : null`，密码不 trim
 func optionalRaw(value any) *string {
 	text, ok := stringValue(value)
 	if !ok || text == "" {
@@ -711,8 +682,6 @@ func optionalRaw(value any) *string {
 	}
 	return &text
 }
-
-// ==================== 海报 ====================
 
 func (s *Server) handleEmbyMountImage(kind embyLikeKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -757,8 +726,7 @@ func (s *Server) handleEmbyMountImage(kind embyLikeKind) http.HandlerFunc {
 			writeEmbyImage(w, r, image)
 			return
 		}
-		// 回退：逐个试带主海报的后代条目（竖版优先）。文件夹条目自身的
-		// ImageTags.Primary 常为空，官方前端同样会回退到子项封面。
+		// 文件夹条目自身常无主海报，逐个试后代条目（竖版优先），与官方前端一致
 		candidates, listErr := session.Client.FindPosterChildren(r.Context(), session.UserID, itemID)
 		if listErr == nil {
 			for _, childID := range candidates {
@@ -774,7 +742,7 @@ func (s *Server) handleEmbyMountImage(kind embyLikeKind) http.HandlerFunc {
 	}
 }
 
-// failEmbyImage 是海报端点的错误收尾（status 兜底 404、超时 504）。
+// failEmbyImage 是海报端点的错误收尾（status 默认 404、超时 504）
 func (s *Server) failEmbyImage(w http.ResponseWriter, kind embyLikeKind, err error) {
 	log.Printf("[%s] mount image error: %v", kind.Prefix, err)
 	code := embyErrorCode(kind, err)
@@ -782,10 +750,9 @@ func (s *Server) failEmbyImage(w http.ResponseWriter, kind embyLikeKind, err err
 	failEmby(w, status, embyErrorMessage(err, "获取海报失败"), code)
 }
 
-// writeEmbyImage 输出海报，并复刻 Express 的弱 ETag / 304 行为。
+// writeEmbyImage 输出海报，复刻 Express 的弱 ETag 与 304 行为
 //
-// 海报基本不变：弱 ETag + Cache-Control 让浏览器直接复用本地缓存，
-// 每次滚动瀑布流都重新拉一遍图在慢网络下非常明显。
+// 海报基本不变，Cache-Control 让浏览器复用本地缓存
 func writeEmbyImage(w http.ResponseWriter, r *http.Request, image *emby.ImageResult) {
 	etag := weakETag(image.Buffer)
 	w.Header().Set("Content-Type", image.ContentType)
@@ -804,7 +771,7 @@ func writeEmbyImage(w http.ResponseWriter, r *http.Request, image *emby.ImageRes
 	}
 }
 
-// weakETag 复刻 etag 包对 Buffer 的输出：W/"<长度十六进制>-<sha1 base64 前 27 位>"。
+// weakETag 复刻 etag 包的输出：W/"<长度十六进制>-<sha1 base64 前 27 位>"
 func weakETag(body []byte) string {
 	sum := sha1.Sum(body)
 	digest := base64.StdEncoding.EncodeToString(sum[:])
@@ -815,7 +782,7 @@ func weakETag(body []byte) string {
 	return `W/"` + size + "-" + digest + `"`
 }
 
-// matchesIfNoneMatch 判断 If-None-Match 是否命中（支持逗号分隔与 *）。
+// matchesIfNoneMatch 判断 If-None-Match 是否命中，支持逗号分隔与 *
 func matchesIfNoneMatch(header, etag string) bool {
 	if header == "" {
 		return false
@@ -828,8 +795,6 @@ func matchesIfNoneMatch(header, etag string) bool {
 	}
 	return false
 }
-
-// ==================== 浏览 / 搜索 ====================
 
 func (s *Server) handleEmbyBrowseMount(kind embyLikeKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -882,15 +847,13 @@ func (s *Server) handleEmbySearchMount(kind embyLikeKind) http.HandlerFunc {
 	}
 }
 
-// failEmbyList 是 browse / search 的错误收尾（兜底 400、超时 504）。
+// failEmbyList 是 browse / search 的错误收尾（默认 400、超时 504）
 func (s *Server) failEmbyList(w http.ResponseWriter, kind embyLikeKind, err error, fallback string) {
 	log.Printf("[%s] list error: %v", kind.Prefix, err)
 	code := embyErrorCode(kind, err)
 	status := embyErrorStatus(code, http.StatusBadRequest, false, http.StatusGatewayTimeout)
 	failEmby(w, status, embyErrorMessage(err, fallback), code)
 }
-
-// ==================== 解析 ====================
 
 func (s *Server) handleEmbyResolve(kind embyLikeKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -942,7 +905,7 @@ func (s *Server) handleEmbyResolve(kind embyLikeKind) http.HandlerFunc {
 	}
 }
 
-// failEmbyResolve 是 resolve 的错误收尾（恒 400，与 Node 一致）。
+// failEmbyResolve 收尾 resolve 的错误，恒回 400
 func (s *Server) failEmbyResolve(w http.ResponseWriter, kind embyLikeKind, err error, fallback string) {
 	log.Printf("[%s] resolve error: %v", kind.Prefix, err)
 	failEmby(w, http.StatusBadRequest, embyErrorMessage(err, fallback), embyErrorCode(kind, err))
@@ -950,9 +913,7 @@ func (s *Server) failEmbyResolve(w http.ResponseWriter, kind embyLikeKind, err e
 
 func (s *Server) handleEmbyMovieSource(kind embyLikeKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// requireMovieReadAccess 在 Node 里是路由级中间件，先于 handler 执行；
-		// 所以「缺少 movieId」的实际文案来自它（movieId 参数无效），
-		// handler 内部那两句判断其实不可达。这里照抄这个顺序。
+		// 先做 read access 校验再解析 movieId，缺少 movieId 时文案来自该中间件
 		if _, ok := s.requireMovieReadAccess(w, r); !ok {
 			return
 		}
@@ -1000,7 +961,7 @@ func (s *Server) handleEmbyMovieSource(kind embyLikeKind) http.HandlerFunc {
 	}
 }
 
-// sendEmbyStreamResolveError 处理 StreamMovieError（movie-source 分支）。
+// sendEmbyStreamResolveError 处理 StreamMovieError（movie-source 分支）
 func (s *Server) sendEmbyStreamResolveError(w http.ResponseWriter, kind embyLikeKind, err error) {
 	var streamErr *proxy.StreamError
 	if errors.As(err, &streamErr) {
@@ -1011,21 +972,18 @@ func (s *Server) sendEmbyStreamResolveError(w http.ResponseWriter, kind embyLike
 	httpx.Fail(w, http.StatusBadRequest, kind.Label+" 影片版本解析失败")
 }
 
-// ==================== HLS 资源校验 ====================
-
-// hlsInvalidResource 是「resource 参数不合法」的错误文案（与 Node 逐字一致）。
+// hlsInvalidResource 是 resource 参数不合法的错误文案
 const hlsInvalidResource = "无效的 HLS 资源路径"
 
-// errInvalidHLSResource 是校验失败的错误（带 code，便于 /stream 分支复用）。
+// errInvalidHLSResource 表示 HLS 子资源校验失败
 type errInvalidHLSResource struct{}
 
 func (errInvalidHLSResource) Error() string { return hlsInvalidResource }
 
-// resolveEmbyHLSResource 处理 `?resource=` 参数（HLS 子资源透传）。
+// resolveEmbyHLSResource 处理 ?resource= 参数（HLS 分片与密钥透传）
 //
-// 这个参数是给 m3u8 里的分片/密钥用的：前端把改写后的 /proxy 地址换回
-// 上游真实地址时，必须限定在同一 origin、同一 videos/{itemId}/ 前缀下，
-// 否则 /proxy 就是一个任何人可用的开放代理（可读内网、可带 token 打任意地址）。
+// resource 必须与主播放地址同源、同 videos/{itemId}/ 前缀，
+// 否则 /proxy 就是任何人可用的开放代理
 func resolveEmbyHLSResource(
 	r *http.Request,
 	proto mediaapi.Protocol,
@@ -1053,7 +1011,7 @@ func resolveEmbyHLSResource(
 	return target.String(), nil
 }
 
-// validateEmbyHLSResource 校验子资源与主播放地址同源同前缀。
+// validateEmbyHLSResource 校验子资源与主播放地址同源同前缀
 func validateEmbyHLSResource(proto mediaapi.Protocol, target, upstream *url.URL, itemID string) error {
 	if target.Scheme != upstream.Scheme || target.Host != upstream.Host {
 		return errInvalidHLSResource{}
@@ -1067,10 +1025,10 @@ func validateEmbyHLSResource(proto mediaapi.Protocol, target, upstream *url.URL,
 	if videosAt >= 0 {
 		prefix = basePath[:videosAt]
 	} else if len(prefix) > 0 {
-		// JS 的 slice(0, -1) 会砍掉最后一个字符，这里保持一致
+		// 与 JS 的 slice(0, -1) 一致，砍掉最后一个字符
 		prefix = prefix[:len(prefix)-1]
 	}
-	// 上游播放列表里的绝对路径可能省略协议前缀，两种都放行。
+	// 上游播放列表的绝对路径可能省略协议前缀，两种前缀都放行
 	prefixes := []string{prefix}
 	if p := proto.PathPrefix; p != "" && strings.HasSuffix(strings.ToLower(prefix), strings.ToLower(p)) {
 		prefixes = append(prefixes, prefix[:len(prefix)-len(p)])
@@ -1085,11 +1043,9 @@ func validateEmbyHLSResource(proto mediaapi.Protocol, target, upstream *url.URL,
 	return errInvalidHLSResource{}
 }
 
-// rewriteEmbyHLSURI 生成 m3u8 里每条 URI 的改写函数。
+// rewriteEmbyHLSURI 生成 m3u8 每条 URI 的改写函数
 //
-// 校验失败时返回空串（= 该条 URI 作废），不回退成原地址：
-// 原地址带着 api_key，回退等于把令牌直接交给客户端。
-// Node 在这种情况下会抛错并回 400/500，差异已记入 MIGRATION「刻意不同」。
+// 校验失败返回空串作废该条 URI；不能回退原地址，那会把带 api_key 的地址交给客户端
 func rewriteEmbyHLSURI(r *http.Request, kind embyLikeKind, itemID, upstreamURL string) func(string, string) string {
 	return func(uri, playlistURL string) string {
 		base, err := url.Parse(upstreamURL)
@@ -1104,9 +1060,8 @@ func rewriteEmbyHLSURI(r *http.Request, kind embyLikeKind, itemID, upstreamURL s
 		if err := validateEmbyHLSResource(kind.Protocol, target, base, itemID); err != nil {
 			return ""
 		}
-		// 删掉上游令牌：客户端拿到的代理地址里绝不能再带 api_key，
-		// 否则一个 playlist 就把服务器令牌发给每个观众（这也是 SSRF 白名单
-		// 之外的第二道锁）。
+		// 去掉上游令牌，代理地址里不能带 api_key，
+		// 否则一份 playlist 就把服务器令牌发给每个观众
 		query := target.Query()
 		for _, key := range []string{"api_key", "apikey", "x-emby-token", "token"} {
 			for existing := range query {
@@ -1134,12 +1089,10 @@ func rewriteEmbyHLSURI(r *http.Request, kind embyLikeKind, itemID, upstreamURL s
 	}
 }
 
-// ==================== 代理 / 流 ====================
-
-// embyUpstreamURL 拼上游播放地址（at=1 → 服务端转码播放列表）。
+// embyUpstreamURL 拼上游播放地址，at=1 时指向服务端转码播放列表
 //
-// 路径前缀、播放列表文件名与令牌参数名都由协议给出：Jellyfin 12 没有
-// /emby 前缀，转码播放列表是 master.m3u8，令牌参数是 ApiKey。
+// 路径前缀、播放列表文件名与令牌参数名由协议给出：Jellyfin 12 无 /emby 前缀，
+// 转码列表是 master.m3u8，令牌参数是 ApiKey
 func embyUpstreamURL(
 	proto mediaapi.Protocol,
 	baseURL, token, itemID string, audioTranscode bool, mediaSourceID string,
@@ -1169,7 +1122,7 @@ func (s *Server) handleEmbyProxy(kind embyLikeKind) http.HandlerFunc {
 		)
 		resolvedURL, err := resolveEmbyHLSResource(r, kind.Protocol, upstreamURL, targetPath)
 		if err != nil {
-			// Node 对非 EmbyError 一律取 UNREACHABLE，状态码走 502 兜底。
+			// 非 emby.Error 一律取 UNREACHABLE，状态码默认 502
 			failEmby(w, http.StatusBadGateway, embyErrorMessage(err, hlsInvalidResource), "UNREACHABLE")
 			return
 		}
@@ -1187,8 +1140,7 @@ func (s *Server) handleEmbyStream(kind embyLikeKind) http.HandlerFunc {
 			failEmby(w, http.StatusBadRequest, "movieId 不正确", "")
 			return
 		}
-		// emby 系的影片 serverUrl 不做归一化（与 Node 一致）：挂载表里存的
-		// 就是规范化后的地址，影片表也存的是同一串。
+		// 影片 serverUrl 不做归一化，挂载表与影片表存的已是同一串规范化地址
 		resolved, err := s.Stream.Resolve(r.Context(), movieID, kind.MountType, nil)
 		if err != nil {
 			s.sendEmbyStreamResolveError(w, kind, err)
@@ -1208,9 +1160,8 @@ func (s *Server) handleEmbyStream(kind embyLikeKind) http.HandlerFunc {
 			return
 		}
 		itemID := *resolved.Movie.Path
-		// 转码判定：resolve 阶段发现音轨不兼容时会把 format 落成 'hls'。
-		// 不能只看 movie.url 有没有 at=1 —— 代理模式新增影片时 url 会被
-		// 重写成 /api/<prefix>/stream?movieId=N，at=1 在那一步就丢了。
+		// 音轨不兼容时 resolve 会把 format 落成 hls；代理模式下 url 会被改写成
+		// /api/<prefix>/stream?movieId=N，at=1 此时已丢，所以不能只看 url
 		transcodeMode := r.URL.Query().Get("at")
 		audioTranscode := transcodeMode == "1" ||
 			(transcodeMode == "" && strings.EqualFold(derefEmbyID(resolved.Movie.Format), "hls"))
@@ -1220,7 +1171,7 @@ func (s *Server) handleEmbyStream(kind embyLikeKind) http.HandlerFunc {
 		)
 		resolvedURL, err := resolveEmbyHLSResource(r, kind.Protocol, upstreamURL, itemID)
 		if err != nil {
-			// /stream 对 StreamMovieError 特判：直接按错误自带的状态码回。
+			// /stream 直接按 StreamError 自带的状态码返回
 			embyStreamError(w, kind.Prefix, &proxy.StreamError{
 				Message: hlsInvalidResource,
 				Code:    "INVALID_RESOURCE",
@@ -1232,7 +1183,7 @@ func (s *Server) handleEmbyStream(kind embyLikeKind) http.HandlerFunc {
 	}
 }
 
-// proxyEmbyUpstream 把上游字节流转发出去（proxy 与 stream 共用）。
+// proxyEmbyUpstream 把上游字节流转发出去，proxy 与 stream 共用
 func (s *Server) proxyEmbyUpstream(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -1260,19 +1211,19 @@ func (s *Server) proxyEmbyUpstream(
 		RewriteHLSUri: rewriteEmbyHLSURI(r, kind, itemID, upstreamURL),
 	}
 	if audioTranscode {
-		// 转码冷启动：要先起 ffmpeg 才吐第一个分片，30s 默认超时会误杀。
+		// 转码冷启动要先等 ffmpeg 出首个分片，默认 30s 超时会误杀
 		opts.TimeoutMs = 90_000
 		opts.LogTag = kind.Prefix + "-proxy-transcode"
 	}
 	s.proxyEmbyHTTP(w, r, kind, opts)
 }
 
-// proxyEmbyHTTP 调代理并处理「未发头」的异常收尾。
+// proxyEmbyHTTP 调用代理层转发
 func (s *Server) proxyEmbyHTTP(w http.ResponseWriter, r *http.Request, kind embyLikeKind, opts proxy.HTTPOptions) {
 	proxy.ProxyHTTPUpstream(w, r, opts)
 }
 
-// sendEmbyStreamProxyError 是 /stream 的非业务错误收尾（兜底 502）。
+// sendEmbyStreamProxyError 是 /stream 的非业务错误收尾，默认 502
 func (s *Server) sendEmbyStreamProxyError(w http.ResponseWriter, kind embyLikeKind, err error) {
 	log.Printf("[%s] stream error: %v", kind.Prefix, err)
 	code := embyErrorCode(kind, err)
@@ -1280,7 +1231,7 @@ func (s *Server) sendEmbyStreamProxyError(w http.ResponseWriter, kind embyLikeKi
 	failEmby(w, status, embyErrorMessage(err, kind.Label+" 视频流代理失败"), code)
 }
 
-// failEmbyProxy 是 /proxy 的错误收尾（兜底 502）。
+// failEmbyProxy 是 /proxy 的错误收尾，默认 502
 func (s *Server) failEmbyProxy(w http.ResponseWriter, kind embyLikeKind, err error, fallback string) {
 	log.Printf("[%s] proxy error: %v", kind.Prefix, err)
 	code := embyErrorCode(kind, err)

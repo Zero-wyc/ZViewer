@@ -1,10 +1,7 @@
-/**
- * 网页内登录：站点登录不再依赖本机浏览器。
- *
- * 控制台（桌面壳 / 网页端）在页面上弹窗打开同源反代页面，用户在那里完成登录
- * 或人机验证；Cookie 由引擎的登录会话收集，随后由这里落成一条账号。
- * 三个端共用同一套接口，Linux 上没有 Edge/Chrome 也能登录。
- */
+// 网页内登录：站点登录不依赖本机浏览器
+//
+// 控制台在弹窗里打开同源反代页面完成登录或人机验证，Cookie 由引擎的登录会话收集
+// 随后由这里落成一条账号，Linux 上没有 Edge、Chrome 也能登录
 package api
 
 import (
@@ -18,7 +15,7 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// registerCrawlerLoginRoutes 挂载登录会话接口（admin only）。
+// registerCrawlerLoginRoutes 挂载登录会话接口，仅管理员
 func (s *Server) registerCrawlerLoginRoutes(mux *http.ServeMux) {
 	admin := s.Auth.RequireDesktopOrAdmin
 	mux.HandleFunc("POST /api/crawler/login/session", admin(s.handleCrawlerLoginCreate))
@@ -27,7 +24,7 @@ func (s *Server) registerCrawlerLoginRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/crawler/login/{id}", admin(s.handleCrawlerLoginDelete))
 }
 
-// handleCrawlerLoginCreate 新建登录会话，返回可以给 iframe 用的同源反代地址。
+// handleCrawlerLoginCreate 新建登录会话，返回可给 iframe 用的同源反代地址
 func (s *Server) handleCrawlerLoginCreate(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
 	if bundle == nil || bundle.Challenges == nil {
@@ -58,7 +55,7 @@ func (s *Server) handleCrawlerLoginCreate(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// handleCrawlerLoginGet 返回登录会话状态（Cookie 数量，不含内容）。
+// handleCrawlerLoginGet 返回登录会话状态，只有 Cookie 数量，不含内容
 func (s *Server) handleCrawlerLoginGet(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
 	if bundle == nil || bundle.Challenges == nil {
@@ -83,7 +80,7 @@ func (s *Server) handleCrawlerLoginGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleCrawlerLoginSave 把登录会话里捕获的 Cookie 存成一条账号。
+// handleCrawlerLoginSave 把登录会话里捕获的 Cookie 存成一条账号
 func (s *Server) handleCrawlerLoginSave(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
 	if bundle == nil || bundle.Challenges == nil || bundle.Accounts == nil {
@@ -138,7 +135,7 @@ func (s *Server) handleCrawlerLoginSave(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// handleCrawlerLoginDelete 结束登录会话。
+// handleCrawlerLoginDelete 结束登录会话
 func (s *Server) handleCrawlerLoginDelete(w http.ResponseWriter, r *http.Request) {
 	bundle := localBundle()
 	if bundle == nil || bundle.Challenges == nil {

@@ -7,10 +7,7 @@ import (
 	"zviewer/backend/internal/httpx"
 )
 
-// handleHealth 健康检查。
-//
-// 字段与 Node 版一致：startedAt 是毫秒时间戳（数字，不是字符串），
-// 前端靠它判断后端是否发生过自动重启并提示用户刷新。
+// handleHealth 健康检查；startedAt 是毫秒时间戳（数字），前端据此判断后端是否重启过
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{
 		"status":       "ok",

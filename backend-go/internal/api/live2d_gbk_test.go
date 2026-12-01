@@ -12,23 +12,21 @@ import (
 	"zviewer/backend/internal/config"
 )
 
-// 中文压缩工具（好压 / 快压 / 部分 WinRAR 设置）会把条目名按 GBK 写进 zip，
-// 并且**不置** UTF-8 标志位。Go 的 archive/zip 于是原样返回那串 GBK 字节，
-// 落地时 Windows 把非法 UTF-8 换成 U+FFFD，磁盘上就成了 `������.moc3`；
-// 而 model3.json 里的引用是正常 UTF-8 的「大肥鱼.moc3」，引用校验 stat 不到，
-// 用户看到「model3.json 引用的文件不存在：大肥鱼.moc3」——包里明明有这个文件。
+// 中文压缩工具（好压、快压、部分 WinRAR 设置）会把条目名按 GBK 写进 zip 且不置 UTF-8 标志位，
+// archive/zip 原样返回那串 GBK 字节，落地后磁盘上是乱码名，而 model3.json 的引用是正常 UTF-8，
+// 引用校验 stat 不到，用户看到「引用的文件不存在」，文件却明明在包里
 //
-// 这个用例守的就是这条链路：GBK 条目名 → 正确 UTF-8 落地 → 引用校验通过。
+// 这个用例守的就是这条链路：GBK 条目名 → 正确 UTF-8 落地 → 引用校验通过
 func TestLive2DGBKEntryNames(t *testing.T) {
-	// 「大肥鱼」的 GBK 字节。故意写成转义，避免源码文件编码干扰。
+	// 「大肥鱼」的 GBK 字节，写成转义避免源码编码干扰
 	const gbkStem = "\xb4\xf3\xb7\xca\xd3\xe3"
 
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	write := func(name, data string) {
 		t.Helper()
-		// NonUTF8 让 writer 清掉 0x800 标志位，原样写入 GBK 字节，
-		// 这样才能复现用户的真实压缩包（Go 默认会按内容自动置位）。
+		// NonUTF8 让 writer 清掉 0x800 标志位原样写入 GBK 字节，
+		// 才能复现用户的真实压缩包（Go 默认按内容自动置位）
 		h := &zip.FileHeader{Name: name, Method: zip.Deflate, NonUTF8: true}
 		w, err := zw.CreateHeader(h)
 		if err != nil {
@@ -64,7 +62,7 @@ func TestLive2DGBKEntryNames(t *testing.T) {
 	if _, problem := extractLive2DZip(zr.File, plan, dir); problem != "" {
 		t.Fatalf("解压失败: %s", problem)
 	}
-	// 落地的必须是正常中文名，而不是一串替换字符。
+	// 落地必须是正常中文名，而不是一串替换字符
 	for _, name := range []string{"大肥鱼.moc3", "大肥鱼.2048", "model.model3.json"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("落地文件缺失 %q: %v", name, err)
@@ -75,10 +73,9 @@ func TestLive2DGBKEntryNames(t *testing.T) {
 	}
 }
 
-// model3.json 被记事本存成 ANSI（GBK）时，解析前应先转码，
-// 而不是直接报「不是合法的 JSON」。
+// model3.json 被存成 ANSI（GBK）时先转码再解析，不能直接报「不是合法的 JSON」
 func TestLive2DGBKEntryContent(t *testing.T) {
-	// 「大肥鱼.moc3」的 GBK 字节，模拟记事本另存为 ANSI 的结果。
+	// 「大肥鱼.moc3」的 GBK 字节，模拟记事本另存为 ANSI
 	gbkJSON := []byte(`{"Version":3,"FileReferences":{"Moc":"` +
 		"\xb4\xf3\xb7\xca\xd3\xe3" + `.moc3"}}`)
 	dir := t.TempDir()
@@ -95,8 +92,7 @@ func TestLive2DGBKEntryContent(t *testing.T) {
 }
 
 // 解码后的中文文件名必须能被静态下发取到：前端拼的是
-// /uploads/live2d/<id>/大肥鱼.4096/texture_00.png，若这里 404，
-// 模型换成了「找不到 moc」之外的另一种失败（贴图缺失）。
+// /uploads/live2d/<id>/大肥鱼.4096/texture_00.png，这里 404 就是贴图缺失
 func TestLive2DServesChineseAssetPath(t *testing.T) {
 	dir := t.TempDir()
 	modelDir := filepath.Join(dir, "live2d", "m-1")

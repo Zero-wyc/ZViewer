@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// 动漫源端点的 HTTP 层验证（路由校验 + 注册表透出 + 第三方源整链路）。
+// 动漫源端点的 HTTP 层验证：路由鉴权、注册表透出、第三方源整链路
 
-// setDataSourceConfig 改写 settings 里的动漫源配置。
+// setDataSourceConfig 改写 settings 里的动漫源配置
 //
-// 注册表按配置 JSON 内容做指纹，改完下一次请求即重建，无需重启。
+// 注册表按配置 JSON 内容做指纹，改完下一次请求即重建，无需重启
 func (e *testEnv) setDataSourceConfig(t *testing.T, config string) {
 	t.Helper()
-	// 设置表可能还没有行（GET 会返回内置默认值但不落库），先补一行再改。
+	// 设置行可能不存在，GET 返回内置默认值但不落库，所以先补一行
 	res, err := e.conn.Exec(`UPDATE "system_settings" SET "dataSourceConfig" = ?`, config)
 	if err != nil {
 		t.Fatalf("写入动漫源配置失败: %v", err)
@@ -128,7 +128,6 @@ func TestAnimeParamValidation(t *testing.T) {
 			status: http.StatusBadRequest, message: "缺少 episode 参数",
 		},
 		{
-			// typeof null === 'object'，但 !null 为真 → 仍然报缺参数。
 			name: "解析 episode 为 null", method: http.MethodPost,
 			path: "/api/stream/anime/resolve", body: map[string]any{"source": "bilibili_bangumi", "episode": nil},
 			status: http.StatusBadRequest, message: "缺少 episode 参数",
@@ -139,7 +138,7 @@ func TestAnimeParamValidation(t *testing.T) {
 			status: http.StatusBadRequest, message: "缺少 episode 参数",
 		},
 		{
-			// B站 源在缺 bvid/cid 时报错 → 502 带上游文案。
+			// B站源缺 bvid/cid 时报错，502 带上游文案
 			name: "解析缺播放参数", method: http.MethodPost,
 			path:   "/api/stream/anime/resolve",
 			body:   map[string]any{"source": "bilibili_bangumi", "episode": map[string]any{"id": "1", "title": "t"}},
@@ -185,7 +184,7 @@ func TestAnimeBilibiliResolve(t *testing.T) {
 	}
 }
 
-// TestAnimeThirdPartyFlow 用假上游跑通 搜索 → 分集 → 解析 三段。
+// TestAnimeThirdPartyFlow 用假上游跑通搜索、分集、解析三段
 func TestAnimeThirdPartyFlow(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -213,7 +212,6 @@ func TestAnimeThirdPartyFlow(t *testing.T) {
 	id := env.seedUser(t, "anime-third", "pass-1234", "user", "active")
 	token := env.token(t, id, "user", "anime-third")
 
-	// 注册表要能看到配置出来的源。
 	resp := env.do(t, http.MethodGet, "/api/stream/anime/sources", token, nil)
 	sources, _ := resp.body["sources"].([]any)
 	if len(sources) != 2 {
@@ -224,7 +222,6 @@ func TestAnimeThirdPartyFlow(t *testing.T) {
 		t.Errorf("第二个源 = %v", second)
 	}
 
-	// 搜索
 	resp = env.do(t, http.MethodGet,
 		"/api/stream/anime/search?source=third_party_fake&keyword=%E5%AD%A4%E7%8B%AC", token, nil)
 	if resp.status != http.StatusOK {
@@ -239,7 +236,6 @@ func TestAnimeThirdPartyFlow(t *testing.T) {
 		t.Errorf("搜索结果 = %v", item)
 	}
 
-	// 分集
 	resp = env.do(t, http.MethodGet,
 		"/api/stream/anime/episodes?source=third_party_fake&identifier=7", token, nil)
 	if resp.status != http.StatusOK {
@@ -250,7 +246,6 @@ func TestAnimeThirdPartyFlow(t *testing.T) {
 		t.Fatalf("分集 = %v", resp.body["episodes"])
 	}
 
-	// 解析
 	resp = env.do(t, http.MethodPost, "/api/stream/anime/resolve", token, map[string]any{
 		"source":  "third_party_fake",
 		"episode": episodes[0],
@@ -263,7 +258,7 @@ func TestAnimeThirdPartyFlow(t *testing.T) {
 	}
 }
 
-// TestAnimeThirdPartyResolveNull 上游不返回地址 → 404「无法解析播放地址」。
+// TestAnimeThirdPartyResolveNull 上游不返回地址时回 404
 func TestAnimeThirdPartyResolveNull(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -287,7 +282,7 @@ func TestAnimeThirdPartyResolveNull(t *testing.T) {
 	}
 }
 
-// TestAnimeThirdPartyUpstreamError 上游非 2xx → 502 带「[状态码]: 地址」。
+// TestAnimeThirdPartyUpstreamError 上游非 2xx 回 502，文案带状态码与地址
 func TestAnimeThirdPartyUpstreamError(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)

@@ -14,14 +14,13 @@ import (
 	"zviewer/backend/internal/config"
 )
 
-// 预压缩副本的下发逻辑：只对白名单后缀 + 客户端支持 br 生效，
-// 其余情况必须原样交回 FileServer（回退，而不是 404）。
+// 预压缩副本的下发：只对白名单后缀与支持 br 的客户端生效，
+// 其余情况必须交回 FileServer 回退，而不是 404
 func TestServePrecompressed(t *testing.T) {
 	dir := t.TempDir()
 	const raw = "raw-bytes-of-the-wasm-module"
 
-	// 造一个简单的 gzip 流冒充 .br：测试只验证「是否原样下发副本」，
-	// 不验证 brotli 本身的正确性（那是 zlib / 预压缩脚本的事）。
+	// 用 gzip 流冒充 .br：只验证是否原样下发副本，不验证 brotli 本身
 	var br bytes.Buffer
 	zw := gzip.NewWriter(&br)
 	if _, err := zw.Write([]byte(raw)); err != nil {
@@ -56,8 +55,8 @@ func TestServePrecompressed(t *testing.T) {
 		if got := w.Header().Get("Vary"); got != "Accept-Encoding" {
 			t.Errorf("Vary = %q, 期望 Accept-Encoding", got)
 		}
-		// 带 Content-Encoding 时 ServeContent 不会自己写长度，必须由我们补上，
-		// 否则退化成 chunked（CDN 缓存与下载进度都依赖确定长度）。
+		// 带 Content-Encoding 时 ServeContent 不写长度，不补会退化成 chunked，
+		// CDN 缓存与下载进度都要确定长度
 		if got := w.Header().Get("Content-Length"); got != strconv.Itoa(br.Len()) {
 			t.Errorf("Content-Length = %q, 期望 %d", got, br.Len())
 		}
@@ -125,7 +124,7 @@ func TestServePrecompressed(t *testing.T) {
 		w := httptest.NewRecorder()
 
 		servePrecompressed(w, r, wasmPath, "/x.wasm")
-		// ServeContent 对未修改的表示回 304，重复访问不该再传 2MB
+		// ServeContent 对未修改的表示回 304，重复访问不再传 2MB
 		if w.Code != http.StatusNotModified {
 			t.Errorf("status = %d, 期望 304", w.Code)
 		}
@@ -150,8 +149,8 @@ func TestAcceptsBrotli(t *testing.T) {
 	}
 }
 
-// spaHandler 的端到端行为：/live2d/face/ 下的 wasm 在客户端支持 br 时
-// 必须走预压缩副本，且 Cache-Control / Content-Type 不被覆盖掉。
+// spaHandler 的端到端行为：/live2d/face/ 下的 wasm 在客户端支持 br 时走预压缩副本，
+// Cache-Control 与 Content-Type 不被覆盖
 func TestSPAHandlerServesPrecompressed(t *testing.T) {
 	dir := t.TempDir()
 	wasmDir := filepath.Join(dir, "live2d", "face", "wasm")
@@ -162,8 +161,7 @@ func TestSPAHandlerServesPrecompressed(t *testing.T) {
 	if err := os.WriteFile(wasmFile, []byte("raw-wasm"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 压缩副本刻意写成一串可识别但非法的 brotli 字节：本用例只关心
-	// 「下发了哪个文件、带了什么头」，不做真实解码。
+	// 压缩副本是一串可识别但非法的 brotli 字节：只关心下发了哪个文件、带了什么头
 	compressed := []byte("brotli-placeholder")
 	if err := os.WriteFile(wasmFile+".br", compressed, 0o644); err != nil {
 		t.Fatal(err)

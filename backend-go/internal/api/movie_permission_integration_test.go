@@ -5,7 +5,7 @@ import (
 )
 
 // TestMoviePermissionEndpoints 锁定「允许成员点片」的 HTTP 契约：
-// 默认关闭、参数成对校验、仅房主可改、黑名单优先、落库后可回读。
+// 默认关闭、参数成对校验、仅房主可改、黑名单优先、落库后可回读
 func TestMoviePermissionEndpoints(t *testing.T) {
 	e := newTestEnv(t)
 	defer e.teardown()
@@ -15,7 +15,7 @@ func TestMoviePermissionEndpoints(t *testing.T) {
 	ownerToken := e.token(t, owner, "user", "movie-owner")
 	memberToken := e.token(t, member, "user", "movie-member")
 	e.seedRoom(t, "MOVPERM1", "active", &owner)
-	// 成员要有未结束会话才读得到房间（requireRoomRead 的准入判定）。
+	// 成员要有未结束会话才读得到房间
 	if _, err := e.conn.Exec(`INSERT INTO "session" ("roomId","socketId","role","userId") VALUES (?,?,?,?)`,
 		"MOVPERM1", "sock-movie-member", "viewer", member); err != nil {
 		t.Fatalf("插入会话失败: %v", err)

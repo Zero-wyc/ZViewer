@@ -60,7 +60,7 @@ func TestSocketSessionRenewalKeepsRoomAndHonorsRevocation(t *testing.T) {
 				return
 			}
 			// Revoke only the original credential. A newly issued access token
-			// would pass this timestamp, so this proves refresh revocation is checked.
+			// would pass this timestamp, so this proves refresh revocation is checked
 			cutoff := time.UnixMilli(original.IssuedAtMs + 1).UTC().Format(time.RFC3339Nano)
 			if _, err := e.conn.Exec(`UPDATE "user" SET "tokenInvalidBefore"=? WHERE id=?`, cutoff, id); err != nil {
 				t.Fatal(err)

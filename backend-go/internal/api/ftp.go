@@ -20,16 +20,15 @@ import (
 )
 
 const (
-	// ftpMountType 是 UserMount.type 的一个取值。
+	// ftpMountType UserMount.type 的取值
 	ftpMountType = "ftp"
-	// ftpDisplayName 用于拼错误文案（"FTP 不可访问"）。
+	// ftpDisplayName 错误文案里的显示名
 	ftpDisplayName = "FTP"
-	// ftpProxyPrefix 是 /resolve 返回给前端的相对路径前缀。
+	// ftpProxyPrefix /resolve 返回给前端的相对路径前缀
 	ftpProxyPrefix = "/api/ftp"
 )
 
-// registerFTPRoutes 注册 FTP 挂载/流代理端点（对应 routes/ftp.ts
-// 与 routes/stream/ftp.ts）。
+// registerFTPRoutes 注册 FTP 挂载与流代理端点
 func (s *Server) registerFTPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ftp/mounts", s.Auth.Require(s.handleListFTPMounts))
 	mux.HandleFunc("POST /api/ftp/mounts/test", s.Auth.Require(s.handleTestFTPMount))
@@ -40,18 +39,14 @@ func (s *Server) registerFTPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ftp/resolve", s.Auth.Require(s.handleResolveFTPFile))
 	mux.HandleFunc("GET /api/ftp/proxy", s.Auth.Require(s.handleFTPProxy))
 	mux.HandleFunc("GET /api/ftp/stream", s.Auth.Require(s.handleFTPStream))
-	// 未保存挂载的临时连接（前端的「直接填 FTP 地址添加影片」）。
-	// 凭证不进播放 URL：resolve 换一张服务端票据，proxy 凭票取参。
+	// 未保存挂载的临时连接：凭证不进播放 URL，resolve 换服务端票据，proxy 凭票取参
 	mux.HandleFunc("GET /api/stream/resolve-ftp", s.Auth.Require(s.handleResolveFTPDirect))
 	mux.HandleFunc("GET /api/stream/proxy-ftp", s.Auth.Require(s.handleProxyFTPDirect))
 }
 
-// ==================== 入参 ====================
-
-// ftpMountBody 是 FTP 挂载的请求体。
+// ftpMountBody 是 FTP 挂载的请求体
 //
-// port 用 RawMessage 是因为 Node 侧接受 number 与数字字符串两种形态，
-// 且区分「没传 / null」与「传了非法值」。
+// port 用 RawMessage：接受 number 与数字字符串，并区分没传/null 与传了非法值
 type ftpMountBody struct {
 	Name      *string         `json:"name"`
 	ServerURL *string         `json:"serverUrl"`
@@ -61,12 +56,9 @@ type ftpMountBody struct {
 	Password  *string         `json:"password"`
 }
 
-// portValue 复刻 Node 的端口解析：
+// portValue 解析端口：number 直接取值，非空字符串转 Number，其余视为没有端口
 //
-//	typeof port === 'number' ? port
-//	  : (typeof port === 'string' && port.trim() ? Number(port) : null)
-//
-// 返回 (nil, "") 表示「没有端口」；(nil, msg) 表示校验失败。
+// 返回 (nil, "") 表示没有端口，(nil, msg) 表示校验失败
 func (b ftpMountBody) portValue() (*int64, string) {
 	raw := strings.TrimSpace(string(b.Port))
 	if raw == "" || raw == "null" {
@@ -74,7 +66,7 @@ func (b ftpMountBody) portValue() (*int64, string) {
 	}
 	text := raw
 	if strings.HasPrefix(raw, `"`) {
-		// 字符串形态：去掉引号；空串等价于没传
+		// 字符串形态去掉引号，空串等价于没传
 		unquoted, err := strconv.Unquote(raw)
 		if err != nil {
 			return nil, "端口必须在 1-65535 范围内"
@@ -92,7 +84,7 @@ func (b ftpMountBody) portValue() (*int64, string) {
 	return &value, ""
 }
 
-// path 取挂载路径（缺省 '/'）。
+// path 取挂载路径，缺省 /
 func (b ftpMountBody) path() string {
 	if b.Path != nil && strings.TrimSpace(*b.Path) != "" {
 		return strings.TrimSpace(*b.Path)
@@ -100,7 +92,7 @@ func (b ftpMountBody) path() string {
 	return "/"
 }
 
-// params 构造连接参数（挂载路径已按 Node 的 mountToParams 归一化）。
+// params 构造连接参数，挂载路径已归一化
 func (b ftpMountBody) params(serverURL string, port *int64, password *string) ftp.Params {
 	params := ftp.Params{
 		ServerURL: serverURL,
@@ -117,8 +109,6 @@ func (b ftpMountBody) params(serverURL string, port *int64, password *string) ft
 	}
 	return params
 }
-
-// ==================== 挂载 CRUD ====================
 
 func (s *Server) handleListFTPMounts(w http.ResponseWriter, r *http.Request) {
 	claims := auth.ClaimsFrom(r.Context())
@@ -250,9 +240,8 @@ func (s *Server) handleUpdateFTPMount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 连通性测试用的密码：请求体给了就用请求体的，否则沿用已存的。
-	// 注意 Node 的写法是 `(typeof password === 'string' && password) || mount.password`
-	// ——传空串时**测试仍用旧密码**，但落库会把密码清空（见下面的赋值）。
+	// 连通性测试用的密码：请求体非空则用请求体的，否则沿用已存的
+	// 传空串时测试仍用旧密码，但落库会把密码清空
 	testPassword := mount.Password
 	if body.Password != nil && *body.Password != "" {
 		testPassword = body.Password
@@ -269,10 +258,10 @@ func (s *Server) handleUpdateFTPMount(w http.ResponseWriter, r *http.Request) {
 		ServerURL: &params.ServerURL,
 		Port:      port,
 		Path:      &storePath,
-		// FTP 不用 apiKey / embyUserId：带现值，避免按列覆盖时被清空
+		// FTP 不用 apiKey 与 embyUserId，带现值避免按列覆盖时被清空
 		APIKey:     mount.APIKey,
 		EmbyUserID: mount.EmbyUserID,
-		// FTP 挂载天然不支持直链；沿用库里的状态，避免改名把它改脏
+		// 沿用库里的直链状态，避免改名把它改脏
 		DirectLink:  mount.DirectLink,
 		HttpsDirect: mount.HttpsDirect,
 	}
@@ -281,7 +270,7 @@ func (s *Server) handleUpdateFTPMount(w http.ResponseWriter, r *http.Request) {
 	}
 	patch.Password = mount.Password
 	if body.Password != nil {
-		// 显式传了 password（含空串）就按传入值覆盖，空串等于清空
+		// 显式传了 password 就按传入值覆盖，空串等于清空
 		if *body.Password == "" {
 			patch.Password = nil
 		} else {
@@ -326,15 +315,13 @@ func (s *Server) handleDeleteFTPMount(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true})
 }
 
-// ftpServerURL 取并校验请求体里的 serverUrl。
+// ftpServerURL 取并校验请求体里的 serverUrl
 func ftpServerURL(body ftpMountBody) (string, string) {
 	if body.ServerURL == nil || strings.TrimSpace(*body.ServerURL) == "" {
 		return "", "服务器地址不能为空"
 	}
 	return strings.TrimSpace(*body.ServerURL), ""
 }
-
-// ==================== 浏览 / 解析 ====================
 
 func (s *Server) handleBrowseFTPMount(w http.ResponseWriter, r *http.Request) {
 	mountID, ok := parseMountIDParam(w, r.PathValue("id"))
@@ -345,7 +332,7 @@ func (s *Server) handleBrowseFTPMount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// 空串等价于「看挂载根目录」，缓存 key 也跟着用挂载 path
+	// 空串表示挂载根目录，缓存 key 随之使用挂载 path
 	browsePath := r.URL.Query().Get("path")
 	params := ftpParamsOf(mount, ftp.NormalizeMountPath(derefOr(mount.Path, "/")))
 	entries, err := ftp.ListDirCached(r.Context(), params, browsePath, s.ftpDirs)
@@ -356,8 +343,8 @@ func (s *Server) handleBrowseFTPMount(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "entries": toFTPEntryDTOs(entries)})
 }
 
-// ftpEntryDTO 与 Node 的目录项一致：size 恒有值，时间缺失时**不下发该字段**
-// （老式 LIST 无法可靠解析时间，Node 那边是 undefined 被 JSON.stringify 丢掉）。
+// ftpEntryDTO 的 size 恒有值，时间缺失时不下发该字段
+// 老式 LIST 无法可靠解析时间
 type ftpEntryDTO struct {
 	Name         string  `json:"name"`
 	Path         string  `json:"path"`
@@ -379,7 +366,7 @@ func toFTPEntryDTOs(entries []ftp.Entry) []ftpEntryDTO {
 	return out
 }
 
-// requireOwnedFTPMount 取当前用户拥有的 FTP 挂载。
+// requireOwnedFTPMount 取当前用户拥有的 FTP 挂载
 func (s *Server) requireOwnedFTPMount(
 	w http.ResponseWriter, r *http.Request, mountID int64,
 ) (*store.Mount, bool) {
@@ -400,7 +387,7 @@ func (s *Server) requireOwnedFTPMount(
 	return mount, true
 }
 
-// ftpParamsOf 用挂载记录组装连接参数。
+// ftpParamsOf 用挂载记录组装连接参数
 func ftpParamsOf(mount *store.Mount, path string) ftp.Params {
 	params := ftp.Params{
 		ServerURL: derefOr(mount.ServerURL, ""),
@@ -439,8 +426,7 @@ func (s *Server) handleResolveFTPFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params := ftpParamsOf(mount, targetPath)
-	// 用缓存版本：投片时的这次 SIZE 直接进 30s 缓存，紧接着的首次播放
-	// （ftp.Open 需要 fileSize 才能算分片）就命中，少一次上游往返。
+	// 投片时的这次 SIZE 直接进 30s 缓存，紧接着的首次播放就能命中
 	info, err := ftp.StatCached(r.Context(), params, s.ftpStats)
 	if err != nil {
 		failMount(w, http.StatusBadRequest, errText(err, "解析 "+ftpDisplayName+" 文件失败"), "")
@@ -460,8 +446,6 @@ func (s *Server) handleResolveFTPFile(w http.ResponseWriter, r *http.Request) {
 		"size":     info.Size,
 	})
 }
-
-// ==================== 流代理 ====================
 
 func (s *Server) handleFTPProxy(w http.ResponseWriter, r *http.Request) {
 	mountID, targetPath, ok := parseFTPStreamParams(w, r)
@@ -489,7 +473,7 @@ func (s *Server) handleFTPStream(w http.ResponseWriter, r *http.Request) {
 		failMount(w, http.StatusBadRequest, "movieId 不正确", "")
 		return
 	}
-	// FTP 的 serverUrl 不做归一化（与 Node 一致：传 nil 选项）
+	// FTP 的 serverUrl 不做归一化
 	resolved, err := s.Stream.Resolve(r.Context(), movieID, ftpMountType, nil)
 	if err != nil {
 		sendStreamError(w, "ftp", err)
@@ -508,7 +492,7 @@ func (s *Server) handleFTPStream(w http.ResponseWriter, r *http.Request) {
 	s.serveFTPStream(w, r, params, params.Path, "ftp-stream", ftpDisplayName+" 影片流错误")
 }
 
-// parseFTPStreamParams 解析 /proxy 的 mountId + path（文案与 Node 一致）。
+// parseFTPStreamParams 解析 /proxy 的 mountId 与 path
 func parseFTPStreamParams(w http.ResponseWriter, r *http.Request) (int64, string, bool) {
 	query := r.URL.Query()
 	if _, ok := query["mountId"]; !ok {
@@ -528,12 +512,9 @@ func parseFTPStreamParams(w http.ResponseWriter, r *http.Request) (int64, string
 	return mountID, targetPath, true
 }
 
-// serveFTPStream 打开并输出一次 FTP 字节流。
+// serveFTPStream 打开并输出一次 FTP 字节流
 //
-// stat 与 RETR 合并在 ftp.Open 内部的一条控制连接上完成：老实现先
-// StatCached（dial + SIZE + QUIT）再 OpenStream（dial + 登录 + RETR），
-// 首播要付两遍 TCP 与登录握手。缓存命中时 Open 也会复用池里的控制连接，
-// 后续每个 8MiB 分片不再重新登录。
+// ftp.Open 在一条控制连接上合并 stat 与 RETR；缓存命中时复用连接池，分片不再重新登录
 func (s *Server) serveFTPStream(
 	w http.ResponseWriter, r *http.Request, params ftp.Params,
 	name, logTag, errorMessage string,
@@ -560,12 +541,10 @@ func (s *Server) serveFTPStream(
 	proxy.PipeRangeStream(w, r, opts)
 }
 
-// limitFTPRange 把流截断到 Content-Range 声明的长度。
+// limitFTPRange 把流截断到 Content-Range 声明的长度
 //
-// 为什么必须截：FTP 的 REST 只能指定起点，服务端会一直发到文件尾。
-// 不截断就会写出比 Content-Length 更多的字节，HTTP 客户端会把多出来的
-// 部分当成下一个响应（Node 侧就是这个行为，实测 curl 会报
-// "Excess found in a read"）。这里按声明长度收敛，是修 bug 而非改协议。
+// FTP 的 REST 只能指定起点，服务端会一直发到文件尾；不截断就会写出超过
+// Content-Length 的字节，客户端会把多余部分当成下一个响应
 func limitFTPRange(body io.ReadCloser, ranged bool, start, end int64) io.ReadCloser {
 	if !ranged {
 		return body
@@ -585,15 +564,13 @@ type limitedReadCloser struct {
 func (l *limitedReadCloser) Read(p []byte) (int, error) { return l.reader.Read(p) }
 func (l *limitedReadCloser) Close() error               { return l.closer.Close() }
 
-// ==================== 临时连接（票据） ====================
-
-// ftpTicket 是临时 FTP 连接的播放票据载荷。
+// ftpTicket 临时 FTP 连接的播放票据载荷
 type ftpTicket struct {
 	params ftp.Params
 	userID int64
 }
 
-// ftpTickets 是票据表：30min 滑动续期（播放期间每次使用即续期）。
+// ftpTickets 票据表，30min 滑动续期，每次使用即续期
 type ftpTickets struct {
 	mu    sync.Mutex
 	items map[string]ftpTicketEntry
@@ -628,7 +605,7 @@ func (t *ftpTickets) get(key string) (ftpTicket, bool) {
 	return entry.payload, true
 }
 
-// set 写入并刷新活跃时间（滑动续期）。
+// set 写入并刷新活跃时间
 func (t *ftpTickets) set(key string, payload ftpTicket) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -643,11 +620,11 @@ func (t *ftpTickets) set(key string, payload ftpTicket) {
 	}
 }
 
-// newTicketID 生成 UUID v4（对应 Node 的 crypto.randomUUID()）。
+// newTicketID 生成 UUID v4
 func newTicketID() string {
 	var buf [16]byte
 	if _, err := rand.Read(buf[:]); err != nil {
-		// 极端情况下退回时间戳：票据只需在进程内唯一
+		// 随机源失败时退回时间戳，票据只需在进程内唯一
 		return "t" + strconv.FormatInt(time.Now().UnixNano(), 16)
 	}
 	buf[6] = (buf[6] & 0x0f) | 0x40
@@ -657,7 +634,7 @@ func newTicketID() string {
 		encoded[16:20] + "-" + encoded[20:32]
 }
 
-// readFTPDirectParams 读取临时连接的 query 参数。
+// readFTPDirectParams 读取临时连接的 query 参数
 func readFTPDirectParams(r *http.Request) (ftp.Params, bool) {
 	query := r.URL.Query()
 	serverURL := strings.TrimSpace(query.Get("serverUrl"))
@@ -688,7 +665,7 @@ func (s *Server) handleResolveFTPDirect(w http.ResponseWriter, r *http.Request) 
 	}
 	info, err := ftp.Stat(r.Context(), params)
 	if err != nil {
-		// Node 这条链路统一 500（不带业务码），文案取错误原文
+		// 这条链路统一回 500，不带业务码
 		failMount(w, http.StatusInternalServerError, errText(err, "解析 FTP 文件失败"), "")
 		return
 	}
@@ -698,7 +675,7 @@ func (s *Server) handleResolveFTPDirect(w http.ResponseWriter, r *http.Request) 
 		"success":  true,
 		"title":    info.Name,
 		"videoUrl": "/api/stream/proxy-ftp?ticket=" + ticket,
-		// Node 这里把 format 写死 mp4（临时连接不做格式判定）
+		// 临时连接不做格式判定，format 固定 mp4
 		"format":   "mp4",
 		"duration": 0,
 	})
@@ -729,7 +706,7 @@ func (s *Server) handleProxyFTPDirect(w http.ResponseWriter, r *http.Request) {
 	}
 	proxy.PipeRangeStream(w, r, proxy.PipeRangeStreamOptions{
 		Stream: body,
-		// 历史行为：固定 video/mp4，且不做 Range
+		// 固定 video/mp4，且不做 Range
 		ContentType:  "video/mp4",
 		Ranged:       false,
 		CORS:         proxy.CORSGlobal,

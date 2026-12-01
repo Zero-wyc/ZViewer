@@ -18,7 +18,7 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// insertPushRoom 插一个投屏房间：streamKey 允许为 nil（NULL）。
+// insertPushRoom 插一个投屏房间，streamKey 可为 nil
 func (e *testEnv) insertPushRoom(t *testing.T, roomID, mode string, streamKey *string) {
 	t.Helper()
 	var key any
@@ -45,7 +45,7 @@ func (e *testEnv) roomStreamKey(t *testing.T, roomID string) *string {
 	return key
 }
 
-// doObsConfig 发 obs-config 请求并可指定 Host 头。
+// doObsConfig 发 obs-config 请求并可指定 Host 头
 func (e *testEnv) doObsConfig(t *testing.T, roomID, token, host string) (*http.Response, string) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/api/stream-push/obs-config/"+roomID, nil)
@@ -189,7 +189,7 @@ func TestObsConfigGeneratesStreamKey(t *testing.T) {
 	if cfg.Service.Settings.Key != key {
 		t.Error("两个位置的推流码必须一致")
 	}
-	// 生成后必须落库：下次下载配置要拿到同一个码，OBS 里填的才不会失效。
+	// 生成的码必须落库，下次下载配置要拿到同一个码
 	stored := env.roomStreamKey(t, "PUSH0003")
 	if stored == nil || *stored != key {
 		t.Fatalf("推流码未落库: stored=%v key=%q", stored, key)
@@ -254,7 +254,7 @@ func TestObsConfigMigratesLegacyKeyOnceUnderConcurrentDownloads(t *testing.T) {
 			t.Fatalf("并发配置未返回同一个已保存的八位码：%d %s", rec.Code, rec.Body.String())
 		}
 	}
-	// 过期房主或已关闭房间的迟到迁移不能改写当前码。
+	// 房主不匹配或房间已关闭时不能改写推流码
 	otherOwner := userID + 1
 	if _, err := store.NewRooms(env.conn).EnsureStreamKey(context.Background(), "MIGRATE8", &otherOwner, "NEWKEY88"); err == nil {
 		t.Fatal("房主不匹配时仍允许更新")
@@ -265,7 +265,7 @@ func TestObsConfigMigratesLegacyKeyOnceUnderConcurrentDownloads(t *testing.T) {
 	}
 }
 
-// TestObsConfigHonorsServerHostEnv 覆盖 SERVER_HOST / RTMP_PORT 显式配置。
+// TestObsConfigHonorsServerHostEnv 覆盖 SERVER_HOST 与 RTMP_PORT 显式配置
 func TestObsConfigHonorsServerHostEnv(t *testing.T) {
 	t.Setenv("SERVER_HOST", "push.example.com")
 	t.Setenv("RTMP_PORT", "1935")
@@ -287,14 +287,13 @@ func TestObsConfigHonorsServerHostEnv(t *testing.T) {
 	}
 }
 
-// upstreamCapture 记录假 NMS 收到的请求（顺序执行，无需加锁）。
+// upstreamCapture 记录假 NMS 收到的请求，顺序执行无需加锁
 type upstreamCapture struct {
 	path string
 	ua   string
 }
 
-// newPushUpstream 起一个假的 NMS：/live/ABCD1234.flv 回固定 FLV 字节，
-// 其余路径回 404。
+// newPushUpstream 起一个假 NMS，/live/ABCD1234.flv 回固定 FLV 字节，其余 404
 func newPushUpstream(t *testing.T, payload []byte) (*httptest.Server, *upstreamCapture) {
 	t.Helper()
 	capture := &upstreamCapture{}
@@ -347,7 +346,7 @@ func TestLiveProxyForwardsFLV(t *testing.T) {
 	if !bytes.Equal(rec.Body.Bytes(), payload) {
 		t.Errorf("转发的字节不一致: %q", rec.Body.Bytes())
 	}
-	// 上游必须收到完整原始 URI（含查询串），Node 也是用 originalUrl 拼的
+	// 上游必须收到完整原始 URI，含查询串
 	if !strings.HasPrefix(capture.path, "/live/ABCD1234.flv?ticket=") {
 		t.Errorf("上游路径 = %q", capture.path)
 	}
@@ -356,9 +355,8 @@ func TestLiveProxyForwardsFLV(t *testing.T) {
 	}
 }
 
-// TestLiveProxyServesEmbeddedFLVInProcess 验证内嵌模式下 /live 不再绕 127.0.0.1:3335：
-// 请求由进程内媒体服务直接处理（没有 OBS 在推 → 404「该推流未开始」），
-// 同时「房间号 → 推流码」的路径改写必须仍然通过权限复核（否则会是 403）。
+// TestLiveProxyServesEmbeddedFLVInProcess 验证内嵌模式下 /live 由进程内媒体服务处理
+// 没有 OBS 推流时回 404「该推流未开始」，房间号到推流码的改写仍要通过权限复核
 func TestLiveProxyServesEmbeddedFLVInProcess(t *testing.T) {
 	media := nms.New(nms.Config{RtmpPort: freeTCPPort(t), Embedded: true, BindHost: "127.0.0.1"})
 	media.SetLogger(t.Logf)
@@ -382,7 +380,7 @@ func TestLiveProxyServesEmbeddedFLVInProcess(t *testing.T) {
 	}
 }
 
-// freeTCPPort 取一个空闲的本机端口（内嵌 RTMP 监听用）。
+// freeTCPPort 取一个空闲的本机端口，给内嵌 RTMP 监听用
 func freeTCPPort(t *testing.T) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -395,7 +393,7 @@ func freeTCPPort(t *testing.T) int {
 }
 
 func TestLiveProxyFallsBackWhenNMSUnavailable(t *testing.T) {
-	// 占一个端口再释放：探测必然连不上 → 走 SPA 回退
+	// 占一个端口再释放，探测必然连不上，走 SPA 回退
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("监听失败: %v", err)
@@ -411,7 +409,7 @@ func TestLiveProxyFallsBackWhenNMSUnavailable(t *testing.T) {
 	rec := httptest.NewRecorder()
 	env.handler.ServeHTTP(rec, req)
 
-	// 没有前端产物时 SPA 回退返回 404 文本；关键是**不能**是代理的 502 JSON。
+	// 没有前端产物时 SPA 回退返回 404 文本，不能是代理的 502 JSON
 	if rec.Code == http.StatusBadGateway || strings.Contains(rec.Body.String(), "拉流代理失败") {
 		t.Fatalf("NMS 不可用时不应报代理错误: %d %s", rec.Code, rec.Body.String())
 	}
@@ -424,7 +422,7 @@ func TestLiveProxyFallsBackWhenNMSUnavailable(t *testing.T) {
 }
 
 // TestLiveProxyStreamsIdleConnection 模拟直播长连接：上游先发一段再挂住，
-// 客户端（httptest）仍然能立刻读到已写出的首块，而不是等整条流结束。
+// 客户端仍能立刻读到第一块，而不是等整条流结束
 func TestLiveProxyStreamsIdleConnection(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "video/x-flv")

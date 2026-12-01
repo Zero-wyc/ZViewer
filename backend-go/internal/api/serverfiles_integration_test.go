@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-// doRaw 发一个不带 JSON body 的请求（GET/HEAD/DELETE），并把响应头一并带回。
+// doRaw 发不带 JSON body 的请求，返回带响应头的 recorder
 func (e *testEnv) doRaw(t *testing.T, method, path, token string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, path, nil)
@@ -30,7 +30,7 @@ func (e *testEnv) doRaw(t *testing.T, method, path, token string, headers map[st
 	return rec
 }
 
-// doUploadFiles 按前端的方式上传：先写 targetDir 字段，再逐个写 files。
+// doUploadFiles 按前端的方式上传，先写 targetDir 字段再逐个写 files
 func (e *testEnv) doUploadFiles(t *testing.T, token, targetDir string, names ...string) apiResponse {
 	t.Helper()
 	var buf bytes.Buffer
@@ -68,7 +68,7 @@ func (e *testEnv) doUploadFiles(t *testing.T, token, targetDir string, names ...
 	return resp
 }
 
-// TestServerFilesRootsAndBrowse 覆盖根目录维护与目录浏览。
+// TestServerFilesRootsAndBrowse 覆盖根目录维护与目录浏览
 func TestServerFilesRootsAndBrowse(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -77,7 +77,7 @@ func TestServerFilesRootsAndBrowse(t *testing.T) {
 	rootToken := env.token(t, rootID, "root", "root")
 	userToken := env.token(t, userID, "user", "viewer")
 
-	// 非 root 一律 403（管理类端点）
+	// 非 root 一律 403
 	resp := env.do(t, http.MethodGet, "/api/server-files/roots", userToken, nil)
 	if resp.status != http.StatusForbidden {
 		t.Fatalf("普通用户访问 /roots 状态码 = %d，期望 403", resp.status)
@@ -99,7 +99,7 @@ func TestServerFilesRootsAndBrowse(t *testing.T) {
 		t.Fatalf("uploads 根应存在: %v", uploadsRoot)
 	}
 
-	// 新增自定义根：名称为空 / 路径不存在 / 重复 / 成功
+	// 新增自定义根：名称为空、路径不存在、重复、成功
 	if resp = env.do(t, http.MethodPost, "/api/server-files/roots", rootToken,
 		map[string]any{"name": " ", "absPath": env.uploads}); resp.status != 400 || resp.message() != "名称不能为空" {
 		t.Fatalf("空名称应 400，得到 %d %q", resp.status, resp.message())
@@ -150,7 +150,7 @@ func TestServerFilesRootsAndBrowse(t *testing.T) {
 		t.Fatalf("browse 元信息不符: %v", resp.body)
 	}
 	entries, _ := resp.body["entries"].([]any)
-	// 按名字索引：测试环境里 uploads 根下还有 avatars 目录，不比总数只比相对顺序。
+	// 按名字索引：测试环境 uploads 根下还有 avatars，只比相对顺序不比总数
 	indexOf := func(name string) int {
 		for i, raw := range entries {
 			item, _ := raw.(map[string]any)
@@ -185,19 +185,18 @@ func TestServerFilesRootsAndBrowse(t *testing.T) {
 		t.Fatalf("文件 path 未加前缀: %v", fileItem["path"])
 	}
 
-	// 越权路径：必须 400，且文案为路径越权
+	// 越权路径必须 400，文案为路径越权
 	resp = env.do(t, http.MethodGet, "/api/server-files/browse?path="+url.QueryEscape("uploads:../x"), rootToken, nil)
 	if resp.status != 400 || resp.message() != "路径越权" {
 		t.Fatalf("越权路径应 400 路径越权，得到 %d %q", resp.status, resp.message())
 	}
 
-	// 浏览系统目录：不带参数时返回系统根
+	// 浏览系统目录，不带参数时返回系统根
 	resp = env.do(t, http.MethodGet, "/api/server-files/browse-system", rootToken, nil)
 	if resp.status != 200 || resp.body["isRoot"] != true {
 		t.Fatalf("browse-system 根应 isRoot=true，得到 %d %v", resp.status, resp.body)
 	}
 
-	// 删除自定义根
 	resp = env.do(t, http.MethodDelete, "/api/server-files/roots/1", rootToken, nil)
 	if resp.status != 200 {
 		t.Fatalf("删除根失败: %s", resp.raw)
@@ -207,14 +206,14 @@ func TestServerFilesRootsAndBrowse(t *testing.T) {
 	}
 }
 
-// TestServerFilesMutations 覆盖上传/新建目录/重命名/删除。
+// TestServerFilesMutations 覆盖上传、新建目录、重命名、删除
 func TestServerFilesMutations(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
 	rootID := env.seedUser(t, "root", "root-pw", "root", "active")
 	rootToken := env.token(t, rootID, "root", "root")
 
-	// 上传到不存在的目录：要自动创建
+	// 上传到不存在的目录会自动创建
 	resp := env.doUploadFiles(t, rootToken, "uploads:/movies", "a.mp4")
 	if resp.status != 200 {
 		t.Fatalf("上传失败: %s", resp.raw)
@@ -228,7 +227,7 @@ func TestServerFilesMutations(t *testing.T) {
 		t.Fatalf("上传结果不符: %v", uploaded)
 	}
 
-	// 同名再传：追加序号而非覆盖
+	// 同名再传追加序号，不覆盖
 	resp = env.doUploadFiles(t, rootToken, "uploads:/movies", "a.mp4")
 	files, _ = resp.body["files"].([]any)
 	uploaded, _ = files[0].(map[string]any)
@@ -236,7 +235,7 @@ func TestServerFilesMutations(t *testing.T) {
 		t.Fatalf("重名文件应改名，得到 %v", uploaded["name"])
 	}
 
-	// 未收到文件
+	// 未收到文件回 400
 	req := httptest.NewRequest(http.MethodPost, "/api/server-files/upload", bytes.NewReader(nil))
 	req.Header.Set("Authorization", "Bearer "+rootToken)
 	rec := httptest.NewRecorder()
@@ -245,7 +244,7 @@ func TestServerFilesMutations(t *testing.T) {
 		t.Fatalf("空上传应 400 未接收到文件，得到 %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 新建文件夹：非法字符 / 重名 / 成功
+	// 新建文件夹：非法字符、重名、成功
 	if resp = env.do(t, http.MethodPost, "/api/server-files/folder", rootToken,
 		map[string]any{"parent": "uploads:/", "name": "a/b"}); resp.message() != "文件夹名称包含非法字符" {
 		t.Fatalf("非法字符文案不符: %q", resp.message())
@@ -260,7 +259,6 @@ func TestServerFilesMutations(t *testing.T) {
 		t.Fatalf("新建目录失败: %s", resp.raw)
 	}
 
-	// 重命名
 	resp = env.do(t, http.MethodPost, "/api/server-files/rename", rootToken,
 		map[string]any{"path": "uploads:/新目录", "newName": "改名后"})
 	if resp.status != 200 || resp.body["path"] != "uploads:/改名后" {
@@ -271,7 +269,7 @@ func TestServerFilesMutations(t *testing.T) {
 		t.Fatalf("重命名不存在的路径应 404，得到 %d", resp.status)
 	}
 
-	// 删除：根目录保护优先于存在性检查
+	// 删除时根目录保护优先于存在性检查
 	if resp = env.do(t, http.MethodDelete, "/api/server-files/file?path="+url.QueryEscape("uploads:/"), rootToken, nil); resp.message() != "不能删除根目录" {
 		t.Fatalf("删根文案不符: %q", resp.message())
 	}
@@ -283,7 +281,7 @@ func TestServerFilesMutations(t *testing.T) {
 	}
 }
 
-// TestServerFilesResolveAndProxy 覆盖 /resolve 与 /proxy（Range + HEAD）。
+// TestServerFilesResolveAndProxy 覆盖 /resolve 与 /proxy，含 Range 与 HEAD
 func TestServerFilesResolveAndProxy(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -296,7 +294,7 @@ func TestServerFilesResolveAndProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// /resolve：普通用户也能用（观众要能播房主推送的本地视频）
+	// /resolve 普通用户也能用，观众要能播房主推送的本地视频
 	resp := env.do(t, http.MethodGet, "/api/server-files/resolve?path="+url.QueryEscape("uploads:/sample.mkv"), userToken, nil)
 	if resp.status != 200 {
 		t.Fatalf("/resolve 失败: %s", resp.raw)
@@ -308,22 +306,22 @@ func TestServerFilesResolveAndProxy(t *testing.T) {
 		t.Fatalf("/resolve size 不符: %v", resp.body["size"])
 	}
 	if resp.body["videoUrl"] != "/api/server-files/proxy?path="+url.PathEscape("uploads:/sample.mkv") {
-		// url.PathEscape 与 encodeURIComponent 对 ':' '/' 的处理不同，这里只校验前缀
+		// url.PathEscape 与 encodeURIComponent 处理 ':' '/' 的方式不同，这里只校验前缀
 		if !strings.HasPrefix(fmt.Sprint(resp.body["videoUrl"]), "/api/server-files/proxy?path=") {
 			t.Fatalf("/resolve videoUrl 不符: %v", resp.body["videoUrl"])
 		}
 	}
 
-	// /resolve 缺少 path
+	// /resolve 缺少 path 回 400
 	if resp = env.do(t, http.MethodGet, "/api/server-files/resolve", userToken, nil); resp.status != 400 {
 		t.Fatalf("缺 path 应 400，得到 %d", resp.status)
 	}
-	// /resolve 目录
+	// /resolve 传目录回 400
 	if resp = env.do(t, http.MethodGet, "/api/server-files/resolve?path=uploads:/", userToken, nil); resp.status != 404 {
 		t.Fatalf("目录应 404，得到 %d", resp.status)
 	}
 
-	// HEAD /proxy：只回头
+	// HEAD /proxy 只返回响应头
 	head := env.doRaw(t, http.MethodHead, "/api/server-files/proxy?path="+url.QueryEscape("uploads:/sample.mkv"), userToken, nil)
 	if head.Code != 200 {
 		t.Fatalf("HEAD /proxy 状态码 = %d", head.Code)
@@ -338,7 +336,7 @@ func TestServerFilesResolveAndProxy(t *testing.T) {
 		t.Fatalf("HEAD 不应有响应体，得到 %q", head.Body.String())
 	}
 
-	// GET /proxy 带 Range：206 + Content-Range
+	// 带 Range 回 206 与 Content-Range
 	rec := env.doRaw(t, http.MethodGet, "/api/server-files/proxy?path="+url.QueryEscape("uploads:/sample.mkv"), userToken,
 		map[string]string{"Range": "bytes=2-5"})
 	if rec.Code != http.StatusPartialContent {
@@ -351,7 +349,7 @@ func TestServerFilesResolveAndProxy(t *testing.T) {
 		t.Fatalf("Content-Range 不符: %q", rec.Header().Get("Content-Range"))
 	}
 
-	// 不可满足的 Range：416 + bytes */size
+	// 不可满足的 Range 回 416 与 bytes */size
 	rec = env.doRaw(t, http.MethodGet, "/api/server-files/proxy?path="+url.QueryEscape("uploads:/sample.mkv"), userToken,
 		map[string]string{"Range": "bytes=100-200"})
 	if rec.Code != http.StatusRequestedRangeNotSatisfiable {
@@ -361,13 +359,13 @@ func TestServerFilesResolveAndProxy(t *testing.T) {
 		t.Fatalf("416 的 Content-Range 不符: %q", rec.Header().Get("Content-Range"))
 	}
 
-	// 完整下载：200 + 全量内容
+	// 完整下载回 200 与全量内容
 	rec = env.doRaw(t, http.MethodGet, "/api/server-files/proxy?path="+url.QueryEscape("uploads:/sample.mkv"), userToken, nil)
 	if rec.Code != 200 || rec.Body.String() != "0123456789" {
 		t.Fatalf("完整下载不符: %d %q", rec.Code, rec.Body.String())
 	}
 
-	// 未登录：401（/proxy 只要求登录，不要求 root）
+	// 未登录回 401，/proxy 只要求登录不要求 root
 	rec = env.doRaw(t, http.MethodGet, "/api/server-files/proxy?path="+url.QueryEscape("uploads:/sample.mkv"), "", nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("未登录访问 /proxy 应 401，得到 %d", rec.Code)

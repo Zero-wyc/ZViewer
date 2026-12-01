@@ -12,19 +12,18 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// registerPiikShareRoutes 挂载 Piik 信令与凭证下发。
+// registerPiikShareRoutes 挂载 Piik 信令与凭证下发
 //
-// 两道门分工明确：REST 决定「这个人在这间房里是什么身份」，Piik 只认
-// 房主 token / 观众 grant。中间不经过 socket.io——WebSocket 升级没法带
-// Authorization 头，Piik 的客户端也只会自己连 /signal。
+// REST 决定这个人在这间房里是什么身份，Piik 只认房主 token 或观众 grant；中间不经过 socket.io，
+// WebSocket 升级带不了 Authorization 头，Piik 客户端也只连 /signal
 func (s *Server) registerPiikShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/share/piik/session", s.Auth.Require(s.handlePiikSession))
 	mux.HandleFunc("DELETE /api/share/piik/session", s.Auth.Require(s.handlePiikRelease))
-	// 必须在 mux.Handle("/", SPA 回退) 之前，否则升级请求会被回成 index.html。
+	// 必须注册在 SPA 回退之前，否则升级请求会被回成 index.html
 	mux.Handle(piikbridge.SignalPath, s.handlePiikSignal())
 }
 
-// handlePiikSignal 返回 /signal 的处理器；桥接层没起来时显式 503。
+// handlePiikSignal 返回 /signal 的处理器，桥接层没起来时显式 503
 func (s *Server) handlePiikSignal() http.Handler {
 	if s.PiikShare != nil {
 		return s.PiikShare.Handler()
@@ -49,10 +48,9 @@ type piikSessionResponse struct {
 	IceConfig   protocol.IceConfig `json:"iceConfig"`
 }
 
-// handlePiikSession 按当前身份签发一份 Piik 房间凭证。
+// handlePiikSession 按当前身份签发 Piik 房间凭证
 //
-// 房主每次调用都会拿到同一份 token（房间没被回收时）；观众拿到的是同一份
-// grant。重连前重新调用即可，顺带刷新站点通行证的有效期。
+// 房主拿房间 token，观众拿 grant；房间未回收时多次调用返回同一份，重连前重新调用会顺带刷新站点通行证
 func (s *Server) handlePiikSession(w http.ResponseWriter, r *http.Request) {
 	if s.PiikShare == nil {
 		httpx.Fail(w, http.StatusServiceUnavailable, "共享信令未启用")
@@ -103,7 +101,7 @@ func (s *Server) handlePiikSession(w http.ResponseWriter, r *http.Request) {
 	} else {
 		credentials, err = s.PiikShare.Viewer(room.RoomID)
 		if errors.Is(err, piikbridge.ErrNoRoom) {
-			// 带 code：观众比房主先到是常态，前端要把它当「再等等」而不是错误。
+			// 观众比房主先到是常态，带 code 让前端当成「再等等」而非错误
 			httpx.FailWithCode(
 				w, http.StatusConflict, "房主还没有开始共享", "HOST_NOT_SHARING",
 			)
@@ -137,8 +135,9 @@ func (s *Server) handlePiikSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handlePiikRelease 结束该房间的 Piik 房间，已连接的人会收到 room-closed。
-// 只有房主能调：观众手里的 grant 本来也解不开别人的房间。
+// handlePiikRelease 结束该房间的 Piik 房间，已连接的人会收到 room-closed
+//
+// 只有房主能调，观众手里的 grant 解不开别人的房间
 func (s *Server) handlePiikRelease(w http.ResponseWriter, r *http.Request) {
 	if s.PiikShare == nil {
 		httpx.Fail(w, http.StatusServiceUnavailable, "共享信令未启用")

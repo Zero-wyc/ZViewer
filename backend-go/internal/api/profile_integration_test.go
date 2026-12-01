@@ -37,10 +37,8 @@ import (
 	"zviewer/backend/internal/subtitle"
 )
 
-// userDDL / auditDDL 与现有库（TypeORM 生成）逐字一致。
-//
-// 测试自建这两张表而不是复制 config/dev.sqlite：
-// 那个文件是运行数据、不在版本控制里，靠它做测试等于在别人机器上跑不起来。
+// userDDL 与 auditDDL 跟线上库（TypeORM 生成）逐字一致。测试自建表而不读
+// config/dev.sqlite：那是运行数据，不在版本控制里
 const userDDL = `CREATE TABLE "user" (
 	"id" integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	"username" varchar NOT NULL,
@@ -76,8 +74,8 @@ const auditDDL = `CREATE TABLE "audit_logs" (
 	"createdAt" datetime NOT NULL DEFAULT (datetime('now'))
 )`
 
-// settingsDDL 供管理端设置端点使用；列集合必须与 TypeORM 生成的表一致，
-// 否则「整行 UPDATE」会在测试里通过、在真实库上因缺列而失败。
+// settingsDDL 的列必须与 TypeORM 生成的表一致，否则整行 UPDATE 在测试里能过、
+// 到真实库上却因缺列失败
 const settingsDDL = `CREATE TABLE "system_settings" (
 	"id" integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	"autoDeleteInactiveRooms" boolean NOT NULL DEFAULT (1),
@@ -101,7 +99,7 @@ const settingsDDL = `CREATE TABLE "system_settings" (
 	"updatedAt" datetime NOT NULL DEFAULT (datetime('now'))
 )`
 
-// roomDDL / sessionDDL 供管理端房间端点使用。
+// roomDDL 与 sessionDDL 供管理端房间端点使用
 const roomDDL = `CREATE TABLE "room" (
 	"id" integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	"roomId" varchar NOT NULL,
@@ -135,7 +133,7 @@ const sessionDDL = `CREATE TABLE "session" (
 	"guestId" varchar
 )`
 
-// roomRelationDDLs 是房间级联删除会扫到的关联表（列只保留测试用得到的 roomId）。
+// roomRelationDDLs 是房间级联删除会扫到的关联表，列只保留测试用得到的 roomId
 const roomRelationDDLs = `
 CREATE TABLE "movie" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "roomId" varchar NOT NULL, "url" varchar NOT NULL DEFAULT (''), "title" varchar NOT NULL DEFAULT (''), "cover" varchar, "source" varchar, "audioUrl" varchar, "format" varchar, "videoCodec" varchar, "audioCodec" varchar, "duration" float, "cid" integer, "currentQn" integer, "acceptQuality" text, "pages" text, "currentPage" integer, "serverUrl" varchar, "path" varchar, "username" varchar, "password" varchar, "directLink" boolean NOT NULL DEFAULT (0), "wasmEngine" boolean NOT NULL DEFAULT (0), "playsvideoEnabled" boolean NOT NULL DEFAULT (1), "cliOnly" boolean NOT NULL DEFAULT (0), "multiVersion" boolean NOT NULL DEFAULT (0), "sourceMeta" text, "order" integer NOT NULL DEFAULT (0), "createdAt" datetime NOT NULL DEFAULT (datetime('now')), "updatedAt" datetime NOT NULL DEFAULT (datetime('now')), "sourceMountId" integer, "serverProxy" boolean NOT NULL DEFAULT (0));
 CREATE TABLE "user_mount" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "userId" integer NOT NULL, "type" varchar NOT NULL, "name" varchar NOT NULL, "serverUrl" varchar, "port" integer, "path" varchar, "username" varchar, "password" varchar, "indexUrl" varchar, "apiKey" varchar, "embyUserId" varchar, "directLink" boolean NOT NULL DEFAULT (0), "httpsDirect" boolean, "createdAt" datetime NOT NULL DEFAULT (datetime('now')), "updatedAt" datetime NOT NULL DEFAULT (datetime('now')));
@@ -151,11 +149,11 @@ type testEnv struct {
 	conn    *sql.DB
 	tokens  *auth.Manager
 	avatars string
-	// uploads 是服务器文件默认根（uploads:/）的绝对路径。
+	// uploads 是服务器文件默认根 uploads:/ 的绝对路径
 	uploads string
 	users   *store.Users
 	audit   *store.Audit
-	// dist 是前端产物目录（静态托管用例往里放 index.html / assets）
+	// dist 是前端产物目录，静态托管用例往里放 index.html 与 assets
 	dist     string
 	teardown func()
 }
@@ -165,13 +163,13 @@ func newTestEnv(t *testing.T) *testEnv {
 	return newTestEnvWith(t, nil)
 }
 
-// newTestEnvWith 允许少数用例注入额外依赖（目前只有共享信令桥接层）。
+// newTestEnvWith 允许注入共享信令桥接层
 func newTestEnvWith(t *testing.T, piik *piikbridge.Bridge) *testEnv {
 	t.Helper()
 	return newTestEnvFull(t, piik, nil)
 }
 
-// newTestEnvFull 再允许注入进程内媒体服务（验证 /live 的进程内直出）。
+// newTestEnvFull 再允许注入进程内媒体服务，用于验证 /live 的进程内直出
 func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, media *nms.Service) *testEnv {
 	t.Helper()
 
@@ -243,17 +241,17 @@ func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, media *nms.Service) *
 		Danmaku:       danmaku.NewService(bilibili.NewService(conn)),
 		NCM:           ncm.NewService(conn),
 
-		// 字幕端点的 requireMovieReadAccess 要读 movie 行。
+		// 字幕端点的 requireMovieReadAccess 要读 movie 行
 		Movies: movies,
 		Mounts: mounts,
 		Stream: streamResolver,
 
-		// 管理端房间端点要读写 room / session；RoomSvc 保持 nil，
-		// 于是删除走 store 的级联（房间层的内存清理由 internal/room 的测试覆盖）。
+		// 管理端房间端点要读写 room 与 session。RoomSvc 保持 nil，删除走 store 的级联，
+		// 房间层的内存清理由 internal/room 的测试覆盖
 		Rooms:     rooms,
 		Sessions:  store.NewSessions(conn),
 		PiikShare: piik,
-		// 为 nil 时 api.New 按环境变量自建（默认内嵌但未 Start，等价于不可用）。
+		// 为 nil 时 api.New 按环境变量自建，默认内嵌但未 Start，等价于不可用
 		NMS: media,
 	})
 
@@ -270,7 +268,7 @@ func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, media *nms.Service) *
 	}
 }
 
-// seedUser 直接插库：注册接口有注册模式限制，测试不该依赖它。
+// seedUser 直接插库，绕开注册模式限制
 func (e *testEnv) seedUser(t *testing.T, username, password, role, status string) int64 {
 	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
@@ -297,8 +295,8 @@ func (e *testEnv) token(t *testing.T, id int64, role, username string) string {
 	return tokens.AccessToken
 }
 
-// guestToken 必须走 GenerateGuest：游客令牌带 guestId，
-// 用 Generate(0,'guest',...) 签出来的会被 assertActive 判成失效。
+// guestToken 必须走 GenerateGuest：游客令牌带 guestId，用 Generate(0,'guest',...)
+// 签出来的会被 assertActive 判成失效
 func (e *testEnv) guestToken(t *testing.T) string {
 	t.Helper()
 	tokens, err := e.tokens.GenerateGuest("")
@@ -357,7 +355,7 @@ func (e *testEnv) do(t *testing.T, method, path, token string, body any) apiResp
 	return resp
 }
 
-// doMultipart 上传头像文件。
+// doMultipart 上传头像文件
 func (e *testEnv) doMultipart(t *testing.T, path, token, field, filename, contentType string, content []byte) apiResponse {
 	t.Helper()
 	var buf bytes.Buffer
@@ -390,7 +388,7 @@ func (e *testEnv) doMultipart(t *testing.T, path, token, field, filename, conten
 	return resp
 }
 
-// TestChangePasswordFlow 覆盖改密的全部关键分支。
+// TestChangePasswordFlow 覆盖改密的关键分支
 func TestChangePasswordFlow(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -432,12 +430,12 @@ func TestChangePasswordFlow(t *testing.T) {
 		if resp.body["success"] != true {
 			t.Fatalf("期望 success=true，实际 %v", resp.body)
 		}
-		// 弱密码应带回提示，强密码不带
+		// 弱密码回 passwordHint，强密码不回
 		if hint, ok := resp.body["passwordHint"].(string); !ok || hint == "" {
 			t.Fatalf("期望返回 passwordHint，实际 %v", resp.body)
 		}
 
-		// 旧 token 必须立刻失效（这是改密的真正目的）
+		// 旧令牌必须立刻失效
 		me := env.do(t, http.MethodGet, "/api/auth/me", token, nil)
 		if me.status != http.StatusUnauthorized {
 			t.Fatalf("旧令牌应失效，实际 %d", me.status)
@@ -470,7 +468,7 @@ func TestChangePasswordFlow(t *testing.T) {
 	})
 }
 
-// TestPasswordRateLimit 验证每用户 1 分钟 3 次的限制。
+// TestPasswordRateLimit 验证每用户 1 分钟 3 次的限流
 func TestPasswordRateLimit(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -496,7 +494,7 @@ func TestPasswordRateLimit(t *testing.T) {
 	}
 }
 
-// TestChangeUsername 覆盖 root-only 与非空校验。
+// TestChangeUsername 覆盖仅 root 可改与用户名非空校验
 func TestChangeUsername(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -539,7 +537,7 @@ func TestChangeUsername(t *testing.T) {
 		if got := resp.userField("username"); got != "新管理员" {
 			t.Fatalf("期望 trim 后的用户名，实际 %v", got)
 		}
-		// 改名不改 id，也不吊销令牌（与 Node 版一致）
+		// 改名不改 id，也不吊销令牌
 		me := env.do(t, http.MethodGet, "/api/auth/me", rootToken, nil)
 		if me.status != http.StatusOK {
 			t.Fatalf("改名后令牌应仍有效，实际 %d", me.status)
@@ -550,7 +548,7 @@ func TestChangeUsername(t *testing.T) {
 	})
 }
 
-// TestAvatarLifecycle 覆盖上传 → 静态访问 → 删除。
+// TestAvatarLifecycle 覆盖上传、静态访问、删除
 func TestAvatarLifecycle(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -600,7 +598,7 @@ func TestAvatarLifecycle(t *testing.T) {
 		}
 		firstURL = avatar
 
-		// 静态访问：头像必须能匿名 GET（<img> 不带 Authorization）
+		// 头像必须能匿名 GET，<img> 不带 Authorization
 		req := httptest.NewRequest(http.MethodGet, avatar, nil)
 		rec := httptest.NewRecorder()
 		env.handler.ServeHTTP(rec, req)
@@ -608,7 +606,7 @@ func TestAvatarLifecycle(t *testing.T) {
 			t.Fatalf("头像应可匿名访问，实际 %d", rec.Code)
 		}
 
-		// 库里的 avatar 列必须同步
+		// 库中 avatar 列必须同步
 		user, err := env.users.FindByID(req.Context(), id)
 		if err != nil {
 			t.Fatalf("读取用户失败: %v", err)
@@ -650,7 +648,7 @@ func TestAvatarLifecycle(t *testing.T) {
 	})
 }
 
-// TestAvatarOversize 验证 5MB 上限。
+// TestAvatarOversize 验证 5MB 上限
 func TestAvatarOversize(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.teardown()
@@ -666,7 +664,7 @@ func TestAvatarOversize(t *testing.T) {
 	if !strings.Contains(resp.raw, "5MB") {
 		t.Fatalf("超限文案应提示 5MB，实际 %s", resp.raw)
 	}
-	// 不能留下半截文件
+	// 超限请求不能留下半截文件
 	entries, _ := os.ReadDir(env.avatars)
 	if len(entries) != 0 {
 		t.Fatalf("超限请求不应留下文件，实际 %d 个", len(entries))
