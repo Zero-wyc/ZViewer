@@ -12,9 +12,8 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 建表语句直接取自 Node 版 TypeORM 生成的 schema（config/dev.sqlite 里
-// sqlite_master 的原文），保证测试里的约束（CHECK / DEFAULT / 外键）与
-// 生产库一致——用简化表结构测出来的行为不算数。
+// 建表语句取自 TypeORM 生成的 schema
+// 保证测试里的 CHECK、DEFAULT、外键与生产库一致，简化表结构测出来的行为不算数
 const testRoomDDL = `
 CREATE TABLE "room" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "roomId" varchar NOT NULL, "name" varchar, "password" varchar, "maxViewers" integer NOT NULL DEFAULT (10), "status" varchar CHECK( "status" IN ('active','closed') ) NOT NULL DEFAULT ('active'), "mode" varchar CHECK( "mode" IN ('screen-share','watch-together','listen-together') ) NOT NULL DEFAULT ('screen-share'), "shareMethod" varchar CHECK( "shareMethod" IN ('webrtc','stream-push') ) NOT NULL DEFAULT ('webrtc'), "streamKey" varchar, "requireApproval" boolean NOT NULL DEFAULT (0), "ownerUserId" integer, "mutedViewers" text NOT NULL DEFAULT ('[]'), "approvedViewers" text NOT NULL DEFAULT ('[]'), "moderators" text NOT NULL DEFAULT ('[]'), "voiceMuted" text NOT NULL DEFAULT ('[]'), "createdAt" datetime NOT NULL DEFAULT (datetime('now')), "updatedAt" datetime NOT NULL DEFAULT (datetime('now')), "lastAccessedAt" datetime NOT NULL DEFAULT (CURRENT_TIMESTAMP), "moviePermission" text NOT NULL DEFAULT ('{}'), CONSTRAINT "UQ_45770efde052e41dee06d89c85c" UNIQUE ("roomId"));
 CREATE TABLE "session" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "roomId" varchar NOT NULL, "socketId" varchar NOT NULL, "role" varchar CHECK( "role" IN ('sharer','viewer') ) NOT NULL, "userId" integer, "startedAt" datetime NOT NULL DEFAULT (datetime('now')), "endedAt" datetime, "guestId" varchar, CONSTRAINT "FK_6bfcd8b79900d13de31fc4098f2" FOREIGN KEY ("roomId") REFERENCES "room" ("roomId") ON DELETE CASCADE ON UPDATE NO ACTION);
@@ -27,7 +26,7 @@ CREATE TABLE "movie" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "roomId" 
 CREATE TABLE "danmaku_track" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "trackId" varchar NOT NULL DEFAULT (''), "roomId" varchar NOT NULL, "label" varchar NOT NULL DEFAULT (''), "source" varchar NOT NULL DEFAULT ('file'), "items" text NOT NULL DEFAULT ('[]'), "offset" double NOT NULL DEFAULT (0), "hidden" boolean NOT NULL DEFAULT (0), "createdAt" datetime NOT NULL DEFAULT (datetime('now')), "updatedAt" datetime NOT NULL DEFAULT (datetime('now')));
 `
 
-// fakeHub 记录所有广播，用于断言「发没发、发给谁」。
+// fakeHub 记录所有广播，用于断言「发没发、发给谁」
 type fakeHub struct {
 	rooms       []string
 	roomsExcept []string
@@ -40,8 +39,7 @@ type fakeHub struct {
 	online      map[string]bool
 	members     map[string][]string
 	socketData  map[string]map[string]any
-	// payloads 按「目标|事件」记录载荷原文：多数用例只看发没发，
-	// 但快照/补丁这类要断言「内容对不对」，没有它就是瞎测。
+	// payloads 按「目标|事件」记录载荷原文，快照与补丁类用例要断言内容对不对
 	payloads map[string][]any
 }
 
@@ -128,7 +126,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Cleanup(func() { conn.Close() })
 	// :memory: 每连接独立，必须锁到单连接
 	conn.SetMaxOpenConns(1)
-	// modernc 的驱动一次 Exec 只认一条语句，按分号拆开逐条执行。
+	// modernc 的驱动一次 Exec 只认一条语句，按分号拆开逐条执行
 	for _, stmt := range strings.Split(testRoomDDL, ";") {
 		stmt = strings.TrimSpace(stmt)
 		if stmt == "" {
@@ -142,7 +140,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	hub := newFakeHub()
 	rooms := store.NewRooms(conn)
 	sessions := store.NewSessions(conn)
-	// 音乐基线要核对「房主连接是否还在线」，必须拿到同一个假 Hub。
+	// 音乐基线要核对房主连接是否还在线，必须拿到同一个假 Hub
 	music := NewMusicMemory(conn)
 	music.SetHub(hub)
 	svc := NewService(Deps{
@@ -185,7 +183,7 @@ func TestCanCreateRoom(t *testing.T) {
 		{RoleUser, allUsers, true},
 		{RoleAdmin, adminOnly, true},
 		{RoleRoot, adminOnly, true},
-		// 读不到设置时按 admin-only 兜底：宁可少放人进来
+		// 读不到设置时按 admin-only 处理
 		{RoleUser, nil, false},
 	}
 	for _, c := range cases {
@@ -201,7 +199,7 @@ func TestRegisterHostOwnership(t *testing.T) {
 	other := int64(2)
 	env.insertRoom(t, "ROOMAAAA", &other, 10, false)
 
-	// 非房主：返回 nil（调用方统一回「房间不存在或无权限」）
+	// 非房主返回 nil，调用方统一回「房间不存在或无权限」
 	res, err := env.svc.RegisterHost(ctx, "sock-1", "ROOMAAAA", 1)
 	if err != nil {
 		t.Fatalf("意外错误: %v", err)
@@ -259,7 +257,7 @@ func TestAdmitViewerRespectsMaxViewers(t *testing.T) {
 	if _, err := env.svc.AdmitViewer(ctx, "v1", "ROOMCCCC", int64p(5), nil); err != nil {
 		t.Fatalf("第一人应可进入: %v", err)
 	}
-	// maxViewers=1：第二个人必须被挡（用 >= 而不是 >，写错就成 2 人才挡）
+	// maxViewers=1 时第二个人必须被挡：比较用 >= 而不是 >
 	if _, err := env.svc.AdmitViewer(ctx, "v2", "ROOMCCCC", int64p(6), nil); err != ErrRoomFull {
 		t.Fatalf("第二人应被拒（房间已满），实际 err=%v", err)
 	}
@@ -280,7 +278,7 @@ func TestAdmitViewerGuestKeepsGuestID(t *testing.T) {
 		t.Fatalf("游客会话必须记录 guestId，实际 %+v", sess.GuestID)
 	}
 
-	// 登录用户即使传了 guestId 也不能记：否则「同账号多端」判定会走错分支
+	// 登录用户即使传了 guestId 也不能记，否则同账号多端判定会走错分支
 	env.hub.online["u1"] = true
 	sess2, err := env.svc.AdmitViewer(ctx, "u1", "ROOMDDDD", int64p(9), &guest)
 	if err != nil {
@@ -295,7 +293,7 @@ func TestAdmitViewerRejectsDisconnectedSocket(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 	env.insertRoom(t, "ROOMEEEE", int64p(1), 10, false)
-	// online 里没有这个 socket → 视为已断开
+	// online 里没有这个 socket，视为已断开
 
 	if _, err := env.svc.AdmitViewer(ctx, "gone", "ROOMEEEE", int64p(3), nil); err != ErrViewerGone {
 		t.Fatalf("已断开的 socket 应被拒，实际 err=%v", err)
@@ -426,8 +424,7 @@ func TestPlaybackUpdateHostSocketNoRow(t *testing.T) {
 	ctx := context.Background()
 	env.insertRoom(t, "ROOMJJJJ", int64p(1), 10, false)
 
-	// 没有播放状态时 update 不应插入空行：插出来的 sourceUrl 是空串，
-	// 观众加入时就会拿到一个「有播放状态但没有源」的畸形快照。
+	// 没有播放状态时 update 不应插入空行，否则观众加入会拿到有状态但没有源的快照
 	host := "sock-1"
 	if err := env.svc.Playback.UpdateHostSocket(ctx, "ROOMJJJJ", &host); err != nil {
 		t.Fatalf("更新失败: %v", err)
@@ -474,7 +471,7 @@ func TestRecentSharerGrace(t *testing.T) {
 		t.Fatalf("结束会话失败: %v", err)
 	}
 
-	// 刚断开：宽限期内仍算在场（观众还能进来看）
+	// 刚断开时宽限期内仍算在场，观众还能进来看
 	sess, err := env.svc.RecentSharer(ctx, "ROOMLLLL", 5*time.Minute)
 	if err != nil || sess == nil {
 		t.Fatalf("宽限期内应视为在场: %v %v", sess, err)

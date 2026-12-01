@@ -9,10 +9,8 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 影片列表的 socket 侧（对应 Node 的 MovieListHandler）。
-//
-// REST 与 Socket 共用 Movies.Create 的输入、显式挂载选择、凭证绑定及
-// 内网直链降级边界；空载荷不会再写出无效的占位影片。
+// 影片列表的 socket 侧：增删影片、切换当前影片、拉取列表
+// 写入口与 REST 共用 MovieRepo.Create 的入参、显式挂载选择与凭证绑定
 
 func (s *Service) bindMovieList(sc *sio.Socket) {
 	sc.On("add-movie", func(args []json.RawMessage, ack func(...any)) {
@@ -32,7 +30,7 @@ func (s *Service) bindMovieList(sc *sio.Socket) {
 	})
 }
 
-// canPerform 是 canViewerPerform 的失败即拒绝包装。
+// canPerform 是 canViewerPerform 的失败即拒绝包装
 func (s *Service) canPerform(ctx context.Context, ack func(...any), sc *sio.Socket, roomID, action, denyMessage string) bool {
 	ok, err := s.CanViewerPerform(ctx, sc.ID, socketRole(sc), roomID, action)
 	if err != nil {
@@ -110,18 +108,16 @@ func (s *Service) handleRemoveMovie(sc *sio.Socket, args []json.RawMessage, ack 
 		return
 	}
 
-	// BroadcastMovieList 会自动处理「删掉的正是当前播放的影片」：
-	// 清空 currentMovieId 并广播 current-movie={movieId:null}。
+	// 删掉的正是当前播放的影片时，BroadcastMovieList 会清空 currentMovieId
+	// 并广播 current-movie={movieId:null}
 	if err := s.BroadcastMovieList(ctx, payload.RoomID); err != nil {
 		s.Logger.Printf("[remove-movie] 广播影片列表失败: %v", err)
 	}
 	ackOK(ack, nil)
 }
 
-// currentMoviePayload 是 current-movie 的载荷。
-//
-// MovieID **不带** omitempty：Node 无论「有没有在播」都带这个键
-// （没在播就是 `{movieId: null}`），前端按值判断而不是按键存在判断。
+// currentMoviePayload 是 current-movie 的载荷
+// MovieID 不带 omitempty：没在播也下发 {movieId: null}，前端按值判断而不是按键存在判断
 type currentMoviePayload struct {
 	MovieID *int64 `json:"movieId"`
 }
@@ -141,9 +137,8 @@ func (s *Service) handlePlayMovie(sc *sio.Socket, args []json.RawMessage, ack fu
 		return
 	}
 
-	// 只能在「已在列表里」的影片之间切换：列表是运行时状态（由
-	// BroadcastMovieList 与 DB 同步），直接放行任意 id 会让前端拿到一个
-	// 列表里不存在的 currentMovie，播放页与列表对不上。
+	// 只能在已在列表里的影片之间切换：列表是运行时状态，由 BroadcastMovieList 与 DB 同步
+	// 放行任意 id 会让前端拿到列表里不存在的 currentMovie，播放页与列表对不上
 	if !containsID(s.MovieIDs(payload.RoomID), movieID) {
 		ackFail(ack, "影片不存在")
 		return
@@ -151,8 +146,7 @@ func (s *Service) handlePlayMovie(sc *sio.Socket, args []json.RawMessage, ack fu
 
 	s.SetCurrentMovie(payload.RoomID, movieID)
 	if s.Hub != nil {
-		// 这里用 EmitRoom 而不是 EmitRoomExcept：切换当前影片要同步给
-		// **包括发起者在内**的所有人（Node 用的是 io.to(roomId)）。
+		// 用 EmitRoom 而不是 EmitRoomExcept：切换当前影片要同步给包括发起者在内的所有人
 		s.Hub.EmitRoom(payload.RoomID, "current-movie", currentMoviePayload{MovieID: &movieID})
 	}
 	ackOK(ack, nil)
@@ -167,7 +161,7 @@ func (s *Service) handleRequestMovieList(sc *sio.Socket, args []json.RawMessage,
 	if !s.requireInRoom(ctx, ack, sc, payload.RoomID, "不在该房间中") {
 		return
 	}
-	// 只回给请求者自己（Node 是 socket.emit，不是广播）。
+	// 只回给请求者自己，不广播
 	sc.Emit("movie-list", map[string]any{"movies": s.Movies(payload.RoomID)})
 	ackOK(ack, nil)
 }
@@ -181,19 +175,13 @@ func (s *Service) handleRequestCurrentMovie(sc *sio.Socket, args []json.RawMessa
 	if !s.requireInRoom(ctx, ack, sc, payload.RoomID, "不在该房间中") {
 		return
 	}
-	// Node 的 getCurrentMovieId 对「从没选过片」与「选过又清空」都返回 null，
-	// 所以这个 key **恒存在**（值可能为 null），不能写成 omitempty。
+	// 「从没选过片」与「选过又清空」都返回 null，所以这个 key 恒存在，不能加 omitempty
 	sc.Emit("current-movie", currentMoviePayload{MovieID: s.currentMovieID(payload.RoomID)})
 	ackOK(ack, nil)
 }
 
-// ---------- 解析工具 ----------
-
-// movieInputBody 是 socket add-movie 的 payload.movie 形状。
-//
-// 与 REST 的 movieBody 字段一致，但缺省语义更宽松：Node 的 createMovie
-// 对每个字段都做 `typeof x === 'string'` / `=== true` / `!== false` 判断，
-// 类型不符就当没传，不报错。
+// movieInputBody 是 socket add-movie 的 payload.movie 形状
+// 与 REST 的 movieBody 字段一致，但缺省语义更宽松：类型不符的字段当没传，不报错
 type movieInputBody struct {
 	URL               *string         `json:"url"`
 	Title             *string         `json:"title"`
@@ -222,18 +210,15 @@ type movieInputBody struct {
 	SourceMeta        json.RawMessage `json:"sourceMeta"`
 }
 
-// parseMovieInput 把 socket 载荷转成 store 入参。
-//
-// 空的 / 缺失的 movie 字段全部按零值处理（Node 是 `payload.movie ?? {}`），
-// 最终必填校验由两条写入口共用的仓库完成。
+// parseMovieInput 把 socket 载荷转成 store 入参
+// 空的或缺失的 movie 字段全部按零值处理，必填校验由两条写入口共用的仓库完成
 func parseMovieInput(raw json.RawMessage) store.MovieInput {
 	var body movieInputBody
 	if len(raw) > 0 {
 		trimmed := strings.TrimSpace(string(raw))
 		if trimmed != "" && trimmed != "null" {
 			if err := json.Unmarshal(raw, &body); err != nil {
-				// 载荷形状不对时按空对象处理：Node 那边 `data.url` 也是
-				// undefined，落库的是一条空影片而不是抛错。
+				// 载荷形状不对时按空对象处理，与缺字段一样交给必填校验
 				body = movieInputBody{}
 			}
 		}
@@ -264,8 +249,7 @@ func parseMovieInput(raw json.RawMessage) store.MovieInput {
 		SourceMeta:        body.SourceMeta,
 		PlaysVideoEnabled: body.PlaysvideoEnabled == nil || *body.PlaysvideoEnabled,
 	}
-	// url / title 是 trim 后入库（store 层还会再 trim 一次，这里提前归一
-	// 是为了与「必填校验看的是 trim 后的值」保持同一份判断）。
+	// url / title trim 后入库：必填校验看的是 trim 后的值，这里提前归一保持同一份判断
 	if body.URL != nil {
 		in.URL = *body.URL
 	}
@@ -275,7 +259,7 @@ func parseMovieInput(raw json.RawMessage) store.MovieInput {
 	return in
 }
 
-// parseLooseInt 兼容 number 与数字字符串（Node 侧用 String 化比较）。
+// parseLooseInt 兼容 number 与数字字符串
 func parseLooseInt(raw json.RawMessage) (int64, bool) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" {
@@ -302,4 +286,4 @@ func parseLooseInt(raw json.RawMessage) (int64, bool) {
 	return out, true
 }
 
-// userIDOrZero 见 settings_handlers.go（*int64 → int64，nil 归 0）。
+// userIDOrZero 见 settings_handlers.go（*int64 → int64，nil 归 0）

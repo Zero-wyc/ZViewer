@@ -11,33 +11,26 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 本地 CLI 代理、播放预览源与投屏子模式切换（5 个事件）。
-//
-// 这几个模块原本分属 cli / movie.preview / stream-push 三个处理器，
-// 但每个都只有一个事件、逻辑十几行——单独建文件反而是噪声，
-// 按「附着在房间上的零散能力」收在一处，事件名与行为仍与 Node 逐一对应。
+// 本地 CLI 代理、播放预览源与投屏子模式切换，都是挂在房间上的零散能力
+// 每个事件只有十几行，单独建文件反而是噪声，所以收在一处
 
-// cliAgentsRoom 是 CLI 代理的聚合房间（只用于列表查询，不涉及用户房间）。
+// cliAgentsRoom 是 CLI 代理的聚合房间（只用于列表查询，不涉及用户房间）
 const cliAgentsRoom = "__cli-agents__"
 
-// cliAgentInfo 是下发到前端 cliAgentStore 的代理信息。
-//
-// agent / version / user 用指针 + omitempty：Node 里可能是 undefined，
-// 下发 null 会让前端「按 user 过滤」的 `agent.user === myName` 判断
-// 从「无归属」变成「无归属但键存在」，虽然结果一样，但对拍会看到差异。
+// cliAgentInfo 是下发到前端 cliAgentStore 的代理信息
+// agent / version / user 用指针 + omitempty：无值时整个键不出现，前端按 agent.user === myName 过滤
 type cliAgentInfo struct {
 	SocketID string  `json:"socketId"`
 	ProxyURL string  `json:"proxyUrl"`
 	Agent    *string `json:"agent,omitempty"`
 	Version  *string `json:"version,omitempty"`
 	User     *string `json:"user,omitempty"`
-	// ResolveSource 是 CLI 配置页选择的解析来源："host"（房主直链，默认）
-	// 或 "local"（本地 Cookie）。旧版 CLI 不上报此字段，前端按 local 处理，
-	// 避免升级服务端后把老用户的画质静默降级成房主账号的档位。
+	// ResolveSource 是解析来源："host"（房主直链，默认）或 "local"（本地 Cookie）
+	// 旧版 CLI 不上报此字段，前端按 local 处理，避免画质静默降级成房主账号的档位
 	ResolveSource *string `json:"resolveSource,omitempty"`
 }
 
-// bindMisc 注册 CLI 代理、预览源、子模式切换与推流可用性查询。
+// bindMisc 注册 CLI 代理、预览源、子模式切换与推流可用性查询
 func (s *Service) bindMisc(sc *sio.Socket) {
 	sc.On("cli-register", func(args []json.RawMessage, ack func(...any)) {
 		s.handleCliRegister(sc, args)
@@ -54,9 +47,8 @@ func (s *Service) bindMisc(sc *sio.Socket) {
 	sc.On("query-stream-push-availability", func(_ []json.RawMessage, ack func(...any)) {
 		ackOK(ack, map[string]any{"available": s.NMS.Available()})
 	})
-	// CLI 代理断开：全局广播下线。必须挂在断线回调里（Node 的 CliHandler
-	// 同样监听 disconnect），且要在连接被服务端索引移除之后仍能读到
-	// cliAgent——所以走 socket 自己的 GetData，不走 Hub.SocketData。
+	// CLI 代理断开时全局广播下线，必须挂在断线回调里
+	// 此时连接已被服务端索引移除，只能走 socket 自己的 GetData，不走 Hub.SocketData
 	sc.OnDisconnect(func(_ string) {
 		v, ok := sc.GetData("cliAgent")
 		if !ok {
@@ -71,15 +63,8 @@ func (s *Service) bindMisc(sc *sio.Socket) {
 	})
 }
 
-// ===========================================================================
-// CLI 代理
-// ===========================================================================
-
-// normalizeLocalCliProxyURL 把 CLI 上报的 proxyUrl 归一化成 127.0.0.1。
-//
-// 本地 CLI 的 HTTP 代理始终跑在当前机器上，浏览器应直接请求 127.0.0.1。
-// 旧版 CLI 有时会把页面 host 或后端 host 当 proxyUrl 上报，导致前端
-// 跨域失败——统一在这里改掉 hostname，保留端口与路径。
+// normalizeLocalCliProxyURL 把 CLI 上报的 proxyUrl 归一化成 127.0.0.1
+// 本地代理始终跑在当前机器上，浏览器应直接请求 127.0.0.1；只改 hostname，保留端口与路径
 func normalizeLocalCliProxyURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -93,12 +78,10 @@ func normalizeLocalCliProxyURL(raw string) string {
 	return u.String()
 }
 
-// handleCliRegister 处理 CLI 代理注册（全局注册，不绑定房间）。
-//
-// 这条事件**没有 ack**：Node 侧 `socket.on('cli-register', (payload) => ...)`
-// 就两个参数，失败信息走 cli-error 事件。这里同样不回 ack。
+// handleCliRegister 处理 CLI 代理注册（全局注册，不绑定房间）
+// 这条事件没有 ack，失败信息走 cli-error 事件
 func (s *Service) handleCliRegister(sc *sio.Socket, args []json.RawMessage) {
-	// 校验是否为 CLI 代理（由握手鉴权写入 socket.data.isCliAgent）
+	// 由握手鉴权写入 socket.data.isCliAgent
 	if v, ok := sc.GetData("isCliAgent"); !ok || v != true {
 		s.Hub.EmitTo(sc.ID, "cli-error", map[string]any{"message": "未授权的 CLI 代理连接"})
 		return
@@ -125,8 +108,7 @@ func (s *Service) handleCliRegister(sc *sio.Socket, args []json.RawMessage) {
 			info.User = &trimmed
 		}
 	}
-	// 解析来源只接受 host / local；其它值（含旧版 CLI 的缺失）一律不下发，
-	// 前端按 local 处理以保持旧行为。
+	// 解析来源只接受 host / local，其它值与缺失一律不下发，前端按 local 处理
 	if v, ok := jsonStringField(raw, "resolveSource"); ok {
 		switch strings.TrimSpace(v) {
 		case "host", "local":
@@ -136,23 +118,19 @@ func (s *Service) handleCliRegister(sc *sio.Socket, args []json.RawMessage) {
 	}
 	sc.SetData("cliAgent", info)
 
-	// 加入聚合房间（替代旧的按用户房间 join），供 cli-list-agents 遍历。
+	// 加入聚合房间，供 cli-list-agents 遍历
 	sc.Join(cliAgentsRoom)
 
 	s.Hub.EmitTo(sc.ID, "cli-registered", map[string]any{})
-	// 全局广播：所有房间的前端都能看到，各自按用户名过滤。
+	// 全局广播，各房间前端按用户名过滤
 	s.Hub.EmitGlobal("cli-agent-available", info)
 
 	s.Logger.Printf("[CLI] 代理注册: socketId=%s user=%s source=%s proxyUrl=%s",
 		sc.ID, derefString(info.User), derefString(info.ResolveSource), normalized)
 }
 
-// handleCliListAgents 返回服务器上所有已注册的 CLI 代理。
-//
-// 参数**只有当它本身就是字符串**时才回显成 roomId（旧前端传的是
-// `emit('cli-list-agents', roomId)`，即一个裸字符串）。传对象或什么都不传
-// 时 payload 里没有 roomId 键——Node 侧是 `typeof roomId === 'string'`，
-// 传 `{ roomId }` 反而不满足。
+// handleCliListAgents 返回服务器上所有已注册的 CLI 代理
+// 只有参数本身是字符串时才回显成 roomId（旧前端传的是裸字符串），传对象时 payload 里没有这个键
 func (s *Service) handleCliListAgents(sc *sio.Socket, args []json.RawMessage) {
 	agents := make([]cliAgentInfo, 0, 4)
 	for _, id := range s.Hub.SocketIDs(cliAgentsRoom) {
@@ -180,21 +158,15 @@ func (s *Service) handleCliListAgents(sc *sio.Socket, args []json.RawMessage) {
 	s.Hub.EmitTo(sc.ID, "cli-agents", payload)
 }
 
-// ===========================================================================
-// 播放预览源
-// ===========================================================================
-
-// handlePlayPreviewSource 处理房主播放预览源（不写入影片列表）。
-//
-// 预览只广播播放状态、清空 currentMovieId：预览源不持久化，若不清理，
-// 观众端会以为「列表里那部影片在播」，切回正式影片时状态错乱。
+// handlePlayPreviewSource 处理房主播放预览源（不写入影片列表）
+// 预览只广播播放状态并清空 currentMovieId：预览源不持久化，不清理会让观众以为列表里那部在播
 func (s *Service) handlePlayPreviewSource(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
 
 	raw := firstObject(args)
 	if raw == nil {
-		// Node 侧 payload 为 null 时读 payload.roomId 抛错 → 「处理失败」
+		// payload 为 null 时与缺字段同样回「处理失败」
 		ackFail(ack, "处理失败")
 		return
 	}
@@ -228,15 +200,8 @@ func (s *Service) handlePlayPreviewSource(sc *sio.Socket, args []json.RawMessage
 	ackOK(ack, nil)
 }
 
-// ===========================================================================
-// 投屏子模式（webrtc ↔ stream-push）
-// ===========================================================================
-//
-// 推流码生成与「NMS 在不在」都收在 internal/nms：REST 的 OBS 配置端点与
-// 这里的 socket 事件必须给出同一个答案，各写一份迟早会出现
-// 「事件说不可用、接口却给了推流码」的错位。
-
-// handleUpdateShareMethod 处理房主切换投屏子模式。
+// handleUpdateShareMethod 处理房主切换投屏子模式（webrtc 或 stream-push）
+// 推流码生成与 NMS 可用性都取 internal/nms，REST 的 OBS 配置端点与这里必须给出同一个答案
 func (s *Service) handleUpdateShareMethod(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -280,19 +245,18 @@ func (s *Service) handleUpdateShareMethod(sc *sio.Socket, args []json.RawMessage
 
 	shareMethod, ok := jsonStringField(raw, "shareMethod")
 	if !ok {
-		// 缺失时 Node 会把 undefined 写进 room.shareMethod，数据库 CHECK
-		// 约束拒绝 → catch → 「切换子模式失败」。显式归一为同一文案。
+		// 缺失时数据库 CHECK 约束会拒绝写入，这里直接回同一文案
 		ackFail(ack, "切换子模式失败")
 		return
 	}
 
-	// 切到 stream-push 前校验 NMS 是否可用（不可用时提示管理员）。
+	// 切到 stream-push 前校验 NMS 是否可用，不可用时提示管理员
 	if shareMethod == "stream-push" && !s.NMS.Available() {
 		ackFail(ack, "推流服务不可用，请联系管理员检查 NMS 配置")
 		return
 	}
 
-	// 切到 stream-push 时补一个推流码（已有则复用，别覆盖 OBS 里填好的值）。
+	// 切到 stream-push 时补一个推流码，已有则复用，不覆盖 OBS 里填好的值
 	var newKey *string
 	if shareMethod == "stream-push" && (room.StreamKey == nil || *room.StreamKey == "") {
 		k := nms.GenerateStreamKey()
@@ -304,8 +268,7 @@ func (s *Service) handleUpdateShareMethod(sc *sio.Socket, args []json.RawMessage
 		return
 	}
 
-	// 从 OBS 推流切回 WebRTC 时直接断开 OBS：不再要求房主先手动停止推流，
-	// 否则 streamStatus 的离线宽限期会让切换在短时间内一直报「推流没有停止」。
+	// 切回 WebRTC 时直接断开 OBS，否则离线宽限期会让切换在短时间内一直报「推流没有停止」
 	if shareMethod != "stream-push" {
 		s.stopStreamPush(room)
 	}
@@ -324,5 +287,3 @@ func (s *Service) handleUpdateShareMethod(sc *sio.Socket, args []json.RawMessage
 		"streamKey":   streamKey,
 	})
 }
-
-// trimSpace 已由 strings.TrimSpace 覆盖，这里不再自实现。

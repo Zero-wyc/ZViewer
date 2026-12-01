@@ -11,12 +11,7 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// ==================== 事件注册 ====================
-
-// bindRoomSettings 注册房间设置类事件。
-//
-// 对应 Node 的 RoomSettingsHandler（registry 里紧跟在 RoomLifecycleHandler 之后，
-// 第三位是 RoomDisconnectHandler，见 AttachSocket 的注册顺序）。
+// bindRoomSettings 注册房间设置类事件
 func (s *Service) bindRoomSettings(sc *sio.Socket) {
 	sc.On("update-room-name", func(args []json.RawMessage, ack func(...any)) {
 		s.handleUpdateRoomName(sc, args, ack)
@@ -32,17 +27,13 @@ func (s *Service) bindRoomSettings(sc *sio.Socket) {
 	})
 }
 
-// ==================== update-room-name ====================
-
 type updateRoomNamePayload struct {
 	RoomID string `json:"roomId"`
 	Name   string `json:"name"`
 }
 
-// handleUpdateRoomName 修改房间名称：仅 root 或房间 owner。
-//
-// 注意这里**不是** sharer 判定：admin 改自己创建的房间也算，而 root 改谁
-// 的都算；用 isRoomHost 会把「房主掉线由 admin 改名」挡在外面。
+// handleUpdateRoomName 修改房间名称，仅 root 或房间 owner
+// 不能用 isRoomHost 判定：房主掉线时仍需允许 admin 改名
 func (s *Service) handleUpdateRoomName(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -88,17 +79,13 @@ func (s *Service) handleUpdateRoomName(sc *sio.Socket, args []json.RawMessage, a
 	ackOK(ack, nil)
 }
 
-// ==================== update-room-mode ====================
-
 type updateRoomModePayload struct {
 	RoomID string `json:"roomId"`
 	Mode   string `json:"mode"`
 }
 
-// handleUpdateRoomMode 切换房间模式：仅 sharer（带 socket 重连自愈）。
-//
-// Node 侧这个事件**不校验 mode 枚举**，只信任前端的三个取值。这里刻意
-// 保持一致：加一道校验就会在下发新旧前端混用时报出 Node 不会报的错。
+// handleUpdateRoomMode 切换房间模式，仅 sharer，带 socket 重连自愈
+// 不校验 mode 枚举：加了校验会在新旧前端混用时报错
 func (s *Service) handleUpdateRoomMode(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -132,8 +119,7 @@ func (s *Service) handleUpdateRoomMode(sc *sio.Socket, args []json.RawMessage, a
 		return
 	}
 
-	// 切离投屏模式时直接掐断 OBS 推流：否则 OBS 还能继续推、观众还能拉流，
-	// 前端会因为 streamStatus 仍为 live 而认为「推流停止不了」。
+	// 切离投屏模式时直接掐断 OBS 推流，否则前端会因 streamStatus 仍为 live 认为停不下来
 	if payload.Mode != "screen-share" {
 		s.stopStreamPush(room)
 	}
@@ -144,12 +130,9 @@ func (s *Service) handleUpdateRoomMode(sc *sio.Socket, args []json.RawMessage, a
 	ackOK(ack, map[string]any{"mode": payload.Mode})
 }
 
-// ==================== update-room-settings ====================
-
-// updateRoomSettingsPayload 用 RawMessage 保留「缺失 / null / 类型不符」三种形态。
-//
-// 必要之处：password 传 null 表示「不动」，传空串才表示「清空密码」；
-// maxViewers 传字符串按 Node 的 `typeof === 'number'` 判定应当被忽略而不是报错。
+// updateRoomSettingsPayload 用 RawMessage 保留缺失、null、类型不符三种形态
+// password 传 null 表示不动，传空串才表示清空密码
+// maxViewers 传字符串应忽略而不是报错，按 JSON 类型判定
 type updateRoomSettingsPayload struct {
 	RoomID          string          `json:"roomId"`
 	Password        json.RawMessage `json:"password"`
@@ -157,7 +140,7 @@ type updateRoomSettingsPayload struct {
 	RequireApproval json.RawMessage `json:"requireApproval"`
 }
 
-// handleUpdateRoomSettings 修改房间设置（密码 / 人数上限 / 需审批）：仅房主。
+// handleUpdateRoomSettings 修改房间设置（密码、人数上限、需审批），仅房主
 func (s *Service) handleUpdateRoomSettings(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -186,12 +169,12 @@ func (s *Service) handleUpdateRoomSettings(sc *sio.Socket, args []json.RawMessag
 	}
 
 	var patch store.RoomSettingsPatch
-	// 广播用的最终值，从当前行起手（对应 Node 的 `room.password` 等字段）。
+	// 广播用的最终值，从当前行起手
 	effectivePassword := room.Password
 	effectiveMax := room.MaxViewers
 	effectiveApproval := room.RequireApproval
 
-	// 密码：只认字符串；trim 后为空表示清空（密文列写 NULL）。
+	// 密码只认字符串，trim 后为空表示清空，密文列写 NULL
 	if pw, ok := jsonString(payload.Password); ok {
 		trimmed := strings.TrimSpace(pw)
 		if trimmed == "" {
@@ -212,7 +195,7 @@ func (s *Service) handleUpdateRoomSettings(sc *sio.Socket, args []json.RawMessag
 	}
 
 	if raw, ok := jsonNumber(payload.MaxViewers); ok {
-		// Number.isInteger 等价：3.5 属于 number 但不合法，必须报错而不是忽略。
+		// 等价 Number.isInteger：3.5 是 number 但不合法，必须报错而不是忽略
 		if raw != float64(int64(raw)) || raw < 1 || raw > 100 {
 			ackFail(ack, "观众上限必须在 1-100 之间")
 			return
@@ -235,8 +218,8 @@ func (s *Service) handleUpdateRoomSettings(sc *sio.Socket, args []json.RawMessag
 	}
 
 	if s.Hub != nil {
-		// 下发的是密文本身（与 Node 一致：`password: room.password`）。
-		// 前端只用它判断「有没有密码」，不是拿来展示的。
+		// 下发密文本身
+		// 前端只用它判断有没有密码，不用于展示
 		var password any
 		if effectivePassword != nil {
 			password = *effectivePassword
@@ -250,17 +233,13 @@ func (s *Service) handleUpdateRoomSettings(sc *sio.Socket, args []json.RawMessag
 	ackOK(ack, nil)
 }
 
-// ==================== p2p-mode-change ====================
-
 type p2pModeChangePayload struct {
 	RoomID  string `json:"roomId"`
 	Enabled bool   `json:"enabled"`
 }
 
-// handleP2PModeChange 广播 P2P 模式切换：在房间内即可（房主或观众都行）。
-//
-// 用 `socket.to(room)` 语义（发送者自己收不到）：前端发起端已经做过乐观更新，
-// 再回推一次会让状态来回抖。
+// handleP2PModeChange 广播 P2P 模式切换，在房间内即可，房主或观众都行
+// 用 socket.to(room) 语义，发送者收不到：前端已乐观更新，回推会让状态来回抖
 func (s *Service) handleP2PModeChange(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -286,9 +265,7 @@ func (s *Service) handleP2PModeChange(sc *sio.Socket, args []json.RawMessage, ac
 	ackOK(ack, nil)
 }
 
-// ==================== payload 类型探测 ====================
-
-// jsonString 判断该字段是否「存在且为字符串」（null / 缺失 / 数字都不算）。
+// jsonString 判断该字段是否「存在且为字符串」（null / 缺失 / 数字都不算）
 func jsonString(raw json.RawMessage) (string, bool) {
 	if len(raw) == 0 {
 		return "", false
@@ -300,7 +277,7 @@ func jsonString(raw json.RawMessage) (string, bool) {
 	return s, true
 }
 
-// jsonNumber 判断该字段是否「存在且为数字」。
+// jsonNumber 判断该字段是否「存在且为数字」
 func jsonNumber(raw json.RawMessage) (float64, bool) {
 	if len(raw) == 0 {
 		return 0, false
@@ -312,7 +289,7 @@ func jsonNumber(raw json.RawMessage) (float64, bool) {
 	return f, true
 }
 
-// jsonBool 判断该字段是否「存在且为布尔」。
+// jsonBool 判断该字段是否「存在且为布尔」
 func jsonBool(raw json.RawMessage) (bool, bool) {
 	if len(raw) == 0 {
 		return false, false

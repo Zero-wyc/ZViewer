@@ -9,13 +9,7 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 阶段 13：一起听的单元测试。
-//
-// 覆盖三块「对拍测不到」的细节：
-//   - 校验函数的边界（payload 缺字段 / 非法前缀 / 负数进度），对拍只能证明
-//     「两侧对同一输入给出同一结果」，证明不了这个结果是对的；
-//   - 外推到歌曲时长后的凝固（需要等真实时间流逝，驱动器里做不了）；
-//   - 传输延迟补偿的两端钳位（负延迟不回拨、超 1.5s 截断）。
+// 一起听的单元测试，覆盖对拍测不出的细节：校验边界、按时长凝固、延迟补偿钳位
 
 func TestMusicStateFromPayload(t *testing.T) {
 	base := func(overrides map[string]any) map[string]json.RawMessage {
@@ -81,7 +75,7 @@ func TestMusicStateFromPayload(t *testing.T) {
 		}
 	})
 
-	// 缺任何一个必需字段都整条作废——半截状态写进基线会污染观众进度。
+	// 缺任一必需字段整条作废，半截状态会污染观众进度
 	for _, missing := range []string{"isPlaying", "positionSec", "playMode", "updatedAt"} {
 		t.Run("缺 "+missing, func(t *testing.T) {
 			if st := musicStateFromPayload(base(map[string]any{missing: nil})); st != nil {
@@ -290,7 +284,7 @@ func TestJsNumber(t *testing.T) {
 		{`false`, 0, true},   // Number(false) === 0
 		{`"abc"`, 0, false},  // NaN
 		{`{}`, 0, false},     // NaN
-		{`[1]`, 0, false},    // NaN（数组在 JS 里会走 toString，这里刻意不复刻）
+		{`[1]`, 0, false},    // NaN，数组不复刻 JS 的 toString
 		{``, 0, true},        // 参数缺失
 	}
 	for _, c := range cases {
@@ -313,15 +307,11 @@ func TestNormalizeLocalCliProxyURL(t *testing.T) {
 			t.Errorf("normalizeLocalCliProxyURL(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
-	// 非法 URL 原样返回（不 panic、不返回空串）
+	// 非法 URL 原样返回
 	if got := normalizeLocalCliProxyURL("::not a url::"); got != "::not a url::" {
 		t.Errorf("非法 URL 应原样返回，得到 %q", got)
 	}
 }
-
-// ===========================================================================
-// 播放基线：外推、凝固、补偿
-// ===========================================================================
 
 func TestMusicMemoryAdvanceClampsAtDuration(t *testing.T) {
 	env := newTestEnv(t)
@@ -329,7 +319,7 @@ func TestMusicMemoryAdvanceClampsAtDuration(t *testing.T) {
 	owner := int64(1)
 	env.insertRoom(t, "ROOMM001", &owner, 10, false)
 
-	// 队列里放一首 10s 的歌，让外推能查到时长。
+	// 队列里放一首 10s 的歌，外推时用来查时长
 	if _, err := env.svc.MusicQueue.Insert(ctx, &store.MusicQueueItem{
 		RoomID: "ROOMM001", Source: "ncm", SongID: 1001,
 		Name: "短歌", Artist: "a", Album: "b", DurationMs: 10000, Order: 1,
@@ -339,7 +329,7 @@ func TestMusicMemoryAdvanceClampsAtDuration(t *testing.T) {
 
 	sid := int64(1001)
 	key := "ncm:1001"
-	// 直接写一份「9.5s 前开始的播放中状态」：外推应超过 10s 并被凝固。
+	// 写入播放中状态，位置从 0 开始
 	if err := env.svc.Music.SetPlayback(ctx, "ROOMM001", MusicSyncState{
 		TrackSongID: &sid, TrackKey: &key, IsPlaying: true,
 		PositionSec: 0, PlayMode: MusicPlaySequence, UpdatedAt: nowMillis(),
@@ -347,7 +337,7 @@ func TestMusicMemoryAdvanceClampsAtDuration(t *testing.T) {
 		t.Fatalf("写入基线失败: %v", err)
 	}
 
-	// 把基线时间戳回拨到 9.5s 前（模拟「已经播了一会儿」）。
+	// 时间戳回拨 9.5s，模拟已经播了一会儿
 	env.svc.Music.mu.Lock()
 	c := env.svc.Music.cache["ROOMM001"]
 	c.state.UpdatedAt = nowMillis() - 9500
@@ -367,7 +357,7 @@ func TestMusicMemoryAdvanceClampsAtDuration(t *testing.T) {
 		t.Error("还没到时长，isPlaying 应保持 true")
 	}
 
-	// 再往前拨 2s：越过 10s 上限，必须凝固在时长上并停止。
+	// 再回拨 2s 越过 10s 上限，凝固在时长上并停止
 	env.svc.Music.mu.Lock()
 	env.svc.Music.cache["ROOMM001"].state.UpdatedAt = nowMillis() - 12000
 	env.svc.Music.mu.Unlock()
@@ -420,7 +410,7 @@ func TestMusicMemorySetPlaybackCompensatesDelay(t *testing.T) {
 
 	sid := int64(1001)
 	key := "ncm:1001"
-	// clientTs 落后 900ms：播放中应补回 ~0.9s。
+	// clientTs 落后 900ms，播放中补偿约 0.9s
 	if err := env.svc.Music.SetPlayback(ctx, "ROOMM003", MusicSyncState{
 		TrackSongID: &sid, TrackKey: &key, IsPlaying: true,
 		PositionSec: 60, PlayMode: MusicPlaySequence, UpdatedAt: nowMillis(),
@@ -436,7 +426,7 @@ func TestMusicMemorySetPlaybackCompensatesDelay(t *testing.T) {
 		t.Errorf("补偿后进度 = %v, want ≈60.9", st.PositionSec)
 	}
 
-	// clientTs 在未来（客户端时钟快）：不回拨，钳为原值。
+	// clientTs 在未来时不回拨，钳为原值
 	if err := env.svc.Music.SetPlayback(ctx, "ROOMM003", MusicSyncState{
 		TrackSongID: &sid, TrackKey: &key, IsPlaying: true,
 		PositionSec: 70, PlayMode: MusicPlaySequence, UpdatedAt: nowMillis(),
@@ -451,7 +441,7 @@ func TestMusicMemorySetPlaybackCompensatesDelay(t *testing.T) {
 		t.Errorf("未来 clientTs 时进度 = %v, want 70（不回拨）", st.PositionSec)
 	}
 
-	// 延迟 10s：补偿上限 1.5s。
+	// 延迟 10s，补偿上限 1.5s
 	if err := env.svc.Music.SetPlayback(ctx, "ROOMM003", MusicSyncState{
 		TrackSongID: &sid, TrackKey: &key, IsPlaying: true,
 		PositionSec: 80, PlayMode: MusicPlaySequence, UpdatedAt: nowMillis(),
@@ -482,7 +472,7 @@ func TestMusicMemoryPersistsAndReloads(t *testing.T) {
 		t.Fatalf("落盘失败: %v", err)
 	}
 
-	// 模拟后端重启：清空内存缓存后应从 DB 恢复。
+	// 清空内存缓存模拟重启，应从 DB 恢复
 	env.svc.Music.mu.Lock()
 	delete(env.svc.Music.cache, "ROOMM004")
 	env.svc.Music.mu.Unlock()
@@ -498,7 +488,7 @@ func TestMusicMemoryPersistsAndReloads(t *testing.T) {
 		t.Errorf("恢复的状态不对: %+v", st)
 	}
 
-	// 清除后彻底没有（房间关闭路径）。
+	// 房间关闭时清除后不应再有基线
 	env.svc.Music.Clear(ctx, "ROOMM004")
 	st, err = env.svc.Music.GetAdvancedState(ctx, "ROOMM004")
 	if err != nil {
@@ -535,7 +525,7 @@ func TestMusicQueueOrderCompaction(t *testing.T) {
 		t.Fatalf("队列长度 = %d, want 3", len(items))
 	}
 
-	// 删除中间那条，剩余 order 应压成 1,2。
+	// 删除中间一条后 order 应压成 1,2
 	if _, err := env.svc.MusicQueue.Delete(ctx, "ROOMM005", ids[1]); err != nil {
 		t.Fatalf("删除失败: %v", err)
 	}
@@ -569,14 +559,14 @@ func TestMusicLoadQueueDropsStaleRows(t *testing.T) {
 	owner := int64(1)
 	env.insertRoom(t, "ROOMM006", &owner, 10, false)
 
-	// 塞壬历史行：songId=0 且 source 不是 bili → 应被删掉且不返回。
+	// songId=0 且 source 不是 bili 的行应被删掉且不返回
 	if _, err := env.svc.MusicQueue.Insert(ctx, &store.MusicQueueItem{
 		RoomID: "ROOMM006", Source: "ncm", SongID: 0,
 		Name: "塞壬歌", Artist: "x", Album: "y", DurationMs: 1000, Order: 1,
 	}); err != nil {
 		t.Fatalf("插入失败: %v", err)
 	}
-	// B站 条目：songId=0 但 source=bili → 必须保留。
+	// B站 条目 songId=0 但 source=bili，必须保留
 	if _, err := env.svc.MusicQueue.Insert(ctx, &store.MusicQueueItem{
 		RoomID: "ROOMM006", Source: "bili", SongID: 0, SourceID: strPtr("BV1xx411c7mD:1"),
 		Name: "B站歌", Artist: "x", Album: "y", DurationMs: 1000, Order: 2,
@@ -592,7 +582,7 @@ func TestMusicLoadQueueDropsStaleRows(t *testing.T) {
 		t.Fatalf("应只保留 B站 条目，得到 %+v", items)
 	}
 
-	// 失效行必须真的从库里删掉，不能只是过滤。
+	// 失效行要从库里删掉，不能只过滤
 	all, err := env.svc.MusicQueue.ListByRoom(ctx, "ROOMM006")
 	if err != nil {
 		t.Fatalf("读取队列失败: %v", err)
@@ -602,7 +592,6 @@ func TestMusicLoadQueueDropsStaleRows(t *testing.T) {
 	}
 }
 
-// 时间相关的辅助：让测试里的「等一会儿」不至于慢到影响 go test 的整体时长。
 func TestMusicCacheCleanupKeepsDirty(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
@@ -617,7 +606,7 @@ func TestMusicCacheCleanupKeepsDirty(t *testing.T) {
 		t.Fatalf("写入基线失败: %v", err)
 	}
 
-	// 造一个「很久没动 + 脏」的条目：清理必须跳过它（脏数据丢了就是真丢）。
+	// 很久没动但脏的条目，清理必须跳过
 	env.svc.Music.mu.Lock()
 	c := env.svc.Music.cache["ROOMM007"]
 	c.state.UpdatedAt = nowMillis() - musicCacheStaleThresholdMS - 1000
@@ -629,7 +618,7 @@ func TestMusicCacheCleanupKeepsDirty(t *testing.T) {
 		t.Error("脏条目不应被清理")
 	}
 
-	// 落盘转干净后（且房主离线）应被清理。
+	// 落盘转干净且房主离线后才应被清理
 	env.svc.Music.mu.Lock()
 	env.svc.Music.cache["ROOMM007"].dirty = false
 	env.svc.Music.mu.Unlock()
@@ -642,7 +631,7 @@ func TestMusicCacheCleanupKeepsDirty(t *testing.T) {
 func TestNeedsProgressSyncTolerance(t *testing.T) {
 	now := time.Now().UnixMilli()
 
-	// isPlaying 不一致：无条件纠偏
+	// isPlaying 不一致无条件纠偏
 	if !NeedsProgressSync(NeedsProgressSyncParams{
 		ClientCurrentTime: 10, ClientIsPlaying: true,
 		ServerCurrentTime: 10, ServerIsPlaying: false, Now: now,
@@ -650,7 +639,7 @@ func TestNeedsProgressSyncTolerance(t *testing.T) {
 		t.Error("isPlaying 不一致应纠偏")
 	}
 
-	// 进度差 5s（小于 10s 容差）：不纠偏
+	// 进度差 5s 小于 10s 容差，不纠偏
 	if NeedsProgressSync(NeedsProgressSyncParams{
 		ClientCurrentTime: 10, ClientIsPlaying: true,
 		ServerCurrentTime: 15, ServerIsPlaying: true, Now: now,
@@ -658,7 +647,7 @@ func TestNeedsProgressSyncTolerance(t *testing.T) {
 		t.Error("5s 偏差不应纠偏")
 	}
 
-	// 进度差 30s：纠偏
+	// 进度差 30s 纠偏
 	if !NeedsProgressSync(NeedsProgressSyncParams{
 		ClientCurrentTime: 10, ClientIsPlaying: true,
 		ServerCurrentTime: 40, ServerIsPlaying: true, Now: now,

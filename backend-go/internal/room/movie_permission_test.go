@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// ===========================================================================
-// 解析 / 归一化 / JSON 形状
-// ===========================================================================
-
 func TestParseMoviePermission(t *testing.T) {
 	cases := []struct {
 		name string
@@ -103,10 +99,7 @@ func TestMoviePermissionJSONShape(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// 判定：黑名单优先于白名单，白名单优先于 allowMembers；游客只看 allowMembers
-// ===========================================================================
-
+// 判定顺序：黑名单优先于白名单，白名单优先于 allowMembers，游客只看 allowMembers
 func TestMoviePermissionAllowsUser(t *testing.T) {
 	defaultClosed := ParseMoviePermission("")
 	openToMembers := ParseMoviePermission(`{"allowMembers":true}`)
@@ -144,7 +137,7 @@ func TestMoviePermissionAllowsUser(t *testing.T) {
 	}
 }
 
-// 游客没有 userId，逐人名单按 guestId 记账，与登录用户名单互不影响。
+// 游客没有 userId，逐人名单按 guestId 记账，与登录用户名单互不影响
 func TestMoviePermissionGuestLists(t *testing.T) {
 	perm := ParseMoviePermission(`{"allowMembers":false,"allowedGuestIds":["g-allow"],"deniedGuestIds":["g-deny","g-deny"]}`)
 	if !reflect.DeepEqual(perm.DeniedGuestIDs, []string{"g-deny"}) {
@@ -303,10 +296,7 @@ func TestApplyMoviePermissionUpdate(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// CanRequestMovie：房主/root/房管恒允许，其余房间级配置决定
-// ===========================================================================
-
+// CanRequestMovie 对房主、root、房管恒允许，其余由房间级配置决定
 func TestCanRequestMovie(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()

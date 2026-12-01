@@ -11,17 +11,15 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// ==================== 阶段 12：评论 / 弹幕 / 批注 ====================
-
-// 评论独立窗口进来的连接没有 session，只有 panelRoomIds 标记。
-// IsInRoom 必须先看这个标记并回落 canReadRoom，否则独立窗口一个字都发不出去。
+// 评论独立窗口的连接没有 session，只有 panelRoomIds 标记
+// IsInRoom 先看标记再回落 canReadRoom，否则独立窗口发不出消息
 func TestIsInRoomPanelBranchRequiresReadAccess(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 	owner := int64(1)
 	env.insertRoom(t, "ROOMP", &owner, 10, false)
 
-	// 面板标记在、但没有在场会话 → canReadRoom 判 false
+	// 有面板标记但没有在场会话，canReadRoom 判 false
 	env.hub.socketData["sock-p"] = map[string]any{
 		"userId":       float64(5),
 		"role":         RoleUser,
@@ -31,28 +29,28 @@ func TestIsInRoomPanelBranchRequiresReadAccess(t *testing.T) {
 		t.Fatalf("无在场会话时应判不在房: ok=%v err=%v", ok, err)
 	}
 
-	// 补上在场会话 → 同一个 socket 立刻可读
+	// 补上在场会话后同一 socket 可读
 	uid := int64(5)
 	if err := env.svc.Sessions.Create(ctx, &store.Session{
 		RoomID: "ROOMP", SocketID: "sock-p", Role: store.SessionRoleViewer, UserID: &uid,
 	}); err != nil {
 		t.Fatalf("创建会话失败: %v", err)
 	}
-	// 上一轮已经缓存了 false，必须失效才会重算（handler 里 markPanel 后就是这么做的）
+	// 上一轮缓存了 false，必须失效才会重算
 	env.svc.perm.invalidate("sock-p", "ROOMP")
 	if ok, err := env.svc.IsInRoom(ctx, "sock-p", "ROOMP"); err != nil || !ok {
 		t.Fatalf("有在场会话 + 面板标记应判在房: ok=%v err=%v", ok, err)
 	}
 }
 
-// 面板分支不看缓存：去掉面板标记后即使会话还在，也要走正常路径（否则是反例）。
+// 去掉面板标记后即使会话还在也走正常路径
 func TestIsInRoomPanelBranchTakesPrecedence(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 	owner := int64(1)
 	env.insertRoom(t, "ROOMQ", &owner, 10, false)
 
-	// 房间已关闭：owner 仍可读（root/owner 先放行），普通观众不行
+	// 房间已关闭时房主仍可读，普通观众不行
 	if _, err := env.db.Exec(`UPDATE "room" SET "status" = 'closed' WHERE "roomId" = 'ROOMQ'`); err != nil {
 		t.Fatalf("关房失败: %v", err)
 	}
@@ -71,7 +69,7 @@ func TestIsInRoomPanelBranchTakesPrecedence(t *testing.T) {
 		t.Fatalf("房间已关闭时面板分支应判不可读: ok=%v err=%v", ok, err)
 	}
 
-	// 房主即便没有会话也能读
+	// 房主没有会话也能读
 	env.hub.socketData["sock-o"] = map[string]any{
 		"userId":       float64(1),
 		"role":         RoleUser,
@@ -120,7 +118,7 @@ func TestCanReadRoomRules(t *testing.T) {
 		t.Fatalf("有在场会话应放行: ok=%v err=%v", ok, err)
 	}
 
-	// 房间不存在 → false（不是错误）
+	// 房间不存在时返回 false 且无错误
 	if ok, err := env.svc.canReadRoom(ctx, "NOPE", map[string]any{"role": RoleRoot}); err != nil || ok {
 		t.Fatalf("房间不存在应判 false 且无错误: ok=%v err=%v", ok, err)
 	}
@@ -153,7 +151,7 @@ func TestAppendPanelRoom(t *testing.T) {
 }
 
 func TestCommentDTOCreatedAtIsISOZulu(t *testing.T) {
-	// 本地时区的时间也要输出成 UTC 的 Z 形态（Node 用 Date#toISOString）
+	// 本地时区时间要输出成 UTC 的 Z 形态，与 Date#toISOString 一致
 	local := time.Date(2026, 10, 25, 9, 2, 3, 456_000_000, time.FixedZone("CST", 8*3600))
 	dto := toCommentDTO(&store.Comment{
 		ID: 7, RoomID: "R", Username: "u", Content: "c", IsDanmaku: true, CreatedAt: local,
@@ -201,7 +199,7 @@ func TestDanmakuDTOAlwaysArrays(t *testing.T) {
 	if string(dto.RealtimeLog) != `[{"id":"a"}]` {
 		t.Errorf("合法数组应原样透传，实际 %s", dto.RealtimeLog)
 	}
-	// 坏数据不能让整个广播变成非法 JSON
+	// 坏数据不能把整个广播变成非法 JSON
 	dto = toDanmakuDTO(&store.DanmakuMeta{BlockKeywords: "not-json"})
 	if string(dto.BlockKeywords) != "[]" {
 		t.Errorf("坏数据应回落成 []，实际 %s", dto.BlockKeywords)
@@ -215,7 +213,7 @@ func TestNewDanmakuIDShape(t *testing.T) {
 	if !danmakuIDPattern.MatchString(id) {
 		t.Fatalf("弹幕 id 形状不符：%q", id)
 	}
-	// 前缀必须是当前毫秒时间戳（前端按它做本地回放的时间基准）
+	// 前缀是当前毫秒时间戳，前端按它做本地回放的时间基准
 	prefix := strings.SplitN(id, "-", 2)[0]
 	if len(prefix) != 13 {
 		t.Fatalf("前缀应为 13 位毫秒时间戳：%q", prefix)

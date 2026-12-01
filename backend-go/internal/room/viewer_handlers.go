@@ -13,24 +13,17 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// MaxModerators 是单房间房管人数上限（对应 Node 的 MAX_MODERATORS）。
-//
-// 导出是给管理端复用的：`/api/admin/rooms/{roomId}/moderators` 任命房管时
-// 必须与 socket 侧（appoint-moderator）用同一个上限，否则管理端能任命第 11 个，
-// 房主在房间里却任命不了，两边口径对不上。
+// MaxModerators 是单房间房管人数上限
+// 管理端 REST 与 socket 侧 appoint-moderator 必须共用这个上限，否则两边口径不一致
 const MaxModerators = 10
 
-// maxModerators 是包内旧名，保持既有调用点不变。
+// maxModerators 是包内别名，保持既有调用点不变
 const maxModerators = MaxModerators
 
-// pendingRoomIDKey 是「等待房主审批」时写进连接 data 的键名。
+// pendingRoomIDKey 是「等待房主审批」时写进连接 data 的键名
 const pendingRoomIDKey = "pendingRoomId"
 
-// ==================== 事件注册 ====================
-
-// bindViewerManagement 注册观众管理类事件（房主/房管的成员操作）。
-//
-// 对应 Node 的 ViewerManagementHandler，注册位置在 ViewerJoinHandler 之后。
+// bindViewerManagement 注册观众管理类事件
 func (s *Service) bindViewerManagement(sc *sio.Socket) {
 	sc.On("get-room-members", func(args []json.RawMessage, ack func(...any)) {
 		s.handleGetRoomMembers(sc, args, ack)
@@ -61,16 +54,12 @@ func (s *Service) bindViewerManagement(sc *sio.Socket) {
 	})
 }
 
-// ==================== approve-join / reject-join ====================
-
 type viewerSocketPayload struct {
 	ViewerSocketID string `json:"viewerSocketId"`
 }
 
-// handleApproveJoin 批准观众加入：仅房主。
-//
-// 与 request-join 的白名单路径共用 admitViewer，但**事件顺序不同**
-// （这里先给房管列表再给影片列表，Node 侧就是这样），所以不能直接调 finishJoin。
+// handleApproveJoin 批准观众加入，仅房主
+// 与 request-join 白名单路径共用 AdmitViewer，但先发房管列表再发影片列表，不能直接调 finishJoin
 func (s *Service) handleApproveJoin(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -121,7 +110,7 @@ func (s *Service) handleApproveJoin(sc *sio.Socket, args []json.RawMessage, ack 
 		"name":        room.Name,
 	})
 
-	// 房管列表先于影片列表下发（权限 UI 初始化）。
+	// 房管列表先于影片列表下发，供权限 UI 初始化
 	s.Hub.EmitTo(payload.ViewerSocketID, "moderators-changed", s.moderatorEvent(sharer.RoomID, s.Moderators(ctx, sharer.RoomID)))
 	s.Hub.EmitTo(payload.ViewerSocketID, "movie-list", map[string]any{"movies": s.Movies(sharer.RoomID)})
 	s.Hub.EmitTo(payload.ViewerSocketID, "current-movie", map[string]any{"movieId": s.CurrentMovieID(sharer.RoomID)})
@@ -136,11 +125,11 @@ func (s *Service) handleApproveJoin(sc *sio.Socket, args []json.RawMessage, ack 
 		"role":           "viewer",
 	})
 
-	// 批准的观众写入持久化白名单：刷新页面 / 切模式回来不必再等房主点一次。
+	// 批准的观众写入持久化白名单，刷新或切模式回来不必再等房主点一次
 	if uid != nil && *uid > 0 {
 		if approved := appendID(room.ApprovedViewers, *uid); approved != nil {
 			if err := s.Rooms.SetApprovedViewers(ctx, sharer.RoomID, approved); err != nil {
-				// 白名单写失败不该把已经成功的准入回滚，只记日志。
+				// 白名单写失败不回滚已成功的准入，只记日志
 				s.Logger.Printf("[approve-join] 写入审批白名单失败 %s: %v", sharer.RoomID, err)
 			}
 		}
@@ -151,7 +140,7 @@ func (s *Service) handleApproveJoin(sc *sio.Socket, args []json.RawMessage, ack 
 	ackOK(ack, nil)
 }
 
-// handleRejectJoin 拒绝观众加入：仅房主。
+// handleRejectJoin 拒绝观众加入，仅房主
 func (s *Service) handleRejectJoin(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -180,14 +169,12 @@ func (s *Service) handleRejectJoin(sc *sio.Socket, args []json.RawMessage, ack f
 	ackOK(ack, nil)
 }
 
-// ==================== kick-viewer ====================
-
 type kickViewerPayload struct {
 	RoomID         string `json:"roomId"`
 	ViewerSocketID string `json:"viewerSocketId"`
 }
 
-// handleKickViewer 踢出观众：房主或房管（房管受防篡权约束）。
+// handleKickViewer 踢出观众，房主或房管，房管受防篡权约束
 func (s *Service) handleKickViewer(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -228,10 +215,8 @@ func (s *Service) handleKickViewer(sc *sio.Socket, args []json.RawMessage, ack f
 	ackOK(ack, nil)
 }
 
-// kickViewer 通知并断开目标观众，结束其会话。
-//
-// 顺序与 Node 一致：先发 viewer-kicked（让被踢方弹出提示），再结束会话，
-// 最后 leave + disconnect。反过来被踢方收不到提示，看起来像"自己掉线"。
+// kickViewer 通知并断开目标观众，结束其会话
+// 顺序固定：先发 viewer-kicked
 func (s *Service) kickViewer(ctx context.Context, roomID, viewerSocketID string) (bool, error) {
 	if s.Hub == nil || !s.Hub.Connected(viewerSocketID) {
 		return false, nil
@@ -255,18 +240,13 @@ func (s *Service) kickViewer(ctx context.Context, roomID, viewerSocketID string)
 	return true, nil
 }
 
-// ==================== mute-viewer / unmute-viewer ====================
-
 type muteViewerPayload struct {
 	RoomID string `json:"roomId"`
 	UserID int64  `json:"userId"`
 }
 
-// handleMuteViewer 禁言 / 解禁：房主或房管。
-//
-// mute 与 unmute 走同一个函数，但两条路径的校验**不对称**（Node 侧就是如此）：
-// 禁言要查防篡权、还挡游客（游客共享 userId=0，禁一个等于禁全体），
-// 解禁则直接放行。
+// handleMuteViewer 禁言与解禁，房主或房管
+// 两条路径校验不对称：
 func (s *Service) handleMuteViewer(sc *sio.Socket, args []json.RawMessage, ack func(...any), mute bool) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -335,7 +315,7 @@ func failMessage(mute bool) string {
 	return "解禁失败"
 }
 
-// setMuted 把 userId 加入 / 移出房间禁言名单。
+// setMuted 把 userId 加入或移出房间禁言名单
 func (s *Service) setMuted(ctx context.Context, roomID string, userID int64, muted bool) error {
 	room, err := s.Rooms.FindByRoomID(ctx, roomID)
 	if errors.Is(err, store.ErrRoomNotFound) {
@@ -361,14 +341,12 @@ func (s *Service) setMuted(ctx context.Context, roomID string, userID int64, mut
 	return s.Rooms.SetMutedViewers(ctx, roomID, list)
 }
 
-// ==================== transfer-host ====================
-
 type transferHostPayload struct {
 	RoomID         string `json:"roomId"`
 	ViewerSocketID string `json:"viewerSocketId"`
 }
 
-// handleTransferHost 转交房主：仅房主。
+// handleTransferHost 转交房主，仅房主
 func (s *Service) handleTransferHost(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -418,7 +396,7 @@ func (s *Service) handleTransferHost(sc *sio.Socket, args []json.RawMessage, ack
 		s.Hub.EmitTo(sc.ID, "share-method-changed", map[string]any{"roomId": payload.RoomID, "shareMethod": room.ShareMethod, "streamKey": nil})
 	}
 
-	// 新房主原本可能是游客房管：转交后必须清掉，否则会多一个「房管」徽标。
+	// 新房主可能原本是游客房管，转交后必须清掉，否则多一个房管徽标
 	s.removeGuestModerator(payload.RoomID, payload.ViewerSocketID)
 	if nextModerators != nil {
 		s.Hub.EmitRoom(payload.RoomID, "moderators-changed", s.moderatorEvent(payload.RoomID, nextModerators))
@@ -428,11 +406,9 @@ func (s *Service) handleTransferHost(sc *sio.Socket, args []json.RawMessage, ack
 	ackOK(ack, nil)
 }
 
-// transferHost 在事务里完成角色互换与 owner 迁移。
-//
-// 返回清理后的房管名单；无变化时返回 nil（调用方据此决定是否广播）。
-// 新房主若原本是房管，必须从名单里移除：房主天然拥有全部权限，
-// 留着这条会让前端给房主多打一个「房管」徽标，也是脏数据。
+// transferHost 在事务里完成角色互换与 owner 迁移
+// 返回清理后的房管名单，无变化时返回 nil，调用方据此决定是否广播
+// 新房主若原本在房管名单里必须移除，否则前端会给房主多打一个房管徽标
 func (s *Service) transferHost(ctx context.Context, roomID, newSocketID, oldSocketID string, newOwnerUID int64) ([]int64, error) {
 	if newSocketID == oldSocketID || newOwnerUID <= 0 {
 		return nil, ErrNoPermission
@@ -453,8 +429,7 @@ func (s *Service) transferHost(ctx context.Context, roomID, newSocketID, oldSock
 	if err != nil {
 		return nil, fmt.Errorf("读取房间失败: %w", err)
 	}
-	// Constrain both updates to live sessions in this room. The old queries also
-	// promoted viewers in unrelated rooms and rewrote ended session history.
+	// Both updates must match live sessions in this room only
 	result, err := tx.ExecContext(ctx,
 		`UPDATE "session" SET "role" = ? WHERE "roomId" = ? AND "socketId" = ? AND "role" = ? AND "userId" = ? AND "endedAt" IS NULL`,
 		store.SessionRoleSharer, roomID, newSocketID, store.SessionRoleViewer, newOwnerUID)
@@ -499,22 +474,20 @@ func (s *Service) transferHost(ctx context.Context, roomID, newSocketID, oldSock
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	// 新旧房主的权限缓存必须立刻失效：旧的还是 sharer 结果，新的还不是。
+	// 新旧房主的权限缓存必须立刻失效：旧的仍是 sharer 结果，新的还不是
 	s.perm.invalidate(oldSocketID, roomID)
 	s.perm.invalidate(newSocketID, roomID)
 	return nextModerators, nil
 }
 
-// ==================== appoint / dismiss moderator ====================
-
 type moderatorPayload struct {
 	RoomID string `json:"roomId"`
 	UserID int64  `json:"userId"`
-	// SocketID 仅游客使用：游客 userId 恒为 0，只能按连接身份任命。
+	// SocketID 仅游客使用：游客 userId 恒为 0，只能按连接身份任命
 	SocketID string `json:"socketId"`
 }
 
-// handleAppointModerator 任命房管：仅房主。
+// handleAppointModerator 任命房管，仅房主
 func (s *Service) handleAppointModerator(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -551,7 +524,7 @@ func (s *Service) handleAppointModerator(sc *sio.Socket, args []json.RawMessage,
 		moderators = s.Moderators(ctx, payload.RoomID)
 	}
 	if containsID(moderators, payload.UserID) {
-		// 已在名单里：幂等成功，但**不带 data**（Node 侧就是这个形状）。
+		// 已在名单里则幂等成功，不带 data
 		ackOK(ack, nil)
 		return
 	}
@@ -583,8 +556,8 @@ func (s *Service) handleAppointModerator(sc *sio.Socket, args []json.RawMessage,
 	ackOK(ack, s.moderatorEvent(payload.RoomID, moderators))
 }
 
-// appointGuestModerator 任命游客房管：游客 userId 恒为 0，按连接身份记在内存里，
-// 游客离开房间 / 断线即失效（见 moderator_guest.go）。
+// appointGuestModerator 任命游客房管：游客 userId 恒为 0，按连接身份记在内存里
+// 游客离开房间或断线即失效，见 moderator_guest.go
 func (s *Service) appointGuestModerator(ctx context.Context, host *sio.Socket, payload moderatorPayload, ack func(...any)) {
 	if payload.SocketID == "" {
 		ackFail(ack, "不能任命游客为房管")
@@ -622,7 +595,7 @@ func (s *Service) appointGuestModerator(ctx context.Context, host *sio.Socket, p
 	ackOK(ack, s.moderatorEvent(payload.RoomID, s.Moderators(ctx, payload.RoomID)))
 }
 
-// dismissGuestModerator 撤销游客房管。
+// dismissGuestModerator 撤销游客房管
 func (s *Service) dismissGuestModerator(ctx context.Context, payload moderatorPayload, ack func(...any)) {
 	if payload.SocketID == "" || !s.isGuestModerator(payload.RoomID, payload.SocketID) {
 		ackOK(ack, nil)
@@ -633,7 +606,7 @@ func (s *Service) dismissGuestModerator(ctx context.Context, payload moderatorPa
 	ackOK(ack, s.moderatorEvent(payload.RoomID, s.Moderators(ctx, payload.RoomID)))
 }
 
-// broadcastModerators 广播房管名单（登录用户 + 游客房管）。
+// broadcastModerators 广播房管名单（登录用户与游客房管）
 func (s *Service) broadcastModerators(ctx context.Context, roomID string, moderators []int64) {
 	if s.Hub == nil {
 		return
@@ -641,7 +614,7 @@ func (s *Service) broadcastModerators(ctx context.Context, roomID string, modera
 	s.Hub.EmitRoom(roomID, "moderators-changed", s.moderatorEvent(roomID, moderators))
 }
 
-// handleDismissModerator 撤销房管：仅房主。
+// handleDismissModerator 撤销房管，仅房主
 func (s *Service) handleDismissModerator(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -684,11 +657,8 @@ func (s *Service) handleDismissModerator(sc *sio.Socket, args []json.RawMessage,
 	ackOK(ack, s.moderatorEvent(payload.RoomID, next))
 }
 
-// ==================== 辅助 ====================
-
-// moderatorDenial 是「房管对目标动手」前的防篡权判定（房主不受限）。
-//
-// 返回空串表示放行；否则是拒绝原因，直接作为 ack 的 message 下发。
+// moderatorDenial 是房管对目标动手前的防篡权判定，房主不受限
+// 返回空串表示放行，否则为拒绝原因，直接作为 ack 的 message 下发
 func (s *Service) moderatorDenial(ctx context.Context, sc *sio.Socket, roomID, targetSocketID string) string {
 	host, err := s.IsRoomHost(ctx, sc.ID, roomID)
 	if err != nil || host {
@@ -707,10 +677,8 @@ func (s *Service) moderatorDenial(ctx context.Context, sc *sio.Socket, roomID, t
 	return denial
 }
 
-// sendExistingViewersByID 给指定连接补发已在线的其他观众。
-//
-// 与 sendExistingViewers 的差别只是入参是 socketId 而不是 *sio.Socket
-// （审批路径上手里只有观众那侧的 ID）。
+// sendExistingViewersByID 给指定连接补发已在线的其他观众
+// 与 sendExistingViewers 的区别只是入参为 socketId，审批路径上只有观众那侧的 ID
 func (s *Service) sendExistingViewersByID(ctx context.Context, socketID, roomID string) {
 	if s.Hub == nil {
 		return
@@ -745,7 +713,7 @@ func guestIDFromData(data map[string]any) *string {
 	return nil
 }
 
-// parseIDList 解析 JSON 数组列（失败按空列表）。
+// parseIDList 解析 JSON 数组列（失败按空列表）
 func parseIDList(raw string) []int64 {
 	if raw == "" {
 		return []int64{}
@@ -760,7 +728,7 @@ func parseIDList(raw string) []int64 {
 	return ids
 }
 
-// appendID 在不存在时追加并返回新列表；已存在返回 nil（调用方据此跳过写库）。
+// appendID 在不存在时追加并返回新列表；已存在返回 nil（调用方据此跳过写库）
 func appendID(raw string, userID int64) []int64 {
 	list := parseIDList(raw)
 	if containsID(list, userID) {

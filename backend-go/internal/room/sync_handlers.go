@@ -6,17 +6,12 @@ import (
 	"zviewer/backend/internal/sio"
 )
 
-// 字幕 / 轨道同步与「观众申请跳转」事件（对应 Node 的 SubtitleSyncHandler、
-// TrackSyncHandler、SeekApprovalHandler）。
+// 字幕、轨道同步与观众申请跳转事件
 //
-// 这一组几乎全是纯转发，但有几个细节不能省：
-//   - subtitle-update / subtitle-settings / subtitle-tracks 转发的 payload 都是
-//     **原样**（含 roomId），不裁剪字段；
-//   - 字幕拆成两路是流量考虑：settings 几百字节、可在拖滑块时高频更新；
-//     tracks 带 cues + ASS 源文本（实测约 200KB），只在轨道真的变化时发；
-//   - subtitle-request 没有 ack，非法输入直接静默返回；
-//   - 申请类事件要把申请者身份补进转发载荷，房主端才能弹「谁想跳转」；
-//   - 回应类事件直接按 viewerSocketId 定向回发，不走房间广播。
+// subtitle-update、subtitle-settings、subtitle-tracks 转发的 payload 原样带 roomId，不裁剪字段
+// 字幕拆两路是为流量：settings 几百字节可高频更新，tracks 带 cues 与 ASS 源文本约 200KB，仅轨道变化时发
+// subtitle-request 没有 ack，非法输入直接静默返回
+// 申请类事件把申请者身份补进载荷，房主端才能弹出是谁想跳转；回应类按 viewerSocketId 定向回发
 
 func (s *Service) bindSubtitleAndTracks(sc *sio.Socket) {
 	sc.On("subtitle-update", func(args []json.RawMessage, ack func(...any)) {
@@ -57,8 +52,6 @@ func (s *Service) bindSeekApproval(sc *sio.Socket) {
 	})
 }
 
-// ---------- 字幕 ----------
-
 func (s *Service) handleSubtitleUpdate(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -72,24 +65,19 @@ func (s *Service) handleSubtitleUpdate(sc *sio.Socket, args []json.RawMessage, a
 		return
 	}
 
-	// 缓存最近一次字幕状态：观众中途加入/刷新时补发，否则观众只能在房主
-	// 下次改字幕时才收到（加入前就已加载的字幕永远同步不过来）。
-	// 缓存原始字节而不是 map：cues 里的时间戳/序号是 double，
-	// 走一遍 map 再序列化会改写数字格式。
+	// 缓存最近一次字幕状态，供中途加入或刷新的观众补发
+	// 缓存原始字节而非 map：cues 的时间戳与序号是 double，过一遍 map 会改写数字格式
 	s.SetSubtitle(payload.RoomID, json.RawMessage(args[0]))
 
-	// 转发时是**整份原始载荷**（含 roomId）：观众端 useSubtitles 直接把它
-	// 合并进本地状态，少了哪个键就少同步一项。
+	// 转发整份原始载荷（含 roomId），观众端直接合并进本地状态，缺键就少同步一项
 	if s.Hub != nil {
 		s.Hub.EmitRoomExcept(payload.RoomID, sc.ID, "subtitle-update", json.RawMessage(args[0]))
 	}
 	ackOK(ack, nil)
 }
 
-// handleSubtitlePart 转发并缓存字幕的「一部分」（settings 或 tracks）。
-//
-// 与 handleSubtitleUpdate 的差别只有缓存位置与事件名：payload 依旧原样转发，
-// 不做字段裁剪——观众端用同一套合并逻辑处理三种事件（缺哪个键就沿用本地）。
+// handleSubtitlePart 转发并缓存字幕的一部分，即 settings 或 tracks
+// 与 handleSubtitleUpdate 的差别只有缓存位置与事件名，payload 依旧原样转发
 func (s *Service) handleSubtitlePart(
 	sc *sio.Socket,
 	args []json.RawMessage,
@@ -115,10 +103,8 @@ func (s *Service) handleSubtitlePart(
 	ackOK(ack, nil)
 }
 
-// handleSubtitleRequest 回发房主缓存的字幕状态（无 ack，失败静默）。
-//
-// 观众挂载监听器后主动拉一次：加入时的那条 subtitle-update 往往早于
-// 前端 useEffect 挂载，已经丢了。
+// handleSubtitleRequest 回发房主缓存的字幕状态，无 ack，失败静默
+// 观众挂载监听器后主动拉一次：加入时那条 subtitle-update 往往早于 useEffect 挂载而丢失
 func (s *Service) handleSubtitleRequest(sc *sio.Socket, args []json.RawMessage) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -130,7 +116,7 @@ func (s *Service) handleSubtitleRequest(sc *sio.Socket, args []json.RawMessage) 
 	if inRoom, err := s.IsInRoom(ctx, sc.ID, payload.RoomID); err != nil || !inRoom {
 		return
 	}
-	// 优先发拆分后的两包；房间是旧客户端写缓存的才退回整份 subtitle-update。
+	// 优先发拆分后的两个包，缓存由旧客户端写入时才退回整份 subtitle-update
 	settings := s.SubtitleSettings(payload.RoomID)
 	tracks := s.SubtitleTracks(payload.RoomID)
 	if settings != nil {
@@ -146,8 +132,6 @@ func (s *Service) handleSubtitleRequest(sc *sio.Socket, args []json.RawMessage) 
 	}
 }
 
-// ---------- 轨道 ----------
-
 type trackChangePayload struct {
 	RoomID string          `json:"roomId"`
 	Type   string          `json:"type"`
@@ -156,8 +140,8 @@ type trackChangePayload struct {
 
 type trackChangeBroadcast struct {
 	Type string `json:"type"`
-	// Value 用 omitempty 表达「键缺失」：null 是合法值（关闭该轨道），
-	// 而 undefined 的键会整块消失——两者前端走的分支不同。
+	// Value 用 omitempty 表达键缺失：null 是合法值（关闭该轨道），undefined 则整键消失
+	// 两者在前端走不同分支
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
@@ -178,8 +162,6 @@ func (s *Service) handleTrackChange(sc *sio.Socket, args []json.RawMessage, ack 
 	ackOK(ack, nil)
 }
 
-// ---------- 观众申请 / 房主回应 ----------
-
 type viewerRequestPayload struct {
 	RoomID string   `json:"roomId"`
 	Time   *float64 `json:"time"`
@@ -192,7 +174,7 @@ type viewerRequestBroadcast struct {
 	Time           *float64 `json:"time,omitempty"`
 }
 
-// handleViewerRequest 把观众的申请转给在线房主（附申请者信息）。
+// handleViewerRequest 把观众的申请转给在线房主（附申请者信息）
 func (s *Service) handleViewerRequest(
 	sc *sio.Socket,
 	args []json.RawMessage,
@@ -215,7 +197,7 @@ func (s *Service) handleViewerRequest(
 		return
 	}
 	if sharer == nil {
-		// 房主不在线时直接拒：申请发不到人手，前端不该停在「等待房主确认」。
+		// 房主不在线直接拒，否则前端会停在等待房主确认
 		ackFail(ack, "房主不在线")
 		return
 	}
@@ -250,10 +232,8 @@ type acceptResponseBroadcast struct {
 	Accept *bool `json:"accept,omitempty"`
 }
 
-// handleHostResponse 把房主的回应定向转发给申请者。
-//
-// 注意 accept=true 时房主端已经自己 seek/pause/play 过并通过
-// watch-together-control 广播了状态，这里**只转发结果**，不再动播放状态。
+// handleHostResponse 把房主的回应定向转发给申请者
+// accept=true 时房主端已自己 seek、pause、play 并经 watch-together-control 广播，这里不再动播放状态
 func (s *Service) handleHostResponse(
 	sc *sio.Socket,
 	args []json.RawMessage,

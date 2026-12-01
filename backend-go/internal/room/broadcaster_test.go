@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// seedPlayback 直接往播放记忆里塞一条状态（绕过 socket 事件）。
+// seedPlayback 直接写入播放记忆，绕过 socket 事件
 func seedPlayback(t *testing.T, env *testEnv, roomID string, hostSocketID string, updatedAt int64) {
 	t.Helper()
 	pm := env.svc.Playback
@@ -52,11 +52,11 @@ func TestIsHostOnlineUsesCachedSocketID(t *testing.T) {
 	if env.svc.Playback.IsHostOnline("ROOMB001", func(string) bool { return false }) {
 		t.Error("连接已断开时应判定为离线")
 	}
-	// 没有连接信息时按「有人」处理：宁可不清缓存，也不要误删
+	// connected 为 nil 时按在线处理，避免误清缓存
 	if !env.svc.Playback.IsHostOnline("ROOMB001", nil) {
 		t.Error("connected 为 nil 时应按在线处理")
 	}
-	// 没有 hostSocketId（房主从没广播过）一律离线
+	// 没有 hostSocketId 即房主从未广播过，一律离线
 	seedPlayback(t, env, "ROOMB001", "", time.Now().UnixMilli())
 	if env.svc.Playback.IsHostOnline("ROOMB001", connected) {
 		t.Error("没有 hostSocketId 时应判定为离线")
@@ -68,7 +68,7 @@ func TestCleanupStaleCacheKeepsFreshAndFlushesDirty(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 	owner := int64(1)
-	// 三个房间：新鲜的、陈旧的、房主在线的陈旧房间
+	// 三个房间：新鲜、陈旧、陈旧但房主在线
 	env.insertRoom(t, "ROOMC001", &owner, 10, false)
 	env.insertRoom(t, "ROOMC002", &owner, 10, false)
 	env.insertRoom(t, "ROOMC003", &owner, 10, false)
@@ -91,8 +91,7 @@ func TestCleanupStaleCacheKeepsFreshAndFlushesDirty(t *testing.T) {
 	if !env.svc.Playback.HasCache("ROOMC003") {
 		t.Error("房主仍在线的缓存不应被清理")
 	}
-	// 清理是「缓存 + DB 记录」一起删（与 Node 一致）：陈旧的播放状态
-	// 既不该占内存，也不该留在库里等下次重启又被读出来。
+	// 缓存与 DB 记录一起删，陈旧状态不能留在库里等重启后被读出
 	if playbackRowExists(t, env.db, "ROOMC002") {
 		t.Error("陈旧缓存的 DB 记录也应被清除")
 	}
@@ -124,7 +123,7 @@ func TestCleanupStaleStatesDropsOrphanState(t *testing.T) {
 	env.svc.SetMovies("ROOMD001", []any{map[string]any{"id": 1}}, []int64{1})
 	env.svc.SetMovies("ROOMD002", []any{map[string]any{"id": 2}}, []int64{2})
 	env.svc.SetMovies("ROOMD003", []any{map[string]any{"id": 3}}, []int64{3})
-	// ROOMD002 有播放记忆 → 就算房主不在也不能删（观众可能还在同步）
+	// ROOMD002 有播放记忆，房主不在也不能删，观众可能还在同步
 	seedPlayback(t, env, "ROOMD002", "sock-gone", time.Now().UnixMilli())
 
 	env.svc.CleanupStaleStates(func(roomID string) bool { return roomID == "ROOMD003" })
@@ -164,7 +163,7 @@ func TestBroadcastAllSkipsEmptyRooms(t *testing.T) {
 		t.Error("无成员的房间不应广播心跳")
 	}
 
-	// 两条心跳都发：房主端与观众端各认一条，缺哪条都有前端分支收不到
+	// 两条心跳都要发，房主端与观众端各认一条
 	count := 0
 	for _, e := range env.hub.rooms {
 		if e == "ROOME001|server-heartbeat" || e == "ROOME001|sync-heartbeat" {
@@ -196,13 +195,13 @@ func TestHostOnlineCacheTTL(t *testing.T) {
 	env := newTestEnv(t)
 	owner := int64(1)
 	env.insertRoom(t, "ROOMG001", &owner, 10, false)
-	// 没有活跃房主会话 → 离线
+	// 没有活跃房主会话即离线
 	b := NewBroadcaster(env.svc, nil)
 	if b.isHostOnlineCached("ROOMG001") {
 		t.Error("没有房主会话时应判定离线")
 	}
 
-	// 手动塞一条「在线」缓存，TTL 内不再查库
+	// 手动塞一条在线缓存，TTL 内不再查库
 	b.hosts["ROOMG001"] = hostOnlineEntry{online: true, at: time.Now()}
 	if !b.isHostOnlineCached("ROOMG001") {
 		t.Error("TTL 内应直接返回缓存值")

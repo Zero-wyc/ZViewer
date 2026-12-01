@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// ==================== 传输延迟补偿 ====================
-
 func TestCompensateTransportDelay(t *testing.T) {
 	const now = int64(1_700_000_000_000)
 
@@ -32,7 +30,7 @@ func TestCompensateTransportDelay(t *testing.T) {
 			want: 100,
 		},
 		{
-			// 客户端时钟快于服务器（clientTs 在 now 之后）：钳为 0，不回拨
+			// 客户端时钟快于服务器（clientTs 在 now 之后）时钳为 0，不回拨
 			name: "负延迟不回拨",
 			in:   TransportDelayParams{CurrentTime: 100, ClientTs: now + 500, PlaybackRate: 1, IsPlaying: true, Now: now},
 			want: 100,
@@ -48,7 +46,7 @@ func TestCompensateTransportDelay(t *testing.T) {
 			want: 100.4,
 		},
 		{
-			// 超过上限按 1.5s 算，防止异常钟差造成大跳变
+			// 超过上限按 1.5s 钳位
 			name: "延迟超上限钳位",
 			in:   TransportDelayParams{CurrentTime: 100, ClientTs: now - 30_000, PlaybackRate: 1, IsPlaying: true, Now: now},
 			want: 101.5,
@@ -77,36 +75,34 @@ func TestNeedsProgressSync(t *testing.T) {
 		t.Error("完全一致时不该要求同步")
 	}
 
-	// 播放/暂停分歧无条件要求同步（通常意味着控制事件或心跳丢了）
+	// 播放与暂停分歧无条件要求同步，通常说明控制事件或心跳丢了
 	mismatch := base
 	mismatch.ClientIsPlaying = false
 	if !NeedsProgressSync(mismatch) {
 		t.Error("isPlaying 分歧必须要求同步")
 	}
 
-	// 容差内不触发：9s < 10s
+	// 9s < 10s，容差内不触发
 	near := base
 	near.ClientCurrentTime = 91
 	if NeedsProgressSync(near) {
 		t.Error("容差内不该要求同步")
 	}
 
-	// 超容差触发：12s > 10s
+	// 12s > 10s，超容差触发
 	far := base
 	far.ClientCurrentTime = 112
 	if !NeedsProgressSync(far) {
 		t.Error("超容差必须要求同步")
 	}
 
-	// 倍速非法时按 1 补偿，不 panic、不误判
+	// 倍速非法时按 1 处理，不 panic 也不误判
 	badRate := base
 	badRate.ClientPlaybackRate = 0
 	if NeedsProgressSync(badRate) {
 		t.Error("倍速非法应按 1 处理，进度一致时不该同步")
 	}
 }
-
-// ==================== 播放记忆写入与节流 ====================
 
 func TestSetPlaybackWritesThroughThrottle(t *testing.T) {
 	env := newTestEnv(t)
@@ -126,12 +122,12 @@ func TestSetPlaybackWritesThroughThrottle(t *testing.T) {
 	if err := mem.SetPlayback(ctx, "ROOMPB01", first, "sock-host", 0, nil); err != nil {
 		t.Fatalf("首次写入失败: %v", err)
 	}
-	// 首次写入必然落盘（lastDBWriteAt 为 0，超出任何节流窗口）
+	// lastDBWriteAt 为 0，首次写入必然落盘
 	if got := dbCurrentTime(t, env, "ROOMPB01"); got != 100 {
 		t.Fatalf("首次写入应立刻落盘，DB currentTime=%v", got)
 	}
 
-	// 第二次在 2s 窗口内：内存更新，DB 不动
+	// 2s 窗口内的第二次写入只更新内存
 	second := first
 	second.CurrentTime = 200
 	if err := mem.SetPlayback(ctx, "ROOMPB01", second, "sock-host", 0, nil); err != nil {
@@ -148,7 +144,6 @@ func TestSetPlaybackWritesThroughThrottle(t *testing.T) {
 		t.Fatalf("内存应已更新到 200，实际 %v", cached.CurrentTime)
 	}
 
-	// 显式 flush 后落盘
 	if err := mem.FlushToDB(ctx, "ROOMPB01"); err != nil {
 		t.Fatalf("落盘失败: %v", err)
 	}
@@ -172,8 +167,7 @@ func TestSetPlaybackKeepsHostSocketID(t *testing.T) {
 		t.Fatalf("hostSocketId 应为 sock-host，实际 %q", got)
 	}
 
-	// 后续整体覆盖 state 时不能再传 hostSocketId，也不能把它清掉：
-	// 否则 isHostOnline 会在房主在线时返回 false，服务器心跳与房主广播打架。
+	// 后续覆盖 state 时 hostSocketId 必须保留，否则 IsHostOnline 对在线房主返回 false
 	if err := mem.SetPlayback(ctx, "ROOMPB02", state, "", 0, nil); err != nil {
 		t.Fatalf("二次写入失败: %v", err)
 	}
@@ -188,7 +182,7 @@ func TestApplyHostHeartbeatSkipsWithoutCache(t *testing.T) {
 	owner := int64(1)
 	env.insertRoom(t, "ROOMPB03", &owner, 10, false)
 
-	// 没有完整状态时，心跳不能凭空造一条（缺 sourceUrl，观众会拿到空源）
+	// 心跳缺 sourceUrl，没有完整状态时不能建缓存
 	if err := env.svc.Playback.ApplyHostHeartbeat(ctx, "ROOMPB03", HostHeartbeat{
 		CurrentTime: 10, IsPlaying: true, PlaybackRate: 1,
 	}, 0); err != nil {
@@ -228,7 +222,7 @@ func TestApplyHostHeartbeatUpdatesMemory(t *testing.T) {
 	if raw.CurrentTime != 500 || !raw.IsPlaying || raw.PlaybackRate != 1.5 {
 		t.Fatalf("心跳未合并进内存: %+v", raw)
 	}
-	// 源信息不能被心跳覆盖：心跳只有进度字段
+	// 心跳只带进度字段，不能覆盖源信息
 	if raw.SourceURL != "u" || raw.SourceType != "url" {
 		t.Fatalf("心跳把源信息覆盖了: %+v", raw)
 	}

@@ -17,14 +17,14 @@ func insertViewerSession(t *testing.T, env *testEnv, roomID, socketID string) {
 	}
 }
 
-// 幽灵会话：session 行还在（endedAt IS NULL），但 socket 早就不在了。
-// 进程重启、崩溃、代理吞掉 FIN 都会留下它。它不该继续占人数名额。
+// 幽灵会话：session 行还在（endedAt IS NULL）但 socket 已不在，重启、崩溃、代理吞 FIN 都会留下
+// 它不占人数名额
 func TestAdmitViewerIgnoresGhostSessions(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
 	env.insertRoom(t, "ROOMGHST", int64p(1), 1, false)
 
-	// 上一个进程留下的观众：DB 里 active，Hub 里没有这条连接。
+	// 上一个进程留下的观众：DB 里 active，Hub 里没有这条连接
 	insertViewerSession(t, env, "ROOMGHST", "ghost-sock")
 	env.hub.online["v1"] = true
 
@@ -32,7 +32,7 @@ func TestAdmitViewerIgnoresGhostSessions(t *testing.T) {
 		t.Fatalf("房间实际没人，应有空位，实际 err=%v", err)
 	}
 
-	// 幽灵行必须被收尾，否则下次刷新列表又会被它占住。
+	// 幽灵行必须收尾，否则下次刷新列表仍会占位
 	var open int
 	if err := env.db.QueryRow(
 		`SELECT COUNT(*) FROM "session" WHERE "roomId"='ROOMGHST' AND "endedAt" IS NULL`,
@@ -52,8 +52,7 @@ func TestAdmitViewerIgnoresGhostSessions(t *testing.T) {
 	}
 }
 
-// 在线观众占满时仍然要挡：过滤只针对「socket 已不在」的记录，
-// 不能把真人当成幽灵放过去。
+// 在线观众占满时仍要拒绝，过滤只针对 socket 已不在的记录
 func TestAdmitViewerStillRejectsWhenRealViewerPresent(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
@@ -69,7 +68,7 @@ func TestAdmitViewerStillRejectsWhenRealViewerPresent(t *testing.T) {
 	}
 }
 
-// 批量口径（列表页用）与准入一致：幽灵不计入、并被顺手清理。
+// 批量统计与准入口径一致：幽灵不计入并会被清理
 func TestOnlineViewerCountsMatchesAdmission(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
@@ -88,7 +87,7 @@ func TestOnlineViewerCountsMatchesAdmission(t *testing.T) {
 	}
 }
 
-// 启动清场：所有仍在场的会话一次收尾（重启后 socket 全部不存在）。
+// 启动清场：重启后 socket 全部不存在，所有仍在场的会话一次收尾
 func TestEndAllActiveClosesEveryOpenSession(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()

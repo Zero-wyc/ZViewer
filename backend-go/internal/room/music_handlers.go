@@ -13,40 +13,30 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 一起听（listen-together）的 11 个上行事件。
+// 一起听的 11 个上行事件，事件名与字段名与前端 useListenTogether.ts 对齐，不可改动
 //
-// 事件契约与前端 `modules/music/hooks/useListenTogether.ts` 完全对齐，
-// 字段名一律不可改动：
-//   - music:queue-upsert    房主/房管加歌（append 尾部；afterCurrent 插当前曲目之后）
-//   - music:queue-remove    删除条目（order 压实为 1..n）
-//   - music:queue-reorder   拖拽排序（ids 必须与队列多重集一致）
-//   - music:queue-clear     清空队列
-//   - music:queue-changed   下行广播（完整队列，按 order 升序）
-//   - music:sync-state      房主广播状态 → 写基线 → socket.to(room) 转发
-//   - music:host-heartbeat  房主 2s 心跳 → 合并基线（10s 节流落盘）→ 转发
-//   - music:check-status    观众 10s 自检（±10s 容差）→ ack 权威状态
-//   - music:control-request 观众申请控制 → 只转给房主
-//   - music:control-response 房主应答 → 定向转给申请者
-//   - music:sync-ack        观众切歌回执 → 只转给房主
-//   - music:get-state       查询队列 + 最新状态（ack 附 serverTs / hostOnline）
+// 队列：music:queue-upsert（append 或 afterCurrent 插到当前曲目之后）、music:queue-remove、
+// music:queue-reorder、music:queue-clear
+// 队列广播：music:queue-changed 下发完整队列，按 order 升序
+// 状态：music:sync-state 写基线后转发，music:host-heartbeat 每 2s 合并基线（10s 节流落盘）
+// 纠偏：music:check-status 观众 10s 自检，±10s 容差，ack 回权威状态
+// 控制：music:control-request 只转给房主，music:control-response 定向回申请者，music:sync-ack 只转给房主
+// 查询：music:get-state 返回队列与最新状态，附 serverTs 与 hostOnline
 //
-// 权限模型复刻一起看：房主控制、观众观看、房管可管队列、观众控制需申请。
+// 权限：房主控制、观众观看、房管可管队列、观众控制需申请
 
-// musicControlActions 是合法的控制申请动作（与前端 MusicControlRequest 对齐）。
+// musicControlActions 是合法的控制申请动作，与前端 MusicControlRequest 对齐
 //
-// addQueue = 申请加歌（带 item 载荷，房主端按「自动通过」开关决定代理入队）；
-// seek = 申请调进度（带 positionSec，自动通过时房主端直接执行并应答）；
-// playItem = 申请切到队列某条（带 item 载荷，房主端按 key 匹配后代理切歌）。
+// addQueue 带 item 载荷；seek 带 positionSec；playItem 带 item 载荷并按 key 匹配切歌
 var musicControlActions = map[string]struct{}{
 	"pause": {}, "play": {}, "next": {}, "prev": {},
 	"addQueue": {}, "seek": {}, "playItem": {},
 }
 
-// musicQueueItemPayload 是队列条目的广播结构（addedBy 已解析成用户名）。
+// musicQueueItemPayload 是队列条目的广播结构，addedBy 已解析成用户名
 //
-// biliBvid / biliCid 用指针 + omitempty：非 B站 条目在 Node 里是
-// `undefined`（JSON 里整键消失），下发 null 会让前端 `item.biliCid ?? 0`
-// 之外的判断多一种形态。recommended 恒存在（true/false）。
+// biliBvid 与 biliCid 用指针加 omitempty：非 B站 条目整键消失，下发 null 会让前端多一种形态
+// recommended 恒存在
 type musicQueueItemPayload struct {
 	ID          int64   `json:"id"`
 	RoomID      string  `json:"roomId"`
@@ -64,17 +54,15 @@ type musicQueueItemPayload struct {
 	Recommended bool    `json:"recommended"`
 }
 
-// musicQueueChangedPayload 是 music:queue-changed 的载荷。
+// musicQueueChangedPayload 是 music:queue-changed 的载荷
 type musicQueueChangedPayload struct {
 	RoomID string                  `json:"roomId"`
 	Items  []musicQueueItemPayload `json:"items"`
 }
 
-// musicGetStateOK 是 music:get-state 的成功应答。
+// musicGetStateOK 是 music:get-state 的成功应答
 //
-// **不能用 AckResponse**：它的 Data 带 omitempty，而 get-state 是把
-// queue / syncState / serverTs / hostOnline 直接摊在顶层，且 syncState
-// 为 null 时键必须存在（前端据此区分「没在播」与「旧后端」）。
+// 不能用 AckResponse：get-state 把字段摊在顶层，且 syncState 为 null 时键必须存在
 type musicGetStateOK struct {
 	Success    bool                    `json:"success"`
 	Queue      []musicQueueItemPayload `json:"queue"`
@@ -83,25 +71,23 @@ type musicGetStateOK struct {
 	HostOnline bool                    `json:"hostOnline"`
 }
 
-// musicCheckStatusData 是 music:check-status 的 data 载荷。
+// musicCheckStatusData 是 music:check-status 的 data 载荷
 type musicCheckStatusData struct {
 	NeedsSync bool            `json:"needsSync"`
 	ServerTs  int64           `json:"serverTs"`
 	State     *MusicSyncState `json:"state,omitempty"`
 }
 
-// musicCheckStatusAck 是 music:check-status 的应答（成功包 data）。
+// musicCheckStatusAck 是 music:check-status 的应答，成功时带 data
 type musicCheckStatusAck struct {
 	Success bool                  `json:"success"`
 	Message string                `json:"message,omitempty"`
 	Data    *musicCheckStatusData `json:"data,omitempty"`
 }
 
-// musicUpsertItem 是 queue-upsert / control-request 携带的歌曲元数据。
+// musicUpsertItem 是 queue-upsert 与 control-request 携带的歌曲元数据
 //
-// 用指针区分「缺失」与「零值」：Node 的 isUpsertItemValid 要求
-// durationMs 是 number、vip 是 boolean，缺任何一个都判「歌曲信息不完整」；
-// 若用值类型，缺失会静默变成 0/false 而被放行。
+// 用指针区分缺失与零值：durationMs 与 vip 缺任一即判「歌曲信息不完整」，值类型会把缺失放行
 type musicUpsertItem struct {
 	SongID      *int64   `json:"songId"`
 	Name        *string  `json:"name"`
@@ -115,16 +101,15 @@ type musicUpsertItem struct {
 	Recommended *bool    `json:"recommended"`
 }
 
-// musicBvidPattern 是 B站 BV 号（与 Node 的 /^BV[0-9A-Za-z]{10}$/ 一致）。
+// musicBvidPattern 是 B站 BV 号，与前端 /^BV[0-9A-Za-z]{10}$/ 一致
 var musicBvidPattern = regexp.MustCompile(`^BV[0-9A-Za-z]{10}$`)
 
-// musicDigitsPattern 用于校验 sourceId 的后半段（cid）。
+// musicDigitsPattern 校验 sourceId 的后半段 cid
 var musicDigitsPattern = regexp.MustCompile(`^\d+$`)
 
-// valid 判断歌曲元数据是否完整。
+// valid 判断歌曲元数据是否完整
 //
-// 网易云条目要求 songId 为正整数；B站 条目（biliBvid 合法）改为要求
-// biliCid 为正整数且 songId 可以是 0。两条路径都要通过 common 校验。
+// 网易云条目要求 songId 为正整数；B站 条目改为要求 biliCid 为正整数，songId 可为 0
 func (it *musicUpsertItem) valid() bool {
 	if it == nil || it.Name == nil || *it.Name == "" || it.Artist == nil ||
 		it.Album == nil || it.DurationMs == nil || it.VIP == nil {
@@ -139,7 +124,7 @@ func (it *musicUpsertItem) valid() bool {
 	return it.SongID != nil && *it.SongID > 0
 }
 
-// biliSourceID 返回 B站 条目的 sourceId（"bvid:cid"）；非 B站 返回空串。
+// biliSourceID 返回 B站 条目的 sourceId bvid:cid，非 B站 返回空串
 func (it *musicUpsertItem) biliSourceID() string {
 	if it == nil || it.BiliBvid == nil || !musicBvidPattern.MatchString(*it.BiliBvid) {
 		return ""
@@ -151,11 +136,7 @@ func (it *musicUpsertItem) biliSourceID() string {
 	return *it.BiliBvid + ":" + strconv.FormatInt(cid, 10)
 }
 
-// ===========================================================================
-// 事件注册
-// ===========================================================================
-
-// bindMusic 注册一起听的全部事件。
+// bindMusic 注册一起听的全部事件
 func (s *Service) bindMusic(sc *sio.Socket) {
 	sc.On("music:queue-upsert", func(args []json.RawMessage, ack func(...any)) {
 		s.handleMusicQueueUpsert(sc, args, ack)
@@ -192,13 +173,7 @@ func (s *Service) bindMusic(sc *sio.Socket) {
 	})
 }
 
-// ===========================================================================
-// 队列读取与广播
-// ===========================================================================
-
-// musicLoadQueue 读取房间完整队列（按 order 升序），顺手清掉失效条目。
-//
-// 塞壬支持已移除：songId<=0 且非 B站 的历史行直接删掉且不返回。
+// musicLoadQueue 读取房间完整队列，按 order 升序，并删掉 songId<=0 且非 B站 的失效行
 func (s *Service) musicLoadQueue(ctx context.Context, roomID string) ([]*store.MusicQueueItem, error) {
 	items, err := s.MusicQueue.ListByRoom(ctx, roomID)
 	if err != nil {
@@ -221,14 +196,14 @@ func (s *Service) musicLoadQueue(ctx context.Context, roomID string) ([]*store.M
 	return kept, nil
 }
 
-// musicQueuePayload 构建广播队列（实体 → 前端契约；addedBy 解析为用户名）。
+// musicQueuePayload 构建广播队列，addedBy 解析为用户名
 func (s *Service) musicQueuePayload(ctx context.Context, roomID string) ([]musicQueueItemPayload, error) {
 	items, err := s.musicLoadQueue(ctx, roomID)
 	if err != nil {
 		return nil, err
 	}
 
-	// 批量解析用户名：队列十几条时逐条查库就是十几次往返。
+	// 用户名批量查询，避免逐条查库
 	ids := make([]int64, 0, len(items))
 	seen := make(map[int64]struct{}, len(items))
 	for _, it := range items {
@@ -245,7 +220,7 @@ func (s *Service) musicQueuePayload(ctx context.Context, roomID string) ([]music
 	if len(ids) > 0 && s.Users != nil {
 		got, err := s.Users.UsernamesByIDs(ctx, ids)
 		if err != nil {
-			// 解析失败不阻断队列下发：回退文案比「整个队列拿不到」好。
+			// 解析失败不阻断队列下发，addedBy 走回退文案
 			s.Logger.Printf("[music] 解析添加者用户名失败 room=%s: %v", roomID, err)
 		} else {
 			names = got
@@ -254,7 +229,7 @@ func (s *Service) musicQueuePayload(ctx context.Context, roomID string) ([]music
 
 	out := make([]musicQueueItemPayload, 0, len(items))
 	for _, it := range items {
-		// 游客（0）固定「游客」；查不到的用户回退「用户#<id>」。
+		// 0 是游客；查不到的用户回退「用户#<id>」
 		addedBy := "游客"
 		if it.AddedBy > 0 {
 			if name, ok := names[it.AddedBy]; ok {
@@ -292,7 +267,7 @@ func (s *Service) musicQueuePayload(ctx context.Context, roomID string) ([]music
 	return out, nil
 }
 
-// splitBiliSourceID 拆 "bvid:cid"。缺冒号时 cid 为空串（与 JS 解构一致）。
+// splitBiliSourceID 拆 "bvid:cid"，缺冒号时 cid 为空串
 func splitBiliSourceID(sourceID *string) (string, string) {
 	raw := derefString(sourceID)
 	idx := strings.Index(raw, ":")
@@ -302,7 +277,7 @@ func splitBiliSourceID(sourceID *string) (string, string) {
 	return raw[:idx], raw[idx+1:]
 }
 
-// musicBroadcastQueue 全房间广播完整队列。
+// musicBroadcastQueue 向全房间广播完整队列
 func (s *Service) musicBroadcastQueue(ctx context.Context, roomID string) {
 	items, err := s.musicQueuePayload(ctx, roomID)
 	if err != nil {
@@ -315,12 +290,7 @@ func (s *Service) musicBroadcastQueue(ctx context.Context, roomID string) {
 	})
 }
 
-// ===========================================================================
-// 队列管理（房主 / 房管）
-// ===========================================================================
-
-// musicRoomID 从 payload 取 roomId 并校验「非空字符串 + 在该房间」。
-// 失败时已 ack，返回空串。
+// musicRoomID 从 payload 取 roomId，校验非空且发送者在该房间，失败时已 ack 并返回空串
 func (s *Service) musicRoomID(sc *sio.Socket, raw map[string]json.RawMessage, ack func(...any)) string {
 	roomID, ok := jsonStringField(raw, "roomId")
 	if !ok || roomID == "" || !sc.InRoom(roomID) {
@@ -360,7 +330,7 @@ func (s *Service) handleMusicQueueUpsert(sc *sio.Socket, args []json.RawMessage,
 		return
 	}
 
-	// 默认追加到队尾。afterCurrent 时按房间最新基线定位当前曲目，插到它后面。
+	// 默认追加到队尾；afterCurrent 时按基线定位当前曲目，插到其后
 	order := int64(1)
 	if len(items) > 0 {
 		order = items[len(items)-1].Order + 1
@@ -374,12 +344,8 @@ func (s *Service) handleMusicQueueUpsert(sc *sio.Socket, args []json.RawMessage,
 		insertAfter = musicFindCurrentIndex(items, state)
 	}
 	if insertAfter >= 0 {
-		// 新条目位次 = 当前条目 order+1；右移从当前条目的**下一个**开始。
-		//
-		// 从当前条目自身开始右移会让它与新条目 order 相同，连续插入时整批
-		// order 全部平局，队列排序退化成 rowid 随机序——表现就是「点下一首
-		// 跳到推荐批次里的任意一首」。前端连续插入是倒序逐条调用的
-		// （fresh.reverse()），修正后每条都精确落在当前条目之后一位。
+		// 右移从当前条目的下一条开始：从自身开始会让它与新条目 order 相同，
+		// 连续插入后整批平局，队列排序退化成 rowid 序
 		moved := make([]store.MusicOrderPair, 0, len(items)-insertAfter)
 		for i := insertAfter + 1; i < len(items); i++ {
 			items[i].Order++
@@ -404,7 +370,7 @@ func (s *Service) handleMusicQueueUpsert(sc *sio.Socket, args []json.RawMessage,
 		VIP:        item.VIP != nil && *item.VIP,
 		Order:      order,
 		AddedBy:    0,
-		// recommended 用 `=== true` 语义：只有显式 true 才算推荐条目。
+		// 只有显式 true 才算推荐条目
 		Recommended: item.Recommended != nil && *item.Recommended,
 	}
 	if item.SongID != nil {
@@ -432,10 +398,9 @@ func (s *Service) handleMusicQueueUpsert(sc *sio.Socket, args []json.RawMessage,
 	ackOK(ack, nil)
 }
 
-// musicFindCurrentIndex 按基线定位「当前播放条目」在队列中的下标（-1 = 未找到）。
+// musicFindCurrentIndex 返回基线中当前曲目在队列的下标，-1 表示未找到
 //
-// bili: 开头按 sourceId（"bvid:cid"）匹配；否则优先 trackSongId，
-// 缺失时再从 `ncm:<songId>` 反解。
+// bili: 开头按 sourceId 匹配，否则优先 trackSongId，缺失时从 ncm:<songId> 反解
 func musicFindCurrentIndex(items []*store.MusicQueueItem, state *MusicSyncState) int {
 	if state == nil {
 		return -1
@@ -488,7 +453,7 @@ func (s *Service) handleMusicQueueRemove(sc *sio.Socket, args []json.RawMessage,
 		return
 	}
 
-	// where 同时限定 id + roomId，防跨房间删除。
+	// where 同时限定 id 与 roomId，防跨房间删除
 	affected, err := s.MusicQueue.Delete(ctx, roomID, id)
 	if err != nil {
 		s.Logger.Printf("[music:queue-remove] 删除失败: %v", err)
@@ -500,7 +465,7 @@ func (s *Service) handleMusicQueueRemove(sc *sio.Socket, args []json.RawMessage,
 		return
 	}
 
-	// order 压实：剩余条目按现有顺序重排为 1..n。
+	// 剩余条目按现有顺序重排为 1..n
 	rest, err := s.musicLoadQueue(ctx, roomID)
 	if err != nil {
 		s.Logger.Printf("[music:queue-remove] 读取队列失败: %v", err)
@@ -592,9 +557,9 @@ func (s *Service) handleMusicQueueReorder(sc *sio.Socket, args []json.RawMessage
 	ackOK(ack, nil)
 }
 
-// sameIDMultiset 判断 ids 与队列的**多重集**是否完全一致。
+// sameIDMultiset 判断 ids 与队列的多重集是否完全一致
 //
-// 比长度不够：重复 id 会绕过长度校验，让某些条目丢掉 order 而另一些被写两次。
+// 只比长度不够：重复 id 会绕过校验，让某些条目丢掉 order 而另一些被写两次
 func sameIDMultiset(ids []int64, items []*store.MusicQueueItem) bool {
 	if len(ids) != len(items) {
 		return false
@@ -614,10 +579,6 @@ func sameIDMultiset(ids []int64, items []*store.MusicQueueItem) bool {
 	}
 	return true
 }
-
-// ===========================================================================
-// 播放状态同步（房主专属）
-// ===========================================================================
 
 func (s *Service) handleMusicSyncState(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
@@ -644,16 +605,14 @@ func (s *Service) handleMusicSyncState(sc *sio.Socket, args []json.RawMessage, a
 		return
 	}
 
-	// 写入服务器基线（写侧补偿后锚定服务器时间轴）——观众进度统一读服务器
-	// 推算值（music:sync-heartbeat）的前提。clientTs 缺省则不补偿。
+	// 写服务器基线，观众进度按服务器时间轴推算；clientTs 缺省则不补偿
 	if err := s.Music.SetPlayback(ctx, roomID, *state, sc.ID, jsonIntFieldOr(raw, "clientTs", 0)); err != nil {
 		s.Logger.Printf("[music:sync-state] 写入基线失败: %v", err)
 		ackFail(ack, "同步状态转发失败")
 		return
 	}
 
-	// 转发给房间内其他成员（不含发送者）：旧前端兼容路径 + 新前端
-	// 「即时操作低延迟通道」，进度权威仍在服务器心跳。
+	// 转发给房间内其他成员，不含发送者；进度权威仍在服务器心跳
 	payload := map[string]any{"roomId": roomID}
 	mergeMusicState(payload, *state)
 	s.Hub.EmitRoomExcept(roomID, sc.ID, "music:sync-state", payload)
@@ -697,7 +656,7 @@ func (s *Service) handleMusicHostHeartbeat(sc *sio.Socket, args []json.RawMessag
 	ackOK(ack, nil)
 }
 
-// mergeMusicState 把状态字段摊进 payload（不含 roomId）。
+// mergeMusicState 把状态字段摊进 payload，不含 roomId
 func mergeMusicState(dst map[string]any, st MusicSyncState) {
 	dst["trackSongId"] = st.TrackSongID
 	dst["trackKey"] = st.TrackKey
@@ -732,8 +691,7 @@ func (s *Service) handleMusicCheckStatus(sc *sio.Socket, args []json.RawMessage,
 		return
 	}
 	if serverState == nil {
-		// 房间没有基线：明确告知「无需同步」，而不是报错——
-		// 观众端在房主还没开播时会每 10s 打一次这个事件。
+		// 房间没有基线时明确告知无需同步而不是报错，观众每 10s 会打一次
 		ackRaw(ack, musicCheckStatusAck{
 			Success: true,
 			Data:    &musicCheckStatusData{NeedsSync: false, ServerTs: serverTs},
@@ -755,10 +713,6 @@ func (s *Service) handleMusicCheckStatus(sc *sio.Socket, args []json.RawMessage,
 	}
 	ackRaw(ack, musicCheckStatusAck{Success: true, Data: data})
 }
-
-// ===========================================================================
-// 观众申请制控制
-// ===========================================================================
 
 func (s *Service) handleMusicControlRequest(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
@@ -793,12 +747,12 @@ func (s *Service) handleMusicControlRequest(sc *sio.Socket, args []json.RawMessa
 		ackFail(ack, "歌曲信息不完整")
 		return
 	}
-	// 原样保留客户端发来的 item（透传给房主端代理入队/切歌用）。
+	// 原样保留客户端发来的 item，透传给房主代理入队/切歌
 	var rawItem json.RawMessage
 	if v, ok := raw["item"]; ok && !isJSONNull(v) {
 		rawItem = v
 	}
-	// seek：目标进度必须是非负有限数且不超过一天（防误传毫秒）。
+	// seek 目标进度必须非负、有限且不超过 86400 秒，防误传毫秒
 	if action == "seek" {
 		pos, ok := jsNumber(raw["positionSec"])
 		if !ok || math.IsNaN(pos) || pos < 0 || pos > 86400 {
@@ -807,7 +761,7 @@ func (s *Service) handleMusicControlRequest(sc *sio.Socket, args []json.RawMessa
 		}
 	}
 
-	// 房主在线才可申请：房主离线时前端走自主控制，根本不发这个事件。
+	// 房主离线时前端走自主控制，不发这个事件
 	sharer, err := s.Sessions.FindActiveByRoomRole(ctx, roomID, store.SessionRoleSharer)
 	if err != nil {
 		s.Logger.Printf("[music:control-request] 查询房主失败: %v", err)
@@ -819,7 +773,7 @@ func (s *Service) handleMusicControlRequest(sc *sio.Socket, args []json.RawMessa
 		return
 	}
 
-	// from / username 一律以服务器侧 socket 身份为准（防伪造）。
+	// from 与 username 以服务器侧 socket 身份为准，防伪造
 	forward := map[string]any{
 		"roomId": roomID,
 		"action": action,
@@ -827,9 +781,8 @@ func (s *Service) handleMusicControlRequest(sc *sio.Socket, args []json.RawMessa
 	}
 	switch action {
 	case "addQueue":
-		// 用原始 JSON 转发，不用解析后的结构体：结构体序列化会把
-		// biliBvid / biliCid / recommended 这些没传的字段补成 null，
-		// 而 Node 侧是 `{ item: payload.item }` 原样透传（键直接不存在）。
+		// 用原始 JSON 转发：结构体序列化会把没传的 biliBvid / biliCid /
+		// recommended 补成 null，前端期望这些键直接不存在
 		forward["item"] = rawItem
 		forward["afterCurrent"] = payload.AfterCurrent
 	case "playItem":
@@ -874,7 +827,7 @@ func (s *Service) handleMusicControlResponse(sc *sio.Socket, args []json.RawMess
 		return
 	}
 
-	// 定向发给申请者；回传 from（申请者 socketId）供其校验是发给自己的。
+	// 定向发给申请者，回传 from 供其校验
 	s.Hub.EmitTo(from, "music:control-response", map[string]any{
 		"approved": approved,
 		"action":   action,
@@ -900,7 +853,7 @@ func (s *Service) handleMusicSyncAck(sc *sio.Socket, args []json.RawMessage, ack
 		return
 	}
 	if sharer == nil {
-		// 房主不在线时无处转发（观众此时自主控制，通常不会回执）：静默成功。
+		// 房主不在线时无处转发，静默成功
 		ackOK(ack, nil)
 		return
 	}
@@ -912,10 +865,6 @@ func (s *Service) handleMusicSyncAck(sc *sio.Socket, args []json.RawMessage, ack
 	s.Hub.EmitTo(sharer.SocketID, "music:sync-ack", forward)
 	ackOK(ack, nil)
 }
-
-// ===========================================================================
-// 初始状态查询
-// ===========================================================================
 
 func (s *Service) handleMusicGetState(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
@@ -933,7 +882,7 @@ func (s *Service) handleMusicGetState(sc *sio.Socket, args []json.RawMessage, ac
 		ackFail(ack, "获取队列失败")
 		return
 	}
-	// 服务器推算后的权威状态（内存未命中读 DB——后端重启后恢复续播的关键）。
+	// 服务器推算后的权威状态；内存未命中读 DB，用于重启后续播
 	syncState, err := s.Music.GetAdvancedState(ctx, roomID)
 	if err != nil {
 		s.Logger.Printf("[music:get-state] 读取基线失败: %v", err)
@@ -957,14 +906,9 @@ func (s *Service) handleMusicGetState(sc *sio.Socket, args []json.RawMessage, ac
 	})
 }
 
-// ===========================================================================
-// payload 解析小工具
-// ===========================================================================
-
-// firstObject 把事件第一个参数解成「键 → 原始值」。
+// firstObject 把事件第一个参数解成键到原始值的映射
 //
-// 不用结构体统一解：这些事件里既有严格字段（isPlaying 必须是布尔），
-// 又有「缺了就不补偿」的可选字段（clientTs），逐键判断比两套结构体更直观。
+// 事件里既有严格字段又有可选字段，逐键判断比结构体更直接
 func firstObject(args []json.RawMessage) map[string]json.RawMessage {
 	if len(args) == 0 {
 		return nil
@@ -980,7 +924,7 @@ func firstObject(args []json.RawMessage) map[string]json.RawMessage {
 	return out
 }
 
-// jsonStringField 取字符串字段（缺失 / null / 非字符串都返回 false）。
+// jsonStringField 取字符串字段，缺失、null 或非字符串都返回 false
 func jsonStringField(raw map[string]json.RawMessage, key string) (string, bool) {
 	v, ok := raw[key]
 	if !ok || isJSONNull(v) {
@@ -993,7 +937,7 @@ func jsonStringField(raw map[string]json.RawMessage, key string) (string, bool) 
 	return s, true
 }
 
-// jsonBoolField 取布尔字段（必须是 JSON 布尔，不认 0/1）。
+// jsonBoolField 取布尔字段，只认 JSON 布尔，不认 0/1
 func jsonBoolField(raw map[string]json.RawMessage, key string) (bool, bool) {
 	v, ok := raw[key]
 	if !ok || isJSONNull(v) {
@@ -1006,7 +950,7 @@ func jsonBoolField(raw map[string]json.RawMessage, key string) (bool, bool) {
 	return b, true
 }
 
-// jsonIntField 取整数字段（缺失 / null / 非整数返回 false）。
+// jsonIntField 取整数字段，缺失、null 或非整数返回 false
 func jsonIntField(raw map[string]json.RawMessage, key string) (int64, bool) {
 	v, ok := raw[key]
 	if !ok || isJSONNull(v) {
@@ -1022,7 +966,7 @@ func jsonIntField(raw map[string]json.RawMessage, key string) (int64, bool) {
 	return int64(f), true
 }
 
-// jsonIntFieldOr 取整数字段，缺失/非法时返回默认值（clientTs 这类可选字段）。
+// jsonIntFieldOr 取整数字段，缺失或非法时返回默认值
 func jsonIntFieldOr(raw map[string]json.RawMessage, key string, fallback int64) int64 {
 	if v, ok := jsonIntField(raw, key); ok {
 		return v
@@ -1030,7 +974,7 @@ func jsonIntFieldOr(raw map[string]json.RawMessage, key string, fallback int64) 
 	return fallback
 }
 
-// jsonIntArrayField 取整数数组（任一元素不是整数即整体失败）。
+// jsonIntArrayField 取整数数组，任一元素不是整数即整体失败
 func jsonIntArrayField(raw map[string]json.RawMessage, key string) ([]int64, bool) {
 	v, ok := raw[key]
 	if !ok || isJSONNull(v) {
@@ -1054,12 +998,10 @@ func jsonIntArrayField(raw map[string]json.RawMessage, key string) ([]int64, boo
 	return out, true
 }
 
-// jsNumber 模拟 JS 的 `Number(x)`：数字直接取，null → 0，字符串按数值解析，
-// 布尔 → 0/1，对象/数组 → 失败（NaN）。
+// jsNumber 模拟 JS 的 Number(x)：数字直接取，null 与空串为 0，字符串按数值解析，
+// 布尔为 0/1，对象或数组失败
 //
-// 与 check-status 的 `typeof payload.positionSec !== 'number'` 不同，
-// seek 申请走的是 `Number(payload.positionSec)`，宽松得多——这里必须
-// 复刻那份宽松，否则「前端用字符串传进度」这类历史行为会被突然拒掉。
+// seek 走的是 Number 的宽松语义，必须复刻，否则前端用字符串传进度会被拒
 func jsNumber(v json.RawMessage) (float64, bool) {
 	trimmed := strings.TrimSpace(string(v))
 	if trimmed == "" || trimmed == "null" {
@@ -1088,7 +1030,7 @@ func jsNumber(v json.RawMessage) (float64, bool) {
 	return 0, false
 }
 
-// derefFloat 解引用可空浮点（nil → 0）。
+// derefFloat 解引用可空浮点，nil 返回 0
 func derefFloat(v *float64) float64 {
 	if v == nil {
 		return 0

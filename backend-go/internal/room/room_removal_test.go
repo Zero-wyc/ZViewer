@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// TestDeleteRoomAndRelations 覆盖管理端「删除房间」的完整副作用：
-// 内存清理 + 级联落库 + room-closed 广播 + 踢人。
+// TestDeleteRoomAndRelations 覆盖删除房间的副作用：内存清理、级联落库、广播与踢人
 func TestDeleteRoomAndRelations(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
@@ -14,7 +13,7 @@ func TestDeleteRoomAndRelations(t *testing.T) {
 	owner := int64(3)
 	env.insertRoom(t, roomID, &owner, 10, false)
 
-	// 造齐关联数据。
+	// 造齐关联数据
 	mustExec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := env.db.Exec(query, args...); err != nil {
@@ -32,28 +31,28 @@ func TestDeleteRoomAndRelations(t *testing.T) {
 		roomID, "http://x", "bilibili", 0, 1)
 	mustExec(`INSERT INTO "music_playback_states" ("roomId","lastUpdatedAt") VALUES (?,?)`, roomID, 1)
 
-	// 运行时状态：放一个影片列表进去，删完必须消失。
+	// 放入影片列表，验证删除后运行时状态清空
 	env.svc.SetMovies(roomID, []any{map[string]any{"id": 1}}, []int64{1})
 	if !env.svc.HasState(roomID) {
 		t.Fatal("前置条件失败：运行时状态未建立")
 	}
 
-	// 房间里还有两个连接：都要收到 room-closed 并被踢。
+	// 两条连接都应收到 room-closed 并被踢
 	env.hub.members[roomID] = []string{"sock-a", "sock-b"}
 
 	if err := env.svc.DeleteRoomAndRelations(ctx, roomID); err != nil {
 		t.Fatalf("删除房间失败: %v", err)
 	}
 
-	// 1. 房间行已删。
+	// 房间行已删
 	if ok, err := env.svc.Rooms.Exists(ctx, roomID); err != nil || ok {
 		t.Fatalf("房间仍存在: ok=%v err=%v", ok, err)
 	}
-	// 2. 运行时状态已清。
+	// 运行时状态已清
 	if env.svc.HasState(roomID) {
 		t.Fatal("运行时状态未清理")
 	}
-	// 3. 先广播 room-closed，再逐个踢出。
+	// 先广播 room-closed，再逐个踢出
 	if !env.hub.hasRoomEvent(roomID, "room-closed") {
 		t.Fatal("缺少 room-closed 广播")
 	}
@@ -72,7 +71,7 @@ func TestDeleteRoomAndRelations(t *testing.T) {
 		}
 	}
 
-	// 4. 关联数据与未结束会话都清空。
+	// 关联数据与未结束会话都清空
 	for _, check := range []struct {
 		table string
 	}{
@@ -96,10 +95,8 @@ func TestDeleteRoomAndRelations(t *testing.T) {
 	}
 }
 
-// TestDeleteRoomAndRelationsClearsMusicCache 确认音乐基线缓存也被清掉。
-//
-// 只删 DB 行不清内存的话，下一次 FlushAllDirty 会把刚删掉的基线写回去，
-// 表现为「删了房间，重建同号房间后音乐从上一首接着播」。
+// TestDeleteRoomAndRelationsClearsMusicCache 确认音乐基线缓存也被清掉
+// 只删 DB 行不清内存，下一次 FlushAllDirty 会把基线写回，重建同号房间会接着上一首播
 func TestDeleteRoomAndRelationsClearsMusicCache(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := context.Background()
@@ -126,7 +123,7 @@ func TestDeleteRoomAndRelationsClearsMusicCache(t *testing.T) {
 		t.Fatalf("删除房间失败: %v", err)
 	}
 
-	// GetRawState 在「无基线」时返回 (nil, nil)——不是报错，所以必须判 nil。
+	// GetRawState 无基线时返回 (nil, nil) 而非报错，必须判 nil
 	if st, err := env.svc.Music.GetRawState(ctx, roomID); err != nil || st != nil {
 		t.Fatalf("音乐基线内存缓存未清理: state=%+v err=%v", st, err)
 	}
@@ -137,7 +134,7 @@ func TestDeleteRoomAndRelationsClearsMusicCache(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("music_playback_states 仍残留 %d 行", n)
 	}
-	// 再 flush 一次也不该把已删房间写回库。
+	// 再 flush 也不该把已删房间写回库
 	env.svc.Music.FlushAllDirty(ctx)
 	if err := env.db.QueryRow(`SELECT COUNT(*) FROM "music_playback_states" WHERE "roomId" = ?`, roomID).Scan(&n); err != nil {
 		t.Fatalf("统计失败: %v", err)

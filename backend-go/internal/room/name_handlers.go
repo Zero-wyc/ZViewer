@@ -8,17 +8,14 @@ import (
 	"zviewer/backend/internal/sio"
 )
 
-// 房间内显示名（昵称）。
-//
-// 与登录账号的 username 分开：username 只作为默认值，成员可以在房间内
-// 随时改昵称，且游客没有账号名可显示。昵称只挂在当前 socket 上（socket.data），
-// 不落库：换房间/重连由前端 localStorage 记住上次的名字并重新上报。
+// 房间内昵称，与账号 username 分开：username 只作默认值，游客没有账号名
+// 昵称只挂在 socket.data 不落库，重连时由前端从 localStorage 重新上报
 const (
 	displayNameKey    = "displayName"
 	displayNameMaxLen = 20
 )
 
-// normalizeDisplayName 校验并规整昵称：去首尾空白，限制 1~20 个字符。
+// normalizeDisplayName 校验并规整昵称：去首尾空白，限制 1~20 个字符
 func normalizeDisplayName(raw string) (string, bool) {
 	name := strings.TrimSpace(raw)
 	if name == "" {
@@ -27,8 +24,7 @@ func normalizeDisplayName(raw string) (string, bool) {
 	if utf8.RuneCountInString(name) > displayNameMaxLen {
 		return "", false
 	}
-	// 昵称会进入评论/成员列表的纯文本渲染，但换行等控制字符仍应剥掉，
-	// 避免把 UI 撑出多行。
+	// 折叠换行等空白，避免昵称把评论与成员列表撑成多行
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
 		return "", false
@@ -36,11 +32,8 @@ func normalizeDisplayName(raw string) (string, bool) {
 	return name, true
 }
 
-// socketDisplayName 取连接上的显示名。
-//
-// 优先级：成员自设昵称 → 登录账号名 → 游客兜底「游客xxxx」。
-// 游客的 claims.username 固定是 "guest"，直接显示没有辨识度，故按 guestId
-// 后缀生成一个稳定昵称（同一连接内不变）。
+// socketDisplayName 取连接上的显示名，优先级为自设昵称、账号名、游客昵称
+// 游客的 username 固定是 "guest"，故按 guestId 后缀生成昵称，同一连接内不变
 func socketDisplayName(sc *sio.Socket) *string {
 	if sc == nil {
 		return nil
@@ -62,7 +55,7 @@ func socketDisplayName(sc *sio.Socket) *string {
 	return nil
 }
 
-// displayNameOr 取显示名，缺失时回退 fallback。
+// displayNameOr 取显示名，缺失时回退 fallback
 func displayNameOr(sc *sio.Socket, fallback string) string {
 	if name := socketDisplayName(sc); name != nil {
 		return *name
@@ -70,7 +63,7 @@ func displayNameOr(sc *sio.Socket, fallback string) string {
 	return fallback
 }
 
-// displayNameFromData 从 Hub.SocketData 快照里取显示名（用于给新观众补发列表）。
+// displayNameFromData 从 Hub.SocketData 快照里取显示名（用于给新观众补发列表）
 func displayNameFromData(data map[string]any) string {
 	if v, ok := data[displayNameKey].(string); ok && v != "" {
 		return v
@@ -84,7 +77,7 @@ func displayNameFromData(data map[string]any) string {
 	return "未知用户"
 }
 
-// guestDisplayName 由 guestId 生成稳定的游客昵称。
+// guestDisplayName 由 guestId 生成稳定的游客昵称
 func guestDisplayName(guestID string) string {
 	id := strings.TrimSpace(guestID)
 	if len(id) > 4 {
@@ -102,7 +95,7 @@ type setDisplayNamePayload struct {
 	Name   string `json:"name"`
 }
 
-// bindDisplayName 注册「修改房间内昵称」事件。
+// bindDisplayName 注册「修改房间内昵称」事件
 func (s *Service) bindDisplayName(sc *sio.Socket) {
 	sc.On("set-display-name", func(args []json.RawMessage, ack func(...any)) {
 		s.handleSetDisplayName(sc, args, ack)
@@ -118,7 +111,7 @@ func (s *Service) handleSetDisplayName(sc *sio.Socket, args []json.RawMessage, a
 	}
 	sc.SetData(displayNameKey, name)
 
-	// 已在房间里：广播改名，让其他端把成员列表/评论名同步过去。
+	// 已在房间里则广播改名，供其他端同步成员列表与评论名
 	if s.Hub != nil {
 		ctx, cancel := handlerCtx()
 		defer cancel()

@@ -8,9 +8,7 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 阶段 9：房间设置与成员管理的单元测试。
-//
-// 与 room_test.go 共用 testEnv / fakeHub / testRoomDDL（同包内可见）。
+// 与 room_test.go 共用 testEnv、fakeHub、testRoomDDL（同包内可见）
 
 func TestMatrixAllow(t *testing.T) {
 	settings := &store.SystemSettings{
@@ -23,11 +21,11 @@ func TestMatrixAllow(t *testing.T) {
 		field    string
 		want     bool
 	}{
-		// 矩阵整列为空：房管/admin 默认允许、user 默认拒绝
+		// 矩阵为空时房管与 admin 默认允许、user 默认拒绝
 		{"空矩阵-房管", nil, "kickViewer", "moderator", true},
 		{"空矩阵-admin", nil, "kickViewer", "admin", true},
 		{"空矩阵-user", nil, "kickViewer", "user", false},
-		// 动作未覆盖：同上默认
+		// 动作未覆盖时同上默认
 		{"未覆盖动作-房管", settings, "muteViewer", "moderator", true},
 		{"未覆盖动作-user", settings, "muteViewer", "user", false},
 		// 显式关闭房管：只有 false 才拒
@@ -220,7 +218,7 @@ func TestModeratorLimitAndMembership(t *testing.T) {
 		t.Fatalf("注册房主失败: %v", err)
 	}
 
-	// 不在房间的用户查不到活跃会话（appoint-moderator 用它挡「目标不在房间内」）
+	// 不在房间的用户查不到活跃会话，appoint-moderator 据此挡住目标不在房间内
 	missing := int64(42)
 	sess, err := env.svc.Sessions.FindActiveByRoomUser(ctx, "ROOMS005", missing)
 	if err != nil || sess != nil {

@@ -71,7 +71,7 @@ func TestPlaybackFlushPreservesConcurrentUpdate(t *testing.T) {
 	if err := m.SetPlayback(ctx, "flush-room", state, "host", 0, nil); err != nil {
 		t.Fatal(err)
 	}
-	// Distinct updates can share a millisecond; timestamps are not revisions.
+	// Distinct updates can share a millisecond; timestamps are not revisions
 	m.mu.Lock()
 	m.cache["flush-room"].state.UpdatedAt = stamp
 	m.mu.Unlock()
@@ -170,7 +170,7 @@ func TestMusicStaleDurationCannotOverrideNewTrack(t *testing.T) {
 	m := NewMusicMemory(nil)
 	key, duration := "ncm:2", 90.0
 	c := &cachedMusic{state: MusicSyncState{TrackKey: &key}, durationKey: key, durationSec: &duration}
-	// A duration request started before a track was selected completes afterwards.
+	// A duration request started before a track was selected completes afterwards
 	m.resolveDuration(context.Background(), "room", c, "")
 	if c.durationKey != key || c.durationSec == nil || *c.durationSec != duration {
 		t.Error("stale duration lookup replaced the newly selected track's duration")

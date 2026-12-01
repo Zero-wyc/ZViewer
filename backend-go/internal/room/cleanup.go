@@ -6,19 +6,13 @@ import (
 	"time"
 )
 
-// 房间清理定时任务，对应 modules/room/room-cleanup.service.ts。
-//
-// 每小时扫一遍「状态 active 但长期没人访问」的房间并物理删除。
-// 与「房主掉线宽限期到点关闭」（CloseAfterHostGrace）是两件事：
-//   - 宽限期只把 status 置成 closed，房间行还在；
-//   - 这里按 lastAccessedAt 兜底清库，把 closed 之外的漏网房间也收掉。
-
-// CleanupInterval 是清理周期（1 小时）。
+// CleanupInterval 是清理周期（1 小时）
+// 清理扫的是 active 但长期没人访问的房间并物理删除
+// 宽限期关闭（CloseAfterHostGrace）只把 status 置成 closed，房间行还在
 const CleanupInterval = time.Hour
 
-// CleanupInactiveRooms 删除超过阈值未访问的活跃房间，返回删除数量。
-//
-// 失败只记日志、不打断调用方（定时任务里抛错等于把这一轮静默丢掉）。
+// CleanupInactiveRooms 删除超过阈值未访问的活跃房间，返回删除数量
+// 失败只记日志、不打断调用方：定时任务里抛错等于把这一轮静默丢掉
 func (s *Service) CleanupInactiveRooms(ctx context.Context) int {
 	if s.Settings == nil || s.Rooms == nil {
 		return 0
@@ -65,11 +59,9 @@ func (s *Service) CleanupInactiveRooms(ctx context.Context) int {
 	return removed
 }
 
-// StartCleanupScheduler 启动周期性清理：**启动即跑一轮**，之后每小时一轮。
-//
-// 返回的 stop 用于优雅退出（关掉定时器并等当前这一轮结束）。
-// 启动即跑一轮不能省：进程重启前挂着「早该清掉」的房间，等一小时才清
-// 会让首屏列表里一直躺着僵尸房间。
+// StartCleanupScheduler 启动周期性清理：启动即跑一轮，之后每小时一轮
+// 返回的 stop 用于优雅退出（关掉定时器并等当前这一轮结束）
+// 启动即跑一轮：进程重启前挂着早该清掉的房间，等一小时会让首屏列表里一直躺着僵尸房间
 func (s *Service) StartCleanupScheduler(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	ticker := time.NewTicker(CleanupInterval)
@@ -98,12 +90,12 @@ func (s *Service) StartCleanupScheduler(ctx context.Context) (stop func()) {
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
-			// 单轮清理卡住（比如 DB 被锁）时不要拖着整个进程退出。
+			// 单轮清理卡住（比如 DB 被锁）时不要拖着整个进程退出
 		}
 	}
 }
 
-// logf 是带空判断的日志（测试里 Logger 可能是 nil）。
+// logf 是带空判断的日志（测试里 Logger 可能是 nil）
 func (s *Service) logf(format string, args ...any) {
 	if s.Logger != nil {
 		s.Logger.Printf(format, args...)

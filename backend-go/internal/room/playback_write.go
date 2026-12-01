@@ -9,24 +9,22 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 落盘节流的两个窗口。
-//
-// state 事件是房主侧 500ms 级别的高频推送，心跳是 2s 一次；两者都不该
-// 每次都写库。内存永远是最新的，DB 只负责持久化与重启恢复，所以节流
-// 窗口按「多久之后基线算陈旧」来定：
+// 落盘节流的两个窗口
+// state 是房主侧 500ms 级的高频推送、心跳是 2s 一次，都不该每次都写库
+// 内存是最新值，DB 只负责持久化与重启恢复
 const (
-	// dbWriteThrottleMS 是 state 写入的落盘间隔（对应 Node 的 DB_WRITE_THROTTLE_MS）。
+	// state 写入的落盘间隔
 	dbWriteThrottleMS = 2000
-	// heartbeatPersistThrottleMS 是心跳落盘间隔（对应 HEARTBEAT_PERSIST_THROTTLE_MS）。
-	// 心跳每 2s 一次，10s 节流保证外推基线足够新鲜。
+	// heartbeatPersistThrottleMS 是心跳落盘间隔，对应 HEARTBEAT_PERSIST_THROTTLE_MS
+	// 心跳每 2s 一次，10s 节流保证外推基线足够新鲜
 	heartbeatPersistThrottleMS = 10000
 )
 
-// SetPlayback 写入房主的完整播放状态（内存 + 按节流落盘）。
+// SetPlayback 写入房主的完整播放状态，内存加按节流落盘
 //
-// currentMovieID 由调用方从运行时状态取（播放记忆层不关心影片列表从哪来）。
-// clientTs 为客户端发出时刻（毫秒），提供时补偿传输延迟；调用侧已做过
-// 显式补偿（watch-together-control）时不要再传，否则会二次补偿。
+// currentMovieID 由调用方从运行时状态取，播放记忆层不关心影片列表来源
+// clientTs 是客户端发出时刻（毫秒），提供时补偿传输延迟
+// 调用侧已做显式补偿（watch-together-control）时不要再传，否则二次补偿
 func (m *PlaybackMemory) SetPlayback(
 	ctx context.Context,
 	roomID string,
@@ -58,9 +56,8 @@ func (m *PlaybackMemory) SetPlayback(
 		c = &cachedPlayback{}
 		m.cache[roomID] = c
 	}
-	// 保留 hostSocketId：整体覆盖 state 会丢掉 updateHostSocket 写入的值，
-	// 后果是 isHostOnline 在房主明明在线时返回 false，服务器心跳便与房主的
-	// state 广播同时往外发，观众端进度来回跳。
+	// 保留 hostSocketId：整体覆盖会丢掉 UpdateHostSocket 写入的值
+	// 丢了之后 IsHostOnline 对在线房主返回 false，观众端进度会来回跳
 	if next.HostSocketID == nil && c.state != nil {
 		next.HostSocketID = c.state.HostSocketID
 	}
@@ -76,22 +73,18 @@ func (m *PlaybackMemory) SetPlayback(
 	return nil
 }
 
-// HostHeartbeat 是房主心跳携带的轻量进度。
+// HostHeartbeat 是房主心跳携带的轻量进度
 type HostHeartbeat struct {
 	CurrentTime  float64
 	IsPlaying    bool
 	PlaybackRate float64
 }
 
-// ApplyHostHeartbeat 把心跳合并进播放记忆（只改进度字段，不覆盖源信息）。
+// ApplyHostHeartbeat 把心跳合并进播放记忆，只改进度字段，不覆盖源信息
 //
-// 房主在线期间除了离散的 state/control 事件之外没有持久化更新，外推基线
-// 会逐渐偏离真实进度；心跳携带真实 currentTime，按 10s 节流合并后基线
-// 保持新鲜，房主断线时的服务器外推不会超前太多。
+// 心跳携带真实 currentTime，按 10s 节流合并后外推基线保持新鲜
 //
-// **没有缓存时直接返回，不创建**：心跳缺 sourceUrl / sourceType 等字段，
-// 单独一条心跳拼不出完整播放状态，凭空建一条会让观众加入时拿到
-// 「有状态但源为空」的记录。
+// 没有缓存时直接返回不创建：心跳缺 sourceUrl、sourceType，拼不出完整状态
 func (m *PlaybackMemory) ApplyHostHeartbeat(
 	ctx context.Context,
 	roomID string,
@@ -131,21 +124,18 @@ func (m *PlaybackMemory) ApplyHostHeartbeat(
 	return nil
 }
 
-// Raw 返回未推算的原始状态（房主重连恢复 "最后已知进度" 时用）。
+// Raw 返回未推算的原始状态，房主重连恢复最后已知进度时用
 func (m *PlaybackMemory) Raw(ctx context.Context, roomID string) (*Playback, error) {
 	return m.load(ctx, roomID)
 }
 
-// FlushToDB 把指定房间的脏数据写入 DB。
+// FlushToDB 把指定房间的脏数据写入 DB
 func (m *PlaybackMemory) FlushToDB(ctx context.Context, roomID string) error {
 	return m.flushToDB(ctx, roomID)
 }
 
-// flushToDB 把内存状态整行 upsert 到 playback_states。
-//
-// 整行覆盖是有意的（与 Node 的 `repo.upsert(entity, ['roomId'])` 一致）：
-// 这里写的一定是完整快照，按列合并反而可能留下上一部影片的残留字段
-// （比如换了影片但 audioUrl 没清）。
+// flushToDB 把内存状态整行 upsert 到 playback_states
+// 必须整行覆盖：按列合并会留下上一部影片的残留字段（例如换了影片 audioUrl 没清）
 func (m *PlaybackMemory) flushToDB(ctx context.Context, roomID string) error {
 	m.persistMu.Lock()
 	defer m.persistMu.Unlock()
@@ -204,7 +194,7 @@ func (m *PlaybackMemory) flushToDB(ctx context.Context, roomID string) error {
 		nullRawJSON(state.AcceptQuality), nullRawJSON(state.Headers),
 		nullBoolVal(state.NoProxyFallback), boolToInt(state.IsPreview),
 		nullableStr(state.PreviewTitle),
-		// bufferMode 是 NOT NULL 列（noProxyFallback 可空），缺失要落 0 而不是 NULL。
+		// bufferMode 是 NOT NULL 列（noProxyFallback 可空），缺失落 0 而非 NULL
 		boolToInt(derefBool(state.BufferMode)),
 		nullIntVal(state.CurrentMovieID), state.UpdatedAt,
 		nullableStr(state.HostSocketID), now, string(metadata),
@@ -214,7 +204,7 @@ func (m *PlaybackMemory) flushToDB(ctx context.Context, roomID string) error {
 	}
 
 	m.mu.Lock()
-	// 落盘期间可能又有新写入，只在「仍是我们刚写的那份」时清脏标记。
+	// 落盘期间可能又有新写入，只在仍是刚写的那份时清脏标记
 	if cur := m.cache[roomID]; cur == c && cur.revision == revision {
 		cur.dirty = false
 		cur.lastDBWriteAt = nowMillis()
@@ -244,7 +234,7 @@ func nullBoolVal(v *bool) any {
 	return boolToInt(*v)
 }
 
-// derefBool 把可选布尔取成值（缺失按 false），用于 NOT NULL 列。
+// derefBool 把可选布尔取成值（缺失按 false），用于 NOT NULL 列
 func derefBool(v *bool) bool {
 	return v != nil && *v
 }

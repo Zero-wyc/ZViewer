@@ -11,10 +11,9 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// Live2D 悬浮层的同步通道：权限、隔离、补拉与钳制。
+// Live2D 悬浮层同步通道的测试：权限、房间隔离、补拉与数值钳制
 //
-// 这些用例都不起 socket：直接调 handler + store，因为这里要验的是
-// 「谁的数据能进、进了之后广播成什么样」，而不是 socket.io 的编解码。
+// 用例直接调 handler 与 store，不起 socket
 
 func l2dArgs(t *testing.T, raw string) []json.RawMessage {
 	t.Helper()
@@ -30,7 +29,7 @@ func l2dSession(t *testing.T, env *testEnv, roomID, socketID, role string) {
 	}
 }
 
-// 1) 没声明过模型的连接发指针，必须整条丢弃（否则任何人都能凭空造一个模型）。
+// 1) 没声明模型的连接发指针整条丢弃，不能凭空造出模型
 func TestLive2DStateDroppedWithoutConfig(t *testing.T) {
 	env := newTestEnv(t)
 	sc := &sio.Socket{ID: "s-attacker"}
@@ -46,7 +45,7 @@ func TestLive2DStateDroppedWithoutConfig(t *testing.T) {
 	}
 }
 
-// 2) payload 里带 sid 也无效；越界数值要被钳制。
+// 2) payload 里的 sid 无效，越界数值钳制
 func TestLive2DClampAndNoSpoof(t *testing.T) {
 	env := newTestEnv(t)
 	if !env.svc.Live2DSet("ROOML2D2", live2dMember{
@@ -74,7 +73,7 @@ func TestLive2DClampAndNoSpoof(t *testing.T) {
 	}
 }
 
-// 3) 一个房间的变更不能出现在另一个房间的 patch 里。
+// 3) 一个房间的变更不出现在另一个房间的 patch 里
 func TestLive2DPatchIsolatedByRoom(t *testing.T) {
 	env := newTestEnv(t)
 	env.hub.members["ROOM_A"] = []string{"s1"}
@@ -82,7 +81,7 @@ func TestLive2DPatchIsolatedByRoom(t *testing.T) {
 
 	env.svc.Live2DSet("ROOM_A", live2dMember{SocketID: "s1", Name: "A", Kind: "builtin", ModelID: "hiyori", Scale: 1})
 	env.svc.Live2DSet("ROOM_B", live2dMember{SocketID: "s2", Name: "B", Kind: "builtin", ModelID: "hiyori", Scale: 1})
-	env.svc.FlushLive2D() // 把两条 add 排掉，下面只看变更
+	env.svc.FlushLive2D() // 排掉两条 add，只观察后续变更
 
 	mark := len(env.hub.rooms)
 	env.svc.Live2DUpdateState("ROOM_A", "s1", live2dStateUpdate{X: 0.4, Y: 0.6, AR: 1.7}, time.Now())
@@ -98,7 +97,7 @@ func TestLive2DPatchIsolatedByRoom(t *testing.T) {
 	}
 }
 
-// 4) 补拉只回给发起者，且只含本房间的模型。
+// 4) 补拉只回给发起者，且只含本房间的模型
 func TestLive2DSnapshotOnRequest(t *testing.T) {
 	env := newTestEnv(t)
 	l2dSession(t, env, "ROOM_S", "s9", store.SessionRoleViewer)
@@ -128,7 +127,7 @@ func TestLive2DSnapshotOnRequest(t *testing.T) {
 	}
 }
 
-// 5) 自定义模型只开给房主；观众只能选内置模型。
+// 5) 自定义模型只开给房主，观众只能选内置模型
 func TestLive2DURLLimitedToHost(t *testing.T) {
 	env := newTestEnv(t)
 	l2dSession(t, env, "ROOM_H", "s-viewer", store.SessionRoleViewer)
@@ -164,7 +163,7 @@ func TestLive2DURLLimitedToHost(t *testing.T) {
 		t.Fatalf("房主的模型应已写入，实际 %d 个", n)
 	}
 
-	// 非法 scheme 任何时候都不放行
+	// 非 http(s) scheme 一律拒绝
 	if got := validateLive2DModelURL("javascript:alert(1)"); got == "" {
 		t.Fatal("javascript: 必须被拒")
 	}
@@ -173,14 +172,11 @@ func TestLive2DURLLimitedToHost(t *testing.T) {
 	}
 }
 
-// 6) 房间模型库是共享资源：观众也能选，但必须真的存在。
-//
-// 这一条守的是产品语义——服务端模型库里的模型如果不让观众选，这个功能对他们
-// 就等于不存在；反过来如果不校验存在性，随便填 id 会让全房间加载失败。
+// 6) 房间模型库是共享资源：观众也能选，但模型必须真实存在
 func TestLive2DRoomModelSelectableByViewer(t *testing.T) {
 	env := newTestEnv(t)
 	l2dSession(t, env, "ROOM_R", "s-viewer", store.SessionRoleViewer)
-	// 模型库是服务端公共的：checker 只认 modelId，与房间号无关。
+	// 模型库全服共享，checker 只认 modelId
 	env.svc.SetLive2DModelChecker(func(modelID string) bool {
 		return modelID == "hiyori-abc123"
 	})
@@ -214,7 +210,7 @@ func TestLive2DRoomModelSelectableByViewer(t *testing.T) {
 	}
 }
 
-// 7) 表情：只在「自己是房内成员且声明了模型」时广播，且被 120ms 门限压住。
+// 7) 表情只在声明模型后广播，且受 120ms 门限限制
 func TestLive2DActionBroadcast(t *testing.T) {
 	env := newTestEnv(t)
 	env.svc.Live2DSet("ROOM_E", live2dMember{
@@ -233,19 +229,19 @@ func TestLive2DActionBroadcast(t *testing.T) {
 		t.Fatalf("表情帧不该带动作组：%+v", out)
 	}
 
-	// 连点：120ms 内的第二条必须被丢掉（否则一个人就能刷满整个房间）。
+	// 120ms 内的第二条丢弃
 	env.svc.handleLive2DAction(&sio.Socket{ID: "s1"}, l2dArgs(t, `{"roomId":"ROOM_E","e":3}`))
 	if len(env.hub.rooms) != 1 {
 		t.Fatalf("门限内的第二条不应广播，实际 %v", env.hub.rooms)
 	}
 
-	// 没声明模型的连接：整条丢弃。
+	// 未声明模型的连接整条丢弃
 	env.svc.handleLive2DAction(&sio.Socket{ID: "s-stranger"}, l2dArgs(t, `{"roomId":"ROOM_E","e":1}`))
 	if len(env.hub.rooms) != 1 {
 		t.Fatalf("非成员不应广播，实际 %v", env.hub.rooms)
 	}
 
-	// 越界下标：丢弃（0 是合法值，所以缺省与 0 必须区分）。
+	// 越界或缺失下标丢弃；0 是合法值
 	for _, raw := range []string{`{"roomId":"ROOM_E","e":-1}`, `{"roomId":"ROOM_E","e":64}`, `{"roomId":"ROOM_E"}`} {
 		env.svc.handleLive2DAction(&sio.Socket{ID: "s1"}, l2dArgs(t, raw))
 	}
@@ -254,7 +250,7 @@ func TestLive2DActionBroadcast(t *testing.T) {
 	}
 }
 
-// 8) 面部姿态：带 m/e 才更新，不带就保持原值（动捕关掉后不能突然闭嘴）；越界钳制。
+// 8) 面部姿态带 m/e 才更新，不带则保持原值，越界钳制
 func TestLive2DFaceStickyAndClamped(t *testing.T) {
 	env := newTestEnv(t)
 	env.svc.Live2DSet("ROOM_F", live2dMember{
@@ -268,7 +264,7 @@ func TestLive2DFaceStickyAndClamped(t *testing.T) {
 		t.Fatalf("面部姿态未写入：mouth=%v eyes=%v", m.Mouth, m.Eyes)
 	}
 
-	// 只指针、不带面部：必须保持，不能被当成「闭嘴全睁」
+	// 不带面部数据时保持原值，不能当成闭嘴全睁
 	base := time.Now().Add(time.Second)
 	env.svc.Live2DUpdateState("ROOM_F", "s1", live2dStateUpdate{X: 0.2, Y: 0.3, AR: 1.6}, base)
 	m = env.svc.Live2DSnapshot("ROOM_F")[0]
@@ -279,7 +275,7 @@ func TestLive2DFaceStickyAndClamped(t *testing.T) {
 		t.Fatalf("不带面部数据时不应改动面部姿态：mouth=%v eyes=%v", m.Mouth, m.Eyes)
 	}
 
-	// 越界：钳到 0~1
+	// 越界钳到 0~1
 	badMouth, badEyes := 5.0, -3.0
 	env.svc.Live2DUpdateState("ROOM_F", "s1", live2dStateUpdate{
 		X: 0.2, Y: 0.3, AR: 1.6, Mouth: &badMouth, Eyes: &badEyes,
@@ -290,7 +286,7 @@ func TestLive2DFaceStickyAndClamped(t *testing.T) {
 	}
 }
 
-// 9) 动作同步：g/i 原样广播；组名不在白名单、下标越界、缺字段一律丢弃。
+// 9) 动作 g/i 原样广播；组名不在白名单、下标越界或缺字段一律丢弃
 func TestLive2DMotionBroadcast(t *testing.T) {
 	env := newTestEnv(t)
 	env.svc.Live2DSet("ROOM_M", live2dMember{
@@ -309,7 +305,7 @@ func TestLive2DMotionBroadcast(t *testing.T) {
 		t.Fatalf("动作帧不该带表情下标：%+v", out)
 	}
 
-	// 换一条连接测非法输入（s1 的门限已经被上面那条用掉了）
+	// 换一条连接测非法输入，s1 的门限已用掉
 	env.svc.Live2DSet("ROOM_M", live2dMember{
 		SocketID: "s2", Name: "Bob", Kind: "builtin", ModelID: "hiyori", Scale: 1, AR: 1.7,
 	})
@@ -330,10 +326,9 @@ func TestLive2DMotionBroadcast(t *testing.T) {
 	}
 }
 
-// 10) 合并下行：不在动捕时 u 行只有 4 项；动捕中才追加 m/e。
+// 10) 不在动捕时 u 行 4 项，动捕中才追加 m/e
 //
-// 这一条守的是「整个房间都不再眨眼」那个坑：客户端只凭"有没有面部字段"
-// 判断该不该接管模型的眼睛，所以服务端绝不能无条件补 0/1。
+// 客户端靠面部字段是否存在决定是否接管眼睛，服务端不能无条件补 0/1
 func TestLive2DStateRowFaceOptional(t *testing.T) {
 	env := newTestEnv(t)
 	env.hub.members["ROOM_U"] = []string{"s1"}
@@ -368,8 +363,7 @@ func TestLive2DStateRowFaceOptional(t *testing.T) {
 	}, time.Now().Add(time.Second))
 	env.svc.FlushLive2D()
 	upd = lastUpd()
-	// 动捕中：m/e 后面固定跟三项姿态（嘴形/眉毛/歪头），共 9 项。
-	// 没上报 pose 时是中性值 0.5，而不是 0——0 是「撇嘴 + 皱眉 + 歪到底」。
+	// m/e 后固定跟三项姿态，共 9 项；未上报 pose 时取中性值 0.5
 	if len(upd) != 1 || len(upd[0]) != 9 {
 		t.Fatalf("动捕中 u 行应带 m/e 与三项姿态（9 项），实际 %v", upd)
 	}
@@ -386,7 +380,7 @@ func TestLive2DStateRowFaceOptional(t *testing.T) {
 	}
 }
 
-// 10b) 表情细节/歪头：长度不对整条忽略；越界钳制；与 m/e 共享 faceAt 时效。
+// 10b) 姿态长度不对整条忽略，越界逐项钳制，与 m/e 共享 faceAt 时效
 func TestLive2DPoseClampedAndLengthChecked(t *testing.T) {
 	env := newTestEnv(t)
 	env.hub.members["ROOM_P"] = []string{"s1"}
@@ -398,7 +392,7 @@ func TestLive2DPoseClampedAndLengthChecked(t *testing.T) {
 	mouth, eyes := 0.4, 0.8
 	base := time.Now()
 
-	// 长度 2：整条姿态忽略，m/e 仍生效
+	// 长度 2：姿态忽略，m/e 仍生效
 	env.svc.Live2DUpdateState("ROOM_P", "s1", live2dStateUpdate{
 		X: 0.5, Y: 0.5, AR: 1.7, Mouth: &mouth, Eyes: &eyes,
 		Pose: []float64{0.9, 0.1},
@@ -411,7 +405,7 @@ func TestLive2DPoseClampedAndLengthChecked(t *testing.T) {
 		t.Fatalf("长度不对时姿态不应被写入：form=%v brow=%v", m.Form, m.Brow)
 	}
 
-	// 正常三项，其中一项越界：逐项钳制
+	// 正常三项，其中一项越界则逐项钳制
 	env.svc.Live2DUpdateState("ROOM_P", "s1", live2dStateUpdate{
 		X: 0.5, Y: 0.5, AR: 1.7,
 		Pose: []float64{1.7, -0.4, 0.25},
@@ -421,7 +415,7 @@ func TestLive2DPoseClampedAndLengthChecked(t *testing.T) {
 		t.Fatalf("姿态未钳制：form=%v brow=%v roll=%v", m.Form, m.Brow, m.Roll)
 	}
 
-	// 只有姿态、没有 m/e：同样算一帧面部数据，u 行照样带满 9 项
+	// 只有姿态没有 m/e 也算一帧面部数据，u 行带满 9 项
 	env.svc.Live2DUpdateState("ROOM_P", "s1", live2dStateUpdate{
 		X: 0.5, Y: 0.5, AR: 1.7, Pose: []float64{0.5, 0.5, 0.7},
 	}, base.Add(2*time.Second))
@@ -439,11 +433,9 @@ func TestLive2DPoseClampedAndLengthChecked(t *testing.T) {
 	}
 }
 
-// 10c) 3D 头部/眼球：13 项才带掩码，越界逐项钳制；掩码为 0 时行回到 9 项。
+// 10c) 13 项姿态才带掩码，越界逐项钳制，掩码为 0 时行回到 9 项
 //
-// 这条同时锁住"老客户端口径不变"：只发 3 项姿态时行长必须还是 9，否则老
-// 客户端会收到一个自己不认识长度的行（它的解析按长度分派，多出来的项会被
-// 当成"语音 + 动捕同时存在"这类不存在的状态）。
+// 只发 3 项姿态时行长必须仍是 9，否则老客户端按长度分派会解析错
 func TestLive2D3DHeadRowAndFlags(t *testing.T) {
 	env := newTestEnv(t)
 	env.hub.members["ROOM_3D"] = []string{"s1"}
@@ -499,7 +491,7 @@ func TestLive2D3DHeadRowAndFlags(t *testing.T) {
 		t.Fatalf("掩码未下发：%v", row[18])
 	}
 
-	// 只发 3 项（老客户端）：掩码归零，行长回到 9
+	// 只发 3 项姿态时掩码归零，行长回到 9
 	env.svc.Live2DUpdateState("ROOM_3D", "s1", live2dStateUpdate{
 		X: 0.5, Y: 0.5, AR: 1.7, Pose: []float64{0.5, 0.5, 0.7},
 	}, base.Add(time.Second))
@@ -513,7 +505,7 @@ func TestLive2D3DHeadRowAndFlags(t *testing.T) {
 	}
 }
 
-// 11) 房间角色策略：只有房主能改；只带一个字段时其余保持不动。
+// 11) 只有房主能改房间角色策略，只带一个字段时其余保持不动
 func TestLive2DPolicyHostOnlyAndMerge(t *testing.T) {
 	env := newTestEnv(t)
 	l2dSession(t, env, "ROOM_P", "s-host", store.SessionRoleSharer)
@@ -553,7 +545,7 @@ func TestLive2DPolicyHostOnlyAndMerge(t *testing.T) {
 	}
 }
 
-// 12) 统一角色：没选模型不放行；模型库里的模型必须真的存在；切换后进房快照也带着策略。
+// 12) 统一角色必须选存在的模型，切换后进房快照也带策略
 func TestLive2DPolicyUnifiedModel(t *testing.T) {
 	env := newTestEnv(t)
 	l2dSession(t, env, "ROOM_U2", "s-host", store.SessionRoleSharer)
@@ -587,7 +579,7 @@ func TestLive2DPolicyUnifiedModel(t *testing.T) {
 		t.Fatalf("统一模型没写进去：%+v", p)
 	}
 
-	// 进房快照必须带着策略（否则新人看到的还是各显示各的）
+	// 进房快照必须带策略，否则新人看到的是各显示各的
 	env.svc.handleLive2DRequest(&sio.Socket{ID: "s-host"}, l2dArgs(t, `{"roomId":"ROOM_U2"}`))
 	var snap live2dSnapshotOut
 	for _, item := range env.hub.payloads["s-host|live2d-snapshot"] {
@@ -600,11 +592,9 @@ func TestLive2DPolicyUnifiedModel(t *testing.T) {
 	}
 }
 
-// 13) 拖拽偏移：本人可写、越界钳制、走独立的 d 行，快照里也带着。
+// 13) 拖拽偏移本人可写、越界钳制、走独立的 d 行，快照也带
 //
-// 这一条守两件事：一是「拖动位置必须同步给全房间」（否则别人看到的还是
-// 槽位原位，两个人对同一幕的认知就对不上了）；二是 d 行不能挤进 u 行——
-// u 行已经靠「有没有第 5 项」判断要不要接管模型的嘴和眼。
+// d 行不能挤进 u 行：u 行靠第 5 项是否存在判断是否接管嘴和眼
 func TestLive2DDragSync(t *testing.T) {
 	env := newTestEnv(t)
 	env.hub.members["ROOM_DRAG"] = []string{"s1", "s2"}
@@ -628,7 +618,7 @@ func TestLive2DDragSync(t *testing.T) {
 		return patch
 	}
 
-	// 没声明过模型的连接写不进偏移（否则能凭空改一个不存在成员的位置）
+	// 未声明模型的连接写不进偏移
 	env.svc.handleLive2DDrag(&sio.Socket{ID: "s-intruder"},
 		l2dArgs(t, `{"roomId":"ROOM_DRAG","x":0.2,"y":-0.2}`))
 	env.svc.FlushLive2D()
@@ -636,7 +626,7 @@ func TestLive2DDragSync(t *testing.T) {
 		t.Fatalf("未声明的连接不应写着偏移：%v", rows.Drag)
 	}
 
-	// 本人拖动：只出 d 行，u 行保持干净
+	// 本人拖动只出 d 行，u 行保持干净
 	env.svc.handleLive2DDrag(&sio.Socket{ID: "s1"},
 		l2dArgs(t, `{"roomId":"ROOM_DRAG","x":0.2,"y":-0.3}`))
 	env.svc.FlushLive2D()
@@ -651,7 +641,7 @@ func TestLive2DDragSync(t *testing.T) {
 		t.Fatalf("只拖位置不该发 u 行：%v", patch.Upd)
 	}
 
-	// 越界钳制 + 40ms 频控：直接调 store，时间自己给，避免测试里 sleep
+	// 越界钳制与 40ms 频控：直接调 store 并给定时间，避免 sleep
 	st := env.svc.live2d
 	base := time.Now().Add(2 * time.Second)
 	if !st.SetDrag("ROOM_DRAG", "s1", 1.0, -2.0, base) {
@@ -665,19 +655,19 @@ func TestLive2DDragSync(t *testing.T) {
 	if len(patch.Drag) != 1 {
 		t.Fatalf("应只有一条 d 行，实际 %v", patch.Drag)
 	}
-	// x 越界到 0.45、y 越界到 -0.55（向下只留 0.10 的余量，这里挤到最小值）
+	// x 钳到上限，向下只留 0.10 余量，y 钳到下限
 	if patch.Drag[0][1] != live2dDragXLimit || patch.Drag[0][2] != live2dDragYMin {
 		t.Fatalf("越界没有钳制：%v", patch.Drag[0])
 	}
 
-	// 快照必须带着偏移（新进房的人要看到别人已经挪过的位置）
+	// 快照必须带偏移，新进房的人才能看到别人挪过的位置
 	snap := env.svc.Live2DSnapshot("ROOM_DRAG")
 	for _, m := range snap {
 		if m.SocketID != "s1" {
 			continue
 		}
 		row := live2dRow(m)
-		// 16 项是老形状；本轮在末尾追加了 3D 头部/眼球九项与可用性掩码
+		// 16 项是老形状，末尾追加了 3D 头部/眼球九项与可用性掩码
 		if len(row) != 26 {
 			t.Fatalf("整行应为 26 项（拖拽偏移 + 三项姿态 + 3D/眼球 + 掩码），实际 %d 项", len(row))
 		}
@@ -690,11 +680,9 @@ func TestLive2DDragSync(t *testing.T) {
 	}
 }
 
-// 10c) 隐藏再显示应回到原来的排位。
+// 10c) 隐藏再显示应回到原排位
 //
-// 排位决定画面里的站位。如果"隐藏→显示"把人推到队尾，用户看到的是"我的角色
-// 跑到最右边去了"；人一多还会掉出前 N 个渲染名额（前端只画 ord 最小的若干
-// 个），于是"我明明有角色却看不见自己"——没有任何提示，最难自查的一类故障。
+// 排位决定站位，掉到队尾会被挤出前 N 个渲染名额
 func TestLive2DReappearKeepsSlot(t *testing.T) {
 	env := newTestEnv(t)
 	const room = "ROOM_ORD"
@@ -710,7 +698,7 @@ func TestLive2DReappearKeepsSlot(t *testing.T) {
 		before[m.SocketID] = m.Ord
 	}
 
-	// s2 隐藏（服务端就是移除名册条目）
+	// s2 隐藏，服务端即移除名册条目
 	if !env.svc.Live2DRemove(room, "s2") {
 		t.Fatal("移除 s2 失败")
 	}
@@ -776,10 +764,9 @@ func TestHostLeaveRemovesLive2DModel(t *testing.T) {
 	}
 }
 
-// 10d) 中间空出来的排位要被下一个人复用。
+// 10d) 中间空出的排位要被下一个声明者复用
 //
-// 否则长期运行的房间里 ord 只增不减：先是数字膨胀，更要紧的是"第 40 号"这种
-// 排位一旦超过渲染名额，本人就永远排不上。
+// 否则 ord 只增不减，超过渲染名额后就轮不到自己
 func TestLive2DOrdReusesGap(t *testing.T) {
 	env := newTestEnv(t)
 	const room = "ROOM_ORD2"
@@ -805,14 +792,10 @@ func TestLive2DOrdReusesGap(t *testing.T) {
 	}
 }
 
-// 11) 一个用户只能有一个角色。
+// 11) 一个用户只能有一个角色
 //
-// 名册按 socket 组织，所以「同一用户的两个连接」会变成两个角色：重连窗口里
-// （旧连接还没被服务端判死、新连接已经声明）画面上就是"我自己站在两个位置"，
-// 而观众各有各的一份名册，谁也说不清哪个才是真的。
-//
-// 归并按 Identity（登录用户 userId / 游客 guestId），**新连接顶替旧记录并
-// 接住旧排位**，旧 socket 以 rem 行下发。
+// 归并按 Identity（登录用户 userId / 游客 guestId），新连接顶替旧记录并接住旧排位，
+// 旧 socket 以 rem 行下发
 func TestLive2DOneModelPerUser(t *testing.T) {
 	env := newTestEnv(t)
 	const room = "ROOM_ONE_PER_USER"
@@ -852,10 +835,9 @@ func TestLive2DOneModelPerUser(t *testing.T) {
 	}
 }
 
-// 12) 不同用户、以及无法识别身份的连接之间不得互相顶替。
+// 12) 不同用户、无法识别身份的连接之间不得互相顶替
 //
-// 这是上一条的边界：游客共享 userId=0，若按它归并，全房间游客会一个接一个
-// 把对方挤掉；同理两个没有 guestId 的连接必须各占一格。
+// 游客共享 userId=0，不能按它归并
 func TestLive2DIdentityDoesNotMergeStrangers(t *testing.T) {
 	env := newTestEnv(t)
 	const room = "ROOM_IDENT_SPLIT"
@@ -876,10 +858,7 @@ func TestLive2DIdentityDoesNotMergeStrangers(t *testing.T) {
 	}
 }
 
-// 13) 身份标识：登录用户按 userId，游客按 guestId，都没有才放弃归并。
-//
-// 游客共享 userId=0，若按它归并，房间里所有游客会一个接一个把对方挤掉——
-// 这是「一个用户一个角色」最容易写错的一处。
+// 13) 身份标识：登录用户按 userId，游客按 guestId，都没有则不归并
 func TestLive2DIdentityKey(t *testing.T) {
 	cases := []struct {
 		name string
@@ -887,7 +866,7 @@ func TestLive2DIdentityKey(t *testing.T) {
 		want string
 	}{
 		{"登录用户", map[string]any{"userId": int64(7), "guestId": "g1"}, "u:7"},
-		// float64 是 JSON 解码后的常见形态，必须一视同仁
+		// float64 是 JSON 解码后的常见形态
 		{"登录用户（float 形态）", map[string]any{"userId": float64(7)}, "u:7"},
 		{"游客共享 userId=0", map[string]any{"userId": int64(0), "guestId": "g1"}, "g:g1"},
 		{"只有 guestId", map[string]any{"guestId": "g2"}, "g:g2"},
@@ -901,16 +880,15 @@ func TestLive2DIdentityKey(t *testing.T) {
 	}
 }
 
-// 20) 公共库模型被删：正在用它的人要被摘掉并收到原因，统一角色指向它要关掉。
+// 20) 公共库模型被删：用它的成员摘掉并收到原因，统一角色指向它则关闭
 //
-// 场景是跨房间的：删模型的人可能根本不在用它的房间里（库是全服的），
-// 所以清理只能由服务端扫全量名册完成——客户端没有这个视野。
+// 模型库全服共享，清理只能由服务端扫全量名册
 func TestLive2DModelRemoved(t *testing.T) {
 	env := newTestEnv(t)
 	env.hub.members["ROOM_M1"] = []string{"s-user", "s-other"}
 	env.hub.members["ROOM_M2"] = []string{"s-far"}
 
-	// 两个房间、三个成员：两个用被删的那套、一个用别的
+	// 两个房间三个成员，两个用被删的模型
 	env.svc.Live2DSet("ROOM_M1", live2dMember{
 		SocketID: "s-user", Name: "user", Kind: "room", ModelID: "m-gone", Scale: 1, AR: 1.7,
 	})
@@ -920,7 +898,7 @@ func TestLive2DModelRemoved(t *testing.T) {
 	env.svc.Live2DSet("ROOM_M2", live2dMember{
 		SocketID: "s-far", Name: "far", Kind: "room", ModelID: "m-gone", Scale: 1, AR: 1.7,
 	})
-	// 另一个房间的统一角色也指着它
+	// 另一个房间的统一角色也指向它
 	env.svc.setLive2DPolicy("ROOM_M2", live2dPolicy{
 		AllowFace: true, ShowToViewers: true,
 		Unified: true, UnifiedKind: "room", UnifiedID: "m-gone",
@@ -938,7 +916,7 @@ func TestLive2DModelRemoved(t *testing.T) {
 		t.Fatal("用别的模型的人不该被牵连")
 	}
 
-	// rem 行必须带被摘掉的 sid，客户端据此把画面删掉
+	// rem 行带被摘掉的 sid，客户端据此删除画面
 	remSeen := false
 	for _, item := range env.hub.payloads["ROOM_M1|live2d-patch"] {
 		if patch, ok := item.(live2dPatchOut); ok {
@@ -953,7 +931,7 @@ func TestLive2DModelRemoved(t *testing.T) {
 		t.Fatal("被摘掉的成员应以 rem 行下发")
 	}
 
-	// 只发 rem 的话用户只会看到角色凭空消失，必须同时说清原因
+	// 只发 rem 用户只会看到角色消失，需同时说明原因
 	var notice live2dModelRemovedOut
 	for _, item := range env.hub.payloads["ROOM_M1|live2d-model-removed"] {
 		if v, ok := item.(live2dModelRemovedOut); ok {
@@ -967,7 +945,7 @@ func TestLive2DModelRemoved(t *testing.T) {
 		t.Fatal("另一个使用中的房间也要收到通知")
 	}
 
-	// 统一角色指向死模型：必须关掉并广播，否则全房间一直声明一个不存在的模型
+	// 统一角色指向已删模型时必须关闭并广播
 	p := env.svc.Live2DPolicy("ROOM_M2")
 	if p.Unified || p.UnifiedID != "" || p.UnifiedKind != "" {
 		t.Fatalf("统一角色应被关闭并清空模型：%+v", p)
@@ -977,11 +955,9 @@ func TestLive2DModelRemoved(t *testing.T) {
 	}
 }
 
-// 10c) 语音口型：只带 m 的上报走**独立通道**——不刷 faceAt、下行行长度 5。
+// 10c) 语音口型只带 m 的上报走独立通道，不刷 faceAt，下行 5 项
 //
-// 这条通道存在的唯一理由是"不能接管眼睛"：如果语音复用面部通道，客户端收到
-// m/e 就会连眼一起接管，模型在整个说话期间都不眨眼。所以这里既有"值进对了
-// 字段"，也有"另一个字段没被碰"两半断言。
+// 复用面部通道会让客户端收到 m/e 后连眼睛一起接管
 func TestLive2DVoiceMouth(t *testing.T) {
 	env := newTestEnv(t)
 	env.hub.members["ROOM_V"] = []string{"s1"}
@@ -990,7 +966,7 @@ func TestLive2DVoiceMouth(t *testing.T) {
 	})
 	env.svc.FlushLive2D()
 
-	// 越界值要被钳制，而且不能顺手写进 Mouth
+	// 越界值钳制，且不写入面部通道的 Mouth
 	loud := 1.7
 	env.svc.Live2DUpdateState("ROOM_V", "s1", live2dStateUpdate{
 		X: 0.5, Y: 0.5, AR: 1.7, VoiceMouth: &loud,
@@ -1007,20 +983,20 @@ func TestLive2DVoiceMouth(t *testing.T) {
 		t.Fatalf("语音帧不该写面部通道的 Mouth：%v", m.Mouth)
 	}
 
-	// 行形状：三种状态靠长度区分，客户端按 4/5/9 分派
+	// 三种状态靠行长区分：4 / 5 / 9 项
 	now := time.Now()
 	voiceOnly := live2dMember{SocketID: "s1", AR: 1.7, VoiceMouth: 0.4, voiceAt: now}
 	if row := live2dStateRow(voiceOnly, now); len(row) != 5 || row[4] != 0.4 {
 		t.Fatalf("语音口型行应为 5 项且第 5 项是嘴型：%v", row)
 	}
 
-	// 过期后回到「只有视线」
+	// 语音过期后回到只有视线
 	stale := live2dMember{SocketID: "s1", AR: 1.7, VoiceMouth: 0.4, voiceAt: now.Add(-2 * time.Second)}
 	if row := live2dStateRow(stale, now); len(row) != 4 {
 		t.Fatalf("语音过期后应只发 4 项：%v", row)
 	}
 
-	// 动捕同时新鲜时只发整脸：摄像头测出来的嘴比响度推测准
+	// 动捕与语音同时新鲜时只发整脸，动捕的嘴更准
 	both := live2dMember{
 		SocketID: "s1", AR: 1.7,
 		Mouth: 0.3, Eyes: 0.9, Form: 0.5, Brow: 0.5, Roll: 0.5, faceAt: now,
@@ -1034,7 +1010,7 @@ func TestLive2DVoiceMouth(t *testing.T) {
 		t.Fatalf("嘴应取动捕值而不是语音值：%v", row[4])
 	}
 
-	// payload 判定：只有 m 才算语音；带 e 或带完整姿态的都是整脸动捕
+	// 只有 m 才算语音，带 e 或带姿态的都是整脸动捕
 	mouth, eyes := 0.5, 1.0
 	if live2dVoiceMouth(live2dStatePayload{Mouth: &mouth}) == nil {
 		t.Fatal("只带 m 应判为语音口型")
@@ -1049,10 +1025,7 @@ func TestLive2DVoiceMouth(t *testing.T) {
 	}
 }
 
-// 21) 戳一下：只能戳别人、目标必须有角色、自己要够资格、且被 600ms 门限压住。
-//
-// 这条事件的"权限"比其它几条都弱（没有房主概念），所以边界全靠这四道检查：
-// 少一道就能被脚本用来给整个房间刷抖动。
+// 21) 戳一下：不能戳自己，目标与发起者都要有角色，600ms 频控
 func TestLive2DPoke(t *testing.T) {
 	env := newTestEnv(t)
 	env.svc.Live2DSet("ROOM_K", live2dMember{
@@ -1067,19 +1040,19 @@ func TestLive2DPoke(t *testing.T) {
 		env.svc.handleLive2DPoke(&sio.Socket{ID: socketID}, l2dArgs(t, raw))
 	}
 
-	// 戳自己：不广播
+	// 戳自己不广播
 	poke("s1", `{"roomId":"ROOM_K","target":"s1"}`)
 	if len(env.hub.rooms) != 0 {
 		t.Fatalf("戳自己不该广播：%v", env.hub.rooms)
 	}
 
-	// 目标没有角色：不广播（各端会拿一个查不到的 sid 去抖）
+	// 目标没有角色不广播，否则各端会拿查不到的 sid 去抖
 	poke("s1", `{"roomId":"ROOM_K","target":"s-ghost"}`)
 	if len(env.hub.rooms) != 0 {
 		t.Fatalf("目标不存在时不该广播：%v", env.hub.rooms)
 	}
 
-	// 自己没有角色：同样没资格（旁观的连接不该能扰动房间）
+	// 自己没有角色同样不广播
 	poke("s-stranger", `{"roomId":"ROOM_K","target":"s2"}`)
 	if len(env.hub.rooms) != 0 {
 		t.Fatalf("没有角色的人不该能戳：%v", env.hub.rooms)
@@ -1095,13 +1068,13 @@ func TestLive2DPoke(t *testing.T) {
 		t.Fatalf("广播内容不对：%+v", out)
 	}
 
-	// 600ms 内的第二次直接丢弃
+	// 600ms 内的第二次丢弃
 	poke("s1", `{"roomId":"ROOM_K","target":"s2"}`)
 	if n := len(env.hub.payloads["ROOM_K|live2d-poke"]); n != 1 {
 		t.Fatalf("连点应被频控，实际广播 %d 次", n)
 	}
 
-	// 被戳的人不受影响：他能立刻戳回来（频控是按人记的）
+	// 频控按人记，被戳的人能立刻戳回来
 	poke("s2", `{"roomId":"ROOM_K","target":"s1"}`)
 	if n := len(env.hub.payloads["ROOM_K|live2d-poke"]); n != 2 {
 		t.Fatalf("被戳的人应能立刻戳回去，实际 %d 次", n)

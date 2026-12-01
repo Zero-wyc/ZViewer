@@ -11,18 +11,14 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 播放控制与心跳事件（对应 Node 的 PlaybackMemoryHandler + HeartbeatHandler）。
+// 播放控制与心跳事件
 //
-// 这一组事件的共同点：转发出去的是**客户端原始 JSON**，不是 Go 反序列化
-// 再序列化的结果。多走一次会把 SyncStateDto 里没有的字段（hostSocketId /
-// updatedAt / currentMovieId）顺手补出去，前端拿到的 state 形状就变了。
-// 只有「写进播放记忆」那一步才解析成 Playback。
+// 转发出去的是客户端原始 JSON：重新序列化会把 SyncStateDto 里没有的字段
+// （hostSocketId、updatedAt、currentMovieId）补出去，前端拿到的 state 形状就变了
+// 只有写进播放记忆那一步才解析成 Playback
 
-// IsWatchTogetherRoom 判断房间存在、处于活跃状态且模式为一起看。
-//
-// 三个条件缺一不可：Node 的 isWatchTogetherRoom 是
-// `findOneBy({ roomId, status: 'active' })` 后再看 mode，
-// 只判 mode 会让已关闭的房间继续接受播放同步。
+// IsWatchTogetherRoom 判断房间存在、status 为 active 且模式为 watch-together
+// 只判 mode 会让已关闭的房间继续接受播放同步
 func (s *Service) IsWatchTogetherRoom(ctx context.Context, roomID string) (bool, error) {
 	if roomID == "" {
 		return false, nil
@@ -36,8 +32,6 @@ func (s *Service) IsWatchTogetherRoom(ctx context.Context, roomID string) (bool,
 	}
 	return room.Status == "active" && room.Mode == "watch-together", nil
 }
-
-// ---------- watch-together-state ----------
 
 type syncStatePayload struct {
 	RoomID   string          `json:"roomId"`
@@ -91,7 +85,7 @@ func (s *Service) handleWatchTogetherState(sc *sio.Socket, args []json.RawMessag
 		return
 	}
 	if err := json.Unmarshal(payload.State, &state); err != nil {
-		// state 是对象，解析失败说明载荷本身坏了，落库只会写进一条空状态。
+		// 解析失败说明载荷已坏，落库只会写进一条空状态
 		s.Logger.Printf("[watch-together-state] 解析 state 失败: %v", err)
 		ackFail(ack, "同步失败")
 		return
@@ -111,8 +105,6 @@ func (s *Service) handleWatchTogetherState(sc *sio.Socket, args []json.RawMessag
 	ackOK(ack, nil)
 }
 
-// ---------- watch-together-request-state ----------
-
 type roomPayload struct {
 	RoomID string `json:"roomId"`
 }
@@ -129,13 +121,12 @@ func (s *Service) handleWatchTogetherRequestState(sc *sio.Socket, args []json.Ra
 
 	state, err := s.Playback.Advanced(ctx, payload.RoomID)
 	if errors.Is(err, ErrNoPlayback) {
-		// 房间还没有播放状态：让房主主动同步一次。这条事件**不带参数**
-		// （Node 是 emit('watch-together-request-state') 零参）。
+		// 房间还没有播放状态，让房主主动同步一次；事件不带参数
 		if s.Hub != nil {
 			s.Hub.EmitRoomExceptNoArgs(payload.RoomID, sc.ID, "watch-together-request-state")
 		}
-		// data 必须是显式 null：前端据此区分「没数据」与「字段缺失」。
-		// AckResponse 的 Data 带 omitempty 表达不了，这里直接给 map。
+		// data 必须是显式 null，前端据此区分没数据与字段缺失
+		// AckResponse 的 Data 带 omitempty 表达不了，这里直接给 map
 		ackRaw(ack, map[string]any{"success": true, "data": nil})
 		return
 	}
@@ -156,8 +147,6 @@ func (s *Service) handleWatchTogetherRequestState(sc *sio.Socket, args []json.Ra
 		"hostOnline": hostOnline,
 	})
 }
-
-// ---------- watch-together-control ----------
 
 type syncControlPayload struct {
 	RoomID   string   `json:"roomId"`
@@ -185,8 +174,7 @@ func (s *Service) handleWatchTogetherControl(sc *sio.Socket, args []json.RawMess
 		return
 	}
 
-	// 先广播再落库：控制指令的价值在「亚 500ms 到达观众」，
-	// 等数据库往返完再发，观众端会明显滞后于房主。
+	// 先广播再落库：等数据库往返完再发，观众端会明显滞后于房主
 	s.emitRoomExcept(sc, payload.RoomID, "watch-together-control", syncControlBroadcast{
 		Action: payload.Action,
 		Value:  payload.Value,
@@ -200,17 +188,12 @@ func (s *Service) handleWatchTogetherControl(sc *sio.Socket, args []json.RawMess
 	ackOK(ack, nil)
 }
 
-// applyControlToPlayback 把控制指令应用到持久化播放状态。
+// applyControlToPlayback 把控制指令应用到持久化播放状态
 //
-// 各动作的补偿方式不同，照抄 synctv 的语义：
-//   - play：进度取推算值后再补在途推进（播放已按下 delay × rate）；
-//   - pause：进度凝固在推算值，不补偿；
-//   - seek：**不改变 isPlaying**——旧实现强制置 false，观众端会在 seek 后
-//     暂停、等下次心跳才恢复，肉眼可见地抖一下；
-//   - rate：先推算当前进度再换倍速，不额外补偿。
+// 补偿方式与 synctv 一致：play 取推算值后再补在途推进，pause 凝固在推算值不补偿
+// seek 不改变 isPlaying，rate 先推算当前进度再换倍速
 //
-// 这里已经做过显式补偿，下面的 SetPlayback 不能再传 clientTs，
-// 否则同一段延迟会被补两次。
+// 这里已做显式补偿，末尾的 SetPlayback 不能再传 clientTs，否则延迟被补两次
 func (s *Service) applyControlToPlayback(
 	ctx context.Context,
 	roomID, action string,
@@ -220,7 +203,7 @@ func (s *Service) applyControlToPlayback(
 ) error {
 	current, err := s.Playback.Raw(ctx, roomID)
 	if errors.Is(err, ErrNoPlayback) {
-		// 房主还没广播过完整状态：没有基线可改，指令本身已经广播出去了。
+		// 房主还没广播过完整状态，没有基线可改；指令已广播出去
 		return nil
 	}
 	if err != nil {
@@ -275,8 +258,6 @@ func (s *Service) applyControlToPlayback(
 	return s.Playback.SetPlayback(ctx, roomID, next, hostSocketID, 0, s.currentMovieID(roomID))
 }
 
-// ---------- watch-together-check-status ----------
-
 type checkStatusPayload struct {
 	RoomID       string  `json:"roomId"`
 	CurrentTime  float64 `json:"currentTime"`
@@ -326,8 +307,6 @@ func (s *Service) handleWatchTogetherCheckStatus(sc *sio.Socket, args []json.Raw
 	ackOK(ack, map[string]any{"needsSync": false, "serverTs": serverTs})
 }
 
-// ---------- host-heartbeat ----------
-
 type heartbeatPayload struct {
 	RoomID       string  `json:"roomId"`
 	CurrentTime  float64 `json:"currentTime"`
@@ -337,8 +316,8 @@ type heartbeatPayload struct {
 	ClientTs     int64   `json:"clientTs"`
 }
 
-// heartbeatBroadcast 同时用于两个事件：老名字 host-heartbeat（兼容已连接
-// 客户端）与统一协议 sync-heartbeat（多一个 source 字段）。
+// heartbeatBroadcast 同时用于 host-heartbeat（兼容老客户端）与 sync-heartbeat
+// 两者字段相同，后者多一个 source
 type heartbeatBroadcast struct {
 	Source       string  `json:"source,omitempty"`
 	CurrentTime  float64 `json:"currentTime"`
@@ -353,14 +332,12 @@ func (s *Service) handleHostHeartbeat(sc *sio.Socket, args []json.RawMessage, ac
 
 	payload, _ := decodePayload[heartbeatPayload](args)
 
-	// 心跳**不校验房间模式**：screen-share 模式下房主同样要发心跳，
-	// 观众端靠它重置「房主已离线」计时器，漏转发就是 6 秒后误报离线。
+	// 心跳不校验房间模式：screen-share 下房主同样要发，漏转发会让观众 6 秒后误报离线
 	if !s.requireHost(ctx, ack, sc, payload.RoomID, "无权限发送心跳") {
 		return
 	}
 
-	// 落盘失败不影响转发：心跳的价值是「让观众知道房主还活着」，
-	// 卡在数据库上会把心跳本身拖慢。另起协程 + 独立超时。
+	// 落盘走独立协程与 10s 超时，不阻塞转发
 	go func() {
 		hbCtx, hbCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer hbCancel()
@@ -389,9 +366,7 @@ func (s *Service) handleHostHeartbeat(sc *sio.Socket, args []json.RawMessage, ac
 	ackOK(ack, nil)
 }
 
-// ---------- 共用小工具 ----------
-
-// requireHost 判定「当前连接是该房间的活跃房主」，不满足时给出指定文案。
+// requireHost 判定当前连接是该房间的活跃房主，不满足时给出指定文案
 func (s *Service) requireHost(ctx context.Context, ack func(...any), sc *sio.Socket, roomID, denyMessage string) bool {
 	ok, err := s.IsRoomHost(ctx, sc.ID, roomID)
 	if err != nil {
@@ -406,7 +381,7 @@ func (s *Service) requireHost(ctx context.Context, ack func(...any), sc *sio.Soc
 	return true
 }
 
-// requireInRoom 判定「当前连接在这个房间里」。
+// requireInRoom 判定当前连接在这个房间里
 func (s *Service) requireInRoom(ctx context.Context, ack func(...any), sc *sio.Socket, roomID, denyMessage string) bool {
 	ok, err := s.IsInRoom(ctx, sc.ID, roomID)
 	if err != nil {
@@ -421,7 +396,7 @@ func (s *Service) requireInRoom(ctx context.Context, ack func(...any), sc *sio.S
 	return true
 }
 
-// emitRoomExcept 广播给房间内除发送者外的连接。
+// emitRoomExcept 广播给房间内除发送者外的连接
 func (s *Service) emitRoomExcept(sc *sio.Socket, roomID, event string, payload any) {
 	if s.Hub == nil || roomID == "" {
 		return
@@ -429,7 +404,7 @@ func (s *Service) emitRoomExcept(sc *sio.Socket, roomID, event string, payload a
 	s.Hub.EmitRoomExcept(roomID, sc.ID, event, payload)
 }
 
-// currentMovieID 取运行时状态里的当前影片 ID。
+// currentMovieID 取运行时状态里的当前影片 ID
 func (s *Service) currentMovieID(roomID string) *int64 {
 	v := s.CurrentMovieID(roomID)
 	if v == nil {

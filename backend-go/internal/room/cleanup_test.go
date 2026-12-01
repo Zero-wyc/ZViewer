@@ -9,9 +9,9 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 房间清理定时任务的行为：开关门控 + 阈值判定 + 物理删除。
+// 房间清理定时任务：开关门控、阈值判定、物理删除
 
-// cleanupSettingsDDL 只建清理用得到的列（其余走默认值）。
+// cleanupSettingsDDL 只建清理用到的列，其余走默认值
 const cleanupSettingsDDL = `CREATE TABLE "system_settings" (
 	"id" integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	"autoDeleteInactiveRooms" boolean NOT NULL DEFAULT (1),
@@ -35,7 +35,7 @@ const cleanupSettingsDDL = `CREATE TABLE "system_settings" (
 	"updatedAt" datetime NOT NULL DEFAULT (datetime('now'))
 )`
 
-// withCleanupSettings 给测试环境挂上可改的设置表。
+// withCleanupSettings 给测试环境挂上可改的设置表
 func withCleanupSettings(t *testing.T, env *testEnv, autoDelete bool, hours int) {
 	t.Helper()
 	if _, err := env.db.Exec(cleanupSettingsDDL); err != nil {
@@ -50,7 +50,7 @@ func withCleanupSettings(t *testing.T, env *testEnv, autoDelete bool, hours int)
 	env.svc.Settings = store.NewSettings(env.db)
 }
 
-// setLastAccessed 改房间的最后访问时间（负数的 hours 表示「多久以前」）。
+// setLastAccessed 改房间的最后访问时间，负数为多久以前
 func setLastAccessed(t *testing.T, env *testEnv, roomID string, offsetHours int) {
 	t.Helper()
 	if _, err := env.db.Exec(
@@ -71,7 +71,7 @@ func TestCleanupInactiveRooms(t *testing.T) {
 	setLastAccessed(t, env, "ROOMSTALE", -48)
 	setLastAccessed(t, env, "ROOMFRESH", -1)
 
-	// 已关闭的房间不在清理范围（只删 active）。
+	// 已关闭的房间不在清理范围，只删 active
 	env.insertRoom(t, "ROOMCLOSED", nil, 10, false)
 	setLastAccessed(t, env, "ROOMCLOSED", -48)
 	if _, err := env.db.Exec(`UPDATE "room" SET "status" = 'closed' WHERE "roomId" = 'ROOMCLOSED'`); err != nil {
@@ -110,7 +110,7 @@ func TestCleanupRespectsToggle(t *testing.T) {
 }
 
 func TestCleanupWithoutSettings(t *testing.T) {
-	// 没注入 Settings（比如只跑房间单测）时不能崩，也不能删东西。
+	// 没注入 Settings 时既不崩也不删房间
 	env := newTestEnv(t)
 	env.insertRoom(t, "ROOMSTALE", nil, 10, false)
 	if removed := env.svc.CleanupInactiveRooms(context.Background()); removed != 0 {
@@ -125,7 +125,7 @@ func TestCleanupSchedulerStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	stop := env.svc.StartCleanupScheduler(ctx)
 	cancel()
-	// 停机不能卡住（重启流程里会串行调用）。
+	// 停机不能卡住，重启流程会串行调用
 	done := make(chan struct{})
 	go func() {
 		stop()

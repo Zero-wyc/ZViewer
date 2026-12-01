@@ -10,7 +10,7 @@ import (
 type roomViewer struct {
 	SocketID string `json:"socketId"`
 	UserID   *int64 `json:"userId"`
-	// GuestID 仅游客有值：逐人点片权限对游客按它记账。
+	// GuestID 仅游客有值：逐人点片权限对游客按它记账
 	GuestID  string `json:"guestId,omitempty"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
