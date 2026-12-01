@@ -13,22 +13,21 @@ import (
 
 type claimsKey struct{}
 
-// Authenticator 把令牌校验接到 HTTP 中间件上。
+// Authenticator 把令牌校验接到 HTTP 中间件上
 type Authenticator struct {
 	Manager *Manager
 	Users   *store.Users
 }
 
-// NewAuthenticator 构造中间件集合。
+// NewAuthenticator 构造中间件集合
 func NewAuthenticator(manager *Manager, users *store.Users) *Authenticator {
 	return &Authenticator{Manager: manager, Users: users}
 }
 
-// authenticate 逐个候选令牌校验，返回第一个通过的身份。
+// authenticate 逐个候选令牌校验，返回第一个通过的身份
 //
-// 不能只校验「优先级最高的那个」：HTTP 请求上可能同时存在一个失效的
-// access_token cookie（历史 HTTPS 会话残留）和一个刚签发的有效 Bearer，
-// 只认前者会让客户端永远 401（详见 AccessTokenCandidates 的注释）。
+// 不能只校验优先级最高的那个：HTTP 请求上可能同时存在失效的 access_token cookie
+// 和刚签发的有效 Bearer，只认前者会让客户端永远 401
 func (a *Authenticator) authenticate(r *http.Request) *Claims {
 	for _, token := range AccessTokenCandidates(r) {
 		claims, err := a.Manager.VerifyAccess(token)
@@ -43,7 +42,7 @@ func (a *Authenticator) authenticate(r *http.Request) *Claims {
 	return nil
 }
 
-// Require 强制鉴权：失败直接返回 401，文案与 Node 版逐字一致。
+// Require 强制鉴权，失败直接返回 401
 func (a *Authenticator) Require(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		candidates := AccessTokenCandidates(r)
@@ -60,7 +59,7 @@ func (a *Authenticator) Require(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// Optional 可选鉴权：无 token 或 token 全部失效都按匿名放行。
+// Optional 可选鉴权：无 token 或 token 全部失效都按匿名放行
 func (a *Authenticator) Optional(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if claims := a.authenticate(r); claims != nil {
@@ -70,7 +69,7 @@ func (a *Authenticator) Optional(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// RequireRoot 仅允许超级管理员。
+// RequireRoot 仅允许超级管理员
 func (a *Authenticator) RequireRoot(next http.HandlerFunc) http.HandlerFunc {
 	return a.Require(func(w http.ResponseWriter, r *http.Request) {
 		if claims := ClaimsFrom(r.Context()); claims == nil || claims.Role != RoleRoot {
@@ -81,10 +80,9 @@ func (a *Authenticator) RequireRoot(next http.HandlerFunc) http.HandlerFunc {
 	})
 }
 
-// RequireAdmin 允许超级管理员与管理员（对应 Node 的 adminOnly）。
+// RequireAdmin 允许超级管理员与管理员
 //
-// 文案是 `routes/admin.ts#adminOnly` 的原文，与 RequireRoot 的
-// 「仅超级管理员可操作」不同——两条 403 分属不同模块，对拍要逐字相等。
+// 403 文案与 RequireRoot 的不同，两条分属不同模块，需逐字保持
 func (a *Authenticator) RequireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return a.Require(func(w http.ResponseWriter, r *http.Request) {
 		claims := ClaimsFrom(r.Context())
@@ -96,12 +94,9 @@ func (a *Authenticator) RequireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	})
 }
 
-// RequireRootExact 与 RequireRoot 判定相同，但文案取
-// `routes/admin.ts#rootOnly` / `routes/updater.ts` 的「仅 root 可操作」。
+// RequireRootExact 与 RequireRoot 判定相同，但 403 文案是「仅 root 可操作」
 //
-// 同一个权限判定在两处模块有两套文案，是 Node 侧的历史事实：
-// `middleware/auth.ts#requireRoot` 用「仅超级管理员可操作」（serverFiles 走它），
-// admin / updater 各自内联了一份「仅 root 可操作」。不要为了"统一"合并成一个。
+// serverFiles 走 RequireRoot，admin 与 updater 用这套文案，两套文案需分别保持
 func (a *Authenticator) RequireRootExact(next http.HandlerFunc) http.HandlerFunc {
 	return a.Require(func(w http.ResponseWriter, r *http.Request) {
 		if claims := ClaimsFrom(r.Context()); claims == nil || claims.Role != RoleRoot {
@@ -112,16 +107,16 @@ func (a *Authenticator) RequireRootExact(next http.HandlerFunc) http.HandlerFunc
 	})
 }
 
-// AssertActive 是 assertActive 的对外入口，供实时层逐包校验复用。
+// AssertActive 是 assertActive 的对外入口，供实时层逐包校验复用
 //
-// HTTP 中间件与 socket 逐包鉴权必须用同一套判定，否则会出现
-// 「HTTP 已 401 但 socket 还能发包」这种半失效状态。
+// HTTP 中间件与 socket 逐包鉴权必须同一套判定，否则会出现
+// HTTP 已 401 而 socket 仍能发包的半失效状态
 func (a *Authenticator) AssertActive(ctx context.Context, claims *Claims) error {
 	return a.assertActive(ctx, claims)
 }
 
-// assertActive 复刻 assertTokenActive：
-// 游客只校验 guestId 存在；正式用户还要核对状态、角色与吊销时间戳。
+// assertActive 校验令牌当前仍然有效
+// 游客只校验 guestId 存在，正式用户还要核对状态、角色与吊销时间戳
 func (a *Authenticator) assertActive(ctx context.Context, claims *Claims) error {
 	if claims.IsGuest() {
 		if claims.GuestID == "" {
@@ -143,23 +138,21 @@ func (a *Authenticator) assertActive(ctx context.Context, claims *Claims) error 
 	return nil
 }
 
-// ClaimsFrom 取出当前请求的身份，未登录返回 nil。
+// ClaimsFrom 取出当前请求的身份，未登录返回 nil
 func ClaimsFrom(ctx context.Context) *Claims {
 	claims, _ := ctx.Value(claimsKey{}).(*Claims)
 	return claims
 }
 
-// 桌面壳管理通道。
+// 桌面壳管理通道
 //
-// GUI 启动台不是网页登录用户，没有 JWT；它需要调用爬虫引擎的管理接口
-// （规则、Agent 对话、配置、浏览器登录）。做法与 Node 版爬虫引擎的
-// admin_token 相同：壳在后端进程启动时注入一个每次随机生成的
-// ZVIEWER_DESKTOP_TOKEN，请求带 X-Desktop-Token 即可。
+// GUI 启动台不是网页登录用户，没有 JWT，但需要调用爬虫引擎的管理接口
+// 壳在后端启动时注入随机生成的 ZVIEWER_DESKTOP_TOKEN，请求带 X-Desktop-Token 即可
 //
-// 只对显式标注的接口生效（当前仅 /api/crawler/* 管理段），不改变其它路由的鉴权。
+// 只对显式标注的接口生效（当前仅 /api/crawler/* 管理段），不改变其它路由的鉴权
 const desktopTokenHeader = "X-Desktop-Token"
 
-// desktopClaims 是壳内请求的伪身份：等同 root，但没有 userId。
+// desktopClaims 是壳内请求的伪身份，等同 root 但没有 userId
 func desktopClaims() *Claims {
 	return &Claims{
 		UserID:   0,
@@ -168,11 +161,10 @@ func desktopClaims() *Claims {
 	}
 }
 
-// RequireDesktopOrAdmin 允许「桌面壳令牌」或管理员 JWT 访问。
+// RequireDesktopOrAdmin 允许桌面壳令牌或管理员 JWT 访问
 //
-// 令牌判定：ZVIEWER_DESKTOP_TOKEN 非空且请求头逐字相等（constant-time），
-// 并且进程确实由 GUI 托管（ZVIEWER_DESKTOP=1）。两者缺一不可，未托管部署
-// 即使猜到 header 名也不生效。
+// 需 ZVIEWER_DESKTOP_TOKEN 非空、请求头与其逐字相等（constant-time）、且 ZVIEWER_DESKTOP=1
+// 三者缺一不生效，未托管部署即使猜到 header 名也不行
 func (a *Authenticator) RequireDesktopOrAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if token := desktopTokenFromEnv(); token != "" {

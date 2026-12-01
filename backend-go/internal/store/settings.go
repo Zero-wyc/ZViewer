@@ -9,24 +9,23 @@ import (
 	"time"
 )
 
-// SystemSettings 对应 "system_settings" 表（单行）。
+// SystemSettings 对应 "system_settings" 表（单行）
 //
-// 该表由 TypeORM 以 synchronize 方式生成，Go 侧读写全部认识的列；
-// 新增列由 Node 版继续维护——**两边列名必须同时更新**，否则
-// `Save` 的整行 UPDATE 会把新列覆盖回旧值。
+// 该表由 TypeORM 同步生成，Go 侧读写全部列；Save 是整行 UPDATE，
+// 新增列时两边列名必须同时更新，否则新列会被覆盖回旧值
 type SystemSettings struct {
 	ID                      int64
 	AutoDeleteInactiveRooms bool
 	AutoDeleteAfterHours    int
 	RoomDefaultMusicVolume  int
-	// DataSourceConfig 是动漫源配置（json 列）。nil 表示未配置（DB 里是 NULL）。
+	// DataSourceConfig 是动漫源配置（json 列），nil 表示 DB 里是 NULL
 	DataSourceConfig json.RawMessage
 	RegistrationMode string
 	RoomCreationMode string
-	// RoomPermissionMatrix 是房间权限矩阵（json 列）。nil 表示未配置。
+	// RoomPermissionMatrix 是房间权限矩阵（json 列），nil 表示未配置
 	RoomPermissionMatrix json.RawMessage
-	// RoomMultiInstanceLogin 为 true 时允许同一账号多端同时进入同一房间
-	// （仅供测试）。默认 false：重复进入会被 ALREADY_IN_ROOM 挡下。
+	// RoomMultiInstanceLogin 为 true 时允许同一账号多端进入同一房间，仅供测试
+	// 默认 false：重复进入会被 ALREADY_IN_ROOM 挡下
 	RoomMultiInstanceLogin   bool
 	BetaFeaturesEnabled      bool
 	DashDisabled             bool
@@ -35,20 +34,18 @@ type SystemSettings struct {
 	PlaysvideoEnabled        bool
 	CdnAccelerate            bool
 	CdnProxyURL              string
-	// LivekitExternalURL 已废弃：语音改自建 SFU 后不再有外部 LiveKit 地址。
-	//
-	// 保留字段是为了不动机器码表：这个结构是**位置化** Scan 的，删一个字段
-	// 要同步改所有列顺序，一次错位就是静默读错值。列本身留着也无害。
+	// LivekitExternalURL 已废弃：语音改自建 SFU 后不再有外部 LiveKit 地址
+	// 保留字段是因为这个结构按位置 Scan，删掉要同步改所有列顺序
 	LivekitExternalURL        string
 	AnnounceAutoPopupOnUpdate bool
 }
 
-// Settings 提供系统设置读写。
+// Settings 提供系统设置读写
 type Settings struct {
 	conn *sql.DB
 }
 
-// NewSettings 构造设置仓库。
+// NewSettings 构造设置仓库
 func NewSettings(conn *sql.DB) *Settings { return &Settings{conn: conn} }
 
 const settingsColumns = `"id", "autoDeleteInactiveRooms", "autoDeleteAfterHours",
@@ -58,11 +55,7 @@ const settingsColumns = `"id", "autoDeleteInactiveRooms", "autoDeleteAfterHours"
 	"playsvideoEnabled", "cdnAccelerate", "cdnProxyUrl", "livekitExternalUrl",
 	"announceAutoPopupOnUpdate"`
 
-// Get 读取唯一一行设置。
-//
-// 与 Node 版 getSystemSettings 的**读取语义**一致：表为空时返回内置默认值。
-// 但这里**不落库**——写库时机由 GetOrCreate 与 Save 决定。差别只体现在
-// 「读了一次但什么都没改」是否留下一条默认行，对响应无影响。
+// Get 读取唯一一行设置，表为空时返回内置默认值且不落库
 func (s *Settings) Get(ctx context.Context) (*SystemSettings, error) {
 	row := s.conn.QueryRowContext(ctx,
 		`SELECT `+settingsColumns+` FROM "system_settings" ORDER BY "id" ASC LIMIT 1`)
@@ -76,11 +69,9 @@ func (s *Settings) Get(ctx context.Context) (*SystemSettings, error) {
 	return cfg, nil
 }
 
-// GetOrCreate 读取设置，表为空时按默认值**插入一行**。
+// GetOrCreate 读取设置，表为空时按默认值插入一行
 //
-// 复刻 Node 的 getSystemSettings：`findOne` 找不到就 create + save。
-// 管理端 PUT 走的正是这条路径，所以「校验失败但已建默认行」是 Node 的
-// 既有行为，别在这里"顺手修正"成延迟写入。
+// 管理端 PUT 走这条路径：校验失败但已建默认行是既有行为
 func (s *Settings) GetOrCreate(ctx context.Context) (*SystemSettings, error) {
 	cfg, err := s.Get(ctx)
 	if err != nil {
@@ -95,11 +86,9 @@ func (s *Settings) GetOrCreate(ctx context.Context) (*SystemSettings, error) {
 	return cfg, nil
 }
 
-// Save 整行写入设置（对应 TypeORM 的 `settingsRepo.save`）。
+// Save 整行写入设置：ID 为 0 走 INSERT，否则整行 UPDATE
 //
-// ID 为 0 走 INSERT 并回填自增主键，否则整行 UPDATE。整行覆盖是有意的：
-// Node 是「读到实体、改几个字段、整行 save」，部分列更新会让
-// 「未提交的字段保持原值」这种语义在两端分叉。
+// 整行覆盖是有意的：调用方读到实体、改几个字段、再整行写回
 func (s *Settings) Save(ctx context.Context, cfg *SystemSettings) error {
 	now := FormatSQLiteTime(time.Now())
 	args := []any{
@@ -150,10 +139,7 @@ func (s *Settings) Save(ctx context.Context, cfg *SystemSettings) error {
 	return nil
 }
 
-// nullableRawJSON 把「空 JSON」写成 NULL。
-//
-// json.RawMessage 的零值是 nil，直接当参数会写成 NULL（正确）；
-// 但空串也会被 sqlite 当成空文本，这里统一收敛成 NULL。
+// nullableRawJSON 把空 JSON 写成 NULL：零值与空串都收敛为 NULL
 func nullableRawJSON(raw json.RawMessage) any {
 	if len(raw) == 0 {
 		return nil
@@ -161,7 +147,7 @@ func nullableRawJSON(raw json.RawMessage) any {
 	return string(raw)
 }
 
-// defaultSettings 与 Node 版 DEFAULT_SETTINGS / 列默认值保持一致。
+// defaultSettings 与表列默认值保持一致
 func defaultSettings() *SystemSettings {
 	return &SystemSettings{
 		AutoDeleteInactiveRooms:   true,

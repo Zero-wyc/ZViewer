@@ -8,20 +8,20 @@ import (
 	"strings"
 )
 
-// UpgradePlan 描述一次结构升级需要补什么。
+// UpgradePlan 描述一次结构升级需要补什么
 type UpgradePlan struct {
-	// MissingTables 是整个表都不存在（4.5.5 之前的库没有 music_playback_states）。
+	// MissingTables 是整个表都不存在（4.5.5 之前的库没有 music_playback_states）
 	MissingTables []string
-	// MissingColumns 是表存在但列不全（4.6/4.7 的 session.guestId 等）。
+	// MissingColumns 是表存在但列不全（4.6/4.7 的 session.guestId 等）
 	MissingColumns map[string][]string
 }
 
-// Empty 表示结构已经是当前版本。
+// Empty 表示结构已经是当前版本
 func (p *UpgradePlan) Empty() bool {
 	return len(p.MissingTables) == 0 && len(p.MissingColumns) == 0
 }
 
-// ColumnCount 统计要补的列总数。
+// ColumnCount 统计要补的列总数
 func (p *UpgradePlan) ColumnCount() int {
 	n := 0
 	for _, cols := range p.MissingColumns {
@@ -30,7 +30,7 @@ func (p *UpgradePlan) ColumnCount() int {
 	return n
 }
 
-// Describe 返回人读的逐条清单，供命令行打印。
+// Describe 返回人读的逐条清单，供命令行打印
 func (p *UpgradePlan) Describe() []string {
 	out := make([]string, 0, len(p.MissingTables)+len(p.MissingColumns))
 	for _, table := range p.MissingTables {
@@ -47,7 +47,7 @@ func (p *UpgradePlan) Describe() []string {
 	return out
 }
 
-// PlanUpgrade 只计算差异，不改库。`--upgrade-db` 用它打印「将要做什么」。
+// PlanUpgrade 只计算差异，不改库；--upgrade-db 用它打印将要做什么
 func PlanUpgrade(conn *sql.DB) (*UpgradePlan, error) {
 	spec, err := Schema()
 	if err != nil {
@@ -78,20 +78,12 @@ func PlanUpgrade(conn *sql.DB) (*UpgradePlan, error) {
 	return plan, nil
 }
 
-// UpgradeSchema 把已有库的结构补到 schema.sql 的样子。
+// UpgradeSchema 把已有库的结构补到 schema.sql 的样子
 //
-// 这是**显式**动作（`--upgrade-db`），不是启动路径的一部分：「绝不自动改表」
-// 的原则不变，只是把「用户手动改」变成「用户手动触发一条命令」。
+// 顺序保证安全：算差异（无差异直接返回）→ 一次性算出全部补列语句（有补不了的整批拒绝）
+// → VACUUM INTO 备份 → 单事务执行 DDL → VerifySchema 自检
 //
-// 安全性按这个顺序保证：
-//  1. 先算差异，没有差异就直接返回，不碰库；
-//  2. 再一次性算出所有补列语句——有补不了的列就整批拒绝，此时库还没被碰过；
-//  3. 才做 VACUUM INTO 一致性备份（WAL 下直接拷 .sqlite 会静默丢掉只存在于
-//     -wal 里的已提交事务），备份失败即中止；
-//  4. 所有 DDL 在一个事务里执行，中途出错整批回滚，不会留下半升级状态；
-//  5. 结束后立刻 VerifySchema 自检。
-//
-// backupPath 为空表示不备份——只给测试用，命令行必须传。
+// backupPath 为空表示不备份，只给测试用，命令行必须传
 func UpgradeSchema(ctx context.Context, conn *sql.DB, backupPath string) (*UpgradePlan, error) {
 	plan, err := PlanUpgrade(conn)
 	if err != nil {
@@ -106,7 +98,7 @@ func UpgradeSchema(ctx context.Context, conn *sql.DB, backupPath string) (*Upgra
 		return nil, fmt.Errorf("解析 schema.sql 失败: %w", err)
 	}
 
-	// 补列能否机械生成，先一次性算清楚：不要备份了、改了一半才发现某列补不了。
+	// 先一次性算清补列语句，避免备份完改到一半才发现某列补不了
 	alters := make([]string, 0, plan.ColumnCount())
 	for _, table := range spec {
 		for _, name := range plan.MissingColumns[table.Name] {
@@ -136,14 +128,13 @@ func UpgradeSchema(ctx context.Context, conn *sql.DB, backupPath string) (*Upgra
 	}
 	defer tx.Rollback() //nolint:errcheck // 已提交时再回滚只会返回 ErrTxDone
 
-	// 先补表。schema.sql 按外键依赖排序，整份跑一遍顺序天然正确；
-	// 全是 CREATE TABLE IF NOT EXISTS，已存在的表一行都不会动。
+	// 先补表：schema.sql 按外键依赖排序，整份跑一遍顺序正确；全是 CREATE TABLE IF NOT EXISTS
 	for _, table := range spec {
 		if _, err := tx.ExecContext(ctx, table.CreateSQL); err != nil {
 			return nil, fmt.Errorf("补建表 %s 失败: %w", table.Name, err)
 		}
 	}
-	// 再补列。ADD COLUMN 只会加在末尾，不改变已有列的位置与数据。
+	// 再补列：ADD COLUMN 只加在末尾，不改已有列的位置与数据
 	for _, ddl := range alters {
 		if _, err := tx.ExecContext(ctx, ddl); err != nil {
 			return nil, fmt.Errorf("补列失败: %w\n语句: %s", err, ddl)

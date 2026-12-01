@@ -24,7 +24,7 @@ func TestFormatLine(t *testing.T) {
 }
 
 func TestFormatLineDefaults(t *testing.T) {
-	// 没传 level / timestamp 时的兜底：level 默认 log，时间取当前。
+	// 未传 level / timestamp 时分别取 log 与当前时间
 	line := formatLine(Entry{Messages: []json.RawMessage{json.RawMessage(`"hi"`)}})
 	if !strings.HasPrefix(line, "[") || !strings.Contains(line, "] [LOG  ] hi") {
 		t.Fatalf("兜底格式不符: %q", line)
@@ -35,7 +35,7 @@ func TestFormatLineDefaults(t *testing.T) {
 }
 
 func TestFormatLineNumericUserID(t *testing.T) {
-	// JSON 数字解出来是 float64，不能写成 3.4e+07 或 42.0
+	// 数字 userId 不能输出成 42.0 或科学计数法
 	line := formatLine(Entry{Level: "error", UserID: float64(42)})
 	if !strings.Contains(line, "user=42]") {
 		t.Fatalf("数字 userId 格式化不符: %q", line)

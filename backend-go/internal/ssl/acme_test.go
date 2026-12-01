@@ -24,14 +24,9 @@ import (
 	"time"
 )
 
-// ===========================================================================
-// RFC 7638 指纹黄金值
-// ===========================================================================
-
 // TestJWKThumbprintRFC7638 用 RFC 7638 §3.1 的示例公钥验证指纹算法。
 //
-// 这条向量同时锁住三件事：键顺序必须是 e→kty→n、n 不带前导零、
-// 哈希后必须去掉 base64 填充。
+// 锁住三件事：键顺序 e→kty→n、n 不带前导零、哈希后去掉 base64 填充
 func TestJWKThumbprintRFC7638(t *testing.T) {
 	const nB64 = "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw"
 	nBytes, err := base64.RawURLEncoding.DecodeString(nB64)
@@ -50,13 +45,9 @@ func TestJWKThumbprintRFC7638(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// 假 ACME 服务器
-// ===========================================================================
-
-// fakeACME 复刻 RFC 8555 里流程用到的部分：nonce 一次性、JWS 验签、
-// 授权/挑战/订单/finalize/证书下载，并把「CA 会做什么」也做掉——
-// 收到 challenge 通知后真的去挑战端口取 keyAuthorization。
+// fakeACME 复刻 RFC 8555 用到的部分：nonce 一次性、JWS 验签、授权/挑战/订单/finalize/证书下载。
+//
+// 收到 challenge 通知后会真的去挑战端口取 keyAuthorization
 type fakeACME struct {
 	t             *testing.T
 	srv           *httptest.Server
@@ -74,9 +65,7 @@ type fakeACME struct {
 
 func newFakeACME(t *testing.T, challengePort int) *fakeACME {
 	t.Helper()
-	// 生成一张「CA 签发」的叶子证书作为下载内容。
-	// 必须让 issuer != subject：CLI 判断「已有证书是不是自签」来决定要不要重签，
-	// 用自签的假证书会让「二次运行应跳过申请」那条断言失真。
+	// 生成 CA 签发的叶子证书：issuer 必须不等于 subject，否则 CLI 会当自签而重签
 	caKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("生成测试 CA 密钥失败: %v", err)
@@ -156,7 +145,7 @@ func (f *fakeACME) writeJSON(w http.ResponseWriter, status int, payload any) {
 	_, _ = w.Write(body)
 }
 
-// verifyJWS 校验签名并把 payload 原文返回（空串 = POST-as-GET）。
+// verifyJWS 校验签名并把 payload 原文返回（空串 = POST-as-GET）
 func (f *fakeACME) verifyJWS(w http.ResponseWriter, r *http.Request, path string) (map[string]any, string, bool) {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -195,7 +184,7 @@ func (f *fakeACME) verifyJWS(w http.ResponseWriter, r *http.Request, path string
 		return nil, "", false
 	}
 
-	// 公钥：注册前用 jwk 头里的，注册后用账号公钥
+	// 注册前用 jwk 头里的公钥，注册后用账号公钥
 	pub := f.account
 	if jwk, ok := protected["jwk"].(map[string]any); ok {
 		nStr, _ := jwk["n"].(string)
@@ -312,7 +301,7 @@ func (f *fakeACME) handleNewOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Identifiers[0].Type == "ip" && body.Profile != "shortlived" {
-		// IP 证书必须带 shortlived profile（Let's Encrypt 的硬要求）
+		// IP 证书必须带 shortlived profile
 		f.writeJSON(w, 400, map[string]string{"detail": "IP 订单缺少 shortlived profile"})
 		return
 	}
@@ -340,7 +329,7 @@ func (f *fakeACME) handleAuthz(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleChallenge 模拟 CA 的验证动作：真的去挑战端口取 keyAuthorization。
+// handleChallenge 真的去挑战端口取 keyAuthorization
 func (f *fakeACME) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := f.verifyJWS(w, r, "/challenge/1"); !ok {
 		return
@@ -438,12 +427,8 @@ func (f *fakeACME) handleCert(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(f.leafPEM)
 }
 
-// ===========================================================================
-// 完整签发流程
-// ===========================================================================
-
-// TestRequestCertificateDNS 跑通整条链路：目录 → nonce → 注册 → 下单 →
-// HTTP-01（真的被 CA 取到）→ 轮询到 ready → finalize（CSR 可解析）→ 下载证书。
+// TestRequestCertificateDNS 跑通整条链路：
+// 目录 → nonce → 注册 → 下单 → HTTP-01 → 轮询到 ready → finalize → 下载证书
 func TestRequestCertificateDNS(t *testing.T) {
 	port := freePort(t)
 	fake := newFakeACME(t, port)
@@ -469,7 +454,7 @@ func TestRequestCertificateDNS(t *testing.T) {
 		t.Errorf("域名私钥应为 PKCS#8: %q", cert.KeyPEM[:40])
 	}
 
-	// CSR 必须带 SAN（CN 单独存在不够，现代 CA 只认 SAN）
+	// CSR 必须带 SAN，现代 CA 只认 SAN
 	fake.mu.Lock()
 	csr := fake.gotCSR
 	fake.mu.Unlock()
@@ -483,14 +468,14 @@ func TestRequestCertificateDNS(t *testing.T) {
 		t.Errorf("CSR SAN = %v", csr.DNSNames)
 	}
 
-	// 所有 POST-as-GET 都必须是空 payload（写成 {} 会被 Boulder 当成停用请求）
+	// POST-as-GET 必须是空 payload，{} 会被 Boulder 当成停用请求
 	for _, path := range []string{"/authz/1", "/order/1", "/cert/1"} {
 		if !fake.emptyGET[path] {
 			t.Errorf("%s 没有收到空 payload 的 POST-as-GET", path)
 		}
 	}
 
-	// 账号密钥落盘（下次续期复用同一个账号，避免触发 CA 的账号数量限制）
+	// 账号密钥落盘，续期复用同一账号
 	if _, err := os.ReadFile(dir + "/acme-account.key"); err != nil {
 		t.Errorf("账号密钥未落盘: %v", err)
 	}
@@ -511,7 +496,7 @@ func TestRequestCertificateDNS(t *testing.T) {
 	}
 }
 
-// TestRequestCertificateIPCariesShortlivedProfile IP 证书必须带 profile。
+// TestRequestCertificateIPCarriesShortlivedProfile IP 证书必须带 profile
 func TestRequestCertificateIPCarriesShortlivedProfile(t *testing.T) {
 	port := freePort(t)
 	fake := newFakeACME(t, port)
@@ -533,12 +518,11 @@ func TestRequestCertificateIPCarriesShortlivedProfile(t *testing.T) {
 	}
 }
 
-// TestRequestCertificateValidationFailure 挑战响应不对时，订单会转 invalid，
-// 客户端要给出「所有权验证失败」而不是干等 120 秒。
+// TestRequestCertificateValidationFailure 挑战响应不对时订单转 invalid，要报所有权验证失败
 func TestRequestCertificateValidationFailure(t *testing.T) {
 	port := freePort(t)
 	fake := newFakeACME(t, port)
-	// 先把 order 改成非 pending，让 handleChallenge 不把它推成 ready
+	// order 改成非 pending，handleChallenge 不会推到 ready
 	fake.mu.Lock()
 	fake.order = "invalid"
 	fake.mu.Unlock()
@@ -557,7 +541,7 @@ func TestRequestCertificateValidationFailure(t *testing.T) {
 	}
 }
 
-// TestRequestCertificateDirectoryError 目录不可用时给出明确文案。
+// TestRequestCertificateDirectoryError 目录不可用时给出明确文案
 func TestRequestCertificateDirectoryError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -575,10 +559,6 @@ func TestRequestCertificateDirectoryError(t *testing.T) {
 		t.Fatalf("错误 = %v", err)
 	}
 }
-
-// ===========================================================================
-// 挑战服务器
-// ===========================================================================
 
 func TestChallengeServerServesOnlyKnownTokens(t *testing.T) {
 	port := freePort(t)
@@ -603,7 +583,7 @@ func TestChallengeServerServesOnlyKnownTokens(t *testing.T) {
 		t.Errorf("Content-Type = %q", ct)
 	}
 
-	// 未知 token / 其它路径都 404（别把 challenge 目录变成任意文件服务）
+	// 未知 token 与其他路径都 404，避免变成任意文件服务
 	for _, path := range []string{
 		"/.well-known/acme-challenge/unknown",
 		"/etc/passwd",
@@ -620,10 +600,6 @@ func TestChallengeServerServesOnlyKnownTokens(t *testing.T) {
 		}
 	}
 }
-
-// ===========================================================================
-// 小工具
-// ===========================================================================
 
 func freePort(t *testing.T) int {
 	t.Helper()

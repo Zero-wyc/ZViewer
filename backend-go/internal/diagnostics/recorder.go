@@ -81,7 +81,7 @@ func (r *Recorder) LastExportPath() string {
 	return r.exportPath
 }
 
-// Context snapshots explicitly selected startup facts; it never reads environment files.
+// Context records explicitly selected startup facts; it never reads environment files.
 func (r *Recorder) Context(name string, value any) {
 	r.exportMu.Lock()
 	defer r.exportMu.Unlock()
@@ -113,8 +113,9 @@ func (r *Recorder) Binary(name, path string) {
 	r.Context(name, identity)
 }
 
-// Export retains useful evidence even when an optional collector fails. It never
-// forces GC or collects raw process memory, media or arbitrary directory contents.
+// Export keeps evidence from the collectors that succeed; a failing collector only
+// marks the report partial. It never forces GC or collects process memory, media or
+// arbitrary directory contents.
 func (r *Recorder) Export() (path string, returnedErr error) {
 	r.exportMu.Lock()
 	defer r.exportMu.Unlock()
@@ -251,7 +252,7 @@ func (l *rotatingLog) Write(data []byte) (n int, err error) {
 	if l.file == nil {
 		return 0, os.ErrClosed
 	}
-	// slog discards handler errors; retain the first failure for Export and Close.
+	// slog discards handler errors; keep the first failure for Export and Close
 	defer func() {
 		if err != nil && l.err == nil {
 			l.err = err
@@ -310,7 +311,7 @@ func (l *rotatingLog) snapshot() ([]logSnapshot, error) {
 	if l.file != nil {
 		issues = append(issues, l.file.Sync())
 	}
-	// ponytail: at most 16 MiB copied under the log lock; compression runs outside it.
+	// At most 16 MiB is copied under the log lock; compression runs outside it
 	var logs []logSnapshot
 	for _, path := range []string{l.path + ".1", l.path} {
 		if err := checkLogFile(path); err != nil {

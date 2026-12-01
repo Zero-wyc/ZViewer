@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// 桌面壳令牌：仅 GUI 托管 + 令牌相等时放行，其余情况退回管理员 JWT 校验。
+// 桌面壳令牌仅在 GUI 托管且令牌相等时放行，否则退回管理员 JWT 校验
 func TestRequireDesktopOrAdmin(t *testing.T) {
 	authenticator := &Authenticator{}
 	called := 0
@@ -31,30 +31,30 @@ func TestRequireDesktopOrAdmin(t *testing.T) {
 		return recorder
 	}
 
-	// 1) GUI 托管 + 正确令牌 → 放行。
+	// GUI 托管且令牌正确时放行
 	t.Setenv("ZVIEWER_DESKTOP", "1")
 	t.Setenv("ZVIEWER_DESKTOP_TOKEN", "token-abc")
 	if got := request("token-abc", ""); got.Code != http.StatusOK {
 		t.Fatalf("valid desktop token = %d", got.Code)
 	}
 
-	// 2) 令牌错误 → 401（没有 JWT 可退）。
+	// 令牌错误时 401，没有 JWT 可退
 	if got := request("token-wrong", ""); got.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong token = %d, want 401", got.Code)
 	}
 
-	// 3) 没令牌 → 401。
+	// 没令牌时 401
 	if got := request("", ""); got.Code != http.StatusUnauthorized {
 		t.Fatalf("missing token = %d, want 401", got.Code)
 	}
 
-	// 4) 非 GUI 托管：即使知道令牌也不生效。
+	// 非 GUI 托管时令牌不生效
 	t.Setenv("ZVIEWER_DESKTOP", "0")
 	if got := request("token-abc", ""); got.Code != http.StatusUnauthorized {
 		t.Fatalf("non-desktop env = %d, want 401", got.Code)
 	}
 
-	// 5) 空令牌环境变量：不开启后门。
+	// 令牌环境变量为空时不开启后门
 	t.Setenv("ZVIEWER_DESKTOP", "1")
 	t.Setenv("ZVIEWER_DESKTOP_TOKEN", "")
 	if got := request("", ""); got.Code != http.StatusUnauthorized {

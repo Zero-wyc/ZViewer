@@ -11,8 +11,8 @@ import (
 	"zviewer/backend/internal/config"
 )
 
-// cliBundleRule 造一条最小可校验通过的规则（http 搜索 + html 解析）。
-// 刻意只写必需字段：CLI 测的是搬运链路，不是规则语义。
+// cliBundleRule 造一条最小可校验通过的规则（http 搜索 + html 解析），只写必需字段
+// CLI 测的是搬运链路，不是规则语义
 func cliBundleRule(name, site string) map[string]any {
 	return map[string]any{
 		"name":    name,
@@ -52,7 +52,7 @@ func writeCLIBundle(t *testing.T, dir string, rules ...map[string]any) string {
 	return path
 }
 
-// runCLI 包一层：固定 CRAWLER_ROOT 为空，避免继承开发机上的真实目录。
+// runCLI 把 CRAWLER_ROOT 置空，避免继承开发机上的真实目录
 func runCLI(t *testing.T, cfg *config.Config, args ...string) (int, string, string) {
 	t.Helper()
 	t.Setenv("CRAWLER_ROOT", "")
@@ -125,7 +125,7 @@ func TestRulesCLIReplaceBacksUp(t *testing.T) {
 	if len(backups) != 1 {
 		t.Fatalf("备份文件数 = %d，期望 1", len(backups))
 	}
-	// 备份里必须是替换前的旧规则，不是新规则。
+	// 备份内容是替换前的旧规则
 	content, err := os.ReadFile(backups[0])
 	if err != nil {
 		t.Fatalf("read backup: %v", err)

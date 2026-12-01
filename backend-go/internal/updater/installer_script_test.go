@@ -11,14 +11,11 @@ import (
 	"testing"
 )
 
-// TestPackagedInstallerScriptRuns 用真 bash 跑一遍发行包里的 install-update.sh。
+// TestPackagedInstallerScriptRuns 用真 bash 跑一遍发行包里的 install-update.sh
 //
-// 单测只能证明「更新器选中了包内脚本」，证明不了「包内脚本自己是对的」。
-// 这里在临时目录里搭一套安装根 + 解压目录，按 docker 模式跑完整流程，
-// 校验清单拷贝、目录替换、config 保留、重启标记、引导文件清理。
-//
-// 用假 pgrep 顶掉进程查找：测试机上可能真有别的 zviewer-backend 在跑，
-// 让脚本去 kill 它是灾难。
+// 单测只能证明更新器选中了包内脚本，这里按 docker 模式跑完整流程，
+// 校验清单拷贝、目录替换、config 保留、重启标记、引导文件清理
+// 假 pgrep 顶掉进程查找，测试机上可能真有别的 zviewer-backend 在跑
 func TestPackagedInstallerScriptRuns(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -52,7 +49,7 @@ func TestPackagedInstallerScriptRuns(t *testing.T) {
 	write(filepath.Join(root, "frontend", "dist", "old-only.js"), "stale")
 	write(filepath.Join(root, "frontend", "dist", "index.html"), "old-index")
 
-	// 解压目录：新版本产物（故意不带 livekit-server，验证「缺失就保留」）
+	// 解压目录里的新产物，故意不带 livekit-server 以验证缺失即保留
 	write(filepath.Join(extracted, "zviewer-backend"), "NEW-BACKEND")
 	write(filepath.Join(extracted, "zviewer-webgui"), "NEW-WEBGUI")
 	write(filepath.Join(extracted, "frontend", "dist", "index.html"), "new-index")
@@ -70,7 +67,7 @@ func TestPackagedInstallerScriptRuns(t *testing.T) {
 		t.Fatalf("设置执行位失败: %v", err)
 	}
 
-	// 假 pgrep：恒定「没找到」，避免误杀测试机上的真实进程
+	// 假 pgrep 固定返回未找到，避免误杀测试机上的真实进程
 	fakeBin := filepath.Join(root, "fakebin")
 	write(filepath.Join(fakeBin, "pgrep"), "#!/bin/bash\nexit 1\n")
 
@@ -105,7 +102,7 @@ func TestPackagedInstallerScriptRuns(t *testing.T) {
 	if got := read(filepath.Join(root, "zviewer-webgui")); got != "NEW-WEBGUI" {
 		t.Fatalf("控制台未更新（这正是旧白名单漏掉的文件）: %q", got)
 	}
-	// 包里没带 livekit-server：必须保留旧的，不能被删
+	// 包里没带 livekit-server，必须保留旧的
 	if got := read(filepath.Join(root, "livekit-server")); got != "OLD-LIVEKIT" {
 		t.Fatalf("缺失的伴生二进制不该被清理: %q", got)
 	}
@@ -136,7 +133,7 @@ func TestPackagedInstallerScriptRuns(t *testing.T) {
 }
 
 // TestPackagedInstallerNativeSkipsArchive 平铺包（解压目录 == 临时目录）时，
-// 下载的压缩包不能被整包铺进安装目录。
+// 下载的压缩包不能被整包铺进安装目录
 func TestPackagedInstallerNativeSkipsArchive(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -197,7 +194,7 @@ func TestPackagedInstallerNativeSkipsArchive(t *testing.T) {
 }
 
 // TestPackagedInstallerScriptRejectsMissingEnv 环境变量缺失时必须以 2 退出，
-// 不能默默按默认值去动一个不存在的目录。
+// 不能默默按默认值去动一个不存在的目录
 func TestPackagedInstallerScriptRejectsMissingEnv(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {

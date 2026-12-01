@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// makeZip 构造一个内存 zip。
+// makeZip 构造一个内存 zip
 func makeZip(t *testing.T, entries map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -33,7 +33,7 @@ func makeZip(t *testing.T, entries map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// makeTarGz 构造一个内存 tar.gz。
+// makeTarGz 构造一个内存 tar.gz
 func makeTarGz(t *testing.T, entries map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -57,14 +57,14 @@ func makeTarGz(t *testing.T, entries map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// spawnRecord 记录一次「拉起脚本」的实参，供用例断言。
+// spawnRecord 记录一次拉起脚本的实参
 type spawnRecord struct {
 	script string
 	root   string
 	env    []string
 }
 
-// envValue 从注入的环境变量里取值（找不到返回空串）。
+// envValue 取注入环境变量中 key 的值，不存在时返回空串
 func (r *spawnRecord) envValue(key string) string {
 	for _, entry := range r.env {
 		if name, value, ok := strings.Cut(entry, "="); ok && name == key {
@@ -74,7 +74,7 @@ func (r *spawnRecord) envValue(key string) string {
 	return ""
 }
 
-// newApplyService 造一个不会真的拉起脚本的更新器。
+// newApplyService 造一个不会真的拉起脚本的更新器
 func newApplyService(t *testing.T, goos string) (*Service, *spawnRecord) {
 	t.Helper()
 	svc := New(t.TempDir(), nil)
@@ -98,7 +98,7 @@ func stageNames(events []StageEvent) []string {
 	return names
 }
 
-// TestApplyUpdateFromFileWindows 覆盖 Windows 分支：生成 bat、CRLF、路径注入。
+// TestApplyUpdateFromFileWindows 覆盖 Windows 分支：生成 bat、CRLF、路径注入
 func TestApplyUpdateFromFileWindows(t *testing.T) {
 	svc, spawned := newApplyService(t, "windows")
 	root := svc.Root
@@ -142,7 +142,7 @@ func TestApplyUpdateFromFileWindows(t *testing.T) {
 	if !strings.Contains(content, `set "TEMP_DIR=`+filepath.Join(root, ".update-temp")) {
 		t.Fatalf("脚本未注入 TEMP_DIR")
 	}
-	// bat 必须全 CRLF：LF 换行会让 cmd.exe 报语法错误。
+	// bat 必须全 CRLF：LF 换行会让 cmd.exe 报语法错误
 	if trimmed := strings.ReplaceAll(content, "\r\n", ""); strings.Contains(trimmed, "\n") {
 		t.Fatalf("bat 里存在裸 LF 换行")
 	}
@@ -151,7 +151,7 @@ func TestApplyUpdateFromFileWindows(t *testing.T) {
 	}
 }
 
-// TestApplyUpdateFromFileNestedDir 解压出单层目录时，EXTRACTED_DIR 要指向它。
+// TestApplyUpdateFromFileNestedDir 解压出单层目录时，EXTRACTED_DIR 要指向它
 func TestApplyUpdateFromFileNestedDir(t *testing.T) {
 	svc, spawned := newApplyService(t, "windows")
 	archive := makeZip(t, map[string]string{
@@ -172,7 +172,7 @@ func TestApplyUpdateFromFileNestedDir(t *testing.T) {
 	}
 }
 
-// TestApplyUpdateFromFileLinux 覆盖裸机 Linux 分支。
+// TestApplyUpdateFromFileLinux 覆盖裸机 Linux 分支
 func TestApplyUpdateFromFileLinux(t *testing.T) {
 	svc, spawned := newApplyService(t, "linux")
 	archive := makeTarGz(t, map[string]string{
@@ -206,7 +206,7 @@ func TestApplyUpdateFromFileLinux(t *testing.T) {
 	}
 }
 
-// TestApplyUpdateFromFileDocker 覆盖容器分支：先建重启标记再 kill。
+// TestApplyUpdateFromFileDocker 覆盖容器分支：先建重启标记再 kill
 func TestApplyUpdateFromFileDocker(t *testing.T) {
 	svc, spawned := newApplyService(t, "linux")
 	svc.dockerFn = func() bool { return true }
@@ -234,14 +234,13 @@ func TestApplyUpdateFromFileDocker(t *testing.T) {
 	if !strings.Contains(content, "kill -TERM") {
 		t.Fatalf("容器版应先发 SIGTERM")
 	}
-	// 容器版是逐文件白名单拷贝，漏一个就等于该文件永远停在镜像里的旧版本。
-	// zviewer-webgui 就漏过一次：5.3.3 升级后 /app 里仍然没有控制台二进制。
+	// 容器版按白名单逐文件拷贝，漏一个就永远停在镜像里的旧版本
 	if !strings.Contains(content, `"$EXTRACTED_DIR/zviewer-webgui"`) {
 		t.Fatalf("容器版应拷贝 zviewer-webgui（网页控制台）")
 	}
 }
 
-// TestApplyUpdateFromFileCleansTempOnFailure 解压失败要清掉 .update-temp。
+// TestApplyUpdateFromFileCleansTempOnFailure 解压失败要清掉 .update-temp
 func TestApplyUpdateFromFileCleansTempOnFailure(t *testing.T) {
 	svc, _ := newApplyService(t, "windows")
 	var events []StageEvent
@@ -262,7 +261,7 @@ func TestApplyUpdateFromFileCleansTempOnFailure(t *testing.T) {
 	}
 }
 
-// TestApplyUpdateFromFileRejectsExtension 只收 .zip / .tar.gz。
+// TestApplyUpdateFromFileRejectsExtension 只收 .zip / .tar.gz
 func TestApplyUpdateFromFileRejectsExtension(t *testing.T) {
 	svc, spawned := newApplyService(t, "windows")
 	_, err := svc.ApplyUpdateFromFile(context.Background(), []byte("x"), "update.tar", nil)
@@ -274,7 +273,7 @@ func TestApplyUpdateFromFileRejectsExtension(t *testing.T) {
 	}
 }
 
-// TestExtractZipSlip 拒绝写到目标目录之外。
+// TestExtractZipSlip 拒绝写到目标目录之外
 func TestExtractZipSlip(t *testing.T) {
 	dir := t.TempDir()
 	archivePath := filepath.Join(dir, "evil.zip")
@@ -297,7 +296,7 @@ func TestExtractZipSlip(t *testing.T) {
 	}
 }
 
-// TestExtractTarGzKeepsMode tar.gz 解压后要保留可执行位。
+// TestExtractTarGzKeepsMode tar.gz 解压后要保留可执行位
 func TestExtractTarGzKeepsMode(t *testing.T) {
 	dir := t.TempDir()
 	archivePath := filepath.Join(dir, "update.tar.gz")
@@ -318,7 +317,7 @@ func TestExtractTarGzKeepsMode(t *testing.T) {
 	if err != nil || string(body) != "ELF" {
 		t.Fatalf("内容不对: %q err=%v", body, err)
 	}
-	// Windows 的 os.Stat 不反映 chmod 的可执行位（恒 0666），只在类 Unix 上断言。
+	// Windows 的 os.Stat 不反映 chmod 的可执行位（恒 0666），只在类 Unix 上断言
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o100 == 0 {
 		t.Fatalf("可执行位丢了: %v", info.Mode())
 	}

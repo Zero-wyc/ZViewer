@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// checkFixture 是 gen-updater-fixtures.js 的产物。
+// checkFixture 是 gen-updater-fixtures.js 生成的比对夹具
 type checkFixture struct {
 	CurrentVersion    string                      `json:"currentVersion"`
 	PlatformAssetHint map[string]string           `json:"platformAssetHint"`
@@ -39,10 +39,9 @@ func loadCheckFixture(t *testing.T) checkFixture {
 	return fx
 }
 
-// TestGetUpdateInfoMatchesNode 用 Node 真实实现产出的期望值校验版本判定。
+// TestGetUpdateInfoMatchesNode 用旧实现产出的期望值校验版本判定
 //
-// 夹具里的 asset 名是 Windows 版，所以 GOOS 固定成 windows —— 否则在
-// Linux 上跑测试会去找 tar.gz，与夹具对不上。
+// 夹具里的 asset 名是 Windows 版，GOOS 必须固定成 windows，否则会去找 tar.gz 与夹具对不上
 func TestGetUpdateInfoMatchesNode(t *testing.T) {
 	fx := loadCheckFixture(t)
 
@@ -63,11 +62,11 @@ func TestGetUpdateInfoMatchesNode(t *testing.T) {
 	svc := New(root, nil)
 	svc.APIBase = server.URL
 	svc.GOOS = "windows"
-	// 显式走 GitHub 源：默认源是 GitCode（真实网络），测试必须钉在假站上。
+	// 显式走 GitHub 源：默认源是 GitCode（真实网络），测试必须钉在假站上
 	svc.Source = SourceGitHub
 	svc.SetSettingsReader(func(context.Context) (bool, string, error) { return false, "", nil })
 
-	// 每个用例都走同一个路径，逐条确认请求形状没变。
+	// 每个用例都走同一个路径，逐条确认请求形状没变
 	wantPath := "/repos/Zero-wyc/ZViewer/releases?per_page=10"
 
 	for name, testCase := range fx.Cases {
@@ -99,10 +98,9 @@ func TestGetUpdateInfoMatchesNode(t *testing.T) {
 	}
 }
 
-// TestCheckUpdateIgnoresCDN：检查更新直连 API，CDN 前缀只用于下载。
+// TestCheckUpdateIgnoresCDN 检查更新直连 API，CDN 前缀只用于下载
 //
-// 网关把 api.github.com 也套上代理时，代理方共用出口 IP 很容易被
-// GitHub 判成滥用（403 rate limit）。这条断言把「不许加前缀」钉死。
+// 代理共用出口 IP 时 GitHub 很容易判成滥用并返回 403 rate limit，这条断言把「不许加前缀」钉死
 func TestCheckUpdateIgnoresCDN(t *testing.T) {
 	fx := loadCheckFixture(t)
 	root := t.TempDir()
@@ -123,7 +121,7 @@ func TestCheckUpdateIgnoresCDN(t *testing.T) {
 		return true, "https://gh-proxy.example", nil
 	})
 
-	// releases 为空 → 报「未找到任何发布版本」，但请求已经发出去了。
+	// releases 为空 → 报「未找到任何发布版本」，但请求已经发出去了
 	if _, err := svc.GetUpdateInfo(context.Background(), false); err == nil {
 		t.Fatal("空 releases 应报错")
 	}
@@ -132,9 +130,9 @@ func TestCheckUpdateIgnoresCDN(t *testing.T) {
 	}
 }
 
-// TestSelectReleaseLocalVersionBranches 覆盖本地版本为 0.0.0 / dev 的两组分支。
+// TestSelectReleaseLocalVersionBranches 覆盖本地版本为 0.0.0 与 dev 的两组分支
 //
-// Node 的本地版本取自 package.json，进程内改不了，所以这两组只能在 Go 侧直接测。
+// 本地版本取自 package.json，进程内改不了，只能在这里直接测
 func TestSelectReleaseLocalVersionBranches(t *testing.T) {
 	releases := []githubRelease{
 		{TagName: "latest", Prerelease: true},
@@ -166,7 +164,7 @@ func TestSelectReleaseLocalVersionBranches(t *testing.T) {
 		})
 	}
 
-	// 一个正式版都没有：拿到第一条当信息源，但不提示更新。
+	// 一个正式版都没有：拿到第一条当信息源，但不提示更新
 	preOnly := []githubRelease{{TagName: "latest", Prerelease: true}}
 	release, hasUpdate := selectRelease(preOnly, "1.0.0", false)
 	if release.TagName != "latest" || hasUpdate {
@@ -174,11 +172,10 @@ func TestSelectReleaseLocalVersionBranches(t *testing.T) {
 	}
 }
 
-// TestCompareVersions 锁定 JS 的逐段比较语义。
+// TestCompareVersions 锁定 JS 的逐段比较语义
 //
-// 最后两条是 JS 的真实行为（prerelease 按字典序，`beta.2` > `beta.10`），
-// 看着反直觉但 Node 一直这么跑，Go 必须一致——否则同一个 release 在
-// Node 版和 Go 版会给出相反的「有没有更新」。
+// 最后两条是 JS 的真实行为（prerelease 按字典序，beta.2 > beta.10），看着反直觉但必须一致，
+// 否则同一个 release 在两端会给出相反的「有没有更新」
 func TestCompareVersions(t *testing.T) {
 	cases := []struct {
 		a, b string
@@ -202,7 +199,7 @@ func TestCompareVersions(t *testing.T) {
 	}
 }
 
-// TestPlatformAssetName 钉住两个平台的产物名。
+// TestPlatformAssetName 钉住两个平台的产物名
 func TestPlatformAssetName(t *testing.T) {
 	if got := PlatformAssetName("windows"); got != "zviewer-windows-x64.zip" {
 		t.Fatalf("windows 产物名错: %s", got)
@@ -214,7 +211,7 @@ func TestPlatformAssetName(t *testing.T) {
 	}
 }
 
-// TestLocalVersionFallback 读不到 package.json 时返回 0.0.0 而不是报错。
+// TestLocalVersionFallback 读不到 package.json 时返回 0.0.0 而不是报错
 func TestLocalVersionFallback(t *testing.T) {
 	if got := LocalVersion(t.TempDir()); got != "0.0.0" {
 		t.Fatalf("缺 package.json 应返回 0.0.0，得到 %q", got)
@@ -234,7 +231,7 @@ func writePackageJSON(t *testing.T, root, version string) {
 	}
 }
 
-// TestApplyCDNToURL 逐条对齐 Node 的 applyCdnToUrl。
+// TestApplyCDNToURL 覆盖前缀拼接、四个域名白名单与空 proxyURL
 func TestApplyCDNToURL(t *testing.T) {
 	const proxy = "https://gh-proxy.example/"
 	cases := []struct{ in, want string }{
@@ -255,8 +252,8 @@ func TestApplyCDNToURL(t *testing.T) {
 	}
 }
 
-// TestIsDockerOnNonContainer 只断言「没有 /.dockerenv 且读不到 cgroup 时为 false」。
-// 开发机与容器内都跑这套测试，所以只验证不会 panic、不误判成本机是容器。
+// TestIsDockerStable 断言探测结果稳定，且没有 /.dockerenv 时不会误判成容器
+// 开发机与容器内都跑这套测试，所以只验证结果可重复
 func TestIsDockerStable(t *testing.T) {
 	first := IsDocker()
 	second := IsDocker()

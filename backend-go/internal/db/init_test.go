@@ -11,7 +11,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// openTemp 打开一个空的临时库（不校验 schema）。
+// openTemp 打开一个空的临时库，不校验 schema
 func openTemp(t *testing.T) (*sql.DB, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "init.sqlite")
@@ -23,8 +23,7 @@ func openTemp(t *testing.T) (*sql.DB, string) {
 	return conn, path
 }
 
-// Open 对"库文件不存在"必须返回 ErrNotExist：启动路径靠它区分
-// 「首次启动可以自动初始化」与「库坏了必须报错退出」，不能用字符串匹配。
+// Open 对不存在的库文件必须返回 ErrNotExist，启动路径靠它区分首次启动与损坏的库
 func TestOpenMissingDatabaseReturnsErrNotExist(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nope.sqlite")
 	conn, err := Open(path, false)
@@ -44,7 +43,7 @@ func TestInitSchemaCreatesAllTables(t *testing.T) {
 	if err := InitSchema(ctx, conn); err != nil {
 		t.Fatalf("InitSchema: %v", err)
 	}
-	// 建完必须能过 VerifySchema——这条断言把 schema.sql 与校验口径钉在一起。
+	// 建完必须能过 VerifySchema，schema.sql 与校验口径就此绑定
 	if err := VerifySchema(conn); err != nil {
 		t.Fatalf("建表后 VerifySchema 仍未通过: %v", err)
 	}
@@ -66,7 +65,7 @@ func TestInitSchemaRefusesNonEmptyDB(t *testing.T) {
 	if err := InitSchema(ctx, conn); err != nil {
 		t.Fatalf("首次 InitSchema: %v", err)
 	}
-	// 第二次必须拒绝，而不是把结构重盖一遍。
+	// 第二次必须拒绝，不重盖结构
 	if err := InitSchema(ctx, conn); err == nil {
 		t.Fatal("非空库上 InitSchema 应报错")
 	}
@@ -107,7 +106,7 @@ func TestSeedAdminOnlyCreatesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 已有用户时不能再建，否则每次 --init-db 都会多出一个 root。
+	// 已有用户时不再创建，否则每次 --init-db 都会多出一个 root
 	if password, created, err := SeedAdmin(ctx, conn, ""); err != nil || created || password != "" {
 		t.Fatalf("第二次 SeedAdmin 不应创建: created=%v err=%v", created, err)
 	}
@@ -137,7 +136,7 @@ func TestInitSchemaAddsIndexes(t *testing.T) {
 	}
 }
 
-// splitStatements 必须只吐出真正的 DDL，不能把注释块当语句执行。
+// splitStatements 只吐真正的 DDL，注释块不当语句
 func TestSplitStatements(t *testing.T) {
 	script := `-- 头部注释
 CREATE TABLE a (id integer);

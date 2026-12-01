@@ -99,7 +99,7 @@ func TestPrintUsage(t *testing.T) {
 	}
 }
 
-// cleanSSLEnv 清掉可能从外部带进来的证书路径覆盖。
+// cleanSSLEnv 清掉外部传入的证书路径覆盖
 func cleanSSLEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("SSL_CERT_PATH", "")
@@ -163,7 +163,7 @@ func TestRunGenCertSkipsExistingSelfSigned(t *testing.T) {
 		t.Errorf("二次运行应提示跳过:\n%s", out.String())
 	}
 
-	// --force 重签：证书内容会变（新密钥/新序列号）
+	// --force 重签后证书内容会变
 	before, _ := os.ReadFile(Paths(dir).CertPath)
 	if err := RunGenCert(context.Background(), []string{"--gen-cert", "--force"}, dir, &bytes.Buffer{}); err != nil {
 		t.Fatalf("强制重签失败: %v", err)
@@ -183,7 +183,7 @@ func TestRunGenCertRejectsBadHost(t *testing.T) {
 }
 
 // TestRunGenCertIssuesViaACME 用假 ACME 跑 CLI 的完整 CA 路径：
-// 默认目录被 --directory 覆盖，挑战端口从 ZVIEWER_CERT_CHALLENGE_PORT 读。
+// --directory 覆盖默认目录，挑战端口从 ZVIEWER_CERT_CHALLENGE_PORT 读
 func TestRunGenCertIssuesViaACME(t *testing.T) {
 	cleanSSLEnv(t)
 	port := freePort(t)
@@ -233,7 +233,7 @@ func TestRunGenCertIssuesViaACME(t *testing.T) {
 		}
 	}
 
-	// 再跑一次：非自签证书且含该域名 → 跳过申请
+	// 非自签证书且含该域名时跳过申请
 	var second bytes.Buffer
 	if err := RunGenCert(context.Background(), []string{
 		"--gen-cert", "example.com", "--directory", fake.url("/directory"),
@@ -257,7 +257,7 @@ func TestRunGenCertSelfSignedReplacedByACME(t *testing.T) {
 		t.Fatal("应生成自签证书")
 	}
 
-	// 再申请可信证书：提示「现有证书为自签证书」
+	// 再申请可信证书时会提示现有证书为自签
 	port := freePort(t)
 	fake := newFakeACME(t, port)
 	t.Setenv("ZVIEWER_CERT_CHALLENGE_PORT", strconv.Itoa(port))

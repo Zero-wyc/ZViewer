@@ -1,16 +1,14 @@
 package main
 
-// 规则包命令行：给单文件包与 Docker 用。
-//
-// 网页端「管理 → 全网搜片」是主路径；这条命令是无人值守/脚本化部署的兜底：
+// 规则包命令行，给单文件包与 Docker 用
 //
 //	docker cp crawler-rules.json zviewer:/app/
 //	docker exec zviewer ./zviewer-backend --import-rules /app/crawler-rules.json
 //
-// 与 HTTP 导入共用 crawler.ImportBundleWithOptions，报告字段完全一致——两条路
-// 不会出现「同一份包，网页说成功、命令行说失败」。
+// 与 HTTP 导入共用 crawler.ImportBundleWithOptions，报告字段完全一致，
+// 同一份包不会出现网页端说成功、命令行说失败
 //
-// 这个入口不连数据库、不开端口：规则只是 <root>/data/rules 下的 JSON 文件。
+// 不连数据库、不开端口，规则只是 <root>/data/rules 下的 JSON 文件
 
 import (
 	"encoding/json"
@@ -23,7 +21,7 @@ import (
 	"zviewer/backend/internal/crawler"
 )
 
-// rulesCLIMaxBytes 与网页端保持同一个上限，避免命令行绕过限制塞进超大文件。
+// rulesCLIMaxBytes 与网页端同一上限，命令行不能绕过限制
 const rulesCLIMaxBytes = 8 << 20
 
 // runRulesCLI 是 `--import-rules` / `--export-rules` 的唯一实现，返回进程退出码。
@@ -86,7 +84,7 @@ func importRulesCLI(store *crawler.RuleStore, root, path string, args []string, 
 		ClearAccounts: hasFlag(args, "--clear-accounts"),
 		ClearRooms:    hasFlag(args, "--clear-rooms"),
 	}
-	// 账号库读得到才做「缺账号」检查：读不到就别给所有规则扣一顶帽子。
+	// 账号库读得到才做「缺账号」检查，读不到时不校验
 	if accounts, accErr := crawler.NewAccountStore(filepath.Join(root, "data", "accounts.json")); accErr == nil {
 		opts.HasAccount = func(accountID string) bool { return accounts.Get(accountID) != nil }
 	}
@@ -111,8 +109,7 @@ func importRulesCLI(store *crawler.RuleStore, root, path string, args []string, 
 	return 0
 }
 
-// printImportDetails 把每条规则的落点与换机提示打出来。
-// 网页端是表格，命令行是缩进列表——信息同一份，不各写一套判断。
+// printImportDetails 逐条打印规则落点与提示，数据与网页端共用同一份报告
 func printImportDetails(stdout io.Writer, report map[string]any) {
 	if backup, _ := report["backupFile"].(string); backup != "" {
 		fmt.Fprintf(stdout, "    替换前已备份原规则到 %s\n", backup)
@@ -133,7 +130,7 @@ func printImportDetails(stdout io.Writer, report map[string]any) {
 			if action == "update" {
 				label = "更新"
 			}
-			// 预检时还没有落盘 id，别打出一个空箭头（「→ 」看着像坏了）。
+			// 预检时还没有落盘 id，不打空箭头
 			if ruleID == "" {
 				fmt.Fprintf(stdout, "    [%s] %s\n", label, name)
 			} else {
@@ -167,7 +164,7 @@ func exportRulesCLI(store *crawler.RuleStore, path string, stdout, stderr io.Wri
 	return 0
 }
 
-// stringList 把报告里可能是 []string 也可能缺省的值统一成切片。
+// stringList 把报告里可能缺省的值统一成切片
 func stringList(value any) []string {
 	list, ok := value.([]string)
 	if !ok {

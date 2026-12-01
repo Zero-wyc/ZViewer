@@ -9,10 +9,9 @@ import (
 	"testing"
 )
 
-// newTestDB 建一个只含被测两张表的最小库。
+// newTestDB 建一个只含 danmaku_track 与 session 的最小库
 //
-// 刻意不走 Open()：Open 会跑 VerifySchema 要求 16 张表齐全，而这里只想验证
-// 索引与备份，用不上完整 schema。
+// 不走 Open：它会跑 VerifySchema 要求 16 张表齐全，这里只需要索引与备份
 func newTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "t.sqlite")
@@ -40,7 +39,7 @@ func TestEnsureIndexesIsIdempotent(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
 
-	// 连跑三次：第二次起必须完全是空操作（IF NOT EXISTS），不能报错。
+	// 连跑三次，第二次起是空操作（IF NOT EXISTS），不能报错
 	for i := 0; i < 3; i++ {
 		if err := EnsureIndexes(ctx, conn); err != nil {
 			t.Fatalf("第 %d 次 EnsureIndexes 失败: %v", i+1, err)
@@ -57,7 +56,7 @@ func TestEnsureIndexesIsIdempotent(t *testing.T) {
 	}
 }
 
-// 部分索引必须真的被查询计划用上，否则建了等于没建。
+// 部分索引必须被查询计划用上
 func TestSessionPartialIndexIsUsed(t *testing.T) {
 	conn := newTestDB(t)
 	ctx := context.Background()
@@ -116,7 +115,7 @@ func TestBackupProducesReadableSnapshot(t *testing.T) {
 		t.Fatalf("备份内容不一致，期望 2 行，实际 %d", n)
 	}
 
-	// 已存在的目标必须拒绝，避免静默覆盖上一份备份。
+	// 目标已存在时拒绝，不覆盖上一份备份
 	if err := Backup(ctx, conn, dest); err == nil {
 		t.Fatal("目标已存在时 Backup 应报错")
 	}

@@ -8,11 +8,10 @@ import (
 	"strings"
 )
 
-// RequiredTables 是 Go 侧要求必须存在的 16 张表。
+// RequiredTables 是 Go 侧要求必须存在的 16 张表
 //
-// 它与 schema.sql 是**互相校验**的关系（见 TestRequiredTablesMatchSchemaSQL）：
-// 往 schema.sql 加表必须同步改这里，否则测试会失败。两份清单里任意一份被
-// 误删时，另一份还能兜住——缺表、缺列在启动时都是硬错误。
+// 与 schema.sql 互校（见 TestRequiredTablesMatchSchemaSQL），加表必须同步改这里，否则测试失败
+// 缺表、缺列在启动时都是硬错误
 var RequiredTables = []string{
 	"audit_logs",
 	"bilibili_credential",
@@ -32,10 +31,9 @@ var RequiredTables = []string{
 	"user_mount",
 }
 
-// ExistingTables 返回库里现有的表名集合（不含 sqlite_ 内部表）。
+// ExistingTables 返回库里现有的表名集合（不含 sqlite_ 内部表）
 //
-// 结构校验只保留 VerifySchema 一个入口，不要拆出「只查表」的变体：
-// 那会让缺表的老库先报一条不完整的信息，用户跑完升级才发现还有缺列。
+// 校验只走 VerifySchema，不拆「只查表」的变体，否则用户升级完才发现还缺列
 func ExistingTables(conn *sql.DB) (map[string]struct{}, error) {
 	rows, err := conn.Query(
 		`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`,
@@ -59,15 +57,12 @@ func ExistingTables(conn *sql.DB) (map[string]struct{}, error) {
 	return actual, nil
 }
 
-// VerifySchema 按 schema.sql 逐表逐列校验结构。
+// VerifySchema 按 schema.sql 逐表逐列校验结构
 //
-// 为什么必须查到列：4.x 的 TypeORM 是 `synchronize: true`，每次启动自动补表补列；
-// 5.x 明确「绝不自动改表」。所以「表齐但缺列」的老库（4.6/4.7）在只查表名的
-// 旧校验下会被判为健康——而 SQLite 对**双引号包裹但不存在的列名会退化成字符串
-// 字面量**，读出来是 "noProxyFallback" 这样的垃圾值，或者写入时直接报
-// table session has no column named guestId。这种坏法必须挡在启动前。
+// 只查表名不够：4.6/4.7 的库表齐但缺列，SQLite 对双引号包裹的未知列名会退化成字符串
+// 字面量，读出 "noProxyFallback" 这样的值，写入时报 table session has no column named guestId
 //
-// 缺表和缺列一次性报全：用户只跑一条命令，没必要让他来回两趟。
+// 缺表与缺列一次性报全，用户只跑一条命令
 func VerifySchema(conn *sql.DB) error {
 	spec, err := Schema()
 	if err != nil {
@@ -83,7 +78,7 @@ func VerifySchema(conn *sql.DB) error {
 		columnLines   []string
 		missingCols   int
 	)
-	// 缺表按手写契约报（schema.sql 与它的差异由测试兜），缺列按 schema.sql 报。
+	// 缺表按 RequiredTables 报，缺列按 schema.sql 报
 	for _, name := range RequiredTables {
 		if _, ok := existing[name]; !ok {
 			missingTables = append(missingTables, name)
@@ -91,7 +86,7 @@ func VerifySchema(conn *sql.DB) error {
 	}
 	for _, table := range spec {
 		if _, ok := existing[table.Name]; !ok {
-			continue // 表都没有，列无从谈起，已在上面的缺表清单里
+			continue
 		}
 		actual, err := Columns(conn, table.Name)
 		if err != nil {
@@ -141,9 +136,9 @@ func VerifySchema(conn *sql.DB) error {
 	return errors.New(b.String())
 }
 
-// Columns 返回指定表的列名集合（键为列名，值为 true）。
+// Columns 返回指定表的列名集合
 func Columns(conn *sql.DB, table string) (map[string]bool, error) {
-	// 表名来自代码内常量，不接受外部输入，不存在注入面
+	// 表名来自代码内常量，不接受外部输入
 	rows, err := conn.Query(`SELECT name FROM pragma_table_info(?)`, table)
 	if err != nil {
 		return nil, fmt.Errorf("读取 %s 表结构失败: %w", table, err)

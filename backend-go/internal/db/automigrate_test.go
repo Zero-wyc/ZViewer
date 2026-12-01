@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// 启动期自动迁移必须满足四件事：补齐结构、留可回滚的备份、不动数据、幂等。
+// 自动迁移要补齐结构、留可回滚的备份、不动数据且可重复执行
 func TestAutoMigrateUpgradesLegacyDatabase(t *testing.T) {
 	ctx := context.Background()
 	conn, path := legacyDatabase(t)
-	// 迁移会改表，测试连接先让位（openTemp 的 Cleanup 关闭是幂等的）。
+	// 迁移会改表，先关掉测试连接（openTemp 的 Cleanup 关闭是幂等的）
 	conn.Close()
 
 	result, err := AutoMigrate(ctx, path, false)
@@ -38,7 +38,7 @@ func TestAutoMigrateUpgradesLegacyDatabase(t *testing.T) {
 	}
 	defer reopened.Close()
 
-	// 只加结构不动行：老数据必须还在。
+	// 只加结构不动行，老数据必须还在
 	var name string
 	if err := reopened.QueryRowContext(ctx, `SELECT "name" FROM "room" WHERE "roomId" = 'r1'`).Scan(&name); err != nil {
 		t.Fatalf("读取老数据失败: %v", err)
@@ -46,9 +46,8 @@ func TestAutoMigrateUpgradesLegacyDatabase(t *testing.T) {
 	if name != "老房间" {
 		t.Fatalf("老数据被改动: %q", name)
 	}
-	// 补上的列对已有行取 DDL 默认值，不应是 NULL。
-	// 用 system_settings.roomDefaultMusicVolume（DEFAULT 50）而不是某个新功能的列：
-	// 这条用例要验证的是「ADD COLUMN 的默认值落到已有行上」，跟哪一列无关。
+	// 补上的列对已有行取 DDL 默认值，不应为 NULL
+	// 用哪一列无关，这里取 system_settings.roomDefaultMusicVolume（DEFAULT 50）
 	var defaultVolume int
 	if err := reopened.QueryRowContext(ctx, `SELECT "roomDefaultMusicVolume" FROM "system_settings" WHERE "id" = 1`).Scan(&defaultVolume); err != nil {
 		t.Fatalf("新列不可读: %v", err)
@@ -58,7 +57,7 @@ func TestAutoMigrateUpgradesLegacyDatabase(t *testing.T) {
 	}
 }
 
-// 结构已是最新时必须一行都不碰，也不能凭空产生备份。
+// 结构已最新时一行都不碰，也不产生备份
 func TestAutoMigrateNoopOnCurrentSchema(t *testing.T) {
 	ctx := context.Background()
 	conn, path := openTemp(t)
@@ -85,7 +84,7 @@ func TestAutoMigrateNoopOnCurrentSchema(t *testing.T) {
 		t.Fatalf("不该产生备份文件: %v", matches)
 	}
 
-	// 连跑两次仍然无差异（幂等）。
+	// 再跑一次仍然无差异
 	again, err := AutoMigrate(ctx, path, false)
 	if err != nil {
 		t.Fatalf("二次 AutoMigrate: %v", err)
@@ -95,7 +94,7 @@ func TestAutoMigrateNoopOnCurrentSchema(t *testing.T) {
 	}
 }
 
-// 库文件存在但没有任何表：报告空库，交给调用方走首次初始化，这里不能先建半套表。
+// 库文件存在但没有表时报空库，交给调用方首次初始化，这里不建表
 func TestAutoMigrateReportsEmptyDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "empty.sqlite")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
@@ -127,7 +126,7 @@ func TestAutoMigrateReportsEmptyDatabase(t *testing.T) {
 	}
 }
 
-// 库文件不存在不是错误路径：返回 ErrNotExist，由启动路径转去首启初始化。
+// 库文件不存在返回 ErrNotExist，启动路径据此转去首启初始化
 func TestAutoMigrateMissingFile(t *testing.T) {
 	_, err := AutoMigrate(context.Background(), filepath.Join(t.TempDir(), "nope.sqlite"), false)
 	if !errors.Is(err, ErrNotExist) {
@@ -135,7 +134,7 @@ func TestAutoMigrateMissingFile(t *testing.T) {
 	}
 }
 
-// 自动备份只保留最近 keepAutoBackups 份，且不能误删手工备份。
+// 只保留最近 keepAutoBackups 份自动备份，不误删手工备份
 func TestPruneAutoBackupsKeepsNewest(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "dev.sqlite")

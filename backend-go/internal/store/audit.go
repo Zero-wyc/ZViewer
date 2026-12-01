@@ -7,32 +7,32 @@ import (
 	"time"
 )
 
-// AuditEntry 对应 "audit_logs" 表。
+// AuditEntry 对应 "audit_logs" 表
 type AuditEntry struct {
 	ActorUserID   *int64
 	ActorUsername string
 	ActorRole     string
 	Action        string
-	// Target 是被操作对象的标识（如 `user:3 (alice)`、`room:12345678`）。
-	// 管理端依赖它做"谁对谁做了什么"的追溯，非管理员操作可以留空。
+	// Target 是被操作对象的标识，如 user:3 (alice)、room:12345678，
+	// 管理端靠它做「谁对谁做了什么」的追溯，非管理员操作可留空
 	Target  string
 	IP      string
 	Success bool
 	Detail  string
 }
 
-// Audit 提供审计日志写入。
+// Audit 提供审计日志写入
 type Audit struct {
 	conn *sql.DB
 }
 
-// NewAudit 构造审计仓库。
+// NewAudit 构造审计仓库
 func NewAudit(conn *sql.DB) *Audit { return &Audit{conn: conn} }
 
-// Write 写一条审计记录。
+// Write 写一条审计记录
 //
-// 审计失败不允许影响主流程——登录成功但审计写不进去时，
-// 用户仍然应该登录成功，因此只返回错误供调用方记日志。
+// 审计失败不影响主流程：登录成功但审计写不进去时用户仍然登录成功，
+// 所以只返回错误供调用方记日志
 func (a *Audit) Write(ctx context.Context, entry AuditEntry) error {
 	role := entry.ActorRole
 	if role == "" {

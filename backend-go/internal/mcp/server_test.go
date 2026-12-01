@@ -9,7 +9,7 @@ import (
 )
 
 // fakeRegistry 是最小工具集：一个回显、一个固定失败，用来验证协议层
-// 不会把工具语义搞错（尤其是 isError 的判定）。
+// 不会把工具语义搞错，尤其是 isError 的判定
 type fakeRegistry struct {
 	lastName string
 	lastArgs map[string]any
@@ -44,7 +44,7 @@ func newFake() (*fakeRegistry, *Handler) {
 	return registry, NewHandler(registry, "9.9.9", nil)
 }
 
-// call 是「一行请求 → 一行响应」的便捷入口，和真实 stdio 走同一条路径。
+// call 是「一行请求 → 一行响应」的便捷入口，和真实 stdio 走同一条路径
 func call(t *testing.T, handler *Handler, line string) map[string]any {
 	t.Helper()
 	raw := handler.handleLine(context.Background(), []byte(line))
@@ -66,7 +66,7 @@ func TestInitializeNegotiatesVersion(t *testing.T) {
 		{"2024-11-05", "2024-11-05"},
 		{"2025-03-26", "2025-03-26"},
 		{"2025-06-18", "2025-06-18"},
-		// 客户端报了个我们不认识的版本：回最新的，由客户端决定要不要继续。
+		// 客户端报了不认识的版本：回最新的，是否继续由客户端决定
 		{"2020-01-01", LatestVersion},
 		{"", LatestVersion},
 	}
@@ -102,7 +102,7 @@ func TestToolsListAndCall(t *testing.T) {
 	content, _ := body["content"].([]any)
 	first, _ := content[0].(map[string]any)
 	text, _ := first["text"].(string)
-	// SetEscapeHTML(false)：规则里的正则/选择器常带尖括号，不能转义成 \u003c。
+	// 尖括号不能被转义成 \u003c
 	if !strings.Contains(text, "<b>&</b>") {
 		t.Fatalf("工具结果被转义了: %s", text)
 	}
@@ -156,7 +156,7 @@ func TestProtocolErrors(t *testing.T) {
 	}
 }
 
-// id 必须原样回显：数字、字符串都要，客户端靠它配对。
+// id 必须原样回显：数字、字符串都要，客户端靠它配对
 func TestIDIsEchoedVerbatim(t *testing.T) {
 	_, handler := newFake()
 	for _, item := range []struct{ line, want string }{
@@ -170,7 +170,7 @@ func TestIDIsEchoedVerbatim(t *testing.T) {
 	}
 }
 
-// Serve 是真正的 stdio 循环：一行一条，通知不产生输出，EOF 正常退出。
+// Serve 是真正的 stdio 循环：一行一条，通知不产生输出，EOF 正常退出
 func TestServeStream(t *testing.T) {
 	_, handler := newFake()
 	input := strings.Join([]string{
@@ -200,7 +200,7 @@ func TestServeStream(t *testing.T) {
 	}
 }
 
-// 只含空白的输入不该产生任何输出，也不该报错。
+// 只含空白的输入不该产生任何输出，也不该报错
 func TestServeIgnoresBlankLines(t *testing.T) {
 	_, handler := newFake()
 	var out bytes.Buffer

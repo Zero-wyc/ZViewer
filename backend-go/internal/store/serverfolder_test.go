@@ -46,7 +46,7 @@ func TestServerFoldersCRUD(t *testing.T) {
 		t.Fatalf("新增结果不符合预期: %+v", first)
 	}
 
-	// readonly 是 boolean 列：必须原样读回 true，否则只读根会被当成可写
+	// readonly 是 boolean 列，必须原样读回 true，否则只读根会被当成可写
 	second, err := repo.Create(ctx, "只读盘", "/data/ro", true)
 	if err != nil {
 		t.Fatalf("新增只读根失败: %v", err)

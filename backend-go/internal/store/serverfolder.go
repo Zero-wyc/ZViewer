@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// ErrServerFolderNotFound 表示自定义根目录不存在。
+// ErrServerFolderNotFound 表示自定义根目录不存在
 var ErrServerFolderNotFound = errors.New("根目录不存在")
 
-// ServerFolder 对应 "server_folder" 表（服务器文件管理的自定义根目录）。
+// ServerFolder 对应 "server_folder" 表（服务器文件管理的自定义根目录）
 type ServerFolder struct {
 	ID        int64
 	Name      string
@@ -20,12 +20,12 @@ type ServerFolder struct {
 	UpdatedAt time.Time
 }
 
-// ServerFolders 提供 server_folder 表读写。
+// ServerFolders 提供 server_folder 表读写
 type ServerFolders struct {
 	conn *sql.DB
 }
 
-// NewServerFolders 构造仓库。
+// NewServerFolders 构造仓库
 func NewServerFolders(conn *sql.DB) *ServerFolders { return &ServerFolders{conn: conn} }
 
 const serverFolderColumns = `"id", "name", "absPath", "readonly", "createdAt", "updatedAt"`
@@ -53,10 +53,7 @@ func scanServerFolder(row rowScanner) (*ServerFolder, error) {
 	return &f, nil
 }
 
-// List 按 id 升序返回全部自定义根目录。
-//
-// 顺序即注册表顺序：Node 的 loadRootRegistry 用 `order: { id: 'ASC' }`，
-// 前端「根目录」下拉按此顺序展示。
+// List 按 id 升序返回全部自定义根目录，前端「根目录」下拉按此顺序展示
 func (r *ServerFolders) List(ctx context.Context) ([]*ServerFolder, error) {
 	rows, err := r.conn.QueryContext(ctx,
 		`SELECT `+serverFolderColumns+` FROM "server_folder" ORDER BY "id" ASC`)
@@ -79,21 +76,21 @@ func (r *ServerFolders) List(ctx context.Context) ([]*ServerFolder, error) {
 	return list, nil
 }
 
-// FindByID 按主键读取。
+// FindByID 按主键读取
 func (r *ServerFolders) FindByID(ctx context.Context, id int64) (*ServerFolder, error) {
 	row := r.conn.QueryRowContext(ctx,
 		`SELECT `+serverFolderColumns+` FROM "server_folder" WHERE "id" = ? LIMIT 1`, id)
 	return scanServerFolder(row)
 }
 
-// FindByAbsPath 按绝对路径读取（新增时用来查重）。
+// FindByAbsPath 按绝对路径读取（新增时用来查重）
 func (r *ServerFolders) FindByAbsPath(ctx context.Context, absPath string) (*ServerFolder, error) {
 	row := r.conn.QueryRowContext(ctx,
 		`SELECT `+serverFolderColumns+` FROM "server_folder" WHERE "absPath" = ? LIMIT 1`, absPath)
 	return scanServerFolder(row)
 }
 
-// Create 插入一条自定义根目录并返回落库结果。
+// Create 插入一条自定义根目录并返回落库结果
 func (r *ServerFolders) Create(ctx context.Context, name, absPath string, readonly bool) (*ServerFolder, error) {
 	now := FormatSQLiteTime(time.Now())
 	res, err := r.conn.ExecContext(ctx, `
@@ -110,7 +107,7 @@ func (r *ServerFolders) Create(ctx context.Context, name, absPath string, readon
 	return r.FindByID(ctx, id)
 }
 
-// Delete 删除一条自定义根目录（只删挂载记录，不动真实文件）。
+// Delete 删除一条自定义根目录（只删挂载记录，不动真实文件）
 func (r *ServerFolders) Delete(ctx context.Context, id int64) error {
 	res, err := r.conn.ExecContext(ctx, `DELETE FROM "server_folder" WHERE "id" = ?`, id)
 	if err != nil {

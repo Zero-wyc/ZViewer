@@ -1,10 +1,7 @@
 // Package traffic 提供服务器网卡级流量统计（OS 计数器，尽力而为）。
 //
-// - Linux：读 /proc/net/dev，跳过 lo；
-// - Windows：解析 `netstat -e` 的「字节 / Bytes」行；
-// - macOS：解析 `netstat -ib`，跳过 lo*。
-//
-// 取不到（不支持的平台 / 命令失败）时返回 ok=false，前端据此隐藏流量区块。
+// Linux 读 /proc/net/dev 并跳过 lo；Windows 解析 `netstat -e` 的字节行；
+// macOS 解析 `netstat -ib` 并跳过 lo*。取不到时返回 ok=false，前端据此隐藏流量区块
 package traffic
 
 import (
@@ -18,7 +15,7 @@ import (
 	"time"
 )
 
-// Stats 是一次采样结果（累计值 + 即时速度）。
+// Stats 是一次采样结果（累计值 + 即时速度）
 type Stats struct {
 	RxBytes int64   `json:"rxBytes"`
 	TxBytes int64   `json:"txBytes"`
@@ -28,8 +25,7 @@ type Stats struct {
 
 // sampler 保存上一次采样，用于算速度。
 //
-// 全局单例是有意的：速度是「两次采样差值 / 时间差」，多实例各自算会互相
-// 干扰出尖刺。Node 侧同样是模块级变量。
+// 全局单例：速度是两次采样差除以时间差，多实例各自算会互相干扰出尖刺
 type sampler struct {
 	mu        sync.Mutex
 	hasLast   bool
@@ -42,7 +38,7 @@ type sampler struct {
 
 var global sampler
 
-// Get 采样一次并返回统计；平台不支持时 ok=false。
+// Get 采样一次并返回统计；平台不支持时 ok=false
 func Get(ctx context.Context) (Stats, bool) {
 	sample, ok := readNicBytes(ctx)
 	if !ok {
@@ -61,12 +57,11 @@ func Get(ctx context.Context) (Stats, bool) {
 			txSpeed = maxFloat(0, float64(sample.tx-global.lastTx)/dt)
 			global.lastRxSpd, global.lastTxSpd = rxSpeed, txSpeed
 		} else {
-			// 采样间隔过短（前端轮询比 200ms 还快）：沿用上次速度，
-			// 否则 0.05s 的抖动会被放大成 20 倍尖刺。
+			// 采样间隔不足 200ms 时沿用上次速度，否则 0.05s 的抖动会被放大成尖刺
 			rxSpeed, txSpeed = global.lastRxSpd, global.lastTxSpd
 		}
 	} else {
-		// 计数器回绕 / 网卡重置：速度归零，等下一轮再算。
+		// 计数器回绕或网卡重置，速度归零，等下一轮再算
 		global.lastRxSpd, global.lastTxSpd = 0, 0
 	}
 	global.hasLast = true
@@ -94,9 +89,8 @@ func readNicBytes(ctx context.Context) (nicSample, bool) {
 
 // readNetstat 解析 `netstat` 输出。
 //
-// 不同平台/语言差异极大，但共同点是「标签 + 两个纯数字」这一行：
-// Windows 是 `Bytes 1,857,485,134 424,213,945`（中英文都带千分位），
-// macOS 需要按列取，单独走 readDarwinNetstat。
+// 取「标签 + 两个纯数字」的行：Windows 是 `Bytes 1,857,485,134 424,213,945`
+// （中英文都带千分位）；macOS 列序不同，单独走 readDarwinNetstat
 func readNetstat(ctx context.Context, args []string) (nicSample, bool) {
 	out, err := runCommand(ctx, "netstat", args...)
 	if err != nil {
@@ -111,11 +105,9 @@ func readNetstat(ctx context.Context, args []string) (nicSample, bool) {
 
 // parseWindowsNetstat 从 `netstat -e` 输出里取累计收发字节。
 //
-// 中英文输出都靠「标签 + 两个纯数字」这一行识别（Windows 的千分位
-// 逗号要先剥掉）；Unicast packets 是 4 列、IPv4/IPv6 段列数更多，
-// 都不会误匹配。
+// 千分位逗号先剥掉；Unicast packets 是 4 列、IPv4/IPv6 段列数更多，不会误匹配
 func parseWindowsNetstat(out string) nicSample {
-	// 取前若干行即可命中，避免把 IPv4/IPv6 统计段扫一遍。
+	// 只扫前 21 行，避免把 IPv4/IPv6 统计段走一遍
 	lines := strings.Split(out, "\n")
 	for i, line := range lines {
 		if i > 20 {
@@ -134,7 +126,7 @@ func parseWindowsNetstat(out string) nicSample {
 	return nicSample{}
 }
 
-// parseGroupedNumber 解析可能带千分位（逗号或点）的整数。
+// parseGroupedNumber 解析可能带千分位（逗号或点）的整数
 func parseGroupedNumber(raw string) (int64, error) {
 	cleaned := strings.NewReplacer(",", "", ".", "").Replace(raw)
 	return strconv.ParseInt(cleaned, 10, 64)
@@ -150,7 +142,7 @@ func readDarwinNetstat(ctx context.Context) (nicSample, bool) {
 	lines := strings.Split(out, "\n")
 	for i, line := range lines {
 		if i == 0 {
-			continue // 表头
+			continue
 		}
 		cols := strings.Fields(line)
 		if len(cols) < 10 {
@@ -177,7 +169,7 @@ func maxFloat(a, b float64) float64 {
 	return b
 }
 
-// runCommand 跑一条系统命令（4 秒超时，隐藏窗口）。
+// runCommand 跑一条系统命令（4 秒超时，隐藏窗口）
 func runCommand(ctx context.Context, name string, args ...string) (string, error) {
 	runCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -192,7 +184,7 @@ func runCommand(ctx context.Context, name string, args ...string) (string, error
 
 // readLinuxProc 读 /proc/net/dev，跳过回环接口。
 //
-// 列序固定：iface: rx_bytes ... tx_bytes（rx 第 1 列、tx 第 9 列，0 起始）。
+// 列序固定：冒号后第 1 列是 rx_bytes、第 9 列是 tx_bytes（0 起始）
 func readLinuxProc() (nicSample, bool) {
 	raw, err := os.ReadFile("/proc/net/dev")
 	if err != nil {
@@ -203,7 +195,7 @@ func readLinuxProc() (nicSample, bool) {
 	lines := strings.Split(string(raw), "\n")
 	for i, line := range lines {
 		if i < 2 {
-			continue // 两行表头
+			continue
 		}
 		idx := strings.Index(line, ":")
 		if idx < 0 {

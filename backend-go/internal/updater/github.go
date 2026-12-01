@@ -22,62 +22,56 @@ const (
 	repoOwner = "Zero-wyc"
 	repoName  = "ZViewer"
 
-	// defaultCDNProxy 是设置页留空时回落的加速节点。
+	// defaultCDNProxy 是设置页留空时使用的加速节点
 	defaultCDNProxy = "https://gh-proxy.com"
 
-	// defaultAPIBase 是 GitHub API 的正式地址。
+	// defaultAPIBase 是 GitHub API 正式地址
 	defaultAPIBase = "https://api.github.com"
 
-	// apiTimeout 与 Node 的 https.get({timeout: 30_000}) 对齐。
+	// apiTimeout 是检查更新的请求总超时
 	apiTimeout = 30 * time.Second
 
-	// downloadIdleTimeout 对齐 Node 的 300_000：Node 的 timeout 是 socket
-	// 空闲超时而非总时长，大文件下载中途有数据就不会被打断。Go 里用
-	// 「距离上次收到字节超过该时长」判定，语义一致。
+	// downloadIdleTimeout 是下载空闲超时：距上次收到字节超过该时长才算中断，不是总时长
 	downloadIdleTimeout = 300 * time.Second
 )
 
-// Service 是更新器。
+// Service 是更新器
 //
-// 所有外部依赖（项目根、settings、HTTP 客户端、平台标识）都从字段注入，
-// 这样单测能在不碰真实 GitHub / 不覆盖任何文件的前提下跑完整逻辑。
+// 项目根、settings、HTTP 客户端、平台标识全部从字段注入，单测据此跑完整逻辑而不落盘
 type Service struct {
-	// Root 是项目根：更新包落在这里，config/ 也从这里备份。
+	// Root 是项目根：更新包落在这里，config/ 也从这里备份
 	Root string
-	// Settings 用来读 CDN 加速开关；为 nil 时按「未开启」处理。
+	// Settings 用来读 CDN 加速开关，为 nil 时视为未开启
 	Settings *store.Settings
-	// APIBase 默认 https://api.github.com。对拍时可指向本地假站。
+	// APIBase 默认 https://api.github.com，测试可指向本地假站
 	APIBase string
-	// MirrorBase 是镜像产物仓库的文件直链前缀，默认 GitCode 的 ZviewerRelease；
-	// 测试用它指向 httptest 假站。
+	// MirrorBase 是镜像产物仓库的文件直链前缀，默认 GitCode 的 ZviewerRelease
 	MirrorBase string
-	// Source 显式指定更新源（gitcode=镜像仓库 / github）；空串时按「偏好文件 > 环境变量」
-	// 决议，见 source.go 的 updateSource。测试用它绕开真实网络。
+	// Source 显式指定更新源（gitcode=镜像仓库 / github），空串时按偏好文件 > 环境变量决议，
+	// 见 source.go 的 updateSource
 	Source string
-	// GOOS 默认 runtime.GOOS，测试可覆盖以覆盖两个产物名。
+	// GOOS 默认 runtime.GOOS，测试可覆盖以切换产物名
 	GOOS string
 
-	// settingsOverride 仅供测试替换 settings 读取。
+	// settingsOverride 仅供测试替换 settings 读取
 	settingsOverride func(ctx context.Context) (enabled bool, proxyURL string, err error)
-	// spawnFn 仅供测试替换「拉起更新脚本」。真实实现会 detached 启动
-	// bat/sh，测试里必须拦住——那个脚本第一件事是杀掉本进程。
+	// spawnFn 仅供测试替换拉起脚本；脚本第一步就是杀掉本进程，测试里必须拦住
 	spawnFn func(isWindows bool, scriptPath, root string, env []string) error
-	// dockerFn 仅供测试替换容器探测：CI 本身就跑在容器里，
-	// 不注入的话 Linux 分支会随运行环境漂移。
+	// dockerFn 仅供测试替换容器探测，CI 跑在容器里会让 Linux 分支随环境漂移
 	dockerFn func() bool
 
 	apiClient      *http.Client
 	downloadClient *http.Client
 }
 
-// New 构造更新器。
+// New 构造更新器
 func New(root string, settings *store.Settings) *Service {
 	apiBase := strings.TrimSpace(os.Getenv("ZVIEWER_UPDATE_API_BASE"))
 	if apiBase == "" {
 		apiBase = defaultAPIBase
 	}
-	// 两个客户端都自己处理重定向：跳到 CDN 的 302 必须先加代理前缀再请求，
-	// 交给 http.Client 自动跟随会绕过 CDN（直连 github.com 往往就是失败原因）。
+	// 两个客户端都自行跟随重定向：跳往 CDN 的 302 需先加代理前缀，
+	// 交给 http.Client 自动跟随会绕过 CDN（直连 github.com 往往就是失败原因）
 	redirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Service{
 		Root:     root,
@@ -98,7 +92,7 @@ func New(root string, settings *store.Settings) *Service {
 	}
 }
 
-// SetSettingsReader 替换 settings 读取（测试专用）。
+// SetSettingsReader 替换 settings 读取（测试专用）
 func (s *Service) SetSettingsReader(fn func(ctx context.Context) (bool, string, error)) {
 	s.settingsOverride = fn
 }
@@ -110,7 +104,7 @@ func (s *Service) goos() string {
 	return s.GOOS
 }
 
-// cdn 读取 CDN 加速配置。未开启返回 nil。
+// cdn 读取 CDN 加速配置，未开启返回 nil
 func (s *Service) cdn(ctx context.Context) (*cdnConfig, error) {
 	var enabled bool
 	var proxyURL string
@@ -137,13 +131,10 @@ func (s *Service) cdn(ctx context.Context) (*cdnConfig, error) {
 	return &cdnConfig{proxyURL: proxyURL}, nil
 }
 
-// ApplyCDNToURL 给 GitHub 域名加 CDN 前缀。
+// ApplyCDNToURL 给 GitHub 域名加 CDN 前缀
 //
-// 与 Node 的 applyCdnToUrl 逐条对齐：
-//   - proxyURL 为空原样返回；
-//   - 已带该前缀不重复加；
-//   - 只处理四个 GitHub 域名，其它域名（含 CDN 自己的回源域名）不动；
-//   - URL 解析失败原样返回。
+// proxyURL 为空或已带该前缀时原样返回；只处理 api.github.com、github.com、
+// objects.githubusercontent.com、raw.githubusercontent.com，其余域名与解析失败的 URL 原样返回
 func ApplyCDNToURL(rawURL, proxyURL string) string {
 	if proxyURL == "" {
 		return rawURL
@@ -163,20 +154,18 @@ func ApplyCDNToURL(rawURL, proxyURL string) string {
 	return rawURL
 }
 
-// GetUpdateInfo 查最新版本并给出是否有更新。
+// GetUpdateInfo 查最新版本并给出是否有更新
 func (s *Service) GetUpdateInfo(ctx context.Context, includePrerelease bool) (*UpdateInfo, error) {
 	currentVersion := LocalVersion(s.Root)
 	assetName := PlatformAssetName(s.goos())
 
-	// 检查更新不走 CDN（理由见下），但 settings 读失败时 Node 会整体失败——
-	// 保留这个副作用，否则「设置表坏了」会被静默吞掉。
+	// 检查更新本身不用 CDN，但 settings 读失败要让整个检查失败，不能静默吞掉
 	if _, err := s.cdn(ctx); err != nil {
 		return nil, err
 	}
 
-	// 更新源：默认 GitCode（大陆镜像），失败自动回退 GitHub。
-	// 检查更新直连官方 API：gh-proxy 这类代理转发 api.github.com 时用
-	// 代理方的 IP 出网，多用户共用极易触发 403 rate limit。CDN 只用于下载。
+	// 更新源默认 GitCode（大陆镜像），失败自动回退 GitHub
+	// 检查更新直连官方 API：代理转发 api.github.com 时共用代理方 IP，多用户极易触发 403 rate limit
 	releases, source, err := s.fetchReleases(ctx, s.updateSource())
 	if err != nil {
 		return nil, err
@@ -213,24 +202,19 @@ func (s *Service) GetUpdateInfo(ctx context.Context, includePrerelease bool) (*U
 	return info, nil
 }
 
-// selectRelease 是版本判定本身（纯函数，便于逐个分支做单测）。
+// selectRelease 是版本判定本身（纯函数，便于逐分支单测）
 //
-// 规则来自 Node 的 getUpdateInfo，注释里保留当初的取舍理由：
-//
-//   - includePrerelease：一律取列表第一条。GitHub 按 created_at 降序返回，
-//     第一条就是最新一次构建（含 main 分支 CI 推的 latest 预发布）。
-//     旧逻辑「优先正式版」会让 dev 构建永远更新到上一个正式版。
-//   - 正式版模式：只在正式版之间更新；一个正式版都没有时拿第一条当信息源
-//     但 hasUpdate=false（用户没开预发布，不该被引导装预发布）。
+// includePrerelease 模式取列表第一条：GitHub 按 created_at 降序返回，第一条即最新一次构建
+// 正式版模式只在正式版之间更新，一个正式版都没有时取第一条作为信息源但 hasUpdate=false
 func selectRelease(releases []githubRelease, currentVersion string, includePrerelease bool) (*githubRelease, bool) {
 	if includePrerelease {
 		release := &releases[0]
 		switch {
 		case currentVersion == "0.0.0" || IsDevVersion(currentVersion):
-			// 本地版本无法语义化比较，保守提示有更新。
+			// 本地版本无法语义化比较，直接提示有更新
 			return release, true
 		case release.Prerelease:
-			// 本地是正式版、远端是 latest 预发布：用户开了预发布就是跟随最新构建。
+			// 远端是预发布，用户开了预发布即跟随最新构建
 			return release, true
 		default:
 			return release, CompareVersions(release.TagName, currentVersion) > 0
@@ -269,7 +253,7 @@ func findAsset(assets []githubAsset, name string) (githubAsset, bool) {
 	return githubAsset{}, false
 }
 
-// httpGetJSON 发 GET 并反序列化；3xx 手动逐跳跟随。
+// httpGetJSON 发 GET 并反序列化，3xx 手动逐跳跟随
 func (s *Service) httpGetJSON(ctx context.Context, target string, dst any) error {
 	return s.httpGetJSONDepth(ctx, target, dst, 0)
 }
@@ -313,10 +297,9 @@ func (s *Service) httpGetJSONDepth(ctx context.Context, target string, dst any, 
 	return nil
 }
 
-// DownloadFile 流式下载并逐块回调进度。
+// DownloadFile 流式下载并逐块回调进度
 //
-// CDN 模式失败**不回落直连**：用户开了加速就是在表达「直连不通」，
-// 静默切直连会让人卡在没有反馈的等待里。失败信息里带上关闭 CDN 的引导。
+// CDN 模式失败不回落直连：开了加速通常意味着直连不通，静默切换只会卡在无反馈的等待里
 func (s *Service) DownloadFile(
 	ctx context.Context,
 	target, dest string,
@@ -380,7 +363,7 @@ func (s *Service) downloadOnce(
 		return err
 	}
 
-	// 空闲超时：每收到字节就重置计时器，语义等同 Node 的 socket timeout。
+	// 每收到字节就重置计时器，闲置超过 downloadIdleTimeout 即中断
 	idle := time.AfterFunc(downloadIdleTimeout, func() { _ = req.Cancel })
 	defer idle.Stop()
 
@@ -413,7 +396,7 @@ func (s *Service) downloadOnce(
 	return file.Close()
 }
 
-// isTimeout 判断是否超时类错误。
+// isTimeout 判断是否超时类错误
 func isTimeout(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return true
@@ -425,7 +408,7 @@ func isTimeout(err error) bool {
 	return false
 }
 
-// inDocker 是容器探测的可注入入口。
+// inDocker 是容器探测的可注入入口
 func (s *Service) inDocker() bool {
 	if s.dockerFn != nil {
 		return s.dockerFn()
@@ -433,11 +416,10 @@ func (s *Service) inDocker() bool {
 	return IsDocker()
 }
 
-// IsDocker 检测是否跑在容器里。
+// IsDocker 检测是否跑在容器里
 //
-// 容器内的「就地替换 + 退出」与裸机不同：容器文件系统随容器销毁，
-// 必须靠 entrypoint 的监控循环在进程退出后重启后端。判定沿用 Node 的两条：
-// /.dockerenv 存在，或 /proc/1/cgroup 里出现 docker/containerd/kubepods。
+// 判定为 /.dockerenv 存在，或 /proc/1/cgroup 含 docker、containerd、kubepods
+// 容器内更新依赖 entrypoint 在进程退出后重启后端，与裸机的就地替换不同
 func IsDocker() bool {
 	if _, err := os.Stat("/.dockerenv"); err == nil {
 		return true
@@ -455,7 +437,7 @@ func IsDocker() bool {
 	return false
 }
 
-// logf 统一前缀，便于在 update.log 之外的服务日志里定位。
+// logf 输出带 [updater] 前缀的日志
 func logf(format string, args ...any) {
 	log.Printf("[updater] "+format, args...)
 }

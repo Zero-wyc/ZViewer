@@ -10,19 +10,18 @@ import (
 	"time"
 )
 
-// TestApplyUpdateSpawnsPackagedInstaller 端到端：不注入假 spawn，
-// 让更新器真的 detached 起 bash 跑包内脚本，验证文件最终被换掉。
+// TestApplyUpdateSpawnsPackagedInstaller 端到端跑一遍，不注入假 spawn，
+// 让更新器真的 detached 起 bash 跑包内脚本，验证文件最终被换掉
 //
-// 与 TestPackagedInstallerScriptRuns 的区别：那个只证明脚本本身对，
-// 这个证明「更新器 → spawn → 脚本 → 落盘」整条链路对，包括环境变量注入
-// 和 detached 后脚本仍能写完日志。
+// 与 TestPackagedInstallerScriptRuns 不同，这里验证更新器 → spawn → 脚本 → 落盘整条链路，
+// 包括环境变量注入与 detached 后脚本仍能写完日志
 func TestApplyUpdateSpawnsPackagedInstaller(t *testing.T) {
 	if testing.Short() {
 		t.Skip("端到端用例耗时约 5 秒")
 	}
 
 	root := t.TempDir()
-	// 假 pgrep：脚本会按名字找后端进程去 kill，测试机上可能真有人跑着。
+	// 脚本会按名字找后端进程去 kill，测试机上可能真有实例在跑
 	fakeBin := filepath.Join(root, "fakebin")
 	if err := os.MkdirAll(fakeBin, 0o755); err != nil {
 		t.Fatalf("建 fakebin 失败: %v", err)
@@ -30,7 +29,7 @@ func TestApplyUpdateSpawnsPackagedInstaller(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fakeBin, "pgrep"), []byte("#!/bin/bash\nexit 1\n"), 0o755); err != nil {
 		t.Fatalf("写假 pgrep 失败: %v", err)
 	}
-	// os.Environ() 会带上这里设置的 PATH，spawnScript 注入 env 时原样透传。
+	// os.Environ() 会带上这里设置的 PATH，spawnScript 注入 env 时原样透传
 	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	if err := os.WriteFile(filepath.Join(root, "zviewer-backend"), []byte("OLD"), 0o755); err != nil {

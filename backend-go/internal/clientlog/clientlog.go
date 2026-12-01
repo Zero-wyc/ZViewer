@@ -4,7 +4,7 @@
 //
 //	[ISO8601] [LEVEL] [room=.. user=.. url=..] body
 //
-// 写入失败一律静默：日志系统自身故障不能反过来影响业务请求。
+// 写入失败一律静默，日志系统故障不能影响业务请求
 package clientlog
 
 import (
@@ -17,24 +17,24 @@ import (
 	"time"
 )
 
-// Entry 是前端上报的一条日志。
+// Entry 是前端上报的一条日志
 type Entry struct {
 	Level     string            `json:"level"`
 	Messages  []json.RawMessage `json:"messages"`
 	Timestamp string            `json:"timestamp"`
 	URL       string            `json:"url"`
 	UserAgent string            `json:"userAgent"`
-	// UserID 用 any：前端传字符串或数字都有，Node 侧只做字符串插值。
+	// UserID 用 any：前端可能传字符串或数字
 	UserID any    `json:"userId"`
 	RoomID string `json:"roomId"`
 }
 
-// batch 是上报体。
+// batch 是上报体
 type batch struct {
 	Entries []Entry `json:"entries"`
 }
 
-// UnmarshalBatch 解析上报体，返回 entries（空表示非法请求）。
+// UnmarshalBatch 解析上报体，返回 entries（空表示非法请求）
 func UnmarshalBatch(raw []byte) []Entry {
 	var b batch
 	if err := json.Unmarshal(raw, &b); err != nil {
@@ -43,10 +43,10 @@ func UnmarshalBatch(raw []byte) []Entry {
 	return b.Entries
 }
 
-// writer 串行化追加写，避免并发上报交错成半行。
+// writeMu 串行化追加写，避免并发上报交错成半行
 var writeMu sync.Mutex
 
-// WriteAll 批量追加写日志（逐条成行）。
+// WriteAll 批量追加写日志（逐条成行）
 func WriteAll(projectRoot string, entries []Entry) {
 	if len(entries) == 0 {
 		return
@@ -72,7 +72,7 @@ func WriteAll(projectRoot string, entries []Entry) {
 	_, _ = f.WriteString(sb.String())
 }
 
-// formatLine 复刻 client-logger.ts#writeClientLog 的单行格式。
+// formatLine 按包注释的格式生成一行
 func formatLine(entry Entry) string {
 	ts := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	if entry.Timestamp != "" {
@@ -81,7 +81,7 @@ func formatLine(entry Entry) string {
 		}
 	}
 	level := strings.ToUpper(defaultString(entry.Level, "log"))
-	// padEnd(5)：`LOG  ` / `ERROR`，对齐后肉眼扫日志更快。
+	// level 补空格到 5 字符（LOG  / ERROR），对齐后便于扫读
 	for len(level) < 5 {
 		level += " "
 	}
@@ -104,7 +104,7 @@ func formatLine(entry Entry) string {
 	return "[" + ts + "] [" + level + "]" + metaPart + " " + stringifyMessages(entry.Messages) + "\n"
 }
 
-// stringifyMessages 把消息数组拼成一段文本。
+// stringifyMessages 把消息数组拼成一段文本
 func stringifyMessages(messages []json.RawMessage) string {
 	if len(messages) == 0 {
 		return ""
@@ -116,7 +116,7 @@ func stringifyMessages(messages []json.RawMessage) string {
 			parts = append(parts, "undefined")
 			continue
 		}
-		// 字符串按原文（去掉 JSON 引号转义），其余按 JSON 原文。
+		// 字符串按原文取，其余按 JSON 原文
 		if strings.HasPrefix(trimmed, `"`) {
 			var s string
 			if err := json.Unmarshal(raw, &s); err == nil {
@@ -136,7 +136,7 @@ func userIDString(v any) string {
 	case string:
 		return val
 	case float64:
-		// JSON 数字统一解成 float64；整数值不要输出成 3.4e+02。
+		// JSON 数字统一解成 float64，整数值不能输出成 3.4e+02
 		if val == float64(int64(val)) {
 			return fmt.Sprintf("%d", int64(val))
 		}

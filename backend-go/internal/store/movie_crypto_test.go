@@ -5,24 +5,15 @@ import (
 	"testing"
 )
 
-// TestEncryptMovieFieldMatchesNode 用固定 IV 与 Node 侧黄金值逐字节对拍。
+// TestEncryptMovieFieldMatchesNode 用固定 IV 与既有密文逐字节比对
 //
-// 黄金值由 `backend/src/entities/Movie.ts#encryptMovieField` 在默认密钥
-// （未设 MOVIE_SECRET_KEY，即 `zcontrol-movie-secret-key-32b`）下生成：
-//
-//	const iv = Buffer.from('000102...0f', 'hex');
-//	createCipheriv('aes-256-cbc', key, iv).update(plain) + .final()
-//
-// 这条测试锁死「AES-256-CBC + PKCS#7 + hex(iv):hex(data)」这套格式。
-// 一旦有人把填充块大小、密钥补位或分隔符改掉，既有库里所有影片的
-// 挂载密码会立刻解不出来，表现为「NAS 明明能登录，影片流却 401」。
+// 锁死 AES-256-CBC + PKCS#7 + hex(iv):hex(data) 格式，改动会让库里影片密码解不出来
 func TestEncryptMovieFieldMatchesNode(t *testing.T) {
 	key, err := movieSecretKey()
 	if err != nil {
 		t.Fatalf("取密钥失败: %v", err)
 	}
-	// 默认串只有 29 字符，padEnd(32,'0') 补 3 个 0 —— 黄金值是在补位后的
-	// 密钥上生成的，断言必须带上这 3 个 0，否则密文永远对不上。
+	// 默认串 29 字符，padEnd(32,'0') 补 3 个 0，黄金值基于补位后的密钥
 	if string(key) != "zcontrol-movie-secret-key-32b000" {
 		t.Fatalf("默认密钥不符: %q (%d 字节)", string(key), len(key))
 	}
@@ -56,7 +47,7 @@ func TestEncryptMovieFieldMatchesNode(t *testing.T) {
 	}
 }
 
-// TestEncryptMovieFieldRoundTrip 验证随机 IV 路径的往返。
+// TestEncryptMovieFieldRoundTrip 验证随机 IV 路径的往返
 func TestEncryptMovieFieldRoundTrip(t *testing.T) {
 	for _, plain := range []string{"a", "1234567890123456", "密码 with space", ""} {
 		enc, err := EncryptMovieField(plain)
@@ -70,7 +61,7 @@ func TestEncryptMovieFieldRoundTrip(t *testing.T) {
 			t.Errorf("往返失败: got %q want %q", got, plain)
 		}
 	}
-	// 同一明文两次加密的 IV 必须不同（随机化）。
+	// 同一明文两次加密的 IV 不同
 	a, _ := EncryptMovieField("same")
 	b, _ := EncryptMovieField("same")
 	if a == b {
@@ -78,10 +69,7 @@ func TestEncryptMovieFieldRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDecryptMovieFieldRejectsGarbage 验证坏数据降级为空串而不是 panic/报错。
-//
-// 单条坏数据不能毁掉整个影片列表：Node 的 decipher.final() 会抛异常让
-// 列表 500，这里选择降级为「无密码」，让用户至少还能看到影片。
+// TestDecryptMovieFieldRejectsGarbage 坏数据降级为空串，不 panic 不报错
 func TestDecryptMovieFieldRejectsGarbage(t *testing.T) {
 	cases := []string{
 		"",
@@ -98,7 +86,7 @@ func TestDecryptMovieFieldRejectsGarbage(t *testing.T) {
 	}
 }
 
-// TestMovieSecretKeyPadAndSlice 验证 padEnd(32,'0').slice(0,32) 的补位与截断。
+// TestMovieSecretKeyPadAndSlice 验证 padEnd(32,'0').slice(0,32) 的补位与截断
 func TestMovieSecretKeyPadAndSlice(t *testing.T) {
 	t.Setenv("MOVIE_SECRET_KEY", "short")
 	key, err := movieSecretKey()
@@ -118,7 +106,7 @@ func TestMovieSecretKeyPadAndSlice(t *testing.T) {
 		t.Fatalf("截断不符: %q", string(key))
 	}
 
-	// 16 字节密钥也能用于 CBC（AES-128），Node 同样接受。
+	// 16 字节密钥补位成 32 字节后使用
 	t.Setenv("MOVIE_SECRET_KEY", "0123456789abcdef")
 	key, err = movieSecretKey()
 	if err != nil {
@@ -129,7 +117,7 @@ func TestMovieSecretKeyPadAndSlice(t *testing.T) {
 	}
 }
 
-// TestNormalizeJSONText 验证三个 JSON 列的规范化与 Node 一致。
+// TestNormalizeJSONText 验证三个 JSON 列的规范化
 func TestNormalizeJSONText(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -167,7 +155,7 @@ func TestNormalizeJSONText(t *testing.T) {
 	}
 }
 
-// TestNormalizeOpenListServerURL 验证与挂载表的地址对齐规则。
+// TestNormalizeOpenListServerURL 验证与挂载表的地址对齐
 func TestNormalizeOpenListServerURL(t *testing.T) {
 	cases := map[string]string{
 		"192.168.1.5:5244":            "http://192.168.1.5:5244/dav",

@@ -9,10 +9,8 @@ import (
 	"testing"
 )
 
-// legacyDatabase 造一个 4.7 时代的库：表齐、但有四张表缺列，
-// 并且 music_playback_states 整张表不存在（对应 4.5.5 之前的形态）。
-//
-// 里面的数据是刻意留的：升级必须只加结构，不能动行。
+// legacyDatabase 造一个 4.7 时代的库：表齐但四张表缺列，music_playback_states 整表不存在（4.5.5 之前）
+// 数据是刻意留的，升级只能加结构不能动行
 func legacyDatabase(t *testing.T) (*sql.DB, string) {
 	t.Helper()
 	conn, path := openTemp(t)
@@ -79,7 +77,7 @@ func TestPlanUpgradeDetectsLegacyGaps(t *testing.T) {
 	}
 }
 
-// 升级要同时满足四件事：补上结构、通过自检、旧数据一行不少、升级前留下备份。
+// 升级要补上结构、通过自检、旧数据一行不少、升级前留下备份
 func TestUpgradeRestoresSchemaAndKeepsData(t *testing.T) {
 	conn, path := legacyDatabase(t)
 	ctx := context.Background()
@@ -96,8 +94,7 @@ func TestUpgradeRestoresSchemaAndKeepsData(t *testing.T) {
 		t.Fatalf("升级后仍不通过校验: %v", err)
 	}
 
-	// 数据还在，且新列取到了 DDL 里的默认值（SQLite 补 NOT NULL DEFAULT 列
-	// 会把已有行填成默认值，不是 NULL）。
+	// 数据还在，可空列对已有行是 NULL，NOT NULL DEFAULT 列取 DDL 默认值
 	var guestID sql.NullString
 	var serverProxy, musicVolume int
 	if err := conn.QueryRowContext(ctx,
@@ -126,7 +123,7 @@ func TestUpgradeRestoresSchemaAndKeepsData(t *testing.T) {
 		t.Fatalf("房间行丢失: count=%d err=%v", rooms, err)
 	}
 
-	// 备份必须是升级**之前**的快照：旧数据在，缺列还在。
+	// 备份必须是升级前的快照：旧数据在，缺列还在
 	info, err := os.Stat(backup)
 	if err != nil || info.Size() == 0 {
 		t.Fatalf("没有生成备份文件: %v", err)
@@ -149,7 +146,7 @@ func TestUpgradeRestoresSchemaAndKeepsData(t *testing.T) {
 	}
 }
 
-// 重复执行必须是无操作：既不再改库，也不再生成新备份。
+// 重复执行不再改库，也不生成新备份
 func TestUpgradeIsIdempotent(t *testing.T) {
 	conn, path := legacyDatabase(t)
 	ctx := context.Background()
@@ -170,12 +167,12 @@ func TestUpgradeIsIdempotent(t *testing.T) {
 	}
 }
 
-// 补不了的列（NOT NULL 且无常量默认值）必须整体拒绝，而不是只改一半。
+// 补不了的列（NOT NULL 且无常量默认值）整批拒绝，不能只改一半
 func TestUpgradeRefusesPartialAndDoesNotTouchDatabase(t *testing.T) {
 	conn, path := legacyDatabase(t)
 	ctx := context.Background()
-	// songId 是 NOT NULL 且没有默认值，ADD COLUMN 补不了；
-	// 同时保留一个能补的 guestId，用来证明失败时整批没有落库。
+	// songId 是 NOT NULL 且无默认值，ADD COLUMN 补不了
+	// 保留能补的 guestId，用来证明失败时整批都没落库
 	if _, err := conn.ExecContext(ctx, `ALTER TABLE "music_queue_item" DROP COLUMN "songId"`); err != nil {
 		t.Fatalf("DROP COLUMN: %v", err)
 	}
@@ -199,7 +196,7 @@ func TestUpgradeRefusesPartialAndDoesNotTouchDatabase(t *testing.T) {
 	}
 }
 
-// 老库的缺列在启动路径上必须被拦下，并指向 --upgrade-db。
+// 老库的缺列在启动路径上被拦下，并指向 --upgrade-db
 func TestOpenRejectsLegacyDatabaseWithActionableError(t *testing.T) {
 	conn, path := legacyDatabase(t)
 	conn.Close()

@@ -24,14 +24,11 @@ import (
 	"time"
 )
 
-// ACME v2（RFC 8555）HTTP-01 客户端，逐条复刻 services/ssl/acme-client.ts。
+// ACME v2（RFC 8555）HTTP-01 客户端
 //
-// 为什么手写而不是用 x/crypto/acme：
-//  1. Node 侧的流程里有 Let's Encrypt 的 IP 证书（`identifier.type = "ip"` +
-//     `profile: "shortlived"`），通用库对这个扩展的支持取决于版本；
-//  2. 错误文案与轮询节奏（3s / 120s / 60s）是用户可见行为，库会自己决定；
-//  3. 手写之后可以用假 ACME 服务器把整条链路（JWS 签名 / nonce 流转 /
-//     POST-as-GET 空载荷 / CSR / 证书下载）跑成单测——真连 CA 没法自动测。
+// 手写而不依赖 x/crypto/acme：需要 identifier.type=ip 与 profile=shortlived 扩展，
+// 错误文案与轮询节奏（3s、120s、60s）属于用户可见行为，
+// 且整条链路要能用假 ACME 服务器跑成单测
 const (
 	acmeUserAgent      = "zviewer-backend-cert/1.0"
 	acmeRequestTimeout = 30 * time.Second
@@ -39,43 +36,43 @@ const (
 	orderTimeout       = 120 * time.Second
 	finalizeTimeout    = 60 * time.Second
 
-	// DirectoryLetsEncrypt 是正式环境目录；DirectoryStaging 无速率限制。
+	// DirectoryLetsEncrypt 是正式环境目录，DirectoryStaging 无速率限制
 	DirectoryLetsEncrypt = "https://acme-v02.api.letsencrypt.org/directory"
 	DirectoryStaging     = "https://acme-staging-v02.api.letsencrypt.org/directory"
 )
 
-// ACMEOptions 是一次签发请求的参数（与 TS 的 AcmeRequestOptions 同名同义）。
+// ACMEOptions 是一次签发请求的参数
 type ACMEOptions struct {
-	// Domain 是需要证书的域名或 IP。
+	// Domain 是需要证书的域名或 IP
 	Domain string
-	// DirectoryURL 是 ACME 目录地址。
+	// DirectoryURL 是 ACME 目录地址
 	DirectoryURL string
-	// AccountKeyFile 是账号私钥文件（不存在则生成 RSA 2048 并写盘）。
+	// AccountKeyFile 是账号私钥文件，不存在则生成 RSA 2048 并写盘
 	AccountKeyFile string
-	// Email 是可选的账号邮箱。
+	// Email 是可选的账号邮箱
 	Email string
-	// ChallengePort 是 HTTP-01 验证端口（默认 80，必须公网可达）。
+	// ChallengePort 是 HTTP-01 验证端口，默认 80，必须公网可达
 	ChallengePort int
-	// IdentifierType 为空时自动检测（net.ParseIP 成功即 ip）。
+	// IdentifierType 为空时自动检测，net.ParseIP 成功即 ip
 	IdentifierType HostKind
-	// Log 是进度输出。
+	// Log 是进度输出
 	Log func(string)
 }
 
-// Certificate 是签发结果（完整链 + 域名私钥）。
+// Certificate 是签发结果，含完整链与域名私钥
 type Certificate struct {
 	FullchainPEM string
 	KeyPEM       string
 }
 
-// acmeDirectory 只取流程用到的三个字段。
+// acmeDirectory 只取流程用到的三个字段
 type acmeDirectory struct {
 	NewNonce   string `json:"newNonce"`
 	NewAccount string `json:"newAccount"`
 	NewOrder   string `json:"newOrder"`
 }
 
-// acmeJSON 是各类 ACME 响应的宽松载体（字段随资源类型不同）。
+// acmeJSON 是各类 ACME 响应的宽松载体，字段随资源类型不同
 type acmeJSON struct {
 	Status         string   `json:"status"`
 	Finalize       string   `json:"finalize"`
@@ -96,7 +93,7 @@ type acmeResponse struct {
 	json    *acmeJSON
 }
 
-// acmeCtx 承载一次签发过程中的可变状态。
+// acmeCtx 承载一次签发过程中的可变状态
 type acmeCtx struct {
 	client     *http.Client
 	key        *rsa.PrivateKey
@@ -108,7 +105,7 @@ type acmeCtx struct {
 	identifier string // 日志里的「域名」/「IP 地址」
 }
 
-// RequestCertificate 通过 ACME HTTP-01 申请域名或 IP 证书。
+// RequestCertificate 通过 ACME HTTP-01 申请域名或 IP 证书
 func RequestCertificate(ctx context.Context, opts ACMEOptions) (*Certificate, error) {
 	if opts.ChallengePort <= 0 {
 		opts.ChallengePort = 80
@@ -201,8 +198,7 @@ func RequestCertificate(ctx context.Context, opts ACMEOptions) (*Certificate, er
 		"identifiers": []map[string]string{{"type": string(ctxObj.idType), "value": opts.Domain}},
 	}
 	if ctxObj.idType == HostIP {
-		// Let's Encrypt 的公网 IP 证书要求 shortlived profile（160 小时），
-		// 不带会被直接拒单。
+		// Let's Encrypt 的公网 IP 证书要求 shortlived profile（160 小时），不带会被拒单
 		orderPayload["profile"] = "shortlived"
 	}
 	orderSigned, err := signJWS(ctxObj, directory.NewOrder, orderPayload, ctxObj.kid)
@@ -410,10 +406,7 @@ func RequestCertificate(ctx context.Context, opts ACMEOptions) (*Certificate, er
 	}, nil
 }
 
-// ==================== 账号密钥 ====================
-
-// loadOrCreateAccountKey 读取或生成账号私钥（PKCS#8，与 Node 的
-// `privateKey.export({type:'pkcs8'})` 同形态）。
+// loadOrCreateAccountKey 读取或生成账号私钥（PKCS#8）
 func loadOrCreateAccountKey(path string) (*rsa.PrivateKey, string, error) {
 	if raw, err := os.ReadFile(path); err == nil {
 		key, err := parseRSAPrivateKey(raw)
@@ -458,18 +451,16 @@ func parseRSAPrivateKey(raw []byte) (*rsa.PrivateKey, error) {
 func mustPKCS8(key *rsa.PrivateKey) []byte {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
-		// RSA 私钥的 PKCS#8 编码不会失败；真失败了也没有可用的降级路径
+		// RSA 私钥的 PKCS#8 编码不会失败，失败即不可恢复
 		panic(fmt.Sprintf("PKCS#8 编码失败: %v", err))
 	}
 	return der
 }
 
-// ==================== JWS ====================
-
-// signJWS 生成 ACME 的扁平 JWS（RFC 8555 §6.2）。
+// signJWS 生成 ACME 的扁平 JWS（RFC 8555 §6.2）
 //
-// payload 为 nil 时编成空串——POST-as-GET 必须是 zero-length octet string，
-// 写成 `{}` 会被 Boulder 当成「停用授权」而报错。
+// payload 为 nil 时编成空串：POST-as-GET 必须是 zero-length octet string，
+// 写成 {} 会被 Boulder 当成「停用授权」而报错
 func signJWS(c *acmeCtx, url string, payload any, kid string) (string, error) {
 	header := map[string]any{"alg": "RS256", "nonce": c.nonce, "url": url}
 	if kid != "" {
@@ -514,17 +505,16 @@ func signJWS(c *acmeCtx, url string, payload any, kid string) (string, error) {
 	return string(encoded), nil
 }
 
-// jwkParts 取 RSA 公钥的 n / e（base64url、无前导零）。
+// jwkParts 取 RSA 公钥的 n / e（base64url、无前导零）
 func jwkParts(pub *rsa.PublicKey) (string, string, error) {
 	n := base64.RawURLEncoding.EncodeToString(pub.N.Bytes())
 	e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes())
 	return n, e, nil
 }
 
-// jwkThumbprint 计算 RFC 7638 指纹（用作 keyAuthorization 的后半段）。
+// jwkThumbprint 计算 RFC 7638 指纹，用作 keyAuthorization 的后半段
 //
-// 键顺序必须是 e → kty → n（字典序），这是规范要求、也是 Node 的写法；
-// 换顺序算出来的 thumbprint 会让 CA 的验证请求 404。
+// 键顺序必须是 e、kty、n（字典序），换顺序算出的 thumbprint 会让 CA 验证请求 404
 func jwkThumbprint(pub *rsa.PublicKey) (string, error) {
 	n, e, err := jwkParts(pub)
 	if err != nil {
@@ -535,9 +525,7 @@ func jwkThumbprint(pub *rsa.PublicKey) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(sum[:]), nil
 }
 
-// ==================== HTTP ====================
-
-// doACME 发一次 ACME 请求；非 2xx 统一转成带 detail 的错误。
+// doACME 发一次 ACME 请求，非 2xx 统一转成带 detail 的错误
 func doACME(ctx context.Context, c *acmeCtx, method, url, body string, extra map[string]string) (*acmeResponse, error) {
 	var reader io.Reader
 	if body != "" {
@@ -598,9 +586,7 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// ==================== CSR ====================
-
-// buildCSR 生成 PKCS#10 请求：CN=identifier + SAN（DNS 或 IP）。
+// buildCSR 生成 PKCS#10 请求：CN=identifier 加 SAN（DNS 或 IP）
 func buildCSR(identifier string, kind HostKind, key *rsa.PrivateKey) ([]byte, error) {
 	template := &x509.CertificateRequest{
 		Subject: pkix.Name{CommonName: identifier},
@@ -621,8 +607,6 @@ func buildCSR(identifier string, kind HostKind, key *rsa.PrivateKey) ([]byte, er
 	return der, nil
 }
 
-// ==================== HTTP-01 挑战服务器 ====================
-
 var challengePathPattern = regexp.MustCompile(`^/\.well-known/acme-challenge/([A-Za-z0-9_-]+)$`)
 
 type challengeServer struct {
@@ -631,9 +615,9 @@ type challengeServer struct {
 	data map[string]string
 }
 
-// startChallengeServer 在 0.0.0.0:<port> 上响应 HTTP-01 验证请求。
+// startChallengeServer 在 0.0.0.0:<port> 上响应 HTTP-01 验证请求
 //
-// 端口默认 80：CA 只会访问 80 端口，别的端口过不了验证。
+// 端口默认 80：CA 只会访问 80 端口，别的端口过不了验证
 func startChallengeServer(port int) (*challengeServer, error) {
 	cs := &challengeServer{data: make(map[string]string)}
 
@@ -677,7 +661,7 @@ func (c *challengeServer) close() {
 	}
 }
 
-// lookup 给单测读某个 token 的响应值。
+// lookup 给单测读某个 token 的响应值
 func (c *challengeServer) lookup(token string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -2,7 +2,7 @@ package traffic
 
 import "testing"
 
-// Windows `netstat -e` 的英文与中文输出：字节行是「标签 + 两个千分位数字」。
+// Windows `netstat -e` 的中英文输出，字节行是「标签 + 两个千分位数字」
 const windowsNetstatEN = `
 Interface Statistics
 
@@ -43,7 +43,7 @@ func TestParseWindowsNetstatChinese(t *testing.T) {
 	}
 }
 
-// 只有表头 / 空输出的系统（命令不可用）不能当成 0 流量上报。
+// 只有表头或空输出的系统（命令不可用）不能当成 0 流量上报
 func TestParseWindowsNetstatEmpty(t *testing.T) {
 	if got := parseWindowsNetstat("Interface Statistics\n\n"); got.rx != 0 || got.tx != 0 {
 		t.Fatalf("空输出应返回零值，得到 %+v", got)

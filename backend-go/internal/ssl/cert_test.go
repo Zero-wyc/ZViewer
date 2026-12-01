@@ -26,7 +26,7 @@ func TestParseHostKind(t *testing.T) {
 		{host: "example.com", want: "example.com", kind: HostDNS},
 		{host: "sub.example.com", want: "sub.example.com", kind: HostDNS},
 		{host: "zviewer", want: "zviewer", kind: HostDNS},
-		// 长得像 IPv4 但非法 → 报「非法 IPv4」而不是落到 DNS 分支
+		// 长得像 IPv4 但非法时报非法 IPv4，不落到 DNS 分支
 		{host: "999.1.1.1", kind: HostNone, wantErr: "非法 IPv4 地址: 999.1.1.1"},
 		{host: "fe80::1%eth0", kind: HostNone, wantErr: "非法 IPv6 地址: fe80::1%eth0"},
 		{host: "bad host", kind: HostNone, wantErr: "无法识别的域名或 IP 地址: bad host"},
@@ -51,7 +51,7 @@ func TestParseHostKind(t *testing.T) {
 	}
 }
 
-// readCert 读回证书（测试内省用）。
+// readCert 读回证书，测试内省用
 func readCert(t *testing.T, path string) *x509.Certificate {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -121,7 +121,7 @@ func TestGenerateSelfSigned(t *testing.T) {
 		t.Error("IsNotExpired 应为 true")
 	}
 
-	// 私钥是 PKCS#1（node-forge 的形态），权限 0600
+	// 私钥是 PKCS#1，权限 0600
 	keyRaw, err := os.ReadFile(paths.KeyPath)
 	if err != nil {
 		t.Fatalf("读取私钥失败: %v", err)
@@ -129,14 +129,14 @@ func TestGenerateSelfSigned(t *testing.T) {
 	if !strings.Contains(string(keyRaw), "BEGIN RSA PRIVATE KEY") {
 		t.Errorf("私钥不是 PKCS#1: %s", string(keyRaw[:40]))
 	}
-	// 私钥权限 0600（Windows 不支持 POSIX 权限位，跳过断言）
+	// 私钥权限 0600，Windows 不支持 POSIX 权限位，跳过断言
 	if info, err := os.Stat(paths.KeyPath); err == nil && runtime.GOOS != "windows" {
 		if info.Mode().Perm()&0o077 != 0 {
 			t.Errorf("私钥权限过宽: %v", info.Mode().Perm())
 		}
 	}
 
-	// 日志文案（CLI 直接展示给用户）
+	// 日志文案直接展示给用户
 	joined := strings.Join(logs, "\n")
 	if !strings.Contains(joined, "证书主体: CN=192.168.1.50") {
 		t.Errorf("缺少主体日志: %s", joined)
@@ -202,7 +202,7 @@ func TestEnsureSelfSignedRegeneratesForNewHost(t *testing.T) {
 	if _, err := EnsureSelfSigned(SelfSignedOptions{Paths: paths}); err != nil {
 		t.Fatalf("首次生成失败: %v", err)
 	}
-	// 已有证书不含 example.lan → 必须重签并补进 SAN
+	// 已有证书不含 example.lan 时重签并补进 SAN
 	result, err := EnsureSelfSigned(SelfSignedOptions{Paths: paths, Host: "example.lan"})
 	if err != nil {
 		t.Fatalf("重签失败: %v", err)

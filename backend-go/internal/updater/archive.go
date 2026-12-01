@@ -11,12 +11,7 @@ import (
 	"strings"
 )
 
-// extractArchive 把发布包解到 destDir。
-//
-// Node 侧分三种实现（Windows 用 PowerShell Expand-Archive、Linux 的 zip 用
-// adm-zip、tar.gz 用系统 tar）。Go 用标准库统一处理 zip 与 tar.gz，
-// 好处是容器里不需要 unzip/tar 这些外部命令，坏处是解压失败的错误文案
-// 与 Node 不同——所以对拍里这类分支只比状态码与阶段序列。
+// extractArchive 把发布包解到 destDir，zip 与 tar.gz 均用标准库处理，容器内不依赖 unzip/tar
 func extractArchive(archivePath, destDir string) error {
 	var err error
 	if strings.HasSuffix(strings.ToLower(archivePath), ".zip") {
@@ -53,7 +48,7 @@ func extractZip(archivePath, destDir string) error {
 		}
 		mode := entry.Mode().Perm()
 		if mode == 0 {
-			// zip 里没写权限位时给个常规值，否则文件会建成 0000 不可读。
+			// 压缩包未带权限位时用 0644，否则文件会建成 0000
 			mode = 0o644
 		}
 		src, err := entry.Open()
@@ -112,8 +107,7 @@ func extractTarGz(archivePath, destDir string) error {
 				return err
 			}
 		default:
-			// 符号链接 / 硬链接 / 设备节点一律跳过：更新包只需要普通文件，
-			// 还原链接等于给压缩包一个写到 destDir 之外的入口。
+			// 符号链接、硬链接、设备节点一律跳过，否则压缩包可写到 destDir 之外
 			continue
 		}
 	}
@@ -131,9 +125,9 @@ func writeFile(target string, src io.Reader, mode os.FileMode) error {
 	return out.Close()
 }
 
-// safeJoin 把压缩包内的相对路径拼到 baseDir 下，并挡住 zip slip。
+// safeJoin 把压缩包内条目名拼到 baseDir 下，挡掉 zip slip
 //
-// 压缩包里的条目名可能带 `../` 或绝对路径；两种都会让解压写到目标目录外。
+// 条目名可能带 ../ 或绝对路径，两种都会写到目标目录外
 func safeJoin(baseDir, name string) (string, error) {
 	cleaned := filepath.Clean(strings.TrimPrefix(strings.ReplaceAll(name, "\\", "/"), "/"))
 	if cleaned == "." {

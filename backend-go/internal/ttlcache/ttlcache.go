@@ -5,11 +5,10 @@ import (
 	"time"
 )
 
-// Cache 是「TTL + 单飞 + 容量淘汰」的结果缓存。
+// Cache 是 TTL + 单飞 + 容量淘汰的结果缓存。
 //
-// 对应 backend/src/utils/resolve-cache.ts。多人同时进房间播同一集时，
-// 解析会被折叠成一次上游请求；失败结果**不缓存**（错误传播给所有等待者后
-// 即从 inflight 移除，下次自动重试）。
+// 同 key 的并发解析折叠成一次上游请求；失败结果不缓存，错误传播给所有等待者
+// 后即从 inflight 移除，下次请求重新执行
 type Cache[T any] struct {
 	mu       sync.Mutex
 	ttlMs    int64
@@ -30,7 +29,7 @@ type call[T any] struct {
 	err   error
 }
 
-// New 构造缓存。
+// New 构造缓存
 func New[T any](ttlMs int64, maxSize int) *Cache[T] {
 	return &Cache[T]{
 		ttlMs:    ttlMs,
@@ -41,7 +40,7 @@ func New[T any](ttlMs int64, maxSize int) *Cache[T] {
 	}
 }
 
-// Run 命中直接返回；未命中执行 fn 并写入缓存；并发同 key 折叠为一次执行。
+// Run 命中直接返回；未命中执行 fn 并写入缓存；并发同 key 折叠为一次执行
 func (c *Cache[T]) Run(key string, fn func() (T, error)) (T, error) {
 	c.mu.Lock()
 	if cached, ok := c.entries[key]; ok {
@@ -49,7 +48,7 @@ func (c *Cache[T]) Run(key string, fn func() (T, error)) (T, error) {
 			c.mu.Unlock()
 			return cached.value, nil
 		}
-		// 过期条目立刻移除：否则下面的容量判断会把它当有效项。
+		// 过期条目立即移除，避免被下面的容量判断当作有效项
 		delete(c.entries, key)
 		c.removeOrder(key)
 	}
@@ -82,10 +81,10 @@ func (c *Cache[T]) Run(key string, fn func() (T, error)) (T, error) {
 	return value, err
 }
 
-// Delete 主动移除一个键（不影响正在进行中的 inflight）。
+// Delete 主动移除一个键，进行中的 inflight 不受影响。
 //
-// 给「拿到结果了但不可用」的场景用：调用方判断结果没法用时不希望它在 TTL
-// 窗口内生效，下一次请求应当立即重试，而不是被一个坏值挡住几分钟。
+// 用于拿到结果但结果不可用的场景：调用方判断结果不能用时移除它，下一次请求
+// 立即重试，而不是被坏值挡在 TTL 窗口内
 func (c *Cache[T]) Delete(key string) {
 	c.mu.Lock()
 	if _, ok := c.entries[key]; ok {
@@ -95,7 +94,7 @@ func (c *Cache[T]) Delete(key string) {
 	c.mu.Unlock()
 }
 
-// removeOrder 从插入序里摘掉一个键（O(n)，缓存规模 ≤500 可接受）。
+// removeOrder 从插入序里摘掉一个键，O(n)，缓存规模 ≤500
 func (c *Cache[T]) removeOrder(key string) {
 	for index, candidate := range c.order {
 		if candidate == key {
@@ -105,10 +104,10 @@ func (c *Cache[T]) removeOrder(key string) {
 	}
 }
 
-// Get 只读查缓存（命中且未过期）。
+// Get 只读查缓存，命中且未过期才返回。
 //
-// 给「键要先算出来才知道用哪个」的场景用：音乐直链缓存的实际档位由降级链
-// 决定，只能先 Get 请求档位、解析完拿到真实档位再 Set，套不进 Run 的单飞模型。
+// 用于键要先算出结果才知道取哪个档位的场景：实际档位由降级链决定，只能先 Get
+// 请求档位、解析后拿到真实档位再 Set，套不进 Run 的单飞模型
 func (c *Cache[T]) Get(key string) (T, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -126,7 +125,7 @@ func (c *Cache[T]) Get(key string) (T, bool) {
 	return cached.value, true
 }
 
-// Set 写入缓存（同键覆盖并刷新过期时间）。
+// Set 写入缓存（同键覆盖并刷新过期时间）
 func (c *Cache[T]) Set(key string, value T) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

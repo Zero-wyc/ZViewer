@@ -6,27 +6,19 @@ import (
 	"fmt"
 )
 
-// IndexSpec 是一条 Go 侧补建的索引。
+// IndexSpec 是一条由 Go 侧补建的索引
 type IndexSpec struct {
 	Name string
 	DDL  string
 }
 
-// RequiredIndexes 是 Node/TypeORM 建库时**没有**、但 Go 侧查询模式需要的索引。
+// RequiredIndexes 是 TypeORM 建库时没有、Go 侧查询模式需要的索引
 //
-// 这与「绝不自动改表结构」并不冲突，边界要分清：
-//   - 表/列的增删改仍然一律拒绝（`VerifySchema` 缺表缺列直接退出）；
-//   - 索引是纯性能结构，`IF NOT EXISTS` 幂等，建与不建都不改变任何一行的
-//     可读性与语义，也不会让别的实现读这个库时出错。
-//
-// 为什么必须补：
-//   - `danmaku_track` 的取数全是 `WHERE "roomId" = ? ORDER BY "id"`，没有索引
-//     就是全表扫。表有 AUTOINCREMENT 主键，二级索引隐含 rowid，所以单列
-//     `(roomId)` 就能同时满足过滤与排序。
-//   - `session` 的五个查询全部带 `endedAt IS NULL`，且都以 `roomId` 或
-//     `socketId` 起头。用**部分索引**只索引活跃行：索引更小、写放大更低，
-//     而且谓词与查询完全一致（SQLite 只有查询条件能推出 `WHERE` 子句时才会
-//     用上它）。
+// 索引是纯性能结构，IF NOT EXISTS 幂等，不改任何行的语义；表结构本身仍然只校验不改
+// danmaku_track 的取数都是 WHERE "roomId" = ? ORDER BY "id"，AUTOINCREMENT 主键使二级索引隐含 rowid
+// 单列 (roomId) 即可同时满足过滤与排序
+// session 的五个查询都带 "endedAt" IS NULL，部分索引只覆盖活跃行
+// SQLite 仅在查询条件能推出索引谓词时才会使用它
 var RequiredIndexes = []IndexSpec{
 	{
 		Name: "idx_danmaku_track_room",
@@ -42,9 +34,7 @@ var RequiredIndexes = []IndexSpec{
 	},
 }
 
-// EnsureIndexes 幂等地补建 RequiredIndexes。
-//
-// 启动时调用一次；已存在的索引不会重建，也不会因为并发启动互相打架。
+// EnsureIndexes 幂等地补建 RequiredIndexes，启动时调用一次
 func EnsureIndexes(ctx context.Context, conn *sql.DB) error {
 	for _, spec := range RequiredIndexes {
 		if _, err := conn.ExecContext(ctx, spec.DDL); err != nil {

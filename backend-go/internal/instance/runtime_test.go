@@ -28,7 +28,7 @@ func TestWriteReadRemove(t *testing.T) {
 		t.Fatalf("root 不对: %q", got.Root)
 	}
 
-	// 模式 0600：同机其他用户不该看到。
+	// 0600：同机其他用户不应读到
 	raw, err := os.Stat(Path(root))
 	if err != nil {
 		t.Fatalf("stat 失败: %v", err)
@@ -54,7 +54,7 @@ func TestReadMissingIsNotError(t *testing.T) {
 
 func TestRemoveOnlyOwnRecord(t *testing.T) {
 	root := t.TempDir()
-	// 记录属于另一个更快启动的实例（更新后被拉起的那个）。
+	// 记录属于另一个已启动的实例
 	if err := Write(root, Info{PID: 4242, Port: 3333, StartedAt: time.Now().UnixMilli()}); err != nil {
 		t.Fatalf("写入失败: %v", err)
 	}

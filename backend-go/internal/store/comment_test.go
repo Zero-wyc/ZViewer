@@ -82,7 +82,7 @@ func TestCommentsCreateKeepsMillisecondPrecision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("写入失败: %v", err)
 	}
-	// 列默认值是秒级 datetime('now')；不显式写毫秒，同秒内多条评论会撞时间
+	// 列默认值是秒级 datetime('now')，不写毫秒会同秒撞时间
 	var raw string
 	if err := conn.QueryRow(`SELECT "createdAt" FROM "comment" WHERE "id" = ?`, comment.ID).Scan(&raw); err != nil {
 		t.Fatalf("读回失败: %v", err)
@@ -147,7 +147,7 @@ func TestAppendRealtimeKeepsEntryShape(t *testing.T) {
 	metas := NewMetas(conn)
 	ctx := context.Background()
 
-	// time 缺失时整个键不该出现：写成 0 会把弹幕钉在第 0 秒
+	// time 缺失时整个键不出现，写 0 会把弹幕钉在第 0 秒
 	if _, err := metas.AppendRealtime(ctx, "ROOMC", json.RawMessage(`{"id":"a","content":"x","sender":"u"}`)); err != nil {
 		t.Fatalf("追加失败: %v", err)
 	}

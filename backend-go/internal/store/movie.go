@@ -15,18 +15,15 @@ import (
 	"zviewer/backend/internal/openlist"
 )
 
-// ErrMovieNotFound 表示影片不存在。
+// ErrMovieNotFound 表示影片不存在
 var ErrMovieNotFound = errors.New("影片不存在")
 var ErrInvalidMovieInput = errors.New("url 和 title 为必填项")
 var ErrInvalidSourceMount = errors.New("挂载不存在、归属或来源不匹配")
 var ErrLocalFileShare = errors.New("仅管理员可发布或更改服务器文件路径")
 
-// Movie 对应 "movie" 表。
+// Movie 对应 "movie" 表
 //
-// 时间字段按「TypeORM 水合语义」解释（见 parseMovieTime）：DB 里存的是
-// UTC 分解的字符串，但 TypeORM 读出时用 `new Date(str)` 按**本地时区**解析，
-// 于是 API 返回的 ISO 时间比真实 UTC 早了一个时区偏移。这是 Node 版既有的
-// 行为，Go 必须复刻，否则两端 createdAt 差 8 小时（前端按时间排序会错位）。
+// createdAt / updatedAt 按 UTC 原样解释，不做时区偏移（见 parseMovieTime）
 type Movie struct {
 	ID       int64
 	RoomID   string
@@ -36,14 +33,13 @@ type Movie struct {
 	Source   *string
 	AudioURL *string
 	Format   *string
-	// VideoCodec / AudioCodec 是容器内的实际编码名，用于前端判断是否需要转码。
+	// VideoCodec / AudioCodec 是容器内的实际编码名，用于前端判断是否需要转码
 	VideoCodec *string
 	AudioCodec *string
 	Duration   *float64
 	Cid        *int64
 	CurrentQn  *int64
-	// AcceptQuality / Pages / SourceMeta 保持 DB 原始 JSON 字符串，
-	// 由 DTO 层做「解析成功才返数组/对象」的兼容处理。
+	// AcceptQuality / Pages / SourceMeta 保持 DB 原始 JSON 字符串，由 DTO 层解析
 	AcceptQuality     *string
 	Pages             *string
 	CurrentPage       *int64
@@ -64,7 +60,7 @@ type Movie struct {
 	UpdatedAt         time.Time
 }
 
-// MovieInput 是新增影片的入参（对应 MovieDto 的可写子集）。
+// MovieInput 是新增影片的入参
 type MovieInput struct {
 	URL               string
 	Title             string
@@ -93,12 +89,10 @@ type MovieInput struct {
 	SourceMeta        json.RawMessage
 }
 
-// MoviePatch 是更新影片的入参。
+// MoviePatch 是更新影片的入参
 //
-// 语义与 movie.service.ts#updateMovie 逐条对齐：**只有提供了值才写**，
-// 传 null 等同"不修改"（Node 用 `typeof x === 'string'` 判定，null 的
-// typeof 是 'object'）。三个 JSON 列例外——它们用 `!== undefined` 判定，
-// 传 null 是要**清空**，所以用 json.RawMessage 区分「缺失」与「显式 null」。
+// 只有提供了值才写，传 null 等同不修改；三个 JSON 列例外，传 null 表示清空，
+// 因此用 json.RawMessage 区分「缺失」与「显式 null」
 type MoviePatch struct {
 	URL               *string
 	Title             *string
@@ -127,17 +121,17 @@ type MoviePatch struct {
 	CLIOnly           *bool
 	MultiVersion      *bool
 	SourceMeta        json.RawMessage
-	// SourceMountIDTouched 表示调用方显式提供了 sourceMountId（值本身会被忽略，
-	// 因为挂载必须由服务端按 serverUrl + source 重新锚定，不信任客户端）。
+	// SourceMountIDTouched 表示调用方显式提供了 sourceMountId，值本身忽略，
+	// 由服务端按 serverUrl + source 重新锚定，不信任客户端指定
 	SourceMountIDTouched bool
 }
 
-// Movies 提供影片表读写。
+// Movies 提供影片表读写
 type Movies struct {
 	conn *sql.DB
 }
 
-// NewMovies 构造影片仓库。
+// NewMovies 构造影片仓库
 func NewMovies(conn *sql.DB) *Movies { return &Movies{conn: conn} }
 
 const movieColumns = `"id", "roomId", "url", "title", "cover", "source", "audioUrl",
@@ -147,10 +141,9 @@ const movieColumns = `"id", "roomId", "url", "title", "cover", "source", "audioU
 	"playsvideoEnabled", "cliOnly", "multiVersion", "sourceMeta", "order",
 	"createdAt", "updatedAt"`
 
-// RoomOwnerUserID 返回影片所属房间的房主用户 ID。
+// RoomOwnerUserID 返回影片所属房间的房主用户 ID
 //
-// 用途：观众端解析时用「房主」的 B站 Cookie 而非观众自己的。
-// 房主是大会员时，会员专享集拿到的是完整内容；用观众身份只会拿到 3 分钟试看。
+// 观众端解析要用房主的 B 站 Cookie：大会员房主能拿到完整会员集，观众身份只有 3 分钟试看
 func (m *Movies) RoomOwnerUserID(ctx context.Context, movieID int64) (int64, error) {
 	var ownerID sql.NullInt64
 	err := m.conn.QueryRowContext(ctx, `
@@ -172,21 +165,21 @@ func (m *Movies) RoomOwnerUserID(ctx context.Context, movieID int64) (int64, err
 	return ownerID.Int64, nil
 }
 
-// FindByID 按主键读取影片（不校验 roomId）。
+// FindByID 按主键读取影片（不校验 roomId）
 func (m *Movies) FindByID(ctx context.Context, id int64) (*Movie, error) {
 	row := m.conn.QueryRowContext(ctx,
 		`SELECT `+movieColumns+` FROM "movie" WHERE "id" = ? LIMIT 1`, id)
 	return scanMovie(row)
 }
 
-// FindInRoom 按主键 + 房间读取影片。
+// FindInRoom 按主键 + 房间读取影片
 func (m *Movies) FindInRoom(ctx context.Context, roomID string, id int64) (*Movie, error) {
 	row := m.conn.QueryRowContext(ctx,
 		`SELECT `+movieColumns+` FROM "movie" WHERE "id" = ? AND "roomId" = ? LIMIT 1`, id, roomID)
 	return scanMovie(row)
 }
 
-// ListByRoom 返回房间内影片，按 order、id 升序（与 Node 的排序一致）。
+// ListByRoom 返回房间内影片，按 order、id 升序
 func (m *Movies) ListByRoom(ctx context.Context, roomID string) ([]*Movie, error) {
 	rows, err := m.conn.QueryContext(ctx,
 		`SELECT `+movieColumns+` FROM "movie" WHERE "roomId" = ? ORDER BY "order" ASC, "id" ASC`, roomID)
@@ -209,12 +202,10 @@ func (m *Movies) ListByRoom(ctx context.Context, roomID string) ([]*Movie, error
 	return out, nil
 }
 
-// Create 新增影片并返回落库后的实体。
+// Create 新增影片并返回落库后的实体
 //
-// order 取当前房间最大值 + 1（首条为 0）；挂载型源会按 serverUrl 锚定
-// sourceMountId；非直链的挂载型源在落库后把 url 改写成
-// `/api/<source>/stream?movieId=<id>`——这样房间内任何成员（含观众）都能
-// 访问该影片流，不依赖各自的挂载表。
+// order 取当前房间最大值 + 1（首条为 0）；挂载型源按 serverUrl 锚定 sourceMountId
+// 非直链时把 url 改写成 /api/<source>/stream?movieId=<id>，房间成员都能访问，不依赖各自挂载表
 func (m *Movies) Create(ctx context.Context, roomID string, in MovieInput, userID int64) (*Movie, error) {
 	if derefString(in.Source) == "server-files" && !m.canShareLocalFiles(ctx, userID) {
 		return nil, ErrLocalFileShare
@@ -286,7 +277,7 @@ func (m *Movies) Create(ctx context.Context, roomID string, in MovieInput, userI
 		return nil, fmt.Errorf("获取影片 ID 失败: %w", err)
 	}
 
-	// 代理模式：把 url 改写成基于影片 ID 的流地址。
+	// 代理模式：url 改写成基于影片 ID 的流地址
 	if !in.DirectLink {
 		if sourceType := derefString(in.Source); isMountSource(sourceType) {
 			streamURL := fmt.Sprintf("/api/%s/stream?movieId=%d", sourceType, id)
@@ -300,7 +291,7 @@ func (m *Movies) Create(ctx context.Context, roomID string, in MovieInput, userI
 	return m.FindByID(ctx, id)
 }
 
-// Update 更新影片；影片不存在返回 ErrMovieNotFound。
+// Update 更新影片；影片不存在返回 ErrMovieNotFound
 func (m *Movies) Update(ctx context.Context, roomID string, id int64, patch MoviePatch, userID int64) (*Movie, error) {
 	current, err := m.FindInRoom(ctx, roomID, id)
 	if err != nil {
@@ -435,7 +426,7 @@ func (m *Movies) Update(ctx context.Context, roomID string, id int64, patch Movi
 		add("sourceMeta", normalizeJSONText(patch.SourceMeta, false))
 	}
 
-	// serverUrl / source 变更时重新锚定挂载（不信任客户端直接指定的挂载 ID）。
+	// serverUrl / source 变更时重新锚定挂载，不信任客户端直接指定的挂载 ID
 	if patch.SourceMountIDTouched || patch.ServerURL != nil || patch.Source != nil {
 		src := patch.Source
 		if src == nil {
@@ -481,7 +472,7 @@ func (m *Movies) Update(ctx context.Context, roomID string, id int64, patch Movi
 	return m.FindInRoom(ctx, roomID, id)
 }
 
-// Delete 删除单条影片。
+// Delete 删除单条影片
 func (m *Movies) Delete(ctx context.Context, roomID string, id int64) (bool, error) {
 	res, err := m.conn.ExecContext(ctx,
 		`DELETE FROM "movie" WHERE "id" = ? AND "roomId" = ?`, id, roomID)
@@ -495,7 +486,7 @@ func (m *Movies) Delete(ctx context.Context, roomID string, id int64) (bool, err
 	return n > 0, nil
 }
 
-// ClearRoom 删除房间内全部影片，返回删除条数。
+// ClearRoom 删除房间内全部影片，返回删除条数
 func (m *Movies) ClearRoom(ctx context.Context, roomID string) (int64, error) {
 	res, err := m.conn.ExecContext(ctx, `DELETE FROM "movie" WHERE "roomId" = ?`, roomID)
 	if err != nil {
@@ -508,10 +499,9 @@ func (m *Movies) ClearRoom(ctx context.Context, roomID string) (int64, error) {
 	return n, nil
 }
 
-// Reorder 批量更新排序值。
+// Reorder 批量更新排序值
 //
-// 放在单事务里：中途失败会留下「一半新序、一半旧序」的错乱状态，
-// 而影片列表是用户可见的，错序很难被察觉更难被修复。
+// 必须放在单事务里：中途失败会留下半新半旧的顺序，而影片列表是用户可见的
 func (m *Movies) Reorder(ctx context.Context, roomID string, orders []MovieOrder) error {
 	if len(orders) == 0 {
 		return nil
@@ -540,16 +530,15 @@ func (m *Movies) Reorder(ctx context.Context, roomID string, orders []MovieOrder
 	return nil
 }
 
-// MovieOrder 是重排序的一项。
+// MovieOrder 是重排序的一项
 type MovieOrder struct {
 	ID    int64
 	Order int64
 }
 
-// mountSourceTypes 是需要从 user_mount 取凭证的源类型。
+// mountSourceTypes 是需要从 user_mount 取凭证的源类型
 //
-// kazumi / anime / cms / bilibili / mp4 都是「自解析」源，凭证在 sourceMeta
-// 或解析链路里，不来自挂载表。
+// kazumi / anime / cms / bilibili / mp4 的凭证在 sourceMeta 或解析链路里，不来自挂载表
 var mountSourceTypes = map[string]bool{
 	"webdav":   true,
 	"openlist": true,
@@ -560,11 +549,10 @@ var mountSourceTypes = map[string]bool{
 
 func isMountSource(source string) bool { return mountSourceTypes[strings.ToLower(source)] }
 
-// resolveSourceMountID 按 source + serverUrl 反查挂载并返回锚定 ID。
+// resolveSourceMountID 按 source + serverUrl 反查挂载并返回锚定 ID
 //
-// 同一服务器可能被多个用户挂载（凭证不同），优先取 userId 命中的挂载
-// （推送者自己的）；**不借用其他用户的挂载**。openlist 的 movie.serverUrl
-// 存原始输入，匹配前需 normalize（挂载表存规范化地址）。
+// 同一服务器可能被多个用户挂载，只取 userId 命中的那条，不借用他人凭证；
+// openlist 的 serverUrl 存原始输入，匹配前需 normalize（挂载表存规范化地址）
 func (m *Movies) resolveSourceMountID(ctx context.Context, source, serverURL *string, userID int64) (any, error) {
 	src := strings.ToLower(derefString(source))
 	if src == "" || serverURL == nil || !isMountSource(src) {
@@ -598,7 +586,7 @@ func (m *Movies) resolveSourceMountID(ctx context.Context, source, serverURL *st
 		if !mountURL.Valid || normalize(mountURL.String) != target {
 			continue
 		}
-		// 只认 userId 命中的挂载（不借用他人凭证），未命中即 null。
+		// 只认 userId 命中的挂载，未命中即 null
 		if userID > 0 && ownerID.Valid && ownerID.Int64 == userID {
 			matched = id
 			break
@@ -613,32 +601,23 @@ func (m *Movies) resolveSourceMountID(ctx context.Context, source, serverURL *st
 	return nil, nil
 }
 
-// NormalizeOpenListServerURL 复刻 openlist-errors.ts#normalizeOpenListServerUrl。
+// NormalizeOpenListServerURL 补全 openlist 地址的 /dav 后缀
 //
-// 实现放在 internal/openlist：那里是 AList 协议的唯一归属地，store 只需要
-// 「匹配挂载」这一个用途，不希望两份 /dav 补全逻辑各自演化。
+// 实现在 internal/openlist：那里是 AList 协议的唯一归属地，避免两份补全逻辑各自演化
 func NormalizeOpenListServerURL(serverURL string) string {
 	return openlist.NormalizeServerURL(serverURL)
 }
 
-// parseMovieTime 解析影片表的时间列，统一按 **UTC** 理解。
+// parseMovieTime 解析影片表的时间列，统一按 UTC 理解
 //
-// 这条结论来自 Node/Go 对拍实测（scripts/movie-parity.sh）：
-// 种子行写入 '2026-10-21 14:15:50.000'（TypeORM 用 UTC 分解落库），
-// Node 侧 movieService.listMovies 输出 `2026-10-21T14:15:50.000Z` ——
-// 字面量原样当 UTC，没有任何时区偏移。
-//
-// 曾经按「TypeORM 用 `new Date(str)` 水合，JS 对无时区串按本地解释」推断
-// 需要 +8h 偏移，实测直接把这个推断推翻了：sql.js 路径根本不走
-// normalizeHydratedDate，DATE 列由驱动自己处理。**这类跨实现的语义只能实测，
-// 不能靠读一两个函数推断**——反了就是全天时间戳差 8 小时，而且两边
-// 各自自洽，不报错。
+// 种子行写入 '2026-10-21 14:15:50.000'（TypeORM 按 UTC 分解落库），
+// 对拍脚本 scripts/movie-parity.sh 实测输出 2026-10-21T14:15:50.000Z，无时区偏移
+// 按本地时区加 8h 会让两端时间戳全天错位，且各自自洽不报错
 func parseMovieTime(raw string) (time.Time, bool) {
 	return parseSQLiteTime(raw)
 }
 
-// rowScanner 抽象 *sql.Row 与 *sql.Rows 的公共能力（两者 Scan 签名一致），
-// 避免为两种来源各写一份 30 列的 Scan 样板。
+// rowScanner 抽象 *sql.Row 与 *sql.Rows 的公共 Scan，避免为两种来源各写一份 30 列样板
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -721,12 +700,10 @@ func scanMovie(row rowScanner) (*Movie, error) {
 	return &mv, nil
 }
 
-// decryptNonEmpty 解密凭证列，解不出来就当没有。
+// decryptNonEmpty 解密凭证列，解不出来就返回 nil
 //
-// 返回 nil 而不是空串指针是有意的：调用方用 `!= nil` 判定「有没有凭证」，
-// 空串指针会被当成「有凭证但为空」，进而覆盖掉挂载表里的真实密码——
-// 表现为「配了密码却提示未授权」，且没有任何日志可查。
-// 解不出来通常意味着 MOVIE_SECRET_KEY 变了（换机器/换环境变量）。
+// 返回 nil 而不是空串指针：调用方用 `!= nil` 判断有没有凭证，空串会覆盖挂载表里的真实密码
+// 解不出来通常意味着换了 MOVIE_SECRET_KEY
 func decryptNonEmpty(raw sql.NullString) *string {
 	if !raw.Valid || raw.String == "" {
 		return nil
@@ -753,8 +730,7 @@ func derefString(v *string) string {
 	return *v
 }
 
-// encryptOptional 只在给出非空值时加密（空串按 null 存，与 Node 的
-// `typeof data.password === 'string' ? data.password : null` 语义一致）。
+// encryptOptional 只在给出非空值时加密，空串按 null 存
 func encryptOptional(plain *string) (any, error) {
 	if plain == nil || *plain == "" {
 		return nil, nil
@@ -762,15 +738,10 @@ func encryptOptional(plain *string) (any, error) {
 	return EncryptMovieField(*plain)
 }
 
-// normalizeJSONText 复刻 normalizeAcceptQuality / normalizePages / normalizeSourceMeta。
+// normalizeJSONText 归一化 acceptQuality / pages / sourceMeta 的入库文本
 //
-// - string：trim 后返回，空串 → nil
-// - 其他 JSON 值：原样序列化（对象/数组）
-// - 显式 null / 缺失 → nil
-//
-// rejectEmptyObject 为 true 时，空对象 `{}` 也会被丢弃（acceptQuality/pages 只
-// 接受数组或字符串）；sourceMeta 的空对象同样丢弃，这正是 Node 里
-// `json === '{}' ? null : json` 那条分支。
+// 字符串 trim 后返回，空串转 nil；其余 JSON 值原样序列化；显式 null 与缺失转 nil
+// arrayOnly 为 true 时只接受数组或字符串，空对象 {} 一律丢弃
 func normalizeJSONText(raw json.RawMessage, arrayOnly bool) any {
 	if len(raw) == 0 {
 		return nil
@@ -779,7 +750,6 @@ func normalizeJSONText(raw json.RawMessage, arrayOnly bool) any {
 	if trimmed == "" || trimmed == "null" {
 		return nil
 	}
-	// 字符串字面量：按已序列化的 JSON 处理，trim 后返回。
 	if strings.HasPrefix(trimmed, `"`) {
 		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
@@ -806,9 +776,7 @@ func boolInt(v bool) int {
 	return 0
 }
 
-// truncateToMillis 抹掉亚毫秒部分：SQLite 的 datetime 文本只保留到毫秒，
-// 不截断会让「刚写入的行」与「随后读回的行」在纳秒位上不等，测试里
-// reflect.DeepEqual 直接失败。
+// truncateToMillis 抹掉亚毫秒部分：SQLite 的 datetime 文本只保留到毫秒
 func truncateToMillis(t time.Time) time.Time {
 	return t.Truncate(time.Millisecond)
 }

@@ -12,17 +12,8 @@ import (
 	"zviewer/backend/internal/db"
 )
 
-// 本文件负责启动期的数据库准备：结构自愈（AutoMigrate）、首次启动初始
-// 化管理员与 schema 自检。只依赖 config 与 db，不碰 HTTP 与媒体。
-
-// autoMigrateDatabase 是启动路径的结构自愈：版本更新后 schema.sql 多了表或列，
-// 旧库在这里被自动补齐，用户不必先敲 `npm run db:upgrade`。
-//
-// 安全顺序与 `--upgrade-db` 完全一致（都走 db.AutoMigrate）：算差异 → 校验补列
-// 可行 → VACUUM INTO 备份 → 事务内 DDL → VerifySchema 自检。三种情况直接放过：
-//   - `DB_AUTO_MIGRATE=0`：人工接管，退回「拒绝启动 + 提示命令」；
-//   - 库文件不存在：交给下面的首次启动初始化；
-//   - 结构已是最新：什么都不做，也不产生备份。
+// autoMigrateDatabase 在启动时补齐旧库结构，流程与 --upgrade-db 一致
+// DB_AUTO_MIGRATE=0、库文件不存在、结构已是最新时跳过
 func autoMigrateDatabase(cfg *config.Config) error {
 	if !cfg.AutoMigrate {
 		log.Printf("[db] DB_AUTO_MIGRATE=0：跳过启动期结构检查；结构不符时请手动执行 npm run db:upgrade")
@@ -36,7 +27,7 @@ func autoMigrateDatabase(cfg *config.Config) error {
 		return err
 	}
 	// 库文件在但一张表都没有：可能是被外部工具创建的空文件，按首次启动处理
-	// （空库除了建表还要建初始管理员，那属于 bootstrap 的职责）。
+	// 空库除建表还要建初始管理员，属于 bootstrap 的职责
 	if result.EmptyDatabase {
 		log.Printf("[db] %s 里没有任何表，按首次启动初始化", cfg.DatabasePath)
 		return bootstrapFreshDatabase(cfg)
@@ -55,10 +46,9 @@ func autoMigrateDatabase(cfg *config.Config) error {
 	return nil
 }
 
-// bootstrapFreshDatabase 初始化一个全新的库：建表、补索引、创建初始管理员。
-//
-// 只在库文件不存在时调用（见启动路径）。密码随机，写进
-// `<CONFIG_DIR>/initial-admin.txt`（0600）并打到日志——用户首次登录后应改密并删掉该文件。
+// bootstrapFreshDatabase 初始化全新的库：建表、补索引、创建初始管理员
+// 库文件不存在或空库时调用。初始密码随机，写入 initial-admin.txt（0600）并
+// 打到日志，首次登录后应改密并删除该文件
 func bootstrapFreshDatabase(cfg *config.Config) error {
 	ctx := context.Background()
 	conn, err := db.OpenForInit(cfg.DatabasePath, cfg.SQLiteWAL)

@@ -30,7 +30,7 @@ func TestKeysAreIndependent(t *testing.T) {
 	if l.Allow("a").Allowed {
 		t.Fatal("a 第二次应被拦")
 	}
-	// 不同 key 不能互相影响：改密限流按用户维度，误伤等于把别人锁在门外
+	// 不同 key 独立计数
 	if !l.Allow("b").Allowed {
 		t.Fatal("b 首次应放行")
 	}

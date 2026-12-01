@@ -8,17 +8,16 @@ import (
 	"time"
 )
 
-// Session 角色取值（对应 Node 的 `SessionRole`）。
+// Session 角色取值
 const (
 	SessionRoleSharer = "sharer"
 	SessionRoleViewer = "viewer"
 )
 
-// Session 对应 "session" 表：一条 socket 在某个房间里的在场记录。
+// Session 对应 "session" 表：一条 socket 在某个房间里的在场记录
 //
-// 这张表是「房间准入」的唯一事实源：REST、媒体请求、socket 权限判定全都
-// 通过 `endedAt IS NULL` 判断是否在场。**不要**把在场状态另存一份内存表，
-// 否则重启后房主/观众会被当成不在场，表现为「房间在但谁都进不去」。
+// 这张表是房间准入的唯一事实源：REST、媒体请求、socket 权限都靠 endedAt IS NULL 判断在场
+// 不要把在场状态另存一份内存表，重启后房主/观众会被当成不在场
 type Session struct {
 	ID        int64
 	RoomID    string
@@ -30,22 +29,20 @@ type Session struct {
 	EndedAt   *time.Time
 }
 
-// Sessions 提供 session 表读写。
+// Sessions 提供 session 表读写
 type Sessions struct {
 	conn *sql.DB
 }
 
-// NewSessions 构造 session 仓库。
+// NewSessions 构造 session 仓库
 func NewSessions(conn *sql.DB) *Sessions { return &Sessions{conn: conn} }
 
 const sessionColumns = `"id", "roomId", "socketId", "role", "userId", "guestId", "startedAt", "endedAt"`
 
-// Create 插入一条在场记录并回填 ID 与 StartedAt。
+// Create 插入一条在场记录并回填 ID 与 StartedAt
 //
-// startedAt 显式写入（而不是交给表默认值）：TypeORM 的 @CreateDateColumn
-// 写的是带毫秒的 UTC 串，而 DEFAULT datetime('now') 只到秒。两者都能读，
-// 但 `getRecentSharer` 依赖 startedAt 排序，秒级精度会让同秒创建的两条记录
-// 顺序不稳定。
+// startedAt 显式写入带毫秒的 UTC 串：DEFAULT datetime('now') 只到秒，
+// 而 getRecentSharer 依赖 startedAt 排序，秒级精度下同秒创建的两条记录顺序不稳定
 func (s *Sessions) Create(ctx context.Context, sess *Session) error {
 	now := time.Now()
 	if sess.StartedAt.IsZero() {
@@ -66,7 +63,7 @@ func (s *Sessions) Create(ctx context.Context, sess *Session) error {
 	return nil
 }
 
-// FindActiveBySocket 查该 socket 当前的活跃会话（跨房间，最多一条）。
+// FindActiveBySocket 查该 socket 当前的活跃会话（跨房间，最多一条）
 func (s *Sessions) FindActiveBySocket(ctx context.Context, socketID string) (*Session, error) {
 	return s.queryOne(ctx, `
 		SELECT `+sessionColumns+` FROM "session"
@@ -75,7 +72,7 @@ func (s *Sessions) FindActiveBySocket(ctx context.Context, socketID string) (*Se
 	`, socketID)
 }
 
-// FindActiveByRoomRole 查房间内某角色的活跃会话（sharer 至多一条）。
+// FindActiveByRoomRole 查房间内某角色的活跃会话（sharer 至多一条）
 func (s *Sessions) FindActiveByRoomRole(ctx context.Context, roomID, role string) (*Session, error) {
 	return s.queryOne(ctx, `
 		SELECT `+sessionColumns+` FROM "session"
@@ -84,7 +81,7 @@ func (s *Sessions) FindActiveByRoomRole(ctx context.Context, roomID, role string
 	`, roomID, role)
 }
 
-// FindActiveByRoomSocket 查该房间内该 socket 的活跃会话。
+// FindActiveByRoomSocket 查该房间内该 socket 的活跃会话
 func (s *Sessions) FindActiveByRoomSocket(ctx context.Context, roomID, socketID string) (*Session, error) {
 	return s.queryOne(ctx, `
 		SELECT `+sessionColumns+` FROM "session"
@@ -93,10 +90,9 @@ func (s *Sessions) FindActiveByRoomSocket(ctx context.Context, roomID, socketID 
 	`, roomID, socketID)
 }
 
-// FindActiveByRoomUser 查同一用户在同一房间的活跃会话。
+// FindActiveByRoomUser 查同一用户在同一房间的活跃会话
 //
-// 游客（userID<=0）直接返回 nil：所有游客共享 userId=0，按它查会让不同
-// 游客互相顶替，而游客本来就允许多端进入。
+// 游客（userID<=0）直接返回 nil：所有游客共享 userId=0，按它查会让不同游客互相顶替
 func (s *Sessions) FindActiveByRoomUser(ctx context.Context, roomID string, userID int64) (*Session, error) {
 	if userID <= 0 {
 		return nil, nil
@@ -108,7 +104,7 @@ func (s *Sessions) FindActiveByRoomUser(ctx context.Context, roomID string, user
 	`, roomID, userID)
 }
 
-// ListActiveByRoomRole 列出房间内某角色的全部活跃会话。
+// ListActiveByRoomRole 列出房间内某角色的全部活跃会话
 func (s *Sessions) ListActiveByRoomRole(ctx context.Context, roomID, role string) ([]*Session, error) {
 	rows, err := s.conn.QueryContext(ctx, `
 		SELECT `+sessionColumns+` FROM "session"
@@ -133,7 +129,7 @@ func (s *Sessions) ListActiveByRoomRole(ctx context.Context, roomID, role string
 	return list, nil
 }
 
-// ListActiveByRooms 批量列出若干房间的活跃会话（房间列表一次查完）。
+// ListActiveByRooms 批量列出若干房间的活跃会话（房间列表一次查完）
 func (s *Sessions) ListActiveByRooms(ctx context.Context, roomIDs []string) ([]*Session, error) {
 	if len(roomIDs) == 0 {
 		return nil, nil
@@ -170,12 +166,10 @@ func (s *Sessions) ListActiveByRooms(ctx context.Context, roomIDs []string) ([]*
 	return list, nil
 }
 
-// FindActiveRole 返回某身份在该房间的活跃角色，房主优先于观众，
-// 都不在场时返回空串。
+// FindActiveRole 返回某身份在该房间的活跃角色，房主优先于观众，都不在场时返回空串
 //
-// 登录用户按 userId、游客按 guestId 区分：游客共享 userId=0，只能靠
-// guestId 定位，否则同一房间的两个游客会互相顶替。多端同时在场时取权限
-// 更高的那个角色——共享信令要按房主发凭证，不能因为另开了一个观众页就降级。
+// 登录用户按 userId、游客按 guestId 区分，否则同房间的两个游客会互相顶替
+// 多端同时在场时取权限更高的角色：共享信令要按房主发凭证，不能因另开观众页而降级
 func (s *Sessions) FindActiveRole(ctx context.Context, roomID string, userID int64, guestID string) (string, error) {
 	var column string
 	var value any
@@ -203,11 +197,9 @@ func (s *Sessions) FindActiveRole(ctx context.Context, roomID string, userID int
 	return role, nil
 }
 
-// EndBySocket 结束该 socket 的所有活跃会话，返回受影响行数。
+// EndBySocket 结束该 socket 的所有活跃会话，返回受影响行数
 //
-// Node 侧是 `update({socketId, endedAt: IsNull()}, {endedAt: new Date()})`，
-// 一次可能命中多条（同一 socket 理论上只在一个房间，但历史脏数据里有
-// 多条的），所以这里不带 roomId 条件。
+// 不带 roomId 条件：历史脏数据里同一 socket 可能有多条活跃记录
 func (s *Sessions) EndBySocket(ctx context.Context, socketID string) (int64, error) {
 	res, err := s.conn.ExecContext(ctx, `
 		UPDATE "session" SET "endedAt" = ?
@@ -220,7 +212,7 @@ func (s *Sessions) EndBySocket(ctx context.Context, socketID string) (int64, err
 	return n, nil
 }
 
-// EndByID 结束指定会话（房主新建房间时收尾旧房间的 sharer 会话）。
+// EndByID 结束指定会话（房主新建房间时收尾旧房间的 sharer 会话）
 func (s *Sessions) EndByID(ctx context.Context, id int64) error {
 	_, err := s.conn.ExecContext(ctx,
 		`UPDATE "session" SET "endedAt" = ? WHERE "id" = ? AND "endedAt" IS NULL`,
@@ -231,7 +223,7 @@ func (s *Sessions) EndByID(ctx context.Context, id int64) error {
 	return nil
 }
 
-// EndByRoom 结束房间内所有活跃会话（关闭房间时用）。
+// EndByRoom 结束房间内所有活跃会话（关闭房间时用）
 func (s *Sessions) EndByRoom(ctx context.Context, roomID string) (int64, error) {
 	res, err := s.conn.ExecContext(ctx, `
 		UPDATE "session" SET "endedAt" = ?
@@ -244,13 +236,11 @@ func (s *Sessions) EndByRoom(ctx context.Context, roomID string) (int64, error) 
 	return n, nil
 }
 
-// EndAllActive 结束库里所有还挂着的会话，返回受影响行数。
+// EndAllActive 结束库里所有还挂着的会话，返回受影响行数
 //
-// 只在**进程启动、确认端口能绑**之后调用一次：socket 连接全部属于上一个
-// 进程，重启后它们一个都不存在，但这些行的 endedAt 还停在 NULL。不清的话
-// 它们会永久占着「房间在线人数」，观众进房就撞上「人数已达上限」——房间
-// 列表也一直显示着早就离开的人。OBS 推流不依赖 socket 会话（靠 streamKey
-// 与推流探测器），清掉不会误伤。
+// 只在进程启动、确认端口能绑之后调用一次：socket 会话全部属于上一个进程，
+// endedAt 仍为 NULL 的残留会永久占着在线人数，观众进房就撞上人数上限
+// OBS 推流靠 streamKey 与推流探测器，不依赖 socket 会话
 func (s *Sessions) EndAllActive(ctx context.Context) (int64, error) {
 	res, err := s.conn.ExecContext(ctx, `
 		UPDATE "session" SET "endedAt" = ?
@@ -263,10 +253,10 @@ func (s *Sessions) EndAllActive(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-// UpdateReuse 复用一条已有会话：改 socketId / userId，并清空 endedAt。
+// UpdateReuse 复用一条已有会话：改 socketId / userId，并清空 endedAt
 //
-// 房主重连时走这条路径（而不是新建），否则一个房间会攒下一串已结束的
-// sharer 记录，`getRecentSharer` 的「最近一条」语义也随之漂移。
+// 房主重连走这条路径，否则一个房间会攒下一串已结束的 sharer 记录，
+// getRecentSharer 的「最近一条」语义随之漂移
 func (s *Sessions) UpdateReuse(ctx context.Context, id, userID int64, socketID string) error {
 	_, err := s.conn.ExecContext(ctx, `
 		UPDATE "session" SET "socketId" = ?, "userId" = ?, "endedAt" = NULL
@@ -278,7 +268,7 @@ func (s *Sessions) UpdateReuse(ctx context.Context, id, userID int64, socketID s
 	return nil
 }
 
-// FindLatestByRoomRole 查房间内该角色最近创建的一条会话（含已结束的）。
+// FindLatestByRoomRole 查房间内该角色最近创建的一条会话（含已结束的）
 func (s *Sessions) FindLatestByRoomRole(ctx context.Context, roomID, role string) (*Session, error) {
 	return s.queryOne(ctx, `
 		SELECT `+sessionColumns+` FROM "session"
@@ -288,9 +278,9 @@ func (s *Sessions) FindLatestByRoomRole(ctx context.Context, roomID, role string
 	`, roomID, role)
 }
 
-// SetRole 修改会话角色（转交房主用）。
+// SetRole 修改会话角色（转交房主用）
 func (s *Sessions) SetRole(ctx context.Context, socketID, role string) (int64, error) {
-	// 转交房主时前端不传房间：同一 socket 只会在一个房间里，按 socketId 定位即可。
+	// 转交房主时前端不传房间：同一 socket 只会在一个房间里，按 socketId 定位即可
 	res, err := s.conn.ExecContext(ctx, `
 		UPDATE "session" SET "role" = ? WHERE "socketId" = ?
 	`, role, socketID)

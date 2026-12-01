@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// ApplyUpdate 从 GitHub Releases 拉最新产物并触发更新。
+// ApplyUpdate 从 GitHub Releases 拉最新产物并触发更新
 func (s *Service) ApplyUpdate(
 	ctx context.Context,
 	includePrerelease bool,
@@ -22,12 +22,12 @@ func (s *Service) ApplyUpdate(
 		return nil, errors.New("未找到可用的下载地址")
 	}
 
-	// 再读一次 settings：从检查更新到这里可能过了几十秒，用户可能刚打开了 CDN。
+	// settings 可能在检查更新后被改动，CDN 配置需重新读取
 	cdn, err := s.cdn(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// GitCode 的附件直连华为云对象存储，套 CDN 前缀既没用、失败文案还会误导用户。
+	// GitCode 附件直连华为云对象存储，套 CDN 前缀无效且失败文案会误导用户
 	if info.Source == SourceGitCode {
 		cdn = nil
 	}
@@ -40,7 +40,7 @@ func (s *Service) ApplyUpdate(
 	return s.applyArchive(ctx, nil, downloadURL, info.AssetName, onStage, cdn)
 }
 
-// ApplyUpdateFromFile 用用户上传的压缩包触发更新。
+// ApplyUpdateFromFile 用用户上传的压缩包触发更新
 func (s *Service) ApplyUpdateFromFile(
 	ctx context.Context,
 	data []byte,
@@ -58,17 +58,14 @@ func (s *Service) ApplyUpdateFromFile(
 	return s.applyArchive(ctx, data, "", archiveName, onStage, nil)
 }
 
-// applyArchive 是两条更新路径的公共实现。
+// applyArchive 是两条更新路径的公共实现
 //
-// downloadURL 非空时走流式下载（带进度），否则把 data 直接落盘。
+// downloadURL 非空时流式下载并上报进度，否则把 data 直接落盘
 //
-// 关键设计：本函数**不替换任何运行中的文件**。它只负责准备 `.update-temp`
-// 与一份脚本，然后 detached 拉起脚本就返回。脚本会先停掉本进程再覆盖
-// 文件——在 Windows 上覆盖运行中的 exe 本来就会被拒绝，在 Linux 上覆盖运行中
-// 的 ELF 会直接把进程打成 SIGBUS。
+// 不替换任何运行中的文件：只准备 .update-temp 与一份脚本，detached 拉起脚本即返回，
+// 由脚本先停进程再覆盖文件。Windows 拒绝覆盖运行中的 exe，Linux 覆盖运行中的 ELF 会 SIGBUS
 //
-// 脚本来源见 installScript：优先用更新包自带的（安装策略由新版本决定），
-// 包内没有才回退内嵌模板。
+// 脚本来源见 installScript，更新包自带的优先，包内没有才用内嵌模板
 func (s *Service) applyArchive(
 	ctx context.Context,
 	data []byte,
@@ -96,8 +93,7 @@ func (s *Service) applyArchive(
 		return nil, err
 	}
 
-	// Node 在 catch 里清临时目录。这里用 defer 保证同样行为：
-	// 失败时不留半截包，成功时保留（脚本自己会 rm -rf）。
+	// 失败时清掉临时目录，成功时保留（脚本自己会 rm -rf）
 	ok := false
 	defer func() {
 		if !ok {
@@ -130,10 +126,10 @@ func (s *Service) applyArchive(
 
 	emit(StageEvent{Stage: StageStarting})
 	isWindows := s.goos() == "windows"
-	// Docker 用专用脚本：不重启进程，而是留标记后退出，由 entrypoint 拉起。
+	// Docker 用专用脚本：不重启进程，而是留标记后退出，由 entrypoint 拉起
 	dockerMode := !isWindows && s.inDocker()
 
-	// 安装策略由发行包决定，这里只负责把运行环境告诉它。
+	// 安装策略由发行包决定，这里只负责把运行环境告诉它
 	mode, tag := "native", "[更新脚本]"
 	if dockerMode {
 		mode, tag = "docker", "[Docker 更新脚本]"
@@ -163,11 +159,10 @@ func (s *Service) applyArchive(
 	return &Result{Success: true, Message: successMessage}, nil
 }
 
-// findExtractedDir 定位解压后的真实产物目录。
+// findExtractedDir 定位解压后的真实产物目录
 //
-// Release 包有两种形态：直接把文件铺在根上（当前 CI 的产物），或外面套一层
-// 目录。判断依据不是「只有一个目录」，而是那层目录里有没有 `zviewer-*` /
-// `start.sh` / `start.bat`——只看目录数量的话，一个含 `config/` 的包会被误认。
+// Release 包可能直接把文件铺在根上，也可能外面套一层目录；只有单层目录且其中含
+// zviewer-* / start.sh / start.bat 时才认定为产物目录，只看目录数量会把含 config/ 的包认错
 func findExtractedDir(tempDir string) string {
 	entries, err := os.ReadDir(tempDir)
 	if err != nil {
@@ -176,7 +171,7 @@ func findExtractedDir(tempDir string) string {
 	filtered := make([]os.DirEntry, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		// 排除刚下载的压缩包本身，它也在 tempDir 里。
+		// 压缩包本身也在 tempDir 里，需排除
 		if strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".tar.gz") {
 			continue
 		}

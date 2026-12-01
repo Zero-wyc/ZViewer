@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// RequiredTables 是手写清单，schema.sql 是事实源，两者必须一致：
-// 往 schema.sql 加表却忘了改清单，会让新表在启动校验里彻底不被检查。
+// RequiredTables 是手写清单，schema.sql 是事实源，两者必须一致
+// 加表却忘了改清单，新表在启动校验里就不会被检查
 func TestRequiredTablesMatchSchemaSQL(t *testing.T) {
 	spec, err := Schema()
 	if err != nil {
@@ -28,10 +28,9 @@ func TestRequiredTablesMatchSchemaSQL(t *testing.T) {
 	}
 }
 
-// 解析结果必须和「真正建出来的表」逐列一致。
+// 解析结果必须和真正建出来的表逐列一致
 //
-// 这条断言是解析器的保险：正则/切行一旦漏掉某类列（例如带 CHECK 的、
-// 带 varchar(50) 的），这里立刻会暴露，而不是等到线上放行了缺列的库。
+// 正则或切行漏掉某类列（带 CHECK 的、带 varchar(50) 的）时这里立刻暴露
 func TestParsedColumnsMatchCreatedSchema(t *testing.T) {
 	conn, _ := openTemp(t)
 	ctx := context.Background()
@@ -62,8 +61,8 @@ func TestParsedColumnsMatchCreatedSchema(t *testing.T) {
 	}
 }
 
-// 可空列、带常量默认值的 NOT NULL 列都能用 ADD COLUMN 补；
-// 主键列和 `DEFAULT (datetime('now'))` 这类不能——SQLite 明确禁止。
+// 可空列与带常量默认值的 NOT NULL 列能用 ADD COLUMN 补
+// 主键列、DEFAULT (datetime('now')) 这类不行，SQLite 禁止
 func TestColumnAddabilityFollowsSQLiteRules(t *testing.T) {
 	spec, err := Schema()
 	if err != nil {
@@ -112,7 +111,7 @@ func TestColumnAddabilityFollowsSQLiteRules(t *testing.T) {
 	}
 }
 
-// 缺列必须被拦下：这正是 4.6/4.7 升 5.x 时「启动正常、运行时读出字符串垃圾值」的根因。
+// 缺列必须被拦下，4.6/4.7 升 5.x 时就是这里漏过才在运行时读出字符串垃圾值
 func TestVerifySchemaRejectsMissingColumn(t *testing.T) {
 	conn, _ := openTemp(t)
 	ctx := context.Background()
@@ -157,8 +156,8 @@ func TestVerifySchemaRejectsMissingTable(t *testing.T) {
 	}
 }
 
-// EnsurePlaybackMetadata 必须仍然能把 4.8.0 的库补成可启动状态：
-// 它是启动路径上唯一的自动列迁移，被严格列校验挡掉就等于断掉了那条升级路。
+// EnsurePlaybackMetadata 要把 4.8.0 的库补成可启动状态
+// 它是启动路径上唯一的自动列迁移，被严格列校验挡掉就断了这条升级路
 func TestOpenAcceptsLegacyPlaybackMetadata(t *testing.T) {
 	conn, path := openTemp(t)
 	ctx := context.Background()

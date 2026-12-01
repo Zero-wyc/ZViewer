@@ -1,10 +1,8 @@
 // Package mcp 实现 MCP（Model Context Protocol）的 stdio 传输层。
 //
-// 只做协议，不含业务：工具从 Registry 里拿（crawler.ToolRegistry 直接满足），
-// 所以这一层可以被单测完整覆盖，也不会把爬虫引擎的内部结构绑进协议代码。
-//
-// 报文格式按规范：stdin/stdout 上每行一个 JSON-RPC 2.0 对象，
-// stdout 只允许出现协议报文——任何诊断信息都必须走 stderr。
+// 只做协议，不含业务：工具从 Registry 里拿（crawler.ToolRegistry 直接满足）。
+// stdin/stdout 上每行一个 JSON-RPC 2.0 对象，stdout 只允许出现协议报文，
+// 任何诊断信息都必须走 stderr
 package mcp
 
 import (
@@ -18,34 +16,34 @@ import (
 	"strings"
 )
 
-// 支持的协议版本。客户端报的版本在列表里就原样回，否则回最新的那个
-// （规范允许服务端选一个自己支持的版本，客户端不接受会自己断开）。
+// 支持的协议版本。客户端报的版本在列表里就原样回，否则回最新版本；
+// 规范允许服务端自选版本，客户端不接受会自己断开
 var SupportedVersions = []string{"2024-11-05", "2025-03-26", "2025-06-18"}
 
-// LatestVersion 是默认协商结果。
+// LatestVersion 是默认协商结果
 const LatestVersion = "2025-06-18"
 
-// ServerName 出现在 initialize 的 serverInfo 里；客户端会拿它当工具名前缀或显示名。
+// ServerName 出现在 initialize 的 serverInfo 里；客户端会拿它当工具名前缀或显示名
 const ServerName = "zviewer-crawler"
 
-// DefaultInstructions 是 initialize 返回给模型的一段说明。
+// DefaultInstructions 是 initialize 返回给模型的一段说明
 const DefaultInstructions = "ZViewer 爬虫引擎：生成、测试、管理影视站点的搜索规则。工具返回的 " +
 	"success=false 表示这次调用失败，code 与 error 说明原因。"
 
-// Registry 是工具集的最小契约，*crawler.ToolRegistry 直接满足。
+// Registry 是工具集的最小契约，*crawler.ToolRegistry 直接满足
 type Registry interface {
 	MCPTools() []map[string]any
 	Call(ctx context.Context, name string, args map[string]any) map[string]any
 }
 
-// Handler 把一条请求变成一条响应。无状态，可并发调用。
+// Handler 把一条请求变成一条响应。无状态，可并发调用
 type Handler struct {
 	registry Registry
 	version  string
 	logf     func(format string, args ...any)
 }
 
-// NewHandler 构造处理器。version 是服务端版本号（出现在 serverInfo 里）。
+// NewHandler 构造处理器。version 是服务端版本号（出现在 serverInfo 里）
 func NewHandler(registry Registry, version string, logf func(string, ...any)) *Handler {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -53,7 +51,7 @@ func NewHandler(registry Registry, version string, logf func(string, ...any)) *H
 	return &Handler{registry: registry, version: version, logf: logf}
 }
 
-// jsonrpcRequest 是唯一需要解析的入站结构。
+// jsonrpcRequest 是唯一需要解析的入站结构
 type jsonrpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -62,7 +60,7 @@ type jsonrpcRequest struct {
 }
 
 // Handle 处理一个已经解析好的请求；第二个返回值表示是否需要回包
-// （通知没有 id，按规范不回）。
+// （通知没有 id，按规范不回）
 func (h *Handler) Handle(ctx context.Context, raw json.RawMessage) (map[string]any, bool) {
 	var request jsonrpcRequest
 	if err := json.Unmarshal(raw, &request); err != nil {
@@ -88,7 +86,7 @@ func (h *Handler) Handle(ctx context.Context, raw json.RawMessage) (map[string]a
 		key := strings.SplitN(request.Method, "/", 2)[0]
 		return h.result(request.ID, map[string]any{key: []any{}}), true
 	case "logging/setLevel":
-		// 没有分级日志要调，收下不回嘴。
+		// 没有分级日志可调，收下即返回空结果
 		return h.result(request.ID, map[string]any{}), true
 	}
 	if notification {
@@ -120,7 +118,7 @@ func (h *Handler) initialize(params json.RawMessage) map[string]any {
 }
 
 // callTool 执行工具。工具自己把错误编码进返回值（success:false），
-// 这里只负责包成 MCP 的 content 结构，让模型能直接读到。
+// 这里只负责包成 MCP 的 content 结构，让模型能直接读到
 func (h *Handler) callTool(ctx context.Context, params json.RawMessage) map[string]any {
 	var payload struct {
 		Name      string         `json:"name"`
@@ -149,8 +147,8 @@ func (h *Handler) callTool(ctx context.Context, params json.RawMessage) map[stri
 	}
 }
 
-// toText 序列化工具结果。SetEscapeHTML(false) 是必要的：规则里的正则、选择器
-// 常带 < > &，转义成 \u003c 之后模型读起来像乱码。
+// toText 序列化工具结果。SetEscapeHTML(false) 必须保留：规则里的正则、选择器
+// 常带 < > &，转义成 \u003c 之后模型读起来像乱码
 func toText(value any) string {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
@@ -180,7 +178,7 @@ func errorResponse(id json.RawMessage, code int, message string) map[string]any 
 	}
 }
 
-// idOrNull 让 id 原样回显（数字/字符串都行），缺失时给 null。
+// idOrNull 让 id 原样回显（数字/字符串都行），缺失时给 null
 func idOrNull(id json.RawMessage) any {
 	if len(id) == 0 {
 		return nil
@@ -188,14 +186,14 @@ func idOrNull(id json.RawMessage) any {
 	return id
 }
 
-// MaxMessageBytes 是一行的上限。fetch_page / browser_html 的返回可能有几 MB，
-// bufio.Scanner 默认 64KB 会直接报 token too long。
+// MaxMessageBytes 是单行上限，8MB。fetch_page / browser_html 的返回可能有几 MB，
+// bufio.Scanner 默认 64KB 会直接报 token too long
 const MaxMessageBytes = 8 << 20
 
 // Serve 在 in/out 上跑 stdio 事件循环，直到 EOF。
 //
-// 返回 error 只用于「读失败」这类真异常；单条报文的问题一律变成 JSON-RPC 错误响包，
-// 不能让客户端因为一次坏输入就断开。
+// 返回 error 只用于读失败这类真异常；单条报文的问题一律变成 JSON-RPC 错误响应，
+// 不能因为一次坏输入让客户端断开
 func Serve(ctx context.Context, in io.Reader, out io.Writer, handler *Handler) error {
 	reader := bufio.NewReaderSize(in, 64<<10)
 	writer := bufio.NewWriterSize(out, 64<<10)
@@ -215,7 +213,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, handler *Handler) e
 	}
 }
 
-// readLine 读一行（不含换行）。超长时返回错误而不是静默截断。
+// readLine 读一行（不含换行）。超长时返回错误而不是静默截断
 func readLine(reader *bufio.Reader) ([]byte, error) {
 	var buffer []byte
 	for {
@@ -234,7 +232,7 @@ func readLine(reader *bufio.Reader) ([]byte, error) {
 	}
 }
 
-// handleLine 把一行原文变成一行响应（可能为空 = 通知）。
+// handleLine 把一行原文变成一行响应（可能为空 = 通知）
 func (h *Handler) handleLine(ctx context.Context, line []byte) []byte {
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 {
@@ -242,10 +240,10 @@ func (h *Handler) handleLine(ctx context.Context, line []byte) []byte {
 	}
 	var raw json.RawMessage
 	if err := json.Unmarshal(trimmed, &raw); err != nil {
-		// 连 JSON 都不是：按规范回 -32700，id 只能是 null。
+		// 连 JSON 都不是：按规范回 -32700，id 只能是 null
 		return encode(errorResponse(nil, -32700, "Parse error: "+err.Error()))
 	}
-	// 批量请求（数组）在 2025-06-18 之后被移除，这里明确回错，别让客户端等到超时。
+	// 批量请求（数组）在 2025-06-18 之后被移除，明确回错，避免客户端等到超时
 	if len(trimmed) > 0 && trimmed[0] == '[' {
 		return encode(errorResponse(nil, -32600, "批量请求已不被支持，请逐条发送"))
 	}
@@ -266,7 +264,7 @@ func writeLine(writer *bufio.Writer, line []byte) error {
 	return writer.Flush()
 }
 
-// encode 序列化响应；失败时给一条兜底的内部错误（正常不会走到）。
+// encode 序列化响应；失败时给一条默认的内部错误，正常不会走到
 func encode(response map[string]any) []byte {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)

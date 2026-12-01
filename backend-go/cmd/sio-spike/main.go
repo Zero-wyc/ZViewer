@@ -1,11 +1,7 @@
 // 命令 sio-spike 是 Socket.IO 协议层的验证用服务端。
 //
-// 它**不是**业务代码：只挂一小组用于验证协议能力的事件（ack、房间广播、
-// 大载荷、服务端主动断开），由 scripts/spike-sio.js 用真实的
-// socket.io-client@4.8.3 连接并逐项断言。
-//
-// 业务事件（create-room / join-room / watch-together-state …）等
-// 协议层验收通过后再逐个迁移到 internal/api 下的实时模块，这个二进制届时删除。
+// 只挂一组验证协议能力的事件（ack、房间广播、大载荷、服务端主动断开），
+// 由 scripts/spike-sio.js 用 socket.io-client@4.8.3 连接并逐项断言。
 package main
 
 import (
@@ -19,7 +15,7 @@ import (
 	"zviewer/backend/internal/sio"
 )
 
-// spikeToken 是验证用的固定令牌（真实鉴权会用 JWT + 撤销表）。
+// spikeToken 是验证用的固定令牌
 const spikeToken = "spike-token"
 
 func main() {
@@ -87,7 +83,7 @@ func main() {
 			}
 		})
 
-		// socket.to(room) 语义：广播给房间内**除自己**的成员
+		// socket.to(room) 语义：广播给房间内除自己的成员
 		sc.On("broadcast", func(args []json.RawMessage, ack func(...any)) {
 			sc.To(stringArg(args, 0)).Emit("room-msg", stringArg(args, 1))
 			if ack != nil {
@@ -95,7 +91,7 @@ func main() {
 			}
 		})
 
-		// io.to(room) 语义：广播给房间内**所有**成员（含自己）
+		// io.to(room) 语义：广播给房间内所有成员（含自己）
 		sc.On("broadcast-all", func(args []json.RawMessage, ack func(...any)) {
 			srv.To(stringArg(args, 0)).Emit("room-msg", stringArg(args, 1))
 			if ack != nil {
@@ -103,7 +99,7 @@ func main() {
 			}
 		})
 
-		// 服务端主动要求客户端回执：验证 EmitWithAck + ACK 包解析
+		// 服务端主动索取回执，验证 EmitWithAck 与 ACK 包解析
 		sc.On("ask-client", func(args []json.RawMessage, ack func(...any)) {
 			prompt := stringArg(args, 0)
 			sc.EmitWithAck("ask-client", func(vals ...any) {
@@ -126,7 +122,7 @@ func main() {
 			ack(len(s))
 		})
 
-		// 下行大载荷：客户端要多大就发多大
+		// 下行大载荷，大小由客户端指定
 		sc.On("please-big-down", func(args []json.RawMessage, ack func(...any)) {
 			var n int
 			if len(args) > 0 {

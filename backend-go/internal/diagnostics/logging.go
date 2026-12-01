@@ -34,12 +34,12 @@ var (
 	remoteTrackDump          = regexp.MustCompile(`(?i)got new track:[^\r\n]*`)
 )
 
-// SafeText preserves technical causes and system codes, not authentication material.
-// It is deliberately not a promise to anonymize system paths or network addresses.
+// SafeText removes authentication material but keeps technical causes and system
+// codes. It does not anonymize system paths or network addresses.
 func SafeText(text string) string {
 	text = privateKey.ReplaceAllString(text, "[private key redacted]")
 	text = remoteTrackDump.ReplaceAllString(text, "got new track: [opaque object omitted; see RTP statistics]")
-	// Pinned Pion also reports ICE usernames as hex and unlabelled candidate extensions.
+	// Pinned Pion reports ICE usernames as hex and leaves candidate extensions unlabelled
 	text = iceUsernameMismatch.ReplaceAllString(text, "${1}[redacted]${2}[redacted]${3}")
 	text = iceUnlabelledCredentials.ReplaceAllString(text, "${1} [redacted ICE credentials]")
 	text = iceUfragExtension.ReplaceAllString(text, "${1}[redacted]")
@@ -49,7 +49,7 @@ func SafeText(text string) string {
 	return inviteFragment.ReplaceAllString(text, "$1#[redacted]")
 }
 
-// ID permits matching one opaque media identity across separately exported reports.
+// ID derives a stable opaque identifier so one media identity matches across reports.
 func ID(value string) string {
 	if value == "" || diagnosticID.MatchString(value) {
 		return value
@@ -122,7 +122,7 @@ func ReplaceAttr(_ []string, attr slog.Attr) slog.Attr {
 			return slog.String(attr.Key, SafeText(err.Error()))
 		}
 		value := attr.Value.Any()
-		// LiveKit's RTP/BWE wrappers expose Zap fields, not JSON-visible struct fields.
+		// LiveKit's RTP/BWE wrappers expose Zap fields, not JSON-visible struct fields
 		switch object := value.(type) {
 		case zapcore.ObjectMarshaler:
 			encoder := zapcore.NewMapObjectEncoder()
@@ -204,8 +204,8 @@ func (writer *LineWriter) Close() error {
 
 func PionLoggerFactory(fields ...any) logging.LoggerFactory {
 	factory := logging.NewDefaultLoggerFactory()
-	// Dependency ICE detail belongs to opt-in diagnostics, including Pion's
-	// error-level candidate observations. Never bypass redaction via stderr.
+	// Dependency ICE detail goes to opt-in diagnostics, including Pion's error-level
+	// candidate observations; stderr must not bypass redaction.
 	writer := Writer("pion")
 	writer.logger = writer.logger.With(fields...)
 	factory.Writer = writer

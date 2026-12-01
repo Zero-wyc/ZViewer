@@ -11,13 +11,12 @@ import (
 	"strings"
 )
 
-// `--gen-cert` CLI：自签 / Let's Encrypt 双模式，逐条复刻 services/ssl/cert-cli.ts。
+// --gen-cert CLI：自签与 Let's Encrypt 双模式
 //
-// 签发方式自动选择（与原独立 zviewer-cert 工具行为一致）：
-//   - 域名（含点）或公网 IP → Let's Encrypt（ACME HTTP-01，需 80 端口公网可达）
-//   - localhost / 内网 IP / 单标签主机名 → 本地自签
+// 签发方式自动选择：域名（含点）或公网 IP 走 Let's Encrypt（ACME HTTP-01，需 80 端口公网可达）
+// localhost、内网 IP、单标签主机名走本地自签
 
-// knownFlags 与 Node 的 KNOWN_FLAGS 一致。
+// knownFlags 是 --gen-cert 认得的参数
 var knownFlags = map[string]bool{
 	"--gen-cert":   true,
 	"--force":      true,
@@ -28,7 +27,7 @@ var knownFlags = map[string]bool{
 	"--directory":  true,
 }
 
-// GenCertArgs 是 `--gen-cert` 之后的参数。
+// GenCertArgs 是 --gen-cert 之后的参数
 type GenCertArgs struct {
 	Host      string
 	Force     bool
@@ -38,7 +37,7 @@ type GenCertArgs struct {
 	Directory string
 }
 
-// ParseGenCertArgs 解析 `--gen-cert` 之后的参数。
+// ParseGenCertArgs 解析 --gen-cert 之后的参数
 func ParseGenCertArgs(args []string) (GenCertArgs, error) {
 	genIdx := -1
 	for i, a := range args {
@@ -122,7 +121,7 @@ func containsArg(args []string, target string) bool {
 	return false
 }
 
-// PrintUsage 打印 `--gen-cert` 用法（文案与 Node 逐字一致）。
+// PrintUsage 打印 --gen-cert 用法
 func PrintUsage(w io.Writer) {
 	fmt.Fprintln(w, "用法: zviewer-backend --gen-cert [host] [选项]")
 	fmt.Fprintln(w, "  host            域名、公网 IP 或 localhost（缺省 localhost）")
@@ -135,10 +134,9 @@ func PrintUsage(w io.Writer) {
 	fmt.Fprintln(w, "  --directory <url> 自定义 ACME 目录 URL（高级选项）")
 }
 
-// IsPublicIP 判断 IP 是否为公网地址（非私有 / 环回 / 链路本地）。
+// IsPublicIP 判断 IP 是否为公网地址（非私有、环回、链路本地）
 //
-// 逐条照抄 Node 的分支（含 CGNAT 100.64/10）；IPv6 用前缀字符串判断，
-// 与 `lower.startsWith('fc')` 等价。
+// 含 CGNAT 100.64/10；IPv6 用前缀字符串判断私有与链路本地
 func IsPublicIP(ip string) bool {
 	parsed := net.ParseIP(ip)
 	if parsed == nil {
@@ -180,7 +178,7 @@ func IsPublicIP(ip string) bool {
 	return true
 }
 
-// RunGenCert 执行 `--gen-cert`（成功返回 nil，调用方据此 exit 0）。
+// RunGenCert 执行 --gen-cert，成功返回 nil，调用方据此 exit 0
 func RunGenCert(ctx context.Context, args []string, configDir string, out io.Writer) error {
 	opts, err := ParseGenCertArgs(args)
 	if err != nil {
@@ -237,7 +235,7 @@ func issueCACert(ctx context.Context, host string, kind HostKind, opts GenCertAr
 	paths := Paths(configDir)
 	accountKeyFile := filepath.Join(filepath.Dir(paths.CertPath), "acme-account.key")
 
-	// CA 模式：已有证书是 CA 签发的、含该主机且未过期 → 跳过申请
+	// CA 模式：已有证书是 CA 签发的、含该主机且未过期时跳过申请
 	if !opts.Force && fileExists(paths.CertPath) && fileExists(paths.KeyPath) {
 		hasHost := false
 		want := strings.ToLower(host)
@@ -258,7 +256,6 @@ func issueCACert(ctx context.Context, host string, kind HostKind, opts GenCertAr
 		} else if hasHost && !notExpired {
 			fmt.Fprintln(out, "  现有证书已过期，自动重新申请...")
 		}
-		// Node 还有一条 `else if (hostExists)`，逻辑上不可达（前两条已覆盖），不实现。
 	}
 
 	fmt.Fprintf(out, "  通过 %s 申请可信 CA 证书（%s: %s）...\n", envName, idLabel, host)

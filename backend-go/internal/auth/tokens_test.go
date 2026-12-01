@@ -11,10 +11,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// bcryptjsHash 由 Node 的 bcryptjs@3 以 cost=10 生成，明文为 "zviewer-test"。
+// bcryptjsHash 由 bcryptjs@3 以 cost=10 生成，明文为 zviewer-test
 //
-// 这条断言的意义：现有库里所有密码哈希都是 bcryptjs 产出的 $2b$ 前缀，
-// 如果 Go 的 x/crypto/bcrypt 读不懂，全站用户都将无法登录。
+// 库里的密码哈希都是 bcryptjs 产出的 $2b$ 前缀，x/crypto/bcrypt 读不懂就全站登录不了
 const bcryptjsHash = "$2b$10$cZJ7sOpwAUf7cNLn4AwwouFRNDa4ytmn2ANPKL1ZDtFACiN9RqS/u"
 
 func TestBcryptAcceptsBcryptjsHash(t *testing.T) {
@@ -65,9 +64,9 @@ func TestTokenRoundTrip(t *testing.T) {
 	}
 }
 
-// TestClaimsJSONFieldNames 锁死字段名。
+// TestClaimsJSONFieldNames 锁死字段名
 //
-// 这些 key 是与 Node 互通的契约，改任何一个都会让对面的 token 静默解析成零值。
+// 这些 key 是与既有实现的契约，改任何一个都会让对面的 token 静默解析成零值
 func TestClaimsJSONFieldNames(t *testing.T) {
 	manager := newTestManager(t)
 	tokens, err := manager.Generate(7, RoleUser, "bob")
@@ -119,7 +118,7 @@ func TestGuestTokenCarriesGuestID(t *testing.T) {
 
 func TestExpiredTokenRejected(t *testing.T) {
 	manager := newTestManager(t)
-	// 直接构造一个已过期的 claims，验证 verify 会归入 ErrTokenExpired
+	// 已过期的 claims 应归入 ErrTokenExpired
 	claims := Claims{UserID: 1, Role: RoleUser}
 	claims.IssuedAt = jwt.NewNumericDate(time.Now().Add(-2 * time.Hour))
 	claims.ExpiresAt = jwt.NewNumericDate(time.Now().Add(-time.Hour))

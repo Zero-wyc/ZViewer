@@ -8,31 +8,29 @@ import (
 	"unicode"
 )
 
-// ColumnSpec 是 schema.sql 里一列的结构化描述。
+// ColumnSpec 是 schema.sql 里一列的结构化描述
 //
-// 只解析「补列」需要的信息（列名、类型、可空性、默认值），不重建 CHECK / COLLATE：
-// 那些约束只影响**新写入**，而补列时 SQLite 本来也不允许带表级约束。
+// 只解析补列需要的信息（列名、类型、可空性、默认值），不重建 CHECK / COLLATE
 type ColumnSpec struct {
 	Name string
 	Type string
-	// NotNull 表示 DDL 里带 `NOT NULL`。
+	// NotNull 表示 DDL 里带 NOT NULL
 	NotNull bool
-	// DefaultExpr 是默认值里的**常量**字面量（已剥掉 TypeORM 包的外层括号）。
-	// 只有 HasDefault 为 true 时才有意义。
+	// DefaultExpr 是默认值里的常量字面量，已剥掉 TypeORM 包的外层括号，仅 HasDefault 为 true 时有效
 	DefaultExpr string
 	HasDefault  bool
 	PrimaryKey  bool
 	Unique      bool
 }
 
-// TableSpec 是 schema.sql 里一张表的结构，CreateSQL 保留原始语句。
+// TableSpec 是 schema.sql 里一张表的结构，CreateSQL 保留原始语句
 type TableSpec struct {
 	Name      string
 	Columns   []ColumnSpec
 	CreateSQL string
 }
 
-// Column 按列名查找。
+// Column 按列名查找
 func (t TableSpec) Column(name string) (ColumnSpec, bool) {
 	for _, c := range t.Columns {
 		if c.Name == name {
@@ -42,15 +40,11 @@ func (t TableSpec) Column(name string) (ColumnSpec, bool) {
 	return ColumnSpec{}, false
 }
 
-// AlterDDL 生成给已有表补这一列的语句。
+// AlterDDL 生成给已有表补这一列的语句
 //
-// 第二个返回值为 false 表示 SQLite 的 `ALTER TABLE ADD COLUMN` 不允许这样补
-// （https://sqlite.org/lang_altertable.html）：
-//   - 不能加 PRIMARY KEY / UNIQUE 列；
-//   - `NOT NULL` 必须同时给一个**常量**默认值；
-//   - 默认值不能是 CURRENT_TIME/DATE/TIMESTAMP，也不能是括号里的表达式。
-//
-// 这种列只能靠重建表来补，本工具不做——如实报错让人先升到 4.8.0 更安全。
+// 第二个返回 false 表示 ALTER TABLE ADD COLUMN 做不到（https://sqlite.org/lang_altertable.html）：
+// 不能加 PRIMARY KEY / UNIQUE 列；NOT NULL 必须同时给常量默认值；默认值不能是 CURRENT_* 或括号表达式
+// 这类列只能靠重建表补，本工具不做，如实报错让人先升到 4.8.0
 func (c ColumnSpec) AlterDDL(table string) (string, bool) {
 	if c.PrimaryKey || c.Unique || (c.NotNull && !c.HasDefault) {
 		return "", false
@@ -71,10 +65,10 @@ var (
 	schemaErr    error
 )
 
-// Schema 返回 schema.sql 的结构化视图；进程内只解析一次。
+// Schema 返回 schema.sql 的结构化视图，进程内只解析一次
 //
-// 它是列校验与补列的唯一依据，因此解析失败必须当成硬错误传播出去——
-// 解析出一张空表会让 VerifySchema 静默放行，比直接报错危险得多。
+// 它是列校验与补列的唯一依据，解析失败必须当硬错误传播
+// 解析出空表会让 VerifySchema 静默放行，比报错危险
 func Schema() ([]TableSpec, error) {
 	schemaOnce.Do(func() {
 		schemaTables, schemaErr = parseSchema(schemaSQL)
@@ -84,18 +78,16 @@ func Schema() ([]TableSpec, error) {
 
 var createTablePattern = regexp.MustCompile(`(?s)^CREATE TABLE IF NOT EXISTS "([^"]+)" \((.*)\)$`)
 
-// parseSchema 把 schema.sql 拆成表 → 列。
+// parseSchema 把 schema.sql 拆成表 → 列
 //
-// 依赖的格式约定来自 TypeORM 的生成物，很稳定：
-// 每张表一条 `CREATE TABLE IF NOT EXISTS "名" (...)`，每个列占一行、
-// 以 `"列名" 类型` 开头，表级约束单独一行且以 CONSTRAINT 开头。
+// 格式约定来自 TypeORM 生成物：每张表一条 CREATE TABLE IF NOT EXISTS "名" (...)
+// 每个列占一行、以 "列名" 类型 开头，表级约束单独一行且以 CONSTRAINT 开头
 func parseSchema(script string) ([]TableSpec, error) {
 	var tables []TableSpec
 	for _, stmt := range splitStatements(script) {
 		m := createTablePattern.FindStringSubmatch(stmt)
 		if m == nil {
-			// 只允许出现建表语句：schema.sql 里多出别的语句说明有人手改了它，
-			// 宁可在测试/启动时炸掉，也不要让它悄悄不生效。
+			// 只允许建表语句，多出别的说明 schema.sql 被手改，宁可报错也不要静默跳过
 			if strings.HasPrefix(strings.ToUpper(stmt), "CREATE TABLE") {
 				return nil, fmt.Errorf("无法解析建表语句: %s", firstLine(stmt))
 			}
@@ -145,7 +137,7 @@ func parseColumn(line string) (ColumnSpec, error) {
 		return ColumnSpec{}, fmt.Errorf("列 %s 缺少类型", col.Name)
 	}
 
-	// 类型是第一段（varchar(50) 这类带长度的一整段里没有空格）。
+	// 类型是第一段，varchar(50) 这类带长度的整段里没有空格
 	typeEnd := strings.IndexFunc(rest, unicode.IsSpace)
 	if typeEnd < 0 {
 		typeEnd = len(rest)
@@ -166,8 +158,8 @@ func parseColumn(line string) (ColumnSpec, error) {
 	return col, nil
 }
 
-// splitDefaultExpr 取出 DEFAULT 后面的表达式：括号包着的按括号配对切，
-// 裸值按空白切。返回的值仍保留原始引号（SQL 字面量要原样回写）。
+// splitDefaultExpr 取出 DEFAULT 后的表达式，括号包着的按括号配对切，裸值按空白切
+// 返回值保留原始引号，SQL 字面量要原样回写
 func splitDefaultExpr(tail string) (string, bool) {
 	tail = strings.TrimSpace(tail)
 	if tail == "" {
@@ -195,10 +187,9 @@ func splitDefaultExpr(tail string) (string, bool) {
 	return "", false
 }
 
-// isConstantDefault 判断默认值能否出现在 ALTER TABLE ADD COLUMN 里。
+// isConstantDefault 判断默认值能否出现在 ALTER TABLE ADD COLUMN 里
 //
-// 括号里的表达式（datetime('now')）和 CURRENT_* 关键字都不行——
-// SQLite 明确规定补列时的默认值必须是常量。
+// 括号里的表达式（datetime('now')）与 CURRENT_* 关键字都不行，SQLite 要求补列默认值是常量
 func isConstantDefault(expr string) bool {
 	expr = strings.TrimSpace(expr)
 	if expr == "" || strings.ContainsAny(expr, "()") {

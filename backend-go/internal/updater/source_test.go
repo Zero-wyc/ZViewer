@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestSourcePreferenceDefaultsToMirror 覆盖三个状态：文件缺失、显式关闭、文件损坏。
+// TestSourcePreferenceDefaultsToMirror 覆盖三个状态：文件缺失、显式关闭、文件损坏
 func TestSourcePreferenceDefaultsToMirror(t *testing.T) {
 	root := t.TempDir()
 	if !ReadSourcePreference(root) {
@@ -39,7 +39,7 @@ func TestSourcePreferenceDefaultsToMirror(t *testing.T) {
 	}
 }
 
-// TestUpdateSourcePrecedence 覆盖优先级：显式字段 > 环境变量 > 文件。
+// TestUpdateSourcePrecedence 覆盖优先级：显式字段 > 环境变量 > 文件
 func TestUpdateSourcePrecedence(t *testing.T) {
 	root := t.TempDir()
 	svc := New(root, nil)
@@ -59,7 +59,7 @@ func TestUpdateSourcePrecedence(t *testing.T) {
 		t.Fatalf("环境变量应覆盖文件，实际 %q", got)
 	}
 
-	// mirror 是镜像源的别名，必须归一到同一个源标识。
+	// mirror 是镜像源的别名，必须归一到同一个源标识
 	t.Setenv("ZVIEWER_UPDATE_SOURCE", "mirror")
 	if got := svc.updateSource(); got != SourceGitCode {
 		t.Fatalf("别名 mirror 应归一到镜像源，实际 %q", got)
@@ -72,7 +72,7 @@ func TestUpdateSourcePrecedence(t *testing.T) {
 }
 
 // TestFetchMirrorManifest 校验清单解析：tag 缺失时用 version 拼，
-// 产物地址由 raw 前缀拼出来（清单里只存文件名）。
+// 产物地址由 raw 前缀拼出（清单里只存文件名）
 func TestFetchMirrorManifest(t *testing.T) {
 	root := t.TempDir()
 
@@ -123,7 +123,7 @@ func TestFetchMirrorManifest(t *testing.T) {
 	if len(release.Assets) != 2 {
 		t.Fatalf("产物数量异常: %+v", release.Assets)
 	}
-	// GitCode 的 raw 端点强制要求 ?ref=，拼地址时必须带上，否则会 404。
+	// GitCode 的 raw 端点强制要求 ?ref=，缺了会 404
 	if got := release.Assets[0].BrowserDownloadURL; got != server.URL+"/zviewer-windows-x64.zip?ref="+mirrorRef {
 		t.Fatalf("下载地址应由 raw 前缀拼出: %q", got)
 	}
@@ -132,7 +132,7 @@ func TestFetchMirrorManifest(t *testing.T) {
 	}
 }
 
-// TestGetUpdateInfoFromMirror 走镜像源：来源标记、版本、附件地址都要对。
+// TestGetUpdateInfoFromMirror 走镜像源：来源标记、版本、附件地址都要对
 func TestGetUpdateInfoFromMirror(t *testing.T) {
 	root := t.TempDir()
 	writePackageJSON(t, root, "5.0.0")
@@ -176,10 +176,9 @@ func TestGetUpdateInfoFromMirror(t *testing.T) {
 	}
 }
 
-// TestMirrorAssetURLOverride 确认清单里显式给了 url 时优先用它。
+// TestMirrorAssetURLOverride 清单里显式给了 url 时优先用它
 //
-// 这个口子是给「换下载通道只改 CI」留的：以后如果 GitCode 那边不行了，
-// 脚本改一下 latest.json 里的 url 就能切走，不用等客户端发版。
+// 留给换下载通道用：CI 改一下 latest.json 里的 url 就能切走，不用等客户端发版
 func TestMirrorAssetURLOverride(t *testing.T) {
 	root := t.TempDir()
 	writePackageJSON(t, root, "5.0.0")
@@ -207,7 +206,7 @@ func TestMirrorAssetURLOverride(t *testing.T) {
 	}
 }
 
-// TestGetUpdateInfoMirrorFailureErrors：镜像拉取失败必须直接报错，不能偷偷回退 GitHub。
+// TestGetUpdateInfoMirrorFailureErrors 镜像拉取失败必须直接报错，不能被悄悄回退到 GitHub
 func TestGetUpdateInfoMirrorFailureErrors(t *testing.T) {
 	root := t.TempDir()
 	writePackageJSON(t, root, "5.0.0")
@@ -242,7 +241,7 @@ func TestGetUpdateInfoMirrorFailureErrors(t *testing.T) {
 	}
 }
 
-// TestMirrorEmptyAssetsErrors：清单还没有产物（CI 没跑过正式发版）同样直接报错。
+// TestMirrorEmptyAssetsErrors 清单还没有产物（CI 没跑过正式发版）同样直接报错
 func TestMirrorEmptyAssetsErrors(t *testing.T) {
 	root := t.TempDir()
 	writePackageJSON(t, root, "5.0.0")

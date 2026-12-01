@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// packaged = 更新包自带 install-update.sh，安装策略跟着包走。
+// 更新包自带 install-update.sh，安装策略跟着包走
 
 const sampleInstaller = `#!/bin/bash
 # zviewer-installer: 1
@@ -16,7 +16,7 @@ const sampleInstaller = `#!/bin/bash
 echo "installed from package"
 `
 
-// TestApplyUpdateUsesPackagedInstaller 包内脚本优先于内嵌模板。
+// TestApplyUpdateUsesPackagedInstaller 包内脚本优先于内嵌模板
 func TestApplyUpdateUsesPackagedInstaller(t *testing.T) {
 	svc, spawned := newApplyService(t, "linux")
 	archive := makeTarGz(t, map[string]string{
@@ -37,7 +37,7 @@ func TestApplyUpdateUsesPackagedInstaller(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读脚本失败: %v", err)
 	}
-	// 关键：落地的必须是包里的原样字节，更新器不能改写策略。
+	// 落地的必须是包里的原样字节，更新器不改写策略
 	if string(raw) != sampleInstaller {
 		t.Fatalf("落地脚本被改写:\n%s", raw)
 	}
@@ -49,7 +49,7 @@ func TestApplyUpdateUsesPackagedInstaller(t *testing.T) {
 		t.Fatalf("脚本缺少执行位: %v", info.Mode())
 	}
 
-	// 运行环境通过环境变量下发，脚本自己不去猜路径。
+	// 运行环境通过环境变量下发，脚本不猜路径
 	if got := spawned.envValue("ZVIEWER_UPDATE_ROOT"); got != svc.Root {
 		t.Fatalf("ROOT 不对: %q", got)
 	}
@@ -64,7 +64,7 @@ func TestApplyUpdateUsesPackagedInstaller(t *testing.T) {
 	}
 }
 
-// TestApplyUpdatePackagedInstallerDockerMode 容器里下发的 MODE 必须是 docker。
+// TestApplyUpdatePackagedInstallerDockerMode 容器里下发的 MODE 必须是 docker
 func TestApplyUpdatePackagedInstallerDockerMode(t *testing.T) {
 	svc, spawned := newApplyService(t, "linux")
 	svc.dockerFn = func() bool { return true }
@@ -84,7 +84,7 @@ func TestApplyUpdatePackagedInstallerDockerMode(t *testing.T) {
 	}
 }
 
-// TestApplyUpdateWindowsPackagedInstaller 包内 bat 用 LF 也要转成 CRLF。
+// TestApplyUpdateWindowsPackagedInstaller 包内 bat 用 LF 也要转成 CRLF
 func TestApplyUpdateWindowsPackagedInstaller(t *testing.T) {
 	svc, spawned := newApplyService(t, "windows")
 	archive := makeZip(t, map[string]string{
@@ -107,9 +107,9 @@ func TestApplyUpdateWindowsPackagedInstaller(t *testing.T) {
 	}
 }
 
-// TestApplyUpdateRejectsNewerInstallerAPI 包比更新器新时拒绝执行。
+// TestApplyUpdateRejectsNewerInstallerAPI 包比更新器新时拒绝执行
 //
-// 硬跑会做出半截安装：脚本可能依赖这一版更新器还不会注入的变量。
+// 硬跑会做出半截安装：脚本可能依赖这一版更新器还不会注入的变量
 func TestApplyUpdateRejectsNewerInstallerAPI(t *testing.T) {
 	svc, spawned := newApplyService(t, "linux")
 	archive := makeTarGz(t, map[string]string{
@@ -133,7 +133,7 @@ func TestApplyUpdateRejectsNewerInstallerAPI(t *testing.T) {
 	}
 }
 
-// TestFindPackagedInstallerRejectsNonRegular 符号链接 / 目录都不接受。
+// TestFindPackagedInstallerRejectsNonRegular 符号链接与目录都不接受
 func TestFindPackagedInstallerRejectsNonRegular(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "real.sh")
@@ -150,7 +150,7 @@ func TestFindPackagedInstallerRejectsNonRegular(t *testing.T) {
 	}
 }
 
-// TestFindPackagedInstallerRejectsOversized 超过上限的脚本拒绝。
+// TestFindPackagedInstallerRejectsOversized 超过上限的脚本拒绝
 func TestFindPackagedInstallerRejectsOversized(t *testing.T) {
 	dir := t.TempDir()
 	body := "# zviewer-installer: 1\n" + strings.Repeat("# padding\n", maxInstallerSize/10)
@@ -162,7 +162,7 @@ func TestFindPackagedInstallerRejectsOversized(t *testing.T) {
 	}
 }
 
-// TestFindPackagedInstallerRequiresContract 没有契约声明就无法判断适配性。
+// TestFindPackagedInstallerRequiresContract 没有契约声明就无法判断适配性
 func TestFindPackagedInstallerRequiresContract(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "install-update.sh"), []byte("#!/bin/bash\necho hi\n"), 0o755); err != nil {
@@ -173,7 +173,7 @@ func TestFindPackagedInstallerRequiresContract(t *testing.T) {
 	}
 }
 
-// TestFindPackagedInstallerAbsentIsNotError 旧包没有脚本是正常情况。
+// TestFindPackagedInstallerAbsentIsNotError 旧包没有脚本是正常情况
 func TestFindPackagedInstallerAbsentIsNotError(t *testing.T) {
 	dir := t.TempDir()
 	installer, err := findPackagedInstaller(dir, false)
@@ -185,7 +185,7 @@ func TestFindPackagedInstallerAbsentIsNotError(t *testing.T) {
 	}
 }
 
-// TestParseInstallerAPI 契约声明的位置与写法。
+// TestParseInstallerAPI 契约声明的位置与写法
 func TestParseInstallerAPI(t *testing.T) {
 	cases := []struct {
 		name    string

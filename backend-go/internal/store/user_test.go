@@ -59,8 +59,7 @@ func TestInvalidateTokensWritesExplicitUTC(t *testing.T) {
 		t.Fatalf("读取失败: %v", err)
 	}
 
-	// 必须带 Z：两端（Go 的 RFC3339、Node 的 new Date）对无时区串的解释不同，
-	// 少了 Z 就会出现"Go 认为已吊销、Node 认为仍有效"。
+	// 必须带 Z，否则无时区串在各端会被解释成不同时刻
 	if !strings.HasSuffix(raw, "Z") {
 		t.Fatalf("tokenInvalidBefore 必须带显式时区，实际 %q", raw)
 	}
@@ -74,7 +73,7 @@ func TestInvalidateTokensWritesExplicitUTC(t *testing.T) {
 }
 
 func TestFormatRevocationKeepsMilliseconds(t *testing.T) {
-	// 截到秒会让"改密同一秒内签发的令牌"继续有效，这正是吊销要挡的场景
+	// 截到秒会让改密同一秒内签发的令牌继续有效
 	ts := time.Date(2026, 10, 24, 11, 9, 51, 238_000_000, time.UTC)
 	if got := FormatRevocationTime(ts); got != "2026-10-24T11:09:51.238Z" {
 		t.Fatalf("格式不对: %q", got)
@@ -110,7 +109,7 @@ func TestUpdateUsernameAndAvatar(t *testing.T) {
 		t.Fatalf("头像应为 nil，实际 %v", *user.Avatar)
 	}
 
-	// updatedAt 必须被刷新：表上没有 ON UPDATE 触发器，全靠语句自己写
+	// 表上没有 ON UPDATE 触发器，updatedAt 由语句自己写
 	var updatedAt string
 	if err := conn.QueryRow(`SELECT "updatedAt" FROM "user" WHERE "id" = 1`).Scan(&updatedAt); err != nil {
 		t.Fatalf("读取 updatedAt 失败: %v", err)

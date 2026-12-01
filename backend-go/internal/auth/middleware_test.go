@@ -7,11 +7,9 @@ import (
 	"testing"
 )
 
-// 失效的 access_token cookie 不能压过客户端手里刚签发的有效 Bearer。
+// 失效的 access_token cookie 不能压过客户端手里刚签发的有效 Bearer
 //
-// 这是「/api/auth/guest 每次 200、其余请求与 socket 握手却一直 401」的根因：
-// 浏览器残留的旧 HTTPS cookie 优先级更高，只取第一个令牌就永远认证失败，
-// 前端于是不停重新申请游客身份（一分钟上千次）。
+// 浏览器残留的旧 HTTPS cookie 优先级更高，只取第一个令牌就会永远认证失败
 func TestRequireFallsBackPastStaleCookie(t *testing.T) {
 	manager := newTestManager(t)
 	tokens, err := manager.GenerateGuest("")
@@ -62,7 +60,7 @@ func TestRequireFallsBackPastStaleCookie(t *testing.T) {
 	})
 }
 
-// 候选顺序保持 Node 版语义（query → cookie → Bearer），并做去重。
+// 候选顺序为 query → cookie → Bearer，并做去重
 func TestAccessTokenCandidatesOrder(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "http://localhost/live?token=from-query", nil)
 	request.AddCookie(&http.Cookie{Name: AccessCookieName, Value: "from-cookie"})

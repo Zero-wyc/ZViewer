@@ -1,8 +1,6 @@
-// Command zviewer-server 是 ZViewer 后端的 Go 实现。
+// Command zviewer-server 是 ZViewer 后端入口。
 //
-// 迁移策略：与 Node 版**共用同一个 SQLite 数据库和同一份 config/**，
-// 保留旧表并显式升级播放元数据可空列；两个进程不能同时运行——
-// 端口只能二选一（默认都是 3333），避免两边同时写库。
+// 与旧版共用同一个 SQLite 库和 config/
 package main
 
 import (
@@ -57,13 +55,13 @@ func main() {
 	log.SetFlags(log.LstdFlags)
 	log.SetPrefix("")
 
-	// `--mcp` 是独立的 MCP stdio 入口（Claude Desktop / Cursor / VS Code 之类客户端用）。
-	// 必须放在 config.Load 之前：MCP 不读 .env、不连库、不起服务，缺 JWT 密钥也不该拦它。
+	// `--mcp` 是独立的 MCP stdio 入口，必须放在 config.Load 之前：
+	// 不读 .env、不连库、不起服务，缺 JWT 密钥也不能拦
 	if args := os.Args[1:]; hasFlag(args, "--mcp") {
 		os.Exit(runMCP(args))
 	}
 
-	// 先定位项目根再读 .env：dotenv 里可能就写着 PROJECT_ROOT / CONFIG_DIR
+	// 先定位项目根再读 .env，其中可能写着 PROJECT_ROOT / CONFIG_DIR
 	root := config.DetectProjectRoot()
 	config.LoadDotEnv(root)
 
@@ -72,8 +70,7 @@ func main() {
 		log.Fatalf("[config] %v", err)
 	}
 
-	// `--gen-cert` 是独立的证书签发入口：签完即退出，不连库、不起服务。
-	// 必须在 db.Open 之前分流——Node 版也是在 bootstrap() 之前判断的。
+	// `--gen-cert` 签完即退出，不连库、不起服务，必须在 db.Open 之前分流
 	if args := os.Args[1:]; hasFlag(args, "--gen-cert") {
 		if hasFlag(args, "--help") || hasFlag(args, "-h") {
 			ssl.PrintUsage(os.Stdout)
@@ -91,23 +88,20 @@ func main() {
 		log.Fatalf("[config] %v", err)
 	}
 
-	// `--import-rules` / `--export-rules`：只动规则文件，不连库、不起服务。
-	// 刻意放在数据库之前——首次部署时库可能还没初始化，「先导规则」不该
-	// 被库结构问题拦住（规则与库本来就无关）。
+	// `--import-rules` / `--export-rules` 只动规则文件，放在数据库初始化之前，
+	// 库结构有问题时也能导入导出
 	if args := os.Args[1:]; hasFlag(args, "--import-rules") || hasFlag(args, "--export-rules") {
 		os.Exit(runRulesCLI(args, cfg, os.Stdout, os.Stderr))
 	}
 
-	// v4（Node）→ v5（Go）升级收尾：删掉 Node 版专属、Go 版不再使用的文件。
-	// 放在最早期（不依赖 DB、不依赖网络），幂等；只有「发布包布局」才做目录级清理，
-	// 源码树（.git / frontend/src）一律不碰。清理失败只记日志，不影响启动。
+	// 删除旧版遗留文件
 	if cleaned := updater.CleanLegacyArtifacts(cfg.ProjectRoot, cfg.MediaDir, log.Printf); !cleaned.Empty() {
 		log.Printf("[cleanup] 已清理 v4 遗留文件 %d 项（约 %.1f MB）：%s",
 			len(cleaned.Removed), float64(cleaned.Freed)/(1<<20), strings.Join(cleaned.Removed, ", "))
 	}
 
-	// `--init-db` 是唯一的建表入口，只用于空库（新机器 / 新克隆仓库）。
-	// 必须走 OpenForInit：此时库里还没有表，Open 的结构校验会直接失败。
+	// `--init-db` 是唯一的建表入口，只用于空库；必须走 OpenForInit，
+	// 库里还没有表时 Open 的结构校验会直接失败
 	if args := os.Args[1:]; hasFlag(args, "--init-db") {
 		initConn, err := db.OpenForInit(cfg.DatabasePath, cfg.SQLiteWAL)
 		if err != nil {
@@ -131,7 +125,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "  [错误] %v\n", err)
 			os.Exit(1)
 		}
-		// 建完再自检一遍：确保 schema.sql 与 VerifySchema 的口径没有分叉。
+		// 建表后自检，确认 schema.sql 与 VerifySchema 口径一致
 		if err := db.VerifySchema(initConn); err != nil {
 			fmt.Fprintf(os.Stderr, "  [错误] 建表后自检失败: %v\n", err)
 			os.Exit(1)
@@ -150,9 +144,8 @@ func main() {
 		return
 	}
 
-	// `--upgrade-db` 把 4.x 的老库补到当前结构。这是**显式**动作：启动路径绝不
-	// 自动改表，只在这里由用户主动触发一次。必须先于 db.Open 分流——结构不全时
-	// Open 会直接拒绝，走不到后面的服务启动。
+	// `--upgrade-db` 把旧库补到当前结构，需显式触发且必须先于 db.Open，
+	// 结构不全时 Open 会拒绝启动
 	if args := os.Args[1:]; hasFlag(args, "--upgrade-db") {
 		if _, statErr := os.Stat(cfg.DatabasePath); statErr != nil {
 			fmt.Fprintf(os.Stderr, "  [错误] 数据库文件不存在: %s\n", cfg.DatabasePath)
@@ -181,11 +174,11 @@ func main() {
 		for _, line := range plan.Describe() {
 			fmt.Printf("         %s\n", line)
 		}
-		// 备份名与手工备份保持同一口径：<库文件>.bak-<时间戳>
+		// 备份名与手工备份同一口径：<库文件>.bak-<时间戳>
 		backup := cfg.DatabasePath + ".bak-" + time.Now().Format("20060102-150405")
 		if _, err := db.UpgradeSchema(ctx, upConn, backup); err != nil {
 			fmt.Fprintf(os.Stderr, "  [错误] %v\n", err)
-			// 失败可能发生在备份之前（拒绝补某些列），所以只在备份真的存在时提示。
+			// 失败可能发生在备份之前，只在备份确实存在时提示回滚路径
 			if _, statErr := os.Stat(backup); statErr == nil {
 				fmt.Fprintf(os.Stderr, "  改动前备份: %s（需要回滚时用它覆盖当前库）\n", backup)
 			}
@@ -200,18 +193,15 @@ func main() {
 		return
 	}
 
-	// 版本更新后库的结构可能变了：这里先把结构补到当前版本（备份 + 事务内改表），
-	// 否则下面的 db.Open 会因为缺表缺列直接拒绝启动。`DB_AUTO_MIGRATE=0` 可以关掉，
-	// 退回「报错并提示手动跑 --upgrade-db」。
+	// 先把库结构补到当前版本，否则 db.Open 会因缺表缺列拒绝启动
+	// DB_AUTO_MIGRATE=0 时关闭，需手动执行 --upgrade-db
 	if err := autoMigrateDatabase(cfg); err != nil {
 		log.Fatalf("[db] 自动升级数据库结构失败: %v", err)
 	}
 
 	conn, err := db.Open(cfg.DatabasePath, cfg.SQLiteWAL)
 	if err != nil {
-		// 首次启动（库文件不存在）自动初始化：分发版解压即用，不需要用户
-		// 先敲一条命令。**只在库不存在时**这么做——库存在但结构不符说明自动
-		// 升级没做成（被关掉或失败了），不能悄悄建一套空表盖过去。
+		// 仅库文件不存在时自动初始化，库存在但结构不符说明自动升级失败，不能建空表覆盖
 		if !errors.Is(err, db.ErrNotExist) {
 			log.Fatalf("[db] %v", err)
 		}
@@ -226,14 +216,13 @@ func main() {
 	}
 	defer conn.Close()
 
-	// 补建 Go 侧需要的索引（幂等，不改表结构）。放在最早期：后面的
-	// 业务查询都假设这些索引已经存在。
+	// 补建 Go 侧需要的索引，幂等且不改表结构；后续业务查询都假设索引已存在
 	if err := db.EnsureIndexes(context.Background(), conn); err != nil {
 		log.Fatalf("[db] %v", err)
 	}
 
-	// `--backup-db <目标文件>` 是独立的热备份入口：快照写完即退出，
-	// 不启动 HTTP/Socket 服务，也不会动源库。用于 cron / 桌面壳的定时备份。
+	// `--backup-db <目标文件>` 是独立的热备份入口，快照写完即退出，
+	// 不启动 HTTP / Socket 服务，也不动源库
 	if args := os.Args[1:]; hasFlag(args, "--backup-db") {
 		dest, ok := flagValue(args, "--backup-db")
 		if !ok {
@@ -270,50 +259,35 @@ func main() {
 	sessions := store.NewSessions(conn)
 	serverFolders := store.NewServerFolders(conn)
 
-	// 实时层：socket 服务端 → 广播适配器 → 房间业务。
-	// 三者是单向依赖（房间层只认接口），所以构造顺序固定，不能调换。
+	// 实时层构造顺序固定：socket 服务端 → 广播适配器 → 房间业务，三者单向依赖
 	socketSrv := sio.NewServer(sio.Options{})
 	hub := realtime.NewSocketHub(socketSrv)
-	// 推流探测器只构造一次：房间 socket 事件与 /api/stream-push 必须拿到
-	// 同一个答案，分开构造会让可用性缓存在两边各自漂移。
+	// 推流探测器只构造一次，房间 socket 事件与 /api/stream-push 必须得到同一答案
 	streamPush := nms.New(nms.ConfigFromEnv())
-	// 媒体服务（RTMP 收流 + HTTP-FLV 分发）默认就由本进程托管：
-	// 单文件部署没有外部编排，与 LiveKit 同理。起不来只降级不致命
-	// （端口可能被运维自己的 NMS 占着，此时退回「探测外部服务」）。
+	// 媒体服务（RTMP 收流 + HTTP-FLV 分发）由本进程托管，端口被外部 NMS 占用时降级为外部探测
 	if err := streamPush.Start(); err != nil {
 		log.Printf("[nms] 推流服务降级为外部探测模式: %v", err)
 	}
-	// 一起听的播放基线：内存 + DB。isHostOnline 需要核对连接是否还在，
-	// 所以要在拿到 Hub 之后再注入一次。
+	// 一起听的播放基线，内存 + DB；hub 构造完再注入，isHostOnline 需要核对连接
 	musicMemory := room.NewMusicMemory(conn)
 	musicMemory.SetLogger(log.Default())
 	musicMemory.SetHub(hub)
-	// 自建媒体面：屏幕共享中继与语音共用**同一个** Media。
-	//
-	// 共用的意义不是省内存，而是省端口：一个 Media 只有一对 UDP/TCP listener，
-	// 语音与共享各建一个就是两对端口。
+	// 屏幕共享中继与语音共用同一个 Media，一个 Media 只有一对 UDP/TCP listener
 	var (
 		mediaPlane *sfu.Media
-		// roomSvc 在这里先声明、稍后赋值：语音控制面要拿它判房主，而它
-		// 又要接收语音控制面，构造顺序天然成环。用闭包延迟解引用，
-		// 语音真正用到 IsHost 时房间服务早就装配好了。
+		// roomSvc 先声明后赋值：voiceRTC 需要它判房主，它又要持有 voiceRTC
 		roomSvc *room.Service
 	)
-	// 媒体 TCP 端口为 0 = 不启用（只发生在网页端口恰好是 3337 时，见 config）。
-	// 绝不能把它当成「与 UDP 同号」传下去：那会把网页端口绑走，后端自己起不来。
-	//
-	// 候选里的对外地址是这一层的责任：容器 / NAT 1:1 / FRP 部署下进程只看得见
-	// 内网接口，直接下发就是「信令通、画面黑」。显式配了就用配置，没配就探一次。
+	// 媒体 TCP 端口为 0 表示不启用（网页端口恰为 3337 时），不能当作与 UDP 同号
+	// 对外地址：显式配置优先，否则探测一次
 	mediaPublicIP, publicIPFromConfig := resolveMediaPublicIPOrEmpty(cfg)
 	engineOptions := sfu.EngineOptions{
 		Port:     cfg.ShareMediaPort,
 		PublicIP: mediaPublicIP,
-		// 对外端口：路由器 / Docker / FRP 把内部端口映射成外部端口时，
-		// 候选里必须写外部端口，否则对端拿到的是一个公网上没人听的端口。
+		// 对外端口：内网端口被路由器 / Docker / FRP 映射时，候选里必须写外部端口
 		PublicPort:    cfg.ShareMediaPublicPort,
 		PublicTCPPort: cfg.ShareMediaTCPPublicPort,
-		// 自动探测到公网地址时仍然保留回环候选：桌面端在本机用 127.0.0.1
-		// 打开页面，靠的是回环/局域网候选，不能被公网候选顶掉。
+		// 自动探测到公网地址时保留回环候选，桌面端本机用 127.0.0.1 打开页面
 		IncludeLoopback: cfg.ShareMediaPublicIP == "",
 		DisableTCP:      cfg.ShareMediaTCPPort == 0,
 	}
@@ -322,20 +296,19 @@ func main() {
 	}
 	var mediaEngine *sfu.Engine
 	if engine, engineErr := sfu.NewEngine(engineOptions); engineErr != nil {
-		// 媒体端口不可用：语音报「暂不可用」。屏幕共享的中继也一起没有——
-		// 两者共用同一对 UDP/TCP listener（见 piikbridge.SfuOptions）。
+		// 媒体端口不可用：语音与屏幕共享中继同时不可用，两者共用同一对 listener
 		log.Printf("[media] 媒体端口不可用，语音与共享中继均不可用: %v", engineErr)
 	} else {
 		mediaEngine = engine
 		mediaPlane = sfu.NewMedia(sfu.MediaOptions{
-			// 传函数而不是快照：公网 IP 变化后新建的语音连接要拿到新候选。
+			// 传函数而非快照，公网 IP 变化后新建的语音连接要拿到新候选
 			SettingsFunc: engine.Settings,
 		})
 		log.Printf("[media] 语音与屏幕共享中继已启用，媒体端口 %s", engine.Describe())
 		warnIfRelayOnlyWithoutPublicAddress(cfg, mediaPublicIP)
 	}
 
-	// 语音控制面。媒体面没起来时为 nil，/api/voice/status 会报不可用。
+	// 媒体面没起来时 Media 为 nil，/api/voice/status 报不可用
 	voiceRTC := voicertc.New(voicertc.Deps{
 		Media: mediaPlane,
 		Emit: func(socketID string, message voicertc.ServerMessage) {
@@ -343,7 +316,7 @@ func main() {
 		},
 		IsHost: func(ctx context.Context, socketID, roomID string) (bool, error) {
 			if roomSvc == nil {
-				// 语音消息不可能早于房间服务构造（事件注册就在它里面）。
+				// 语音消息不会早于房间服务构造，事件注册就在其中
 				return false, nil
 			}
 			return roomSvc.IsRoomHost(ctx, socketID, roomID)
@@ -369,15 +342,11 @@ func main() {
 		VoiceRTC: voiceRTC,
 	})
 
-	// Piik 信令桥接层：屏幕共享由 Piik 的 /signal 承载。
-	// 起不来不致命但共享不可用——前端会在开播前探能力（GET /api/share/capabilities），
-	// 探到 false 就明确报不可用，而不是让人对着一个 503 猜。
-	// 自建 STUN：共享与语音的候选不再依赖公共 STUN 的可用性。端口被占只
-	// 降级成「只用公共 STUN」，不能让整个后端起不来。
+	// Piik 信令桥接承载屏幕共享，起不来不致命，前端通过 /api/share/capabilities 探测
+	// 自建 STUN 让候选不依赖公共 STUN，端口被占只降级
 	stunPublicHost := cfg.StunPublicHost
 	if stunPublicHost == "" {
-		// 探测到的公网 IP 同样要写进 STUN URL：否则浏览器拿到的是容器内网
-		// 地址（stun:172.17.0.2:3334），每个候选都白试一次。
+		// 探测到的公网 IP 要写进 STUN URL，否则浏览器拿到容器内网地址，候选全部白试
 		stunPublicHost = mediaPublicIP
 	}
 	stunServer, stunErr := stunserver.Start(stunserver.Options{
@@ -393,20 +362,17 @@ func main() {
 		if urls := stunServer.URLs(); len(urls) > 0 {
 			log.Printf("[stun] 已启用 %s（本机 %d/udp）", strings.Join(urls, ","), stunServer.Port())
 		} else {
-			// 以前这里会退回本机第一个非回环 IPv4，容器里就是 172.x：
-			// 浏览器照它发 Binding 只会白等一轮，日志却写着「已启用」。
+			// 没有对外地址时不下发本机地址，浏览器照它发包只会白等一轮
 			log.Printf("[warn] [stun] 已在 %d/udp 监听，但没有可用的对外地址（%s）：不下发自建 STUN，浏览器将只用公共 STUN；公网部署请配置 SHARE_MEDIA_PUBLIC_IP",
 				cfg.StunPort, stunServer.Reason())
 		}
-		// 端口自检放在 STUN 起来之后：3334/udp 与 3337/tcp 以前从不验证，
-		// 「自检通过」只覆盖了 3333/udp，3334 是死的也照样报平安。
+		// 端口自检须在 STUN 起来之后，才能覆盖 3334/udp 与 3337/tcp
 		auditMediaPorts(cfg, stunServer, mediaEngine)
 	}
 
 	var shareSfu *piikbridge.SfuOptions
 	if mediaEngine != nil && cfg.ShareSfuEnabled() {
-		// 共享中继复用语音那对 listener：UDP 走 ShareMediaPort，TCP 走
-		// ShareMediaTCPPort，不再额外开端口。
+		// 共享中继复用语音的监听：UDP 走 ShareMediaPort，TCP 走 ShareMediaTCPPort
 		shareSfu = &piikbridge.SfuOptions{
 			Settings: mediaEngine.Settings,
 			Only:     cfg.ShareSfuOnly(),
@@ -418,8 +384,7 @@ func main() {
 		PublicBaseURL:   &url.URL{Scheme: "http", Host: net.JoinHostPort("localhost", strconv.Itoa(cfg.Port))},
 		AllowedOrigins:  cfg.CORS.Origins,
 		AllowAllOrigins: cfg.CORS.AllowAll,
-		// 房间状态跟着主库走，而不是跟着 config/：DATABASE_URL 指到挂载盘时
-		// 房间码也该落在那块盘上，否则换台机器起来就是一屋子新房间码。
+		// 房间状态跟着主库走，DATABASE_URL 指到挂载盘时房间码也落在那块盘
 		StateDir: filepath.Dir(cfg.DatabasePath),
 		Sfu:      shareSfu,
 		StunURLs: stunServer.URLs(),
@@ -429,8 +394,7 @@ func main() {
 		piikShare = bridge
 		log.Printf("[piik] 信令已挂载 %s（房间映射：一个 ZViewer 房间一个 Piik 房间码，房间库 %s）",
 			piikbridge.SignalPath, filepath.Join(filepath.Dir(cfg.DatabasePath), "piik-rooms.sqlite"))
-		// 房间关掉就回收对应的 Piik 房间；映射会同时从磁盘上删掉，
-		// 同 ID 房间重开时不会撞上旧房间码。
+		// 房间关闭时回收 Piik 房间并删掉磁盘映射，同 ID 房间重开不会撞上旧房间码
 		roomSvc.OnRoomClosed(func(roomID string) {
 			if err := bridge.Release(roomID); err != nil && !errors.Is(err, piikbridge.ErrNoRoom) {
 				log.Printf("[piik] 回收房间 %s 失败: %v", roomID, err)
@@ -438,9 +402,7 @@ func main() {
 		})
 	}
 
-	// 公网地址复查：家宽重新拨号后 IP 会变，只在启动时探一次会让候选继续
-	// 指向旧地址，表现是「本来能看，过一会儿又黑屏」。只对自动探测生效——
-	// 显式配置了 SHARE_MEDIA_PUBLIC_IP 就说明地址由运维保证，不该被覆盖。
+	// 公网地址复查应对家宽重拨后的 IP 变化，只对自动探测生效，显式配置不覆盖
 	refreshStop := make(chan struct{})
 	defer close(refreshStop)
 	go refreshMediaAddress(refreshStop, cfg, mediaEngine, stunServer, publicIPFromConfig, func(urls []string) {
@@ -449,25 +411,20 @@ func main() {
 		}
 	})
 
-	// 流凭证解析器与服务器文件注册表都是多处复用（播放 + 字幕），先构造一次。
+	// 流凭证解析器与服务器文件注册表被播放和字幕复用，只构造一次
 	streamResolver := proxy.NewStreamResolver(movies, rooms, mounts)
-	// 同一个 B站 服务实例同时给 API 与动漫源（B站番剧源）用：
-	// 凭证缓存、WBI 密钥、buvid 都在实例内，分成两份会重复握手。
+	// 同一个 B站 服务实例给 API 与 B站番剧源共用，凭证缓存、WBI 密钥、buvid 都在实例内
 	biliService := bilibili.NewService(conn)
 	filesRegistry := serverfiles.NewRegistry(serverFolders, cfg.UploadsDir)
 
-	// 规则目录兜底：单文件包与 Docker 镜像没有 crawler/ 目录，这里按 CONFIG_DIR
-	// 建一个，让「导入规则包就能全网搜片」在三种部署上都成立（GUI 版仍用
-	// runtime/crawler，那个目录存在时这里什么都不做）。
+	// 规则目录默认落在 CONFIG_DIR；GUI 版已有 runtime/crawler 时保持原样
 	if root, rootErr := crawler.UseDefaultRoot(cfg.ConfigDir); rootErr != nil {
 		log.Printf("[crawler] 规则目录不可用，全网搜片将不可用: %v", rootErr)
 	} else {
 		log.Printf("[crawler] 规则目录=%s", root)
 	}
 
-	// HPP 插件源（hghub）的插件目录挂在规则根下面：和规则一样随 CONFIG_DIR
-	// 走数据卷，升级容器不丢；规则根都建不出来时退到 CONFIG_DIR 下，宁可插件
-	// 库不可用，也不让进程起不来。
+	// HPP 插件目录挂在规则根下；规则根不可用时退到 CONFIG_DIR，不阻断启动
 	hghubRoot := ""
 	if root := crawler.ResolveRoot(); root != "" {
 		hghubRoot = filepath.Join(root, "hghub")
@@ -511,25 +468,20 @@ func main() {
 		VoiceRTC:      voiceRTC,
 	})
 
-	// 服务器周期心跳：房主掉线后观众端靠它继续推进进度（每 2s 一轮），
-	// 顺带每 30s 清理陈旧缓存。必须在开始接客之前启动，否则观众进房后
-	// 第一口气要等满一个周期。
+	// 心跳每 2s 推进进度、每 30s 清理陈旧缓存，必须在接客前启动
 	broadcaster := room.NewBroadcaster(roomSvc, log.Default())
 	broadcaster.Start()
 
-	// 一起听的服务器心跳：每 2s 广播 music:sync-heartbeat(source='server')，
-	// 观众进度唯一权威来源；顺带每 30s 清理陈旧基线缓存。
+	// 一起听服务器心跳：每 2s 广播 music:sync-heartbeat(source='server')，
+	// 是观众进度的唯一权威来源；每 30s 清理陈旧基线缓存
 	musicBroadcaster := room.NewMusicBroadcaster(roomSvc, log.Default())
 	musicBroadcaster.Start()
 
-	// 房间清理定时任务：启动即跑一轮，之后每小时删一次长期无人访问的房间。
-	// 用可取消的 ctx 而不是空 context：优雅退出时要能停掉。
+	// 房间清理：启动即跑一轮，之后每小时删一次长期无人访问的房间，ctx 可取消以便优雅退出
 	cleanupCtx, stopCleanup := context.WithCancel(context.Background())
 	stopCleanupScheduler := roomSvc.StartCleanupScheduler(cleanupCtx)
 
-	// HTTPS 模式：证书缺失时自动签一张本机自签证书。
-	// 屏幕共享与语音在非安全上下文里会被浏览器禁用，局域网用户靠这张证书
-	// 才能用上它们（首次访问需手动信任）。
+	// HTTPS 模式下证书缺失时自动签本机自签证书；语音与屏幕共享在非安全上下文会被浏览器禁用
 	certPaths := ssl.Paths(cfg.ConfigDir)
 	if cfg.UseTLS {
 		if !fileExists(certPaths.CertPath) || !fileExists(certPaths.KeyPath) {
@@ -545,14 +497,12 @@ func main() {
 		log.Printf("[HTTPS] 使用证书: %s", certPaths.CertPath)
 	}
 
-	// 两个监听共用同一个 handler：主监听按配置走 HTTP/HTTPS，
-	// 回环 HTTP 监听（见下面 embedServer）只给桌面控制台的内嵌浏览器用。
+	// 两个监听共用同一个 handler：主监听按配置走 HTTP / HTTPS，回环监听只给桌面壳内嵌页
 	handler := server.Handler()
 	httpServer := &http.Server{
 		Addr:    listenAddr(cfg),
 		Handler: handler,
-		// 只设读头超时：后续的媒体代理、SSE、长轮询都可能有很长的写持续时间，
-		// 设 WriteTimeout 会把大文件转发和实时流直接掐断。
+		// 只设读头超时，媒体代理、SSE、长轮询的写持续时间可能很长，WriteTimeout 会掐断转发
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          httpErrorLog(),
@@ -561,31 +511,24 @@ func main() {
 	log.Printf("[start] ZViewer Go 后端 平台=%s 项目根=%s", config.Platform(), cfg.ProjectRoot)
 	log.Printf("[start] 数据库=%s (journal=%s)", cfg.DatabasePath, journalLabel(cfg.SQLiteWAL))
 	log.Printf("[start] 一起听音乐接口=进程内实现（无外部服务、无子进程）")
-	// 出站出口要打出来：番剧源/订阅多数在墙外，用户报「浏览器能开、这里连不上」
-	// 时，第一件事就是确认进程到底走的哪个出口。
+	// 番剧源 / 订阅 / 弹幕多数在墙外，排障先确认进程走的哪个出口
 	log.Printf("[start] 出站网络=%s（番剧源 / 订阅 / 弹幕）", netproxy.Describe())
 	log.Printf("[start] 监听 %s", httpServer.Addr)
 
-	// 先试绑一次端口：只有真能监听才登记运行信息。否则端口冲突的第二个实例
-	// 会把自己的 PID 写进 .runtime.json，把正在运行的那个实例「顶掉」，
-	// 网页控制台就会对着一个起不来的进程做启停。
+	// 先试绑端口，确认能监听后才写运行信息，避免第二个实例顶掉正在运行的实例
 	if probe, err := net.Listen("tcp", httpServer.Addr); err != nil {
 		log.Fatalf("[http] 监听失败: %v", err)
 	} else {
 		_ = probe.Close()
-		// 端口确认归本进程所有之后，再回收上一个进程留下的 session。
-		//
-		// socket 连接不可能跨越进程存活，这些 endedAt 还是 NULL 的行全是
-		// 幽灵。不清的话它们会一直占着房间的在线人数：房间列表显示着早就
-		// 离开的人，观众再进就撞「房间观看人数已达上限」。
+		// 端口确认归本进程后回收上个进程的会话，socket 不会跨进程存活，
+		// 残留的 endedAt IS NULL 会一直占用在线人数
 		if n, err := sessions.EndAllActive(context.Background()); err != nil {
 			log.Printf("[session] 清理残留会话失败: %v", err)
 		} else if n > 0 {
 			log.Printf("[session] 已回收 %d 条上一个进程残留的在场记录", n)
 		}
 	}
-	// 自描述运行信息：不管谁拉起这个进程（start.sh / entrypoint / 手敲 /
-	// 控制台），写的是进程自己，控制台据此发现「外部托管」的后端。
+	// 自描述运行信息，控制台据此发现外部托管的后端
 	if err := instance.Write(cfg.ProjectRoot, instance.Info{
 		PID:   os.Getpid(),
 		Port:  cfg.Port,
@@ -609,12 +552,8 @@ func main() {
 		}
 	}()
 
-	// HTTPS 模式下，桌面控制台的内嵌浏览器用自签证书会卡在证书错误页
-	// （WebView2 不弹「继续访问」，只显示灰底错误页）。这里额外开一个
-	// 只绑 127.0.0.1 的纯 HTTP 监听，内嵌页直接走它：不用信任证书，
-	// 而 http://127.0.0.1 本身是浏览器的「潜在可信来源」= 安全上下文，
-	// 语音、屏幕共享的权限拿得到。
-	// 端口由桌面壳挑空闲口后经 LOOPBACK_HTTP_PORT 下发；源码运行时不设即关闭。
+	// HTTPS 下 WebView2 会卡在自签证书错误页，额外开只绑 127.0.0.1 的 HTTP 监听给内嵌页，
+	// 它属安全上下文；端口由桌面壳经 LOOPBACK_HTTP_PORT 下发，不设则关闭
 	var embedServer *http.Server
 	if cfg.UseTLS && cfg.LoopbackHTTPPort > 0 {
 		embedAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.LoopbackHTTPPort))
@@ -627,7 +566,7 @@ func main() {
 		}
 		log.Printf("[embed-http] 控制台内嵌网页端监听 http://%s/（仅本机回环，免证书）", embedAddr)
 		go func() {
-			// 这个监听是锦上添花：端口万一被占，只记一条日志，不影响主服务。
+			// 端口被占只记日志，不影响主服务
 			if err := embedServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				log.Printf("[embed-http] 监听失败: %v", err)
 			}
@@ -638,7 +577,7 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	select {
 	case err := <-errCh:
-		// 监听没跑起来：立刻撤掉运行信息，别让控制台对着一个死进程做启停。
+		// 监听没跑起来时撤掉运行信息，避免控制台对着死进程做启停
 		_ = instance.Remove(cfg.ProjectRoot, os.Getpid())
 		log.Fatalf("[http] 监听失败: %v", err)
 	case sig := <-stop:
@@ -648,11 +587,10 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// 先停定时器再落盘：广播器不停的话，落盘期间还会继续改内存状态，
-	// 刚写进 DB 的那份立刻就旧了。
+	// 先停定时器再落盘，否则落盘期间广播器仍会改内存状态
 	stopCleanupScheduler()
 	stopCleanup()
-	// 媒体服务随进程退出：先断推流/拉流连接，再关 HTTP。
+	// 媒体服务随进程退出，先断推流 / 拉流连接再关 HTTP
 	_ = streamPush.Close(ctx)
 	broadcaster.Stop()
 	musicBroadcaster.Stop()
@@ -660,7 +598,7 @@ func main() {
 	musicMemory.FlushAllDirty(ctx)
 
 	if piikShare != nil {
-		// 先让 /signal 上的会话收到 1012，再关 HTTP：反过来的话客户端只会看到连接被重置。
+		// 先让 /signal 上的会话收到 1012 再关 HTTP，反序客户端只会看到连接重置
 		_ = piikShare.Close(ctx)
 	}
 

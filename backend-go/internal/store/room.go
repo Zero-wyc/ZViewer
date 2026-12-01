@@ -10,16 +10,16 @@ import (
 	"time"
 )
 
-// ErrRoomNotFound 表示房间不存在。
+// ErrRoomNotFound 表示房间不存在
 var ErrRoomNotFound = errors.New("房间不存在")
 
-// defaultMaxViewers 与建表 DDL 的 DEFAULT (10) 保持一致。
+// defaultMaxViewers 与建表 DDL 的 DEFAULT (10) 一致
 const defaultMaxViewers int64 = 10
 
-// Room 对应 "room" 表，是 REST、房间清理与推流配置共用的读取模型。
+// Room 对应 "room" 表，是 REST、房间清理与推流配置共用的读取模型
 //
-// 两个字段有额外的序列化约束：password 是 bcrypt 密文，对外只通过 HasPassword
-// 表达（禁止下发）；streamKey 由 `UPDATE "streamKey"` 单独写，别整行回写。
+// password 是 bcrypt 密文，对外只通过 HasPassword 表达，禁止下发；
+// streamKey 由 `UPDATE "streamKey"` 单独写，不要整行回写
 type Room struct {
 	ID              int64
 	RoomID          string
@@ -28,11 +28,9 @@ type Room struct {
 	Mode            string
 	MaxViewers      int64
 	RequireApproval bool
-	// HasPassword 对应 Node 的 `hasPassword: !!room.password`：
-	// 空串也算没有密码（`!!''` 为 false）。
+	// HasPassword 对应 hasPassword: !!room.password，空串也算没有密码
 	HasPassword bool
-	// Password 是 bcrypt 密文，只在服务端内部使用（房间密码校验）。
-	// 对外一律通过 HasPassword 表达，禁止下发。
+	// Password 是 bcrypt 密文，只在房间密码校验时使用，禁止下发
 	Password        *string
 	ShareMethod     string
 	StreamKey       *string
@@ -40,7 +38,7 @@ type Room struct {
 	ApprovedViewers string
 	Moderators      string
 	VoiceMuted      string
-	// MoviePermission 是点片权限配置的原始 JSON（room 包负责解析/归一化）。
+	// MoviePermission 是点片权限配置的原始 JSON，由 room 包解析与归一化
 	MoviePermission string
 	OwnerUserID     *int64
 	LastAccessedAt  time.Time
@@ -48,12 +46,12 @@ type Room struct {
 	UpdatedAt       time.Time
 }
 
-// Rooms 提供房间表读写。
+// Rooms 提供房间表读写
 type Rooms struct {
 	conn *sql.DB
 }
 
-// NewRooms 构造房间仓库。
+// NewRooms 构造房间仓库
 func NewRooms(conn *sql.DB) *Rooms { return &Rooms{conn: conn} }
 
 const roomColumns = `"id", "roomId", "name", "status", "mode", "maxViewers",
@@ -62,7 +60,7 @@ const roomColumns = `"id", "roomId", "name", "status", "mode", "maxViewers",
 	"moviePermission",
 	"ownerUserId", "lastAccessedAt", "createdAt", "updatedAt"`
 
-// FindByRoomID 读取房间。
+// FindByRoomID 读取房间
 func (r *Rooms) FindByRoomID(ctx context.Context, roomID string) (*Room, error) {
 	row := r.conn.QueryRowContext(ctx,
 		`SELECT `+roomColumns+` FROM "room" WHERE "roomId" = ? LIMIT 1`, roomID)
@@ -76,8 +74,7 @@ func (r *Rooms) FindByRoomID(ctx context.Context, roomID string) (*Room, error) 
 	return room, nil
 }
 
-// ListActive 返回所有状态为 active 的房间，按最后访问时间倒序
-// （对应 rooms.ts 的 `where: { status: 'active' }, order: { lastAccessedAt: 'DESC' }`）。
+// ListActive 返回所有 active 房间，按 lastAccessedAt 倒序
 func (r *Rooms) ListActive(ctx context.Context) ([]*Room, error) {
 	rows, err := r.conn.QueryContext(ctx, `
 		SELECT `+roomColumns+` FROM "room"
@@ -123,10 +120,9 @@ func (r *Rooms) ListActiveStreamPush(ctx context.Context) ([]*Room, error) {
 	return rooms, rows.Err()
 }
 
-// ListStaleActive 返回「状态 active 且最后访问时间早于阈值」的房间号。
+// ListStaleActive 返回状态 active 且最后访问时间早于阈值的房间号
 //
-// 对应房间清理定时任务的 `where: { status: 'active', lastAccessedAt: LessThan(threshold) }`。
-// 只取 roomId：清理只拿它喂 DeleteRoomAndRelations，多读几列是白读。
+// 只取 roomId：清理只把它喂给 DeleteRoomAndRelations
 func (r *Rooms) ListStaleActive(ctx context.Context, threshold time.Time) ([]string, error) {
 	rows, err := r.conn.QueryContext(ctx, `
 		SELECT "roomId" FROM "room"
@@ -151,16 +147,15 @@ func (r *Rooms) ListStaleActive(ctx context.Context, threshold time.Time) ([]str
 	return roomIDs, nil
 }
 
-// SessionCounts 是房间在线统计：观众数与 sharer（投屏端）是否存在。
+// SessionCounts 是房间在线统计：观众数与 sharer（投屏端）是否存在
 type SessionCounts struct {
 	Viewers map[string]int64
 	Sharers map[string]struct{}
 }
 
-// ActiveSessionCounts 一次性统计一批房间的在线观众与 sharer。
+// ActiveSessionCounts 一次性统计一批房间的在线观众与 sharer
 //
-// 刻意只查一回（rooms.ts 用 In(roomIds) 批量查询消 N+1）：房间列表页
-// 可能一次几十个房间，逐个查会把首屏拖成几十次往返。
+// 单条 IN 查询避免 N+1：房间列表页可能一次几十个房间
 func (r *Rooms) ActiveSessionCounts(ctx context.Context, roomIDs []string) (*SessionCounts, error) {
 	counts := &SessionCounts{
 		Viewers: make(map[string]int64, len(roomIDs)),
@@ -170,7 +165,7 @@ func (r *Rooms) ActiveSessionCounts(ctx context.Context, roomIDs []string) (*Ses
 		return counts, nil
 	}
 
-	// 参数占位符按房间数动态生成，避免 SQL 注入也避免固定上限。
+	// 占位符按房间数动态生成，避免 SQL 注入与固定上限
 	placeholders := make([]byte, 0, len(roomIDs)*2)
 	args := make([]any, 0, len(roomIDs))
 	for i, id := range roomIDs {
@@ -213,7 +208,7 @@ func (r *Rooms) ActiveSessionCounts(ctx context.Context, roomIDs []string) (*Ses
 	return counts, nil
 }
 
-// Rename 修改房间名称。
+// Rename 修改房间名称
 func (r *Rooms) Rename(ctx context.Context, roomID, name string) error {
 	res, err := r.conn.ExecContext(ctx,
 		`UPDATE "room" SET "name" = ?, "updatedAt" = datetime('now') WHERE "roomId" = ?`,
@@ -227,10 +222,7 @@ func (r *Rooms) Rename(ctx context.Context, roomID, name string) error {
 	return nil
 }
 
-// Create 插入房间并回填 ID。调用方负责生成唯一 roomId。
-//
-// 只显式写 Node 侧 `roomRepo.create({...})` 给出的那些列，其余交给表默认值：
-// 多写一列就多一处与 TypeORM 的潜在分叉（默认值、空串 vs NULL）。
+// Create 插入房间并回填 ID，调用方负责生成唯一 roomId
 func (r *Rooms) Create(ctx context.Context, room *Room) error {
 	now := time.Now()
 	res, err := r.conn.ExecContext(ctx, `
@@ -250,10 +242,9 @@ func (r *Rooms) Create(ctx context.Context, room *Room) error {
 	return nil
 }
 
-// ListAll 返回全部房间（含已关闭），按创建时间倒序（管理端房间列表）。
+// ListAll 返回全部房间（含已关闭），按创建时间倒序，供管理端使用
 //
-// 与 ListActive 的区别：管理端要看到 closed 的房间才能「重新开启」，
-// 所以不能按 status 过滤。同样**不加 `id DESC` 兜底**——见 Users.ListAll 的说明。
+// 管理端要看到 closed 的房间才能重新开启，所以不能按 status 过滤
 func (r *Rooms) ListAll(ctx context.Context) ([]*Room, error) {
 	rows, err := r.conn.QueryContext(ctx,
 		`SELECT `+roomColumns+` FROM "room" ORDER BY "createdAt" DESC`)
@@ -276,15 +267,11 @@ func (r *Rooms) ListAll(ctx context.Context) ([]*Room, error) {
 	return list, nil
 }
 
-// DeleteCascade 物理删除房间及其全部关联数据（一个事务内完成）。
+// DeleteCascade 在一个事务内物理删除房间及其全部关联数据
 //
 // 顺序不能改：playback_states / music_playback_states / music_queue_item
-// 通过外键引用 room，必须在删 room 之前清掉，否则 SQLite 抛
-// FOREIGN KEY constraint failed（movie / comment 无外键约束不敏感）。
-//
-// 与 Node 的 deleteRoomAndRelations 相比这里**不碰内存**——
-// 运行时状态与音乐基线的清理由 room 层的 DeleteRoomAndRelations 负责，
-// 仓储层只做持久化。
+// 通过外键引用 room，必须在删 room 之前清掉，否则 SQLite 报 FOREIGN KEY constraint failed
+// 这里只做持久化，运行时状态由 room 层的 DeleteRoomAndRelations 清理
 func (r *Rooms) DeleteCascade(ctx context.Context, roomID string) error {
 	tx, err := r.conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -322,7 +309,7 @@ func (r *Rooms) DeleteCascade(ctx context.Context, roomID string) error {
 	return nil
 }
 
-// SetStatus 修改房间状态（active / closed）。
+// SetStatus 修改房间状态（active / closed），closed 时清空 streamKey
 func (r *Rooms) SetStatus(ctx context.Context, roomID, status string) error {
 	_, err := r.conn.ExecContext(ctx, `
 		UPDATE "room" SET "status" = ?, "streamKey" = CASE WHEN ? = 'closed' THEN NULL ELSE "streamKey" END, "updatedAt" = ? WHERE "roomId" = ?
@@ -333,9 +320,7 @@ func (r *Rooms) SetStatus(ctx context.Context, roomID, status string) error {
 	return nil
 }
 
-// SetOwner 设置房间归属用户（无主房间被接管时用）。
-//
-// 允许传 nil：关闭房间/转移所有权时要把 ownerUserId 置空。
+// SetOwner 设置房间归属用户，nil 表示置空，用于无主房间被接管
 func (r *Rooms) SetOwner(ctx context.Context, roomID string, userID *int64) error {
 	_, err := r.conn.ExecContext(ctx, `
 		UPDATE "room" SET "ownerUserId" = ?, "updatedAt" = ? WHERE "roomId" = ?
@@ -346,7 +331,7 @@ func (r *Rooms) SetOwner(ctx context.Context, roomID string, userID *int64) erro
 	return nil
 }
 
-// TouchLastAccess 刷新最后访问时间。
+// TouchLastAccess 刷新最后访问时间
 func (r *Rooms) TouchLastAccess(ctx context.Context, roomID string) error {
 	_, err := r.conn.ExecContext(ctx, `
 		UPDATE "room" SET "lastAccessedAt" = ? WHERE "roomId" = ?
@@ -357,7 +342,7 @@ func (r *Rooms) TouchLastAccess(ctx context.Context, roomID string) error {
 	return nil
 }
 
-// SetMode 修改房间模式（对应 update-room-mode）。
+// SetMode 修改房间模式
 func (r *Rooms) SetMode(ctx context.Context, roomID, mode string) error {
 	_, err := r.conn.ExecContext(ctx, `
 		UPDATE "room" SET "mode" = ?, "updatedAt" = ? WHERE "roomId" = ?
@@ -368,10 +353,10 @@ func (r *Rooms) SetMode(ctx context.Context, roomID, mode string) error {
 	return nil
 }
 
-// SetShareMethod 修改房间投屏子模式，并在需要时写入推流密钥。
+// SetShareMethod 修改房间投屏子模式，并在需要时写入推流密钥
 //
-// streamKey 为 nil 表示不动该列：切到 stream-push 时若已有密钥就复用，
-// 无条件覆盖会让 OBS 里已经填好的推流码下次连接就失效。
+// streamKey 为 nil 表示不动该列：切到 stream-push 时已有密钥要复用，
+// 否则 OBS 里填好的推流码下次连接就失效
 func (r *Rooms) SetShareMethod(ctx context.Context, roomID, shareMethod string, streamKey *string) error {
 	if streamKey == nil {
 		_, err := r.conn.ExecContext(ctx, `
@@ -391,10 +376,10 @@ func (r *Rooms) SetShareMethod(ctx context.Context, roomID, shareMethod string, 
 	return nil
 }
 
-// EnsureStreamKey 原子补齐/迁移推流码，并返回实际保存的码。
+// EnsureStreamKey 原子补齐或迁移推流码，并返回实际保存的码
 //
-// 并发下载必须复用已生成的八位码；旧房主的请求不能覆盖转交后的码。
-// 不改 shareMethod，保留先下载配置、再切换 OBS 模式的流程。
+// 并发请求必须复用已生成的八位码，旧房主的请求不能覆盖转交后的码
+// 不改 shareMethod，保留先下载配置、再切换 OBS 模式的流程
 func (r *Rooms) EnsureStreamKey(ctx context.Context, roomID string, ownerUserID *int64, candidate string) (string, error) {
 	var key string
 	err := r.conn.QueryRowContext(ctx, `
@@ -411,30 +396,25 @@ func (r *Rooms) EnsureStreamKey(ctx context.Context, roomID string, ownerUserID 
 	return key, nil
 }
 
-// RoomSettingsPatch 是 update-room-settings 的三列补丁：字段为 nil 表示不改。
+// RoomSettingsPatch 是房间设置的三列补丁：字段为 nil 表示不改
 //
-// 三列都用指针而不是「零值即不改」：`requireApproval=false` 是合法取值，
-// 用 bool 零值判断会让「关闭审批」这个方向永远改不掉。
+// 用指针而非零值判断：requireApproval=false 是合法取值，
+// 用 bool 零值会让关闭审批这个方向永远改不掉
 type RoomSettingsPatch struct {
-	// Password 是已加密的密文；指向空串表示清空密码（列写 NULL）。
+	// Password 是已加密的密文；指向空串表示清空密码（列写 NULL）
 	Password        *string
 	MaxViewers      *int64
 	RequireApproval *bool
 }
 
-// PatchSettings 按列更新房间设置。
-//
-// 只写调用方显式给出的列：少写一列不会把别的列冲成 NULL，
-// 这是与 SetListColumns 一致的「别整行覆盖」纪律。
+// PatchSettings 按列更新房间设置，只写调用方显式给出的列，不会把其他列冲成 NULL
 func (r *Rooms) PatchSettings(ctx context.Context, roomID string, patch RoomSettingsPatch) error {
 	sets := make([]string, 0, 8)
 	args := make([]any, 0, 9)
 	if patch.Password != nil {
 		sets = append(sets, `"password" = ?`)
 		if *patch.Password == "" {
-			// Node 侧清空密码是 `room.password = null`，落库是 NULL 不是空串；
-			// 写成空串会让 `hasPassword = !!password` 仍然为 false，
-			// 但两种形态会让对拍与后续迁移多一种分支。
+			// 清空密码落库为 NULL 而非空串，避免多出一种形态
 			args = append(args, nil)
 		} else {
 			args = append(args, *patch.Password)
@@ -462,25 +442,24 @@ func (r *Rooms) PatchSettings(ctx context.Context, roomID string, patch RoomSett
 	return nil
 }
 
-// SetModerators 覆盖房管名单（JSON 数组列）。
+// SetModerators 覆盖房管名单（JSON 数组列）
 func (r *Rooms) SetModerators(ctx context.Context, roomID string, ids []int64) error {
 	return r.setIDList(ctx, roomID, "moderators", ids)
 }
 
-// SetMutedViewers 覆盖禁言名单（JSON 数组列）。
+// SetMutedViewers 覆盖禁言名单（JSON 数组列）
 func (r *Rooms) SetMutedViewers(ctx context.Context, roomID string, ids []int64) error {
 	return r.setIDList(ctx, roomID, "mutedViewers", ids)
 }
 
-// SetApprovedViewers 覆盖审批白名单（JSON 数组列）。
+// SetApprovedViewers 覆盖审批白名单（JSON 数组列）
 func (r *Rooms) SetApprovedViewers(ctx context.Context, roomID string, ids []int64) error {
 	return r.setIDList(ctx, roomID, "approvedViewers", ids)
 }
 
-// setIDList 写单个 JSON 数组列。
+// setIDList 写单个 JSON 数组列
 //
-// 表名/列名只由本文件的三个包装传入（不来自请求参数），因此可以直接拼接；
-// 值一律走占位符。
+// 列名只由包内三个包装传入，不来自请求参数，可以直接拼接；值走占位符
 func (r *Rooms) setIDList(ctx context.Context, roomID, column string, ids []int64) error {
 	if ids == nil {
 		ids = []int64{}
@@ -498,7 +477,7 @@ func (r *Rooms) setIDList(ctx context.Context, roomID, column string, ids []int6
 	return nil
 }
 
-// SetMoviePermission 覆盖点片权限配置列（JSON 原文，由 room 包解析/归一化）。
+// SetMoviePermission 覆盖点片权限配置列，JSON 原文由 room 包解析与归一化
 func (r *Rooms) SetMoviePermission(ctx context.Context, roomID, raw string) error {
 	_, err := r.conn.ExecContext(ctx,
 		`UPDATE "room" SET "moviePermission" = ?, "updatedAt" = ? WHERE "roomId" = ?`,
@@ -509,11 +488,9 @@ func (r *Rooms) SetMoviePermission(ctx context.Context, roomID, raw string) erro
 	return nil
 }
 
-// SetListColumns 覆盖三个 JSON 数组列（mutedViewers / approvedViewers / moderators）。
+// SetListColumns 覆盖三个 JSON 数组列（mutedViewers / approvedViewers / moderators）
 //
-// 三列常常要一起改（例如转交房主时同时动 owner 与 moderators），
-// 但**不要**因此把 ownerUserId 也塞进来：职责分开后，调用点更不容易
-// 忘带某一列的现值（这是 MountPatch 那类「按列整行覆盖」的老坑）。
+// 三列常常要一起改；ownerUserId 不并入，避免调用点漏带某一列的现值
 func (r *Rooms) SetListColumns(ctx context.Context, roomID string, muted, approved, moderators string) error {
 	_, err := r.conn.ExecContext(ctx, `
 		UPDATE "room" SET "mutedViewers" = ?, "approvedViewers" = ?, "moderators" = ?,
@@ -562,9 +539,8 @@ func scanRoom(row rowScanner) (*Room, error) {
 	room.Mode = mode.String
 	room.MaxViewers = maxViewers.Int64
 	if room.MaxViewers <= 0 {
-		// 建表默认值是 10，写入路径也校验 1..100；这里兜的是手工改库 /
-		// 早期迁移留下的 0。不兜底的话 `count >= 0` 恒真，房间永远「已满」，
-		// 界面上还会显示「观众 0 / 0」。
+		// 建表默认值是 10，写入路径也校验 1..100；这里兜的是手工改库留下的 0，
+		// 为 0 时 count >= 0 恒真，房间永远「已满」
 		room.MaxViewers = defaultMaxViewers
 	}
 	room.RequireApproval = approval.Int64 != 0
@@ -587,10 +563,9 @@ func scanRoom(row rowScanner) (*Room, error) {
 	return &room, nil
 }
 
-// parseTimeOrZero 复刻 TypeORM 的 datetime 水合：`new Date(str + 'Z')`。
+// parseTimeOrZero 按 UTC 解析 SQLite datetime，失败返回零值
 //
-// 解析失败返回零值而不是报错——时间列只影响展示，读不出来不该让
-// 整个房间列表挂掉（TypeORM 那边会得到 Invalid Date，同样不致命）。
+// 时间列只影响展示，读不出来不该让整个房间列表挂掉
 func parseTimeOrZero(v sql.NullString) time.Time {
 	if !v.Valid {
 		return time.Time{}
@@ -601,7 +576,7 @@ func parseTimeOrZero(v sql.NullString) time.Time {
 	return time.Time{}
 }
 
-// Exists 判断房间是否存在。
+// Exists 判断房间是否存在
 func (r *Rooms) Exists(ctx context.Context, roomID string) (bool, error) {
 	var one int
 	err := r.conn.QueryRowContext(ctx,
@@ -615,11 +590,9 @@ func (r *Rooms) Exists(ctx context.Context, roomID string) (bool, error) {
 	return true, nil
 }
 
-// HasActiveSession 判断某身份在该房间是否有未结束的会话。
+// HasActiveSession 判断某身份在该房间是否有未结束的会话，是房间准入的唯一依据
 //
-// 这是「房间准入」的唯一依据：REST 与媒体请求都继承这个判定。
-// 游客（userID=0）必须按 guestId 匹配——只看 userId 会让所有游客互相
-// 冒用同一间房的准入。
+// 游客（userID=0）必须按 guestId 匹配，只看 userId 会让所有游客互相冒用准入
 func (r *Rooms) HasActiveSession(ctx context.Context, roomID string, userID int64, guestID string) (bool, error) {
 	var one int
 	var err error

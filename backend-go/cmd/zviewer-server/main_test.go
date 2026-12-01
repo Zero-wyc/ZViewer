@@ -15,8 +15,7 @@ import (
 	"zviewer/backend/internal/share/sfu"
 )
 
-// 监听地址拼接。HOST="::" 是 start-prod.ps1 显式设置的（要双栈），
-// 直接 fmt.Sprintf("%s:%d") 会拼出 ":::3333" 让 Listen 失败——服务压根起不来。
+// 监听地址拼接：HOST="::" 若直接拼出 ":::3333"，Listen 会失败
 func TestListenAddr(t *testing.T) {
 	cases := []struct {
 		host string
@@ -36,8 +35,7 @@ func TestListenAddr(t *testing.T) {
 	}
 }
 
-// 公网 IP 变化后，复查循环必须把新地址写进引擎：只探一次的实现在家宽
-// 重新拨号后会一直下发旧候选，表现为「本来能看，过一会儿又黑屏」。
+// 公网 IP 变化后复查循环要把新地址写进引擎，否则家宽重拨后一直下发旧候选
 func TestRefreshMediaAddressUpdatesEngine(t *testing.T) {
 	engine, err := sfu.NewEngine(sfu.EngineOptions{Port: 0, DisableTCP: true})
 	if err != nil {
@@ -73,8 +71,7 @@ func TestRefreshMediaAddressUpdatesEngine(t *testing.T) {
 	t.Fatalf("复查循环没有更新公网地址，当前 %q", engine.PublicIP())
 }
 
-// 显式配置公网地址时不该被自动探测覆盖：地址由运维保证（云主机弹性 IP、
-// FRP 固定入口），进程自己改掉会让所有候选指向一个意外的地方。
+// 显式配置的公网地址不被自动探测覆盖，地址由运维保证
 func TestRefreshMediaAddressSkipsExplicitConfig(t *testing.T) {
 	engine, err := sfu.NewEngine(sfu.EngineOptions{
 		Port: 0, DisableTCP: true, PublicIP: "198.51.100.9",
@@ -114,8 +111,7 @@ func TestRefreshMediaAddressSkipsExplicitConfig(t *testing.T) {
 	}
 }
 
-// 多出口 NAT 的地址池会让每次探测返回不同 IP。这种情况必须一直停留在
-// 「确认中」，不能把候选来回改：抖动的候选比旧地址更难连上。
+// 多出口 NAT 每次探测返回不同 IP 时保持不切换，抖动的候选比旧地址更难连
 func TestRefreshMediaAddressIgnoresFlappingAddress(t *testing.T) {
 	engine, err := sfu.NewEngine(sfu.EngineOptions{Port: 0, DisableTCP: true})
 	if err != nil {
@@ -147,9 +143,7 @@ func TestRefreshMediaAddressIgnoresFlappingAddress(t *testing.T) {
 	}
 }
 
-// 显式把私有地址写进 SHARE_MEDIA_PUBLIC_IP 是最隐蔽的一种误配：日志若是
-// 平铺直叙地写「对外地址=192.168.1.10」，看上去像配置成功，实际公网观众
-// 一直黑屏。这条用例锁住「启动期必须以 ERROR 级别点名后果」。
+// 私有地址写进 SHARE_MEDIA_PUBLIC_IP 时，启动日志必须以 ERROR 点名后果
 func TestExplicitPrivatePublicIPIsReportedAsError(t *testing.T) {
 	var buf bytes.Buffer
 	previous := log.Writer()
@@ -167,8 +161,7 @@ func TestExplicitPrivatePublicIPIsReportedAsError(t *testing.T) {
 	}
 }
 
-// 公网地址正常路径不该出现 ERROR：把告警加宽成「所有显式配置都报错」
-// 会让每一台云主机都顶着一条假故障。
+// 公网地址走正常路径时不该出现 ERROR
 func TestExplicitPublicIPIsAccepted(t *testing.T) {
 	var buf bytes.Buffer
 	previous := log.Writer()
@@ -185,8 +178,7 @@ func TestExplicitPublicIPIsAccepted(t *testing.T) {
 	}
 }
 
-// only 模式没有直连兜底：没有对外地址时必须在开播前报错，否则现场表现
-// 就是「中继也切了，但一直黑」，还要运维从 ICE 日志里倒推。
+// only 模式没有直连回退，缺对外地址要在开播前报错
 func TestRelayOnlyWithoutPublicAddressIsReported(t *testing.T) {
 	var buf bytes.Buffer
 	previous := log.Writer()
@@ -198,7 +190,7 @@ func TestRelayOnlyWithoutPublicAddressIsReported(t *testing.T) {
 		t.Fatalf("only + 无对外地址应报错并说明现象，实际：%s", buf.String())
 	}
 
-	// 有地址、或不是 only 模式，都不该出现这条 error。
+	// 有地址、或不是 only 模式时不该出现这条 error
 	buf.Reset()
 	warnIfRelayOnlyWithoutPublicAddress(&config.Config{ShareSfuMode: "only"}, "203.0.113.9")
 	warnIfRelayOnlyWithoutPublicAddress(&config.Config{ShareSfuMode: "fallback"}, "")

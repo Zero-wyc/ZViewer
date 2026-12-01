@@ -1,15 +1,12 @@
 package main
 
-// MCP stdio 入口（`zviewer-backend --mcp`）。
+// MCP stdio 入口（`zviewer-backend --mcp`）
 //
-// 为什么复用后端可执行文件而不是另做一个 zviewer-mcp.exe：
-//   - 客户端配置里只需要一个路径，分发目录不用多一个文件，也就不存在「装了新版
-//     只更新了后端、MCP 那个 exe 还是旧的」这类版本错位；
-//   - 引擎装配（internal/crawler.Boot）本来就在这个模块里，不需要额外依赖。
+// 复用后端可执行文件：客户端配置里只需一个路径，也不会出现 MCP 与后端版本错位；
+// 引擎装配（internal/crawler.Boot）本来就在这个模块里
 //
-// 这个模式下不读 .env、不连数据库、不开任何监听端口：只把 stdin 上的
-// JSON-RPC 交给引擎，把结果写回 stdout。所有诊断信息走 stderr——
-// stdout 一旦混进别的东西，客户端会直接把整个会话判为协议错误。
+// 该模式不读 .env、不连数据库、不开监听端口，只把 stdin 上的 JSON-RPC 交给引擎
+// 写回 stdout；诊断信息一律走 stderr，stdout 混入其它输出会被客户端判为协议错误
 
 import (
 	"context"
@@ -24,8 +21,7 @@ import (
 
 // runMCP 跑 stdio 事件循环，返回进程退出码。
 func runMCP(args []string) int {
-	// stdout 是协议通道，日志一律走 stderr（stdlib log 默认就是 stderr，
-	// 这里显式再设一遍，避免以后有人改了全局默认）。
+	// stdout 是协议通道，日志一律走 stderr
 	log.SetOutput(os.Stderr)
 	log.SetPrefix("[crawler-mcp] ")
 	log.SetFlags(0)
@@ -47,7 +43,7 @@ ZViewer 爬虫引擎 · MCP stdio 服务
 		return 0
 	}
 
-	// --root 优先；没给就让 crawler.EnsureRoot 按环境变量与 exe 位置探测。
+	// 未指定 --root 时由 crawler.EnsureRoot 按环境变量与 exe 位置探测
 	if root, ok := flagValue(args, "--root"); ok && strings.TrimSpace(root) != "" {
 		if err := os.Setenv("ZVIEWER_CRAWLER_ROOT", strings.TrimSpace(root)); err != nil {
 			log.Printf("设置爬虫目录失败：%v", err)

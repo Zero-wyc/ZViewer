@@ -10,12 +10,9 @@ import (
 	"time"
 )
 
-// 项目根探测的判据是「同时有 frontend 与后端源码目录」。
-//
-// 这里刻意把 backend-go 也当作合法后端目录：Node 的 backend/ 退场之后，
-// 开发态 `go run ./cmd/zviewer-server` 的 cwd 是 backend-go、exe 在临时目录，
-// 只认 backend 会让探测一路向上失败，最终把 PROJECT_ROOT 落到临时目录
-// （数据库、设置、上传目录全部"消失"）。这条用例就是为了钉住这个退场条件。
+// 项目根探测的判据是「同时有 frontend 与后端源码目录」，backend-go 也算合法
+// 后端目录：go run 的 cwd 是 backend-go、exe 在临时目录，只认 backend 会让探测
+// 一路向上失败，PROJECT_ROOT 落到临时目录，数据库、设置、上传目录全部消失
 func TestFindProjectRootAcceptsBackendGo(t *testing.T) {
 	root := t.TempDir()
 	for _, dir := range []string{"frontend", "backend-go", filepath.Join("backend-go", "internal", "config")} {
@@ -30,7 +27,7 @@ func TestFindProjectRootAcceptsBackendGo(t *testing.T) {
 	}
 }
 
-// 只有 frontend 没有后端目录时不应误判（否则会在任意前端项目里命中）。
+// 只有 frontend 没有后端目录时不应误判（否则会在任意前端项目里命中）
 func TestFindProjectRootNeedsBackend(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "frontend", "src"), 0o755); err != nil {
@@ -45,18 +42,16 @@ func TestFindProjectRootNeedsBackend(t *testing.T) {
 	}
 }
 
-// 分发包布局（<root>/frontend/dist + 可执行文件在 <root>）不靠这个函数兜底：
-// 它由 resolveProjectRoot 的 exe 目录回退处理。这里只固定「不会向上误命中」。
+// 分发包布局（<root>/frontend/dist + 可执行文件在 <root>）由 resolveProjectRoot
+// 的 exe 目录回退处理；这里只固定「不会向上误命中」
 func TestFindProjectRootStopsAtFilesystemRoot(t *testing.T) {
 	if got := findProjectRootUpward(t.TempDir()); got != "" {
 		t.Fatalf("空目录不应命中，得到 %q", got)
 	}
 }
 
-// 媒体 TCP 端口不能与网页端口同号。
-//
-// 这条规则是踩出来的：默认值曾经写成「与 UDP 同号」=3333，媒体面先把
-// 3333/tcp 绑走，后端随后监听 0.0.0.0:3333 失败，整个进程起不来。
+// 媒体 TCP 端口不能与网页端口同号：同号时媒体面先绑走 3333/tcp，
+// 后端随后监听 0.0.0.0:3333 失败，整个进程起不来
 func TestResolveMediaTCPPort(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -78,7 +73,7 @@ func TestResolveMediaTCPPort(t *testing.T) {
 	}
 }
 
-// 屏幕共享的中继策略只有三档，非法值必须在启动期就失败，而不是悄悄退成直连。
+// 屏幕共享的中继策略只有三档，非法值必须在启动期就失败，而不是悄悄退成直连
 func TestParseShareSfuMode(t *testing.T) {
 	cases := []struct {
 		in      string
@@ -116,8 +111,8 @@ func TestParseShareSfuMode(t *testing.T) {
 	}
 }
 
-// 自带 STUN 默认与 RTMP 的 3334/tcp 同号不同协议：默认值被改动时必须同步
-// README、compose 与镜像 EXPOSE，否则部署方按文档映射会漏掉 UDP。
+// 自带 STUN 默认与 RTMP 的 3334/tcp 同号不同协议：默认值改动必须同步
+// README、compose 与镜像 EXPOSE，否则部署方按文档映射会漏掉 UDP
 func TestStunPortDefaults(t *testing.T) {
 	cfg, err := Load()
 	if err != nil {
@@ -126,14 +121,14 @@ func TestStunPortDefaults(t *testing.T) {
 	if cfg.StunPort != 3334 {
 		t.Fatalf("STUN 默认端口应为 3334，得到 %d", cfg.StunPort)
 	}
-	// 与媒体 UDP 端口同号会 bind 失败、静默退回公共 STUN，启动期就该拦住。
+	// 与媒体 UDP 端口同号会 bind 失败、静默退回公共 STUN，启动期就该拦住
 	if cfg.StunPort == cfg.ShareMediaPort {
 		t.Fatalf("STUN 不能与媒体共用 UDP 端口 %d", cfg.ShareMediaPort)
 	}
 }
 
-// 端口转换时，兄弟端口按「整组平移」推算：路由器 / FRP 的映射几乎都是
-// 3333→53333、3334→53334、3337→53337 这样整体挪，一个变量覆盖全部。
+// 端口转换时兄弟端口按「整组平移」推算：路由器 / FRP 的映射几乎都是
+// 3333→53333、3334→53334、3337→53337 整体挪，一个变量覆盖全部
 func TestResolvePublicPortsShiftsSiblings(t *testing.T) {
 	cfg := &Config{
 		ShareMediaPort:       3333,
@@ -154,7 +149,7 @@ func TestResolvePublicPortsShiftsSiblings(t *testing.T) {
 	}
 }
 
-// 单独指定兄弟端口时以显式值为准，不被差值推算覆盖。
+// 单独指定兄弟端口时以显式值为准，不被差值推算覆盖
 func TestResolvePublicPortsHonorsExplicitSiblings(t *testing.T) {
 	cfg := &Config{
 		ShareMediaPort:          3333,
@@ -171,7 +166,7 @@ func TestResolvePublicPortsHonorsExplicitSiblings(t *testing.T) {
 	}
 }
 
-// 同号一律归一成 0（0 = 不做端口映射），下游只判断这一个条件。
+// 同号一律归一成 0（0 = 不做端口映射），下游只判断这一个条件
 func TestResolvePublicPortsNormalizesSamePort(t *testing.T) {
 	cfg := &Config{
 		ShareMediaPort:       3333,
@@ -187,7 +182,7 @@ func TestResolvePublicPortsNormalizesSamePort(t *testing.T) {
 	}
 }
 
-// 平移越界时退回 0：宁可不给公网候选，也不能下发一个必然错的端口。
+// 平移越界时退回 0：宁可不给公网候选，也不能下发一个必然错的端口
 func TestResolvePublicPortsRejectsOverflow(t *testing.T) {
 	cfg := &Config{
 		ShareMediaPort:       3333,
@@ -203,7 +198,7 @@ func TestResolvePublicPortsRejectsOverflow(t *testing.T) {
 }
 
 // 公网地址复查默认开启，且必须能关掉：容器编排里 IP 由外部注入时，
-// 进程不该自己偷偷换掉候选地址。
+// 进程不该自己换掉候选地址
 func TestMediaRefreshInterval(t *testing.T) {
 	t.Setenv("SHARE_MEDIA_PUBLIC_IP", "")
 	t.Setenv("SHARE_MEDIA_REFRESH_INTERVAL", "")
@@ -240,8 +235,8 @@ func TestMediaRefreshInterval(t *testing.T) {
 	}
 }
 
-// 旧版 LiveKit 变量现在完全不读，静默忽略会让人以为改配置生效了。
-// 启动时汇总成一条告警，这条用例锁住「有就报、没有不报」。
+// 旧版 LiveKit 变量现在完全不读，静默忽略会让人以为改配置生效了：
+// 启动时汇总成一条告警，这条用例锁住「有就报、没有不报」
 func TestDeprecatedEnvironmentIsReported(t *testing.T) {
 	var buf bytes.Buffer
 	previous := log.Writer()

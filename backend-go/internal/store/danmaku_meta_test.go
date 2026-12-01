@@ -10,18 +10,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// 并发首读同一个房间的弹幕辅助数据。
+// 并发首读同一个房间会同时 INSERT，roomId 上有 UNIQUE 索引，只能成功一次。
 //
-// 真实触发路径：4 个客户端同时打开一个刚创建的房间，REST 各自 GET
-// /api/rooms/:id/danmaku-meta。大家同时 SELECT 不到行，就一起 INSERT，
-// 而 "roomId" 上有 UNIQUE 索引 —— 后到的那个必然撞约束。
-//
-// 修之前这里会拿到 `constraint failed: UNIQUE constraint failed`（线上表现为
-// 首次打开房间偶发 500）。Node 版抓不到：sql.js 单线程，await 之间不会被同类
-// 写入插队；只有并发压测（scripts/soak.sh）才会暴露。
-//
-// 注意用**文件库**而不是 `file::memory:`：内存库每个连接一个独立实例，
-// 多连接下根本不会互相撞约束，测试会假通过。
+// 用文件库而不是 file::memory:，内存库每个连接独立，测试会假通过
 func TestMetasGetOrCreateConcurrent(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "meta.sqlite")
 	conn, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
@@ -87,7 +78,7 @@ func TestMetasGetOrCreateConcurrent(t *testing.T) {
 	}
 }
 
-// 已有行时 GetOrCreate 不应重复插入（幂等）。
+// 已有行时 GetOrCreate 不重复插入
 func TestMetasGetOrCreateIdempotent(t *testing.T) {
 	conn := newTestCommentDB(t) // 复用 comment_test 的 DDL（含 room_danmaku_meta）
 	metas := NewMetas(conn)
