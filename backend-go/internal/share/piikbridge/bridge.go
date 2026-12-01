@@ -1,17 +1,13 @@
-// Package piikbridge 把 Piik 的 /signal 信令端点接进 ZViewer。
+// Package piikbridge 把 Piik 的 /signal 信令端点接进 ZViewer
 //
-// Piik 的房间是它自己的模型：5 位数字房间码 + 房主 token + 观众 grant；ZViewer
-// 的房间是另一套：字符串 roomId + socket.io 会话 + 自己的准入策略。两边都不改，
-// 桥接层只做三件事：
+// Piik 的房间模型是 5 位数字房间码加房主 token 与观众 grant，ZViewer 是
+// 字符串 roomId 加 socket.io 会话与自己的准入策略，两边都不改。桥接层做三件事：
 //
-//  1. 房间映射：一个 ZViewer 房间换一个 Piik 房间码，凭证只经带鉴权的 REST
-//     下发，浏览器拿不到别的房间的凭证。
-//  2. 站点通行证：/signal 升级时 Piik 要 site access，用一枚短期 HttpOnly
-//     cookie 表达「这个浏览器刚通过 ZViewer 鉴权」。
-//  3. Origin：Piik 的允许来源是启动期固定集合，而 ZViewer 没有固定公网域名
-//     （局域网、反代、IP 直连都在用），所以同源判定在本层做完再交给 Piik。
+//  1. 房间映射：一个 ZViewer 房间换一个 Piik 房间码，凭证只经带鉴权的 REST 下发
+//  2. 站点通行证：/signal 升级时用一枚短期 HttpOnly cookie 表示浏览器刚通过 ZViewer 鉴权
+//  3. Origin：同源判定在本层做完，再以规范化来源交给 Piik
 //
-// 媒体面（SFU / 转发）不在本阶段：S1 只要求握手与认证这条链路通。
+// 媒体面不在 S1 范围内，只要求握手与认证链路通
 package piikbridge
 
 import (
@@ -38,27 +34,27 @@ import (
 )
 
 const (
-	// SignalPath 是 Piik 客户端写死的信令路径（src/client/lib/signaling.ts）。
+	// SignalPath 是 Piik 客户端写死的信令路径
 	SignalPath = "/signal"
 
-	// 空房保留时长：房主与观众全掉线后才开始计时，够一次浏览器重连。
+	// 空房保留时长，从房主与观众全掉线后开始计时，够一次浏览器重连
 	defaultRoomEmptyTimeout = 10 * time.Minute
-	// Piik 单房间观众上限由协议钉死（protocol.MaxViewersPerRoomLimit）。
+	// 单房间观众上限由协议钉死
 	defaultMaxViewersPerRoom = protocol.MaxViewersPerRoomLimit
-	// 房间码只有 9000 个。取一半，留出旧实现并行运行的空间。
+	// 房间码只有 9000 个，取一半留出旧实现并行运行的空间
 	defaultMaxRooms = room.Capacity / 2
 
-	// roomDatabaseName 是 Piik 房间库（SQLite）在状态目录里的文件名。
+	// roomDatabaseName 是 Piik 房间库在状态目录里的文件名
 	roomDatabaseName = "piik-rooms.sqlite"
 )
 
-// ErrNoRoom 表示该 ZViewer 房间还没有 Piik 房间（房主没开播，或空房已回收）。
+// ErrNoRoom 表示该 ZViewer 房间还没有 Piik 房间，房主没开播或空房已回收
 var ErrNoRoom = errors.New("piik room is not open")
 
-// ErrClosed 表示桥接层已随进程关闭。
+// ErrClosed 表示桥接层已关闭
 var ErrClosed = errors.New("piik bridge is closed")
 
-// Credentials 是给浏览器的一份房间凭证，role 决定 token 与 grant 哪个有效。
+// Credentials 是给浏览器的一份房间凭证，Role 决定 Token 与 Grant 哪个有效
 type Credentials struct {
 	RoomID string
 	Role   string
@@ -66,63 +62,58 @@ type Credentials struct {
 	Grant  string
 }
 
-// Options 是桥接层的装配参数，零值可用。
+// Options 是桥接层的装配参数，零值可用
 type Options struct {
-	// PublicBaseURL 仅用于 Piik 生成邀请链接，不参与鉴权。
+	// PublicBaseURL 仅用于生成邀请链接，不参与鉴权
 	PublicBaseURL *url.URL
-	// AllowedOrigins 是 CORS_ORIGIN 显式列出的来源，与同源判定并存。
+	// AllowedOrigins 是 CORS_ORIGIN 显式列出的来源，与同源判定并存
 	AllowedOrigins []string
-	// AllowAllOrigins 对应 CORS_ORIGIN=*，即不限制来源。
+	// AllowAllOrigins 对应 CORS_ORIGIN=*，不限制来源
 	AllowAllOrigins bool
-	// ICE 是下发给浏览器的 ICE 配置；为零时会用默认公共 STUN。
+	// ICE 是下发给浏览器的 ICE 配置，为零时用默认公共 STUN
 	ICE protocol.IceConfig
-	// RoomEmptyTimeout 为零时取 10 分钟。
+	// RoomEmptyTimeout 为零时取 10 分钟
 	RoomEmptyTimeout  time.Duration
 	MaxRooms          int
 	MaxViewersPerRoom int
-	// TicketSecret 是站点通行证的签名密钥；为空时随机生成，重启即作废。
+	// TicketSecret 是站点通行证的签名密钥，为空时随机生成，重启即作废
 	TicketSecret []byte
-	// StateDir 非空时把房间状态落到这个目录：
+	// StateDir 非空时把房间状态落到这个目录，为空则整层退回纯内存
 	//
-	//   - `piik-rooms.sqlite`：Piik 自己的房间库（房主 token 摘要、观众 grant
-	//     摘要、准入策略）。重启后房主与观众手里的凭证继续有效。
-	//   - `piik-bindings.json`：ZViewer 房间 → Piik 房间码的映射。
-	//
-	// 为空则整层退回纯内存（测试用）。目录会被创建。
+	//	piik-rooms.sqlite   Piik 房间库：房主 token 摘要、观众 grant 摘要、准入策略，
+	//	                    重启后房主与观众手里的凭证继续有效
+	//	piik-bindings.json  ZViewer 房间到 Piik 房间码的映射
 	StateDir string
-	// Sfu 非空时启用 Piik 内嵌 SFU：屏幕共享在直连不可行时改走本机媒体端口
-	// 中转。为空表示只做浏览器直连。
+	// Sfu 非空时启用内嵌 SFU，直连不可行时屏幕共享改走本机媒体端口；为空只做浏览器直连
 	Sfu *SfuOptions
-	// StunURLs 是自建 STUN 的地址（`stun:host:port`），排在默认公共 STUN
-	// 之前下发。为空时只用默认列表。
+	// StunURLs 是自建 STUN 地址（stun:host:port），排在默认公共 STUN 之前下发
 	StunURLs []string
 	Logger   *slog.Logger
 }
 
-// SfuOptions 是内嵌 SFU 的媒体面与容量。
+// SfuOptions 是内嵌 SFU 的媒体面与容量
 //
-// 媒体端口不在这里创建：Settings 由调用方（cmd/zviewer-server）从
-// share/sfu.Engine 取，语音与共享因此共用同一对 UDP/TCP listener。
+// 媒体端口不在这里创建：Settings 由调用方从 share/sfu.Engine 取，
+// 语音与共享因此共用同一对 UDP/TCP listener
 type SfuOptions struct {
-	// Settings 每次返回一份 ICE 配置快照；其中的 UDP mux 归调用方所有，
-	// SFU 只读不关。
+	// Settings 每次返回一份 ICE 配置快照，其中的 UDP mux 归调用方所有，SFU 只读不关
 	Settings func() webrtc.SettingEngine
-	// IngressCapacity 是进程级同时发布数（每个房间至多一份共享），
-	// EgressCapacity 是同时订阅数。为零时取下面的默认值。
+	// IngressCapacity 是进程级同时发布数（每房至多一份共享），EgressCapacity 是同时订阅数，
+	// 为零时取默认值
 	IngressCapacity int
 	EgressCapacity  int
-	// Only 为 true 时不再下发浏览器直连候选，全部共享流量经本机转发。
+	// Only 为 true 时不再下发浏览器直连候选，全部共享流量经本机转发
 	Only bool
 }
 
-// 默认容量按「32 个房间同时开播、每房 16 个观众」估：Ingress 只数房间，
-// Egress 数的是订阅边，20 人房（1 房主 + 19 观众）也不会顶到上限。
+// 默认容量按 32 个房间同时开播、每房 16 个观众估：Ingress 只数房间，
+// Egress 数订阅边，20 人房（1 房主 + 19 观众）也不会顶到上限
 const (
 	defaultSfuIngressCapacity = 32
 	defaultSfuEgressCapacity  = 512
 )
 
-// Bridge 持有 Piik 信令服务器与 ZViewer 房间的映射。
+// Bridge 持有 Piik 信令服务器与 ZViewer 房间的映射
 type Bridge struct {
 	signal *signal.Server
 	ice    protocol.IceConfig
@@ -133,7 +124,7 @@ type Bridge struct {
 	secret []byte
 	logger *slog.Logger
 
-	// persist 为空表示不落盘；非空时每次映射变化都整份重写。
+	// persist 为空表示不落盘，非空时每次映射变化都整份重写
 	persist *bindingFile
 
 	mu     sync.Mutex
@@ -147,7 +138,7 @@ type binding struct {
 	grant  string
 }
 
-// New 构造桥接层并启动 Piik 的心跳。返回后即可挂载 Handler。
+// New 构造桥接层并启动 Piik 心跳，返回后即可挂载 Handler
 func New(options Options) (*Bridge, error) {
 	logger := options.Logger
 	if logger == nil {
@@ -174,11 +165,10 @@ func New(options Options) (*Bridge, error) {
 		publicBase = &url.URL{Scheme: "http", Host: "localhost"}
 	}
 
-	// Piik 自己的房间库：配了 StateDir 就开一份 SQLite，否则纯内存。
+	// Piik 自己的房间库：配了 StateDir 就开一份 SQLite，否则纯内存
 	//
-	// 不放进 ZViewer 主库：Piik 的库有自己的 application_id 与「恰好一张表」
-	// 的严格校验，塞进主库会跟 TypeORM 的表契约打架；主库那套 DDL 由另一条
-	// 链路维护，不该为一个派生房间码再动一次。
+	// 不放进 ZViewer 主库：Piik 的库有自己的 application_id 与恰好一张表的
+	// 严格校验，与 TypeORM 的表契约冲突
 	var database *room.Database
 	var stateDir string
 	if options.StateDir != "" {
@@ -203,9 +193,8 @@ func New(options Options) (*Bridge, error) {
 		}
 		return nil, err
 	}
-	// Initialize 必须在任何一次 Store 调用之前：它负责建表、抢到文件独占锁、
-	// 把上次的房间权威读回内存。失败就整体不可用——带着一个空库起来会让所有
-	// 已发出的凭证静默失效，比明确报错更难查。
+	// Initialize 必须在任何 Store 调用之前：建表、抢文件独占锁、把上次的
+	// 房间权威读回内存；带着空库起来会让已发出的凭证静默失效
 	if err := store.Initialize(); err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("Piik 房间库打开失败（%s）: %w",
@@ -234,10 +223,10 @@ func New(options Options) (*Bridge, error) {
 		b.secret = secret
 	}
 
-	// 内嵌 SFU：媒体端口由调用方的 Engine 提供，这里只装配容量与事件回路。
-	// 事件（ICE 候选、连接状态）必须在 Server 存在之后才能回调，所以用
-	// atomic 指针承接——Media 在 signal.New 之前就已构造，但那时还没有
-	// PeerConnection，不会有事件到达。
+	// 内嵌 SFU：媒体端口由调用方的 Engine 提供，这里只装配容量与事件回路
+	//
+	// 事件必须在 Server 存在之后才能回调，所以用 atomic 指针承接；
+	// Media 在 signal.New 之前就已构造，但那时没有 PeerConnection，不会来事件
 	var (
 		sfuFallback *signal.SfuFallback
 		sfuOnly     bool
@@ -269,14 +258,13 @@ func New(options Options) (*Bridge, error) {
 			"only", sfuOnly, "ingress", ingress, "egress", egress)
 	}
 
-	// Piik 的 Origin 允许表只认启动期的固定集合，见 origins.go 的说明：
-	// 真正的判定在本层，交给它的是规范化后的同一个来源。
+	// Piik 的 Origin 允许表只认启动期的固定集合，见 origins.go；
+	// 真正的判定在本层，交给它的是规范化后的同一个来源
 	signaling, err := signal.New(signal.Options{
 		Store: store,
-		// 端点拷贝预算取协议上限 3：`route.effectiveCapacity` 会把它 clamp
-		// 到 MaxEndpointMediaCopyCapacity，传更小的值只会让树变矮（默认 2
-		// 时 20 人的房间铺不满）。语音的每个中间节点还要额外占一条上游边，
-		// 3 条下游 + 1 条上游仍在浏览器能稳定维持的范围内。
+		// 端点拷贝预算取协议上限 3：route.effectiveCapacity 会 clamp 到
+		// MaxEndpointMediaCopyCapacity，更小的值会让树变矮（默认 2 时 20 人房铺不满）；
+		// 每个中间节点还要占一条上游边，3 下游加 1 上游仍在浏览器稳定范围内
 		EndpointMediaCopyCapacity: protocol.MaxEndpointMediaCopyCapacity,
 		SfuFallback:               sfuFallback,
 		SfuOnly:                   sfuOnly,
@@ -294,28 +282,25 @@ func New(options Options) (*Bridge, error) {
 		return nil, err
 	}
 	b.signal = signaling
-	// 事件回路的最后一段：Server 持有媒体面的准入与路由，Media 只负责物理
-	// PeerConnection。Store 之后才有事件，之前发生的（构造期）不存在。
+	// 事件回路收尾：Server 持有媒体面的准入与路由，Media 只负责物理 PeerConnection
 	if sfuFallback != nil {
 		sfuServer.Store(signaling)
 	}
 
-	// 映射最后加载：校验「这个 Piik 房间还在不在」要用信令层的 store。
+	// 映射最后加载，校验 Piik 房间是否存在要用信令层的 store
 	if stateDir != "" {
 		b.restoreBindings(stateDir)
 	}
 	return b, nil
 }
 
-// logRelayEvent 把中继（内嵌 SFU）的建连过程写进普通日志。
+// logRelayEvent 把内嵌 SFU 的建连过程写进普通日志
 //
-// 为什么要有一条不看 PIIK_DEBUG 也能读到的记录：出问题时用户手里只有这份
-// 日志，而「根本没切到中继」和「切了但连不上」是两种完全不同的故障——前者
-// 是路由分配问题，后者是媒体端口从公网不可达。以前两者在日志里都是一片
-// 空白，只能靠猜。
+// 不依赖 PIIK_DEBUG：出问题时用户手里只有这份日志，
+// 「没切到中继」是路由分配问题，「切了但连不上」是媒体端口从公网不可达
 func logRelayEvent(logger *slog.Logger, event sfu.MediaEvent) {
 	if logger == nil || event.State == webrtc.PeerConnectionStateUnknown {
-		// 候选收集（State 为零值）逐条打出来只会把日志淹掉。
+		// 候选收集时 State 为零值，逐条打会把日志淹掉
 		return
 	}
 	role := "观众"
@@ -339,7 +324,7 @@ func logRelayEvent(logger *slog.Logger, event sfu.MediaEvent) {
 	}
 }
 
-// relayPeer 返回日志里用的对端标识：房主推流没有 peerID，用固定串更好读。
+// relayPeer 返回日志里的对端标识，房主推流没有 peerID，用固定串
 func relayPeer(event sfu.MediaEvent) string {
 	if event.ViewerPeerID == "" {
 		return "host"
@@ -347,7 +332,7 @@ func relayPeer(event sfu.MediaEvent) string {
 	return event.ViewerPeerID
 }
 
-// relayConnectionID 截短连接 ID：完整值是 32 位十六进制，日志里只用来配对。
+// relayConnectionID 截短连接 ID，完整值是 32 位十六进制，日志里只用来配对
 func relayConnectionID(id string) string {
 	if len(id) <= 8 {
 		return id
@@ -355,18 +340,16 @@ func relayConnectionID(id string) string {
 	return id[:8]
 }
 
-// restoreBindings 读回房间映射，并把 Piik 侧已经不存在的条目丢掉。
+// restoreBindings 读回房间映射，并丢掉 Piik 侧已不存在的条目
 //
-// 后者不是洁癖：空房回收会删掉房间行，但映射文件不会自己变小；留着这些
-// 死条目，房间码就一直被占着（每个死条目对应一个恢复后要等十分钟才回收的
-// 房间），9000 个码经不起几次重启。
+// 空房回收会删房间行但不会缩小映射文件，死条目会一直占着房间码，
+// 9000 个码经不起几次重启
 func (b *Bridge) restoreBindings(stateDir string) {
 	path := filepath.Join(stateDir, bindingFileName)
 	file, rooms, err := openBindingFile(path)
 	if err != nil {
-		// 内容坏了可以接着写（file 非 nil）；读不动就退回纯内存：这次运行照常
-		// 可用，只是重启后要重新开播。让共享因为一个附属文件整体不可用是更糟
-		// 的取舍。
+		// 内容坏了可以接着写（file 非 nil），读不动就退回纯内存：
+		// 本次运行照常可用，只是重启后要重新开播
 		b.logger.Warn("[piik] 房间映射读取失败", "path", path, "error", err)
 		if file == nil {
 			return
@@ -388,10 +371,9 @@ func (b *Bridge) restoreBindings(stateDir string) {
 	}
 }
 
-// saveBindings 把当前映射整份落盘，调用方必须持有 b.mu。
+// saveBindings 把当前映射整份落盘，调用方必须持有 b.mu
 //
-// 落盘失败只记日志：内存里的映射仍然是对的，这一轮共享不受影响，最坏情况
-// 是重启后这个房间要重新开一次。
+// 落盘失败只记日志，内存里的映射仍然正确，最坏是重启后这个房间要重新开一次
 func (b *Bridge) saveBindings() {
 	if b.persist == nil {
 		return
@@ -402,17 +384,17 @@ func (b *Bridge) saveBindings() {
 	}
 }
 
-// ICE 返回下发给浏览器的 ICE 配置。
+// ICE 返回下发给浏览器的 ICE 配置
 func (b *Bridge) ICE() protocol.IceConfig {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.ice
 }
 
-// SetStunURLs 更新自建 STUN 地址（公网 IP 变化时调用）。
+// SetStunURLs 更新自建 STUN 地址，公网 IP 变化时调用
 //
-// 每次 API 请求都通过 ICE() 重新读取，所以这里改完立即对新会话生效；
-// 已经在协商中的连接不受影响，它们手里的候选本来就已经发完了。
+// 每次 API 请求都通过 ICE 重新读取，改完立即对新会话生效；
+// 已在协商中的连接不受影响
 func (b *Bridge) SetStunURLs(urls []string) {
 	ice := iceConfigFor(urls)
 	b.mu.Lock()
@@ -420,10 +402,10 @@ func (b *Bridge) SetStunURLs(urls []string) {
 	b.mu.Unlock()
 }
 
-// Host 返回该 ZViewer 房间的房主凭证；没有房间时新建一个。
+// Host 返回该 ZViewer 房间的房主凭证，没有房间时新建一个
 //
-// 旧映射会先校验：Piik 的空房回收是不通知外部的，缓存的 token 可能已经作废，
-// 此时直接换一个新房间码，而不是让房主在 WS 上撞 INVALID_TOKEN。
+// 旧映射先校验：Piik 的空房回收不通知外部，缓存的 token 可能已作废，
+// 此时换新房间码，避免房主在 WS 上撞 INVALID_TOKEN
 func (b *Bridge) Host(zviewerRoomID string) (Credentials, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -446,7 +428,7 @@ func (b *Bridge) Host(zviewerRoomID string) (Credentials, error) {
 	return Credentials{RoomID: created.RoomID, Role: protocol.RoleHost, Token: created.HostToken}, nil
 }
 
-// Viewer 返回该 ZViewer 房间的观众凭证。房主没开播时返回 ErrNoRoom。
+// Viewer 返回该 ZViewer 房间的观众凭证，房主没开播时返回 ErrNoRoom
 func (b *Bridge) Viewer(zviewerRoomID string) (Credentials, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -458,7 +440,7 @@ func (b *Bridge) Viewer(zviewerRoomID string) (Credentials, error) {
 		return Credentials{}, ErrNoRoom
 	}
 	if !b.signal.ViewerGrantValid(current.roomID, current.grant) {
-		// 空房回收后 grant 一起失效；房间本身可能还在，只是没人开播。
+		// 空房回收后 grant 一起失效，房间本身可能还在，只是没人开播
 		delete(b.rooms, zviewerRoomID)
 		b.saveBindings()
 		return Credentials{}, ErrNoRoom
@@ -466,7 +448,7 @@ func (b *Bridge) Viewer(zviewerRoomID string) (Credentials, error) {
 	return Credentials{RoomID: current.roomID, Role: protocol.RoleViewer, Grant: current.grant}, nil
 }
 
-// Release 结束该 ZViewer 房间对应的 Piik 房间，已连接的会话会收到 room-closed。
+// Release 结束该 ZViewer 房间对应的 Piik 房间，已连接的会话会收到 room-closed
 func (b *Bridge) Release(zviewerRoomID string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -486,11 +468,10 @@ func (b *Bridge) Release(zviewerRoomID string) error {
 	return nil
 }
 
-// Close 停止信令：先给每个会话发 1012，再结束全部房间。
+// Close 停止信令：先给每个会话发 1012，再结束全部房间
 //
-// 结束房间之后才关房间库：`signal.Close` 不删房间行（这是刻意的，重启后的
-// 房主靠它接回原来的房间码），只是把在途的写入收尾。不显式关库的话，Windows
-// 上文件句柄会一直占到进程退出。
+// 结束后才关房间库：signal.Close 故意不删房间行（重启后的房主靠它接回原房间码），
+// 但不显式关库时 Windows 的文件句柄会占到进程退出
 func (b *Bridge) Close(ctx context.Context) error {
 	b.mu.Lock()
 	if b.closed {
@@ -498,7 +479,7 @@ func (b *Bridge) Close(ctx context.Context) error {
 		return nil
 	}
 	b.closed = true
-	// 只清内存，**不落盘**：磁盘上那份正是下次启动要用的。
+	// 只清内存不落盘，磁盘上那份正是下次启动要用的
 	b.rooms = map[string]binding{}
 	b.mu.Unlock()
 	err := b.signal.Close(ctx)
@@ -508,14 +489,15 @@ func (b *Bridge) Close(ctx context.Context) error {
 	return err
 }
 
-// DefaultICE 与前端 lib/iceServers.ts 保持同一组 STUN：两边各写一份是刻意的，
-// 服务端不能 import 前端模块；改一处就要改另一处。
+// DefaultICE 与前端 lib/iceServers.ts 保持同一组 STUN
+//
+// 服务端不能 import 前端模块，两边各写一份，改一处要改另一处
 func DefaultICE() protocol.IceConfig {
 	return iceConfigFor(nil)
 }
 
-// defaultStunURLs 是自建 STUN 不可达时的后备。Google 的两个在国内基本连不上，
-// 留着是因为海外部署和有代理的环境还常用；排在前面的两个国内可达性更好。
+// defaultStunURLs 是自建 STUN 不可达时的后备；前两个国内可达性更好，
+// Google 的两个在国内基本连不上，留给海外与有代理的部署
 var defaultStunURLs = []string{
 	"stun:stun.miwifi.com:3478",
 	"stun:stun.cdnbye.com:3478",
@@ -523,13 +505,12 @@ var defaultStunURLs = []string{
 	"stun:stun1.l.google.com:19302",
 }
 
-// DefaultSTUNURLs 返回后备公共 STUN 列表（副本）。
+// DefaultSTUNURLs 返回后备公共 STUN 列表的副本
 //
-// 装配层（cmd）拿它做两件事：自建 STUN 起不来时提示，以及启动期探测媒体面
-// 的公网地址——容器/NAT 1:1 部署里这是唯一能自证对外地址的办法。
+// 装配层拿它提示自建 STUN 起不来，并在启动期探测媒体面的公网地址
 func DefaultSTUNURLs() []string { return append([]string(nil), defaultStunURLs...) }
 
-// iceConfigFor 把自建地址排在默认列表之前，并按 URL 去重。
+// iceConfigFor 把自建地址排在默认列表之前，并按 URL 去重
 func iceConfigFor(extra []string) protocol.IceConfig {
 	urls := make([]string, 0, len(extra)+len(defaultStunURLs))
 	seen := make(map[string]struct{}, len(extra)+len(defaultStunURLs))

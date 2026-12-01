@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Modified by Piik: apply overlapping feedback once while retaining late ACKs.
-// Keep delay measurement monotonic without discarding packet/loss accounting.
+// Modified by Piik: apply overlapping feedback once while retaining late ACKs, and
+// keep delay measurement monotonic without discarding packet/loss accounting.
 package sendsidebwe
 
 import (
@@ -25,7 +25,6 @@ import (
 	"github.com/livekit/protocol/utils/mono"
 )
 
-// -------------------------------------------------------------------------------
 
 const packetHistorySize = 2048
 
@@ -54,7 +53,7 @@ type packetTracker struct {
 func newPacketTracker(params packetTrackerParams) *packetTracker {
 	return &packetTracker{
 		params:         params,
-		sequenceNumber: uint64(rand.Intn(1<<14)) + uint64(1<<15), // a random number in third quartile of sequence number space
+		sequenceNumber: uint64(rand.Intn(1<<14)) + uint64(1<<15), // random start in third quartile of sequence number space
 	}
 }
 
@@ -125,8 +124,8 @@ func (p *packetTracker) RecordPacketIndicationFromRemote(sn uint16, recvTime int
 		return
 	}
 
-	// Reports may overlap after reordering. Only new observations may change
-	// counters or the delta baseline; a late ACK must still repair earlier loss.
+	// Reports may overlap after reordering; only new observations may change
+	// counters or the delta baseline, while a late ACK still repairs loss.
 	if pi.feedback == packetFeedbackReceived || pi.feedback == packetFeedbackReceivedAfterLoss {
 		return
 	}

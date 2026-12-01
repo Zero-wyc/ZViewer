@@ -112,8 +112,8 @@ func TestUDPMuxRefreshesHostCandidates(t *testing.T) {
 	t.Cleanup(func() { change("add", "10.77.0.2/24") })
 	change("add", "10.77.0.3/24")
 	t.Cleanup(func() { change("del", "10.77.0.3/24") })
-	// App recovery retains its connection and socket; SFU also reuses its mux
-	// across independent connections. Both must enumerate the current address.
+	// App recovery keeps its connection and socket, and the SFU reuses its mux across
+	// independent connections; both must enumerate the current address
 	gather(peer, remote, true, "10.77.0.3", "10.77.0.2")
 	peer, remote = newPeer()
 	gather(peer, remote, false, "10.77.0.3", "10.77.0.2")

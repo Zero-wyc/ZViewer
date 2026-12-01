@@ -1,16 +1,9 @@
-// Package sfu 是屏幕共享的中继媒体面：把房主的上行转发给每个观众。
-//
-// 分层（照 Piik，不改结构）：
+// Package sfu 是屏幕共享的中继媒体面，把房主的上行转发给每个观众
 //
 //	Media       物理资源容器，一个共享代际一份 Publication
-//	Publication 房主的那条上行 PC + forwarding.Source（编码数据源头）
-//	Transport   每个观众一条下行 PC，内含 DownTrack / BWE / pacer / 分层分配
+//	Publication 房主的上行 PC + forwarding.Source（编码数据源头）
+//	Transport   每个观众一条下行 PC，内含 DownTrack、BWE、pacer、分层分配
 //	Admission   只做容量记账，不理解媒体
-//
-// 与 Piik 的差异只有三处，都是因为 ZViewer 只有浏览器房主：
-//   - 没有 voice 媒体（Piik 的同包语音留到 P6）；
-//   - 没有 inputroute（那是远程控制的 data channel，ZViewer 没有这功能）；
-//   - fence 的房号不再是纯数字（ZViewer 的房间号是 8 位自定义字母表）。
 package sfu
 
 import (
@@ -19,47 +12,46 @@ import (
 	"time"
 )
 
-// audioBitrateCeiling 是本 SFU 允许的音频上限（bps）。
+// audioBitrateCeiling 是本 SFU 允许的音频上限，单位 bps
 //
-// 与 Piik protocol.MaxAudioBitrate 一致：510kbps。下发时写进 Opus 的
-// maxaveragebitrate，并作为观众 answer 的上行上限校验基准。
+// 与 Piik 的 510kbps 一致：下发时写进 Opus 的 maxaveragebitrate，
+// 并作为观众 answer 的上行上限校验基准
 const audioBitrateCeiling = 510_000
 
-// maxSafeInteger 是 JavaScript Number.MAX_SAFE_INTEGER。
-// 协议里出现比它更大的整数说明客户端在胡说，直接拒。
+// maxSafeInteger 是 JavaScript 的 Number.MAX_SAFE_INTEGER，
+// 协议里出现更大的整数说明客户端在胡说，直接拒绝
 const maxSafeInteger = 9_007_199_254_740_991
 
-// publicationGenerationPrefix 让日志与抓包里一眼看出这是服务端铸造的值。
+// publicationGenerationPrefix 让日志与抓包里能看出这是服务端铸造的值
 const publicationGenerationPrefix = "pub_"
 
-// PublicationFence 标识「一次共享代际里的一路发布」。
+// PublicationFence 标识一次共享代际里的一路发布
 //
-// ZViewer 的共享代际内只有一位房主，所以 PublicationGeneration 事实上
-// 等于「房主这一轮上行的身份」；房主刷新页面重连会换一个新的。
+// 共享代际内只有一位房主，PublicationGeneration 事实上是房主这一轮上行的
+// 身份，房主刷新页面重连会换一个新的
 type PublicationFence struct {
 	RoomID                string
 	ShareGeneration       string
 	PublicationGeneration string
 }
 
-// SubscriptionFence 标识某个观众到该发布的一条下行连接。
+// SubscriptionFence 标识某个观众到该发布的一条下行连接
 type SubscriptionFence struct {
 	PublicationFence
 	ViewerPeerID string
 	ConnectionID string
 }
 
-// Usage 是当前占用的容量。
+// Usage 是当前占用的容量
 type Usage struct {
 	Ingress int
 	Egress  int
 }
 
-// NewPublicationGeneration 铸造一路发布身份。
+// NewPublicationGeneration 铸造一路发布身份
 //
-// 房主的 publicationGeneration 与 connectionId 是**同一个值**：协议里
-// 首次发布要求两者相等（Piik router_sfu_signal.go），拆成两个值只会
-// 多一条「对不上就静默丢弃」的分支。
+// 房主的 publicationGeneration 与 connectionId 是同一个值，协议要求首次发布
+// 两者相等，拆成两个值只会多一条对不上就静默丢弃的分支
 func NewPublicationGeneration() string {
 	var buffer [16]byte
 	if _, err := rand.Read(buffer[:]); err != nil {
@@ -91,7 +83,7 @@ func itoaBase36(value int64) string {
 	return string(out[index:])
 }
 
-// validOpaqueID 校验服务端铸造的不透明标识。
+// validOpaqueID 校验服务端铸造的不透明标识
 func validOpaqueID(value string) bool {
 	if value == "" || len(value) > 64 {
 		return false
@@ -109,25 +101,25 @@ func validOpaqueID(value string) bool {
 	return true
 }
 
-// validRoomID 校验房号。
+// validRoomID 校验房号
 //
-// ZViewer 的房间号是 8 位自定义字母表（internal/room/randomRoomID），
-// 但测试与直达页也会用短标识，所以按「可见 ASCII 标识符」放行。
+// 生产房间号是 8 位自定义字母表，但测试与直达页会用短标识，
+// 所以按可见 ASCII 标识符放行
 func validRoomID(value string) bool {
 	return validOpaqueID(value)
 }
 
-// validPublicationFence 校验一路发布的完整身份。
+// validPublicationFence 校验一路发布的完整身份
 func validPublicationFence(fence PublicationFence) bool {
 	return validRoomID(fence.RoomID) &&
 		validOpaqueID(fence.ShareGeneration) &&
 		validOpaqueID(fence.PublicationGeneration)
 }
 
-// Valid 报告该 fence 是否可用（供包外调用方提前校验）。
+// Valid 报告该 fence 是否可用，供包外调用方提前校验
 func (fence PublicationFence) Valid() bool { return validPublicationFence(fence) }
 
-// String 便于日志。
+// String 便于日志
 func (fence PublicationFence) String() string {
 	return fence.RoomID + "/" + fence.ShareGeneration + "/" + fence.PublicationGeneration
 }

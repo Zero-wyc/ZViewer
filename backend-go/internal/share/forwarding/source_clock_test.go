@@ -25,7 +25,7 @@ func clockSourceOptions(id string) SourceOptions {
 }
 
 // Project through the same sender statistics as DownTrack.CreateSenderReport.
-// The wire NTP stays at emission time; compare the source-clock position it maps.
+// The wire NTP stays at emission time; compare the source-clock position it maps
 func projectedSourceClock(t *testing.T, source *Source, layer int, stats **rtpstats.RTPStatsSender) time.Duration {
 	t.Helper()
 	reference := source.GetAllBuffers()[layer].GetSenderReportData()
@@ -75,7 +75,7 @@ func TestEncodedSourceClockIgnoresEncoderDelay(t *testing.T) {
 		check(input.WriteFrame(layer, encoded.Frame{Data: sfu.VP8KeyFrame8x8, PTS: pts, Duration: time.Second / 30}))
 	}
 	// The first low output took 500 ms; the high output is current. Both carry
-	// their correct capture PTS, and later low output catches up completely.
+	// their correct capture PTS, and later low output catches up completely
 	origin := time.Now().Add(-500 * time.Millisecond)
 	check(input.BeginFrame(0, origin))
 	write(0, 0)
@@ -114,7 +114,7 @@ func TestDerivedSourceSharesRemoteClock(t *testing.T) {
 			remoteOrigin := time.Now().Add(offset - 500*time.Millisecond)
 			var stats [2]*rtpstats.RTPStatsSender
 			// The second upstream report changes its estimated network/clock
-			// offset. Derived output must use that current original correlation.
+			// offset. Derived output must use that current original correlation
 			for index, pts := range []time.Duration{0, 540 * time.Millisecond} {
 				if index > 0 {
 					time.Sleep(40 * time.Millisecond)

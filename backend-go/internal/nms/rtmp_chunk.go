@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-// RTMP 消息类型（规范第 5 章 + 扩展 RTMP）。
+// RTMP 消息类型（规范第 5 章 + 扩展 RTMP）
 const (
 	msgSetChunkSize     uint8 = 1
 	msgAbort            uint8 = 2
@@ -24,16 +24,16 @@ const (
 	msgAggregate        uint8 = 22
 )
 
-// 默认块大小（规范 5.4.1）。
+// 默认块大小（规范 5.4.1）
 const defaultChunkSize uint32 = 128
 
-// maxMessageSize 是单条消息的上限：防止坏客户端用超大 length 直接吃光内存。
-// 视频关键帧在 8Mbps 码率下也远小于 16MB。
+// maxMessageSize 是单条消息上限，防止超大 length 吃光内存
+// 8Mbps 码率下的视频关键帧也远小于 16MB
 const maxMessageSize = 16 << 20
 
 var errRTMPProtocol = errors.New("rtmp: 协议错误")
 
-// rtmpMessage 是一条重组完成的 RTMP 消息。
+// rtmpMessage 是一条重组完成的 RTMP 消息
 type rtmpMessage struct {
 	TypeID    uint8
 	StreamID  uint32
@@ -41,7 +41,7 @@ type rtmpMessage struct {
 	Payload   []byte
 }
 
-// inChunkStream 是单条 chunk stream 的重组状态（每条连接每个 csid 一份）。
+// inChunkStream 是单条 chunk stream 的重组状态（每条连接每个 csid 一份）
 type inChunkStream struct {
 	ts         uint32
 	delta      uint32
@@ -114,7 +114,7 @@ func (cr *chunkReader) readUint32BE() (uint32, error) {
 	return binary.BigEndian.Uint32(b[:]), nil
 }
 
-// readMessage 读到一条完整消息为止（跨多个 chunk 自动重组）。
+// readMessage 读到一条完整消息为止（跨多个 chunk 自动重组）
 func (cr *chunkReader) readMessage() (rtmpMessage, error) {
 	for {
 		b0, err := cr.r.ReadByte()
@@ -179,18 +179,18 @@ func (cr *chunkReader) readMessage() (rtmpMessage, error) {
 			}
 			st.hasDelta = false
 			st.inProgress = false
-			// 每条消息都换一块新缓冲：载荷会被 hub 长期持有
-			// （序列头 / GOP 缓存），复用底层数组会让后面到的帧把它覆盖掉。
+			// 每条消息换新缓冲：载荷会被 hub 长期持有（序列头 / GOP 缓存），
+			// 复用数组会被后面到的帧覆盖
 			st.payload = nil
 		} else if st.inProgress {
-			// 续块：fmt3；带扩展时间戳的流每个 chunk 都会重复写那 4 字节。
+			// 续块：fmt3；带扩展时间戳的流每个 chunk 都会重复写那 4 字节
 			if st.extended {
 				if _, err := cr.readUint32BE(); err != nil {
 					return rtmpMessage{}, err
 				}
 			}
 		} else {
-			// 新消息沿用之前的头：fmt1 带长度/类型，fmt2/3 只推时间戳。
+			// 新消息沿用之前的头：fmt1 带长度/类型，fmt2/3 只推时间戳
 			switch format {
 			case 1:
 				delta, err := cr.readUint24()
@@ -266,7 +266,7 @@ func (cr *chunkReader) readMessage() (rtmpMessage, error) {
 		}
 		if n > 0 {
 			start := len(st.payload)
-			// 预分配到最终长度，避免大帧反复扩容。
+			// 预分配到最终长度，避免大帧反复扩容
 			if cap(st.payload) < int(st.length) {
 				grown := make([]byte, start, st.length)
 				copy(grown, st.payload)
@@ -292,11 +292,9 @@ func (cr *chunkReader) readMessage() (rtmpMessage, error) {
 	}
 }
 
-// chunkWriter 负责把消息切成 chunk 写出去。
+// chunkWriter 把消息切成 chunk 写出去
 //
-// 只使用 fmt0 + fmt3：首块带完整头，后续块沿用。不用 fmt1/2 压缩头部——
-// 推流场景的消息量以音视频帧为主（每帧一条消息），省下的几个字节不值一提，
-// 换来的是「不需要在写侧维护时间戳差分状态」。
+// 只用 fmt0 + fmt3：首块带完整头，后续块沿用，写侧不必维护时间戳差分状态
 type chunkWriter struct {
 	w         io.Writer
 	mu        sync.Mutex

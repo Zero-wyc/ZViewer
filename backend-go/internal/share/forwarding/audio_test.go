@@ -25,7 +25,7 @@ func TestSharedAudioRejectsOnlyAnInsufficientReceiver(t *testing.T) {
 			if err := CheckAudioReceiveLimit(answer, 510_000); (err == nil) != test.allowed {
 				t.Fatalf("receiver admitted=%v, err=%v", test.allowed, err)
 			}
-			// Rejected or unrelated media cannot impose an audio limit.
+			// Rejected or unrelated media cannot impose an audio limit
 			if err := CheckAudioReceiveLimit(strings.Replace(answer, "m=audio 9", "m=audio 0", 1), 510_000); err != nil {
 				t.Fatal(err)
 			}

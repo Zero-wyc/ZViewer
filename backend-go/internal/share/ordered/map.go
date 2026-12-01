@@ -1,6 +1,6 @@
 // Package ordered provides an insertion-ordered map with live iteration.
-// Wire-visible participant order, candidate ordering, round-robin state and
-// deletion during iteration depend on those semantics.
+// Wire-visible participant order, round-robin state and deletion during
+// iteration rely on those semantics.
 package ordered
 
 import "iter"
@@ -12,9 +12,8 @@ type entry[K comparable, V any] struct {
 }
 
 // Map keeps keys in first-insertion order. Set on an existing key keeps its
-// position; MoveToBack removes and reinserts it at the end. Iteration is live:
-// an entry deleted before it is visited is skipped and an entry appended
-// during iteration is visited.
+// position; MoveToBack moves it to the end. Iteration is live: an entry deleted
+// before it is visited is skipped, an entry appended during iteration is visited.
 // The zero value is ready to use.
 type Map[K comparable, V any] struct {
 	entries   []entry[K, V]
@@ -55,8 +54,7 @@ func (m *Map[K, V]) Set(key K, value V) {
 	m.entries = append(m.entries, entry[K, V]{key: key, value: value})
 }
 
-// MoveToBack re-inserts key at the end, as JavaScript `map.delete(k);
-// map.set(k, v)` does. It is a plain Set when the key is absent.
+// MoveToBack re-inserts key at the end; a plain Set when the key is absent.
 func (m *Map[K, V]) MoveToBack(key K, value V) {
 	m.Delete(key)
 	m.Set(key, value)
@@ -77,8 +75,8 @@ func (m *Map[K, V]) Delete(key K) bool {
 	return true
 }
 
-// Clear removes every entry. Dropping the index before compacting is safe
-// because every entry is now a tombstone, so compact writes no index entry.
+// Clear removes every entry. Dropping the index before compacting is safe:
+// every entry is a tombstone, so compact writes no index entry.
 func (m *Map[K, V]) Clear() {
 	for position := range m.entries {
 		if !m.entries[position].deleted {
@@ -114,8 +112,7 @@ func (m *Map[K, V]) Values() []V {
 	return values
 }
 
-// All iterates live entries in order with JavaScript Map semantics. Mutating
-// the map inside the loop is allowed.
+// All iterates live entries in order; mutating the map inside the loop is allowed.
 func (m *Map[K, V]) All() iter.Seq2[K, V] {
 	return func(yield func(K, V) bool) {
 		m.iterating++

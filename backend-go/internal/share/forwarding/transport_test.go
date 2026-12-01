@@ -61,7 +61,7 @@ func testTransportVideoFeedbackAudioAndClose(t *testing.T, repair, withdrawDeman
 	check(err)
 	defer source.Close()
 	check(source.BindLayer(0, 1000, webrtc.RTPParameters{Codecs: []webrtc.RTPCodecParameters{codec}}))
-	// This checks feedback routing independently of the buffer's bootstrap-PLI throttle.
+	// Checks feedback routing independently of the buffer's bootstrap-PLI throttle
 	source.buffers[0].SetPLIThrottle(0)
 	settings := webrtc.SettingEngine{}
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
@@ -102,7 +102,7 @@ func testTransportVideoFeedbackAudioAndClose(t *testing.T, repair, withdrawDeman
 	}
 	registry := &interceptor.Registry{}
 	reports := &receiverReportGate{}
-	// Inner writer also gates NACKs emitted by the default generator itself.
+	// Inner writer also gates NACKs emitted by the default generator itself
 	registry.Add(reports)
 	check(webrtc.RegisterDefaultInterceptors(mediaEngine, registry))
 	receiver, err := webrtc.NewAPI(webrtc.WithMediaEngine(mediaEngine), webrtc.WithInterceptorRegistry(registry),
@@ -211,9 +211,9 @@ func testTransportVideoFeedbackAudioAndClose(t *testing.T, repair, withdrawDeman
 	case <-time.After(time.Second):
 		t.Fatalf("first-frame PLI never reached source; output=%+v statsPLI=%d", transport.Output.State(), transport.Output.GetTrackStats().Plis)
 	}
-	// Force one local loss, then delay its feedback beyond the receiver's stock
-	// SRTP replay window. Repair must use its negotiated RTX sequence space.
-	// A peer declining RTX still supports ordinary NACK within that window.
+	// Force one local loss, then delay its feedback beyond the receiver's SRTP
+	// replay window; repair must use its negotiated RTX sequence space
+	// A peer declining RTX still supports ordinary NACK within that window
 	transport.pacer.mu.Lock()
 	transport.pacer.limit = 0
 	transport.pacer.mu.Unlock()
@@ -263,8 +263,8 @@ func testTransportVideoFeedbackAudioAndClose(t *testing.T, repair, withdrawDeman
 			}
 			repaired = true
 		case <-ticker.C:
-			// Pion checks its repair queue between primary reads. Keep the
-			// live delta stream flowing without superseding the missing keyframe.
+			// Pion checks its repair queue between primary reads; keep the delta
+			// stream flowing without superseding the missing keyframe
 			for _, packet := range packetizer.Packetize(deltaFrame, 3000) {
 				check(source.WriteRTP(0, packet))
 			}
@@ -293,8 +293,8 @@ func testTransportVideoFeedbackAudioAndClose(t *testing.T, repair, withdrawDeman
 	if len(demandWake) == 0 || transport.RequiredActiveCount() != 1 {
 		t.Fatal("typed direct-child demand was not signaled")
 	}
-	// Raise subscribed demand without inventing an available layer. TWCC alone
-	// cannot establish the RR readiness required by the library padding sender.
+	// Raise subscribed demand without inventing an available layer
+	// TWCC alone cannot establish the RR readiness the library padding sender needs
 	transport.Output.DownTrack.SetMaxSpatialLayer(1)
 	if delta, _ := transport.Output.probeDemand(); delta <= 0 {
 		t.Fatal("no-RR fixture did not establish dormant upper demand")
@@ -306,8 +306,8 @@ func testTransportVideoFeedbackAudioAndClose(t *testing.T, repair, withdrawDeman
 	if ready || transport.prober.IsRunning() {
 		t.Fatal("transport probed before a receiver report")
 	}
-	// Exercise the library's real padding packet through Pion SRTP. Probe bytes
-	// must be stripped by RTP decoding, not exposed to the video decoder as media.
+	// Exercise the library's real padding packet through Pion SRTP; probe bytes
+	// must be stripped by RTP decoding, not exposed to the video decoder as media
 	if transport.Output.WritePaddingRTP(255, true, false) == 0 {
 		t.Fatal("padding fixture did not emit a probe")
 	}
@@ -320,8 +320,8 @@ func testTransportVideoFeedbackAudioAndClose(t *testing.T, repair, withdrawDeman
 		t.Fatal("padding packet did not arrive")
 	}
 	// A stopped library writer returns zero padding bytes despite a connected PC
-	// and valid RR. Its probe must finish, and inconclusive feedback must not
-	// promote the BWE's internal initial-capacity sentinel into a codec budget.
+	// and valid RR; its probe must finish, and inconclusive feedback must not
+	// promote the BWE's initial-capacity sentinel into a codec budget
 	if !withdrawDemand {
 		transport.Output.StopWriteAndGetState()
 	}
@@ -335,15 +335,15 @@ func testTransportVideoFeedbackAudioAndClose(t *testing.T, repair, withdrawDeman
 		active := transport.probe.Id != ccutils.ProbeClusterIdInvalid
 		seenProbe = seenProbe || active
 		if withdrawDemand && !withdrawn && active && transport.probe.Result.EndTime == 0 {
-			// A live profile change can remove the unmet source demand without
-			// replacing this transport or its current allocation.
+			// A live profile change can remove unmet source demand without
+			// replacing this transport or its current allocation
 			err := source.UpdateFormats([]LayerFormat{
 				{Width: 8, Height: 8, Bitrate: 300_000}, {Width: 16, Height: 16, Bitrate: 600_000},
 			})
 			delta, _ := transport.Output.probeDemand()
 			transport.driveProbeLocked()
 			// Feedback may finalize the stopped probe in this same call, clearing
-			// its identity and EndTime. Both retired states must stop sending.
+			// its identity and EndTime; both retired states must stop sending
 			ended := !transport.prober.IsRunning() && (transport.probe.Id == ccutils.ProbeClusterIdInvalid ||
 				transport.probe.Result.EndTime != 0)
 			transport.mu.Unlock()
@@ -453,7 +453,7 @@ func TestTransportDoesNotPromoteUnverifiedCongestionCapacity(t *testing.T) {
 	transport := &Transport{}
 	transport.target.Store(1_200_000)
 	// A pending probe can leave the framework's initial 100 Mbps estimate in
-	// state-change callbacks. It is not proof that the connection can send it.
+	// state-change callbacks; that is not proof the connection can send it
 	transport.OnCongestionStateChange(bwe.CongestionStateNone, bwe.CongestionStateEarlyWarning, 100_000_000)
 	transport.OnCongestionStateChange(bwe.CongestionStateEarlyWarning, bwe.CongestionStateCongested, 100_000_000)
 	if bitrate, _ := transport.TargetBitrate(); bitrate != 1_200_000 {
@@ -464,9 +464,9 @@ func TestTransportDoesNotPromoteUnverifiedCongestionCapacity(t *testing.T) {
 	if bitrate, _ := transport.TargetBitrate(); bitrate != 500_000 {
 		t.Fatalf("clearing congestion replaced the committed reduction without a probe: %d", bitrate)
 	}
-	// A recovery probe deliberately exceeds the current media allocation. Its
+	// A recovery probe deliberately exceeds the current media allocation; its
 	// congestion, including late feedback while settling, cancels exploration
-	// without cutting the already committed capacity (LiveKit's allocator rule).
+	// without cutting committed capacity (LiveKit's allocator rule)
 	transport.probe = ccutils.ProbeClusterInfo{Id: 1}
 	for _, ended := range []bool{false, true} {
 		if ended {
@@ -540,9 +540,9 @@ func TestSendQueuesDrainAfterBandwidthReduction(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("transport did not reach the stalled writer")
 			}
-			// A short outage reduces the bandwidth estimate after these packets were
-			// encoded. The recovered writer must not spend tens of seconds sending old
-			// video before it can deliver a new frame.
+			// A short outage reduces the bandwidth estimate after these packets
+			// were encoded; the recovered writer must not spend tens of seconds
+			// sending old video before it can deliver a new frame
 			queue.SetBitrate(8_000)
 			release()
 			deadline := time.NewTimer(2 * time.Second)
@@ -592,8 +592,8 @@ func TestBoundedPacerReleasesPacketsAndIsolatesBlockedQueue(t *testing.T) {
 	queue.Stop()
 	queue.Stop()
 	queue.Enqueue(packet())
-	// Upstream may still hold scheduling tickets when it stops. Visiting one
-	// after cancellation must neither send nor return the original a second time.
+	// Upstream may still hold scheduling tickets when it stops; visiting one
+	// after cancellation must neither send nor return the original a second time
 	for _, proxy := range held.packets[1:] {
 		sender.Enqueue(proxy)
 	}

@@ -11,16 +11,12 @@ import (
 	"time"
 )
 
-// embeddedServer 是进程内的媒体服务：RTMP 收流 + HTTP-FLV 分发。
+// embeddedServer 是进程内的媒体服务：RTMP 收流 + HTTP-FLV 分发
 //
-// 为什么自己实现而不是外挂 SRS/mediamtx：Node 版用的是进程内 node-media-server，
-// 「开箱就能推流」是既有产品行为。外部二进制要么只认 RTMP/RTSP（mediamtx 没有
-// HTTP-FLV 输出），要么只有 Cygwin 版（SRS Windows），单文件分发与桌面壳都装不进去。
-// 这里只做「转封装」——不做转码，音视频包原样从 RTMP 搬到 FLV——
-// 因此实现量可控，且与 OBS 的默认输出（H.264/AAC）完全对齐。
+// 只做转封装不做转码，音视频包原样从 RTMP 搬到 FLV，与 OBS 默认输出（H.264/AAC）对齐
 //
-// 拉流侧**不监听任何端口**：`/live` 由 api 层校验票据后直接调用 `ServeFLV`，
-// 数据在同一进程内写回 HTTP 响应。RTMP 是唯一需要的监听（OBS 要从外面连进来）。
+// 拉流侧不监听端口：/live 由 api 层校验票据后直接调 ServeFLV，数据在同进程写回；
+// RTMP 是唯一需要监听的端口，OBS 要从外面连进来
 type embeddedServer struct {
 	cfg            Config
 	hub            *streamHub
@@ -33,7 +29,7 @@ type embeddedServer struct {
 	mu          sync.RWMutex
 	ready       bool
 	connections map[net.Conn]struct{}
-	// publishers 记录「推流码 → 发布连接」，用于切换模式时强制断开 OBS。
+	// publishers 记录「推流码 → 发布连接」，用于切换模式时强制断开 OBS
 	publishers map[string]net.Conn
 }
 
@@ -56,8 +52,7 @@ func newEmbeddedServer(cfg Config, logf func(string, ...any)) *embeddedServer {
 func (s *embeddedServer) start() error {
 	bind := s.cfg.BindHost
 	if bind == "" {
-		// 与 Node 的 node-media-server 一致：默认全网卡。
-		// 拉流侧不监听，只有 RTMP 需要对外（OBS 主动连过来）。
+		// 默认全网卡：拉流侧不监听，只有 RTMP 需要对外，OBS 主动连过来
 		bind = "0.0.0.0"
 	}
 
@@ -124,14 +119,14 @@ func (s *embeddedServer) close(ctx context.Context) error {
 	return nil
 }
 
-// registerPublisher 记录某路推流的发布连接（onPublish 成功后调用）。
+// registerPublisher 记录某路推流的发布连接（onPublish 成功后调用）
 func (s *embeddedServer) registerPublisher(key string, conn net.Conn) {
 	s.mu.Lock()
 	s.publishers[key] = conn
 	s.mu.Unlock()
 }
 
-// unregisterPublisher 在推流结束时清理记录（连接已关闭也安全）。
+// unregisterPublisher 在推流结束时清理记录（连接已关闭也安全）
 func (s *embeddedServer) unregisterPublisher(key string, conn net.Conn) {
 	s.mu.Lock()
 	if current, ok := s.publishers[key]; ok && current == conn {
@@ -140,10 +135,10 @@ func (s *embeddedServer) unregisterPublisher(key string, conn net.Conn) {
 	s.mu.Unlock()
 }
 
-// kickPublishing 强制断开指定推流码的发布端，并立即结束该路流。
+// kickPublishing 强制断开指定推流码的发布端并立即结束该路流
 //
-// OBS 端会看到连接被服务器关闭，从而停止推流；观众侧的 FLV 订阅也会
-// 随 hub.stop 一起结束。返回 false 表示当前没有这路推流。
+// OBS 会看到服务端关闭连接而停止推流，FLV 订阅随 hub.stop 结束；
+// 当前没有这路推流时返回 false
 func (s *embeddedServer) kickPublishing(key string) bool {
 	s.mu.Lock()
 	conn := s.publishers[key]
@@ -154,15 +149,13 @@ func (s *embeddedServer) kickPublishing(key string) bool {
 	if conn == nil {
 		return false
 	}
-	// 关闭连接会触发 serve 的 defer unpublish（hub.stop + 清理），
-	// 这里再显式 stop 一次，保证订阅者立刻收到结束而不是等一个读超时。
+	// 关闭连接会触发 serve 的 defer unpublish，这里再 stop 一次让订阅者立刻收到结束
 	s.hub.stop(key)
 	_ = conn.Close()
 	return true
 }
 
-// ServeFLV 把 HTTP-FLV 流直接写进 w（不经过本地回环端口）。
-// 路径与 Node 版一致：/live/{streamKey}.flv。
+// ServeFLV 把 HTTP-FLV 流直接写进 w，路径为 /live/{streamKey}.flv
 func (s *embeddedServer) ServeFLV(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodOptions:
@@ -191,7 +184,7 @@ func (s *embeddedServer) ServeFLV(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "观看权限已失效", http.StatusForbidden)
 		return
 	}
-	// 容忍「页面先连、OBS 后推」的时序：最多等 2s 再判 404。
+	// 页面可能先连、OBS 后推，最多等 2s 再判 404
 	sub, backlog := s.hub.subscribe(key, 2*time.Second)
 	if sub == nil {
 		http.Error(w, "该推流未开始", http.StatusNotFound)

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// newTestServer 起一个只挂 /socket.io/ 的服务，注册 spike 用的事件。
+// newTestServer 起一个只挂 /socket.io/ 的测试服务，注册 echo / join / broadcast 事件
 func newTestServer(t *testing.T, opts Options) (*Server, *httptest.Server) {
 	t.Helper()
 	srv := NewServer(opts)
@@ -53,7 +53,7 @@ func newTestServer(t *testing.T, opts Options) (*Server, *httptest.Server) {
 	return srv, ts
 }
 
-// pollClient 是一个纯轮询的 engine.io 客户端（手搓，便于逐包断言）。
+// pollClient 是纯轮询的 engine.io 客户端，便于逐包断言
 type pollClient struct {
 	t    *testing.T
 	base string
@@ -155,7 +155,7 @@ func TestPollingEventAck(t *testing.T) {
 	}
 }
 
-// ack id 0 必须也能正确回执（曾把 0 当成「没有 id」）
+// ack id 0 必须正确回执
 func TestPollingAckIDZero(t *testing.T) {
 	_, ts := newTestServer(t, Options{})
 	c := newPollClient(t, ts.URL)
@@ -167,7 +167,7 @@ func TestPollingAckIDZero(t *testing.T) {
 	}
 }
 
-// 房间广播：A 与 B 同房，A 发 broadcast，B 收到；A 自己不收到。
+// 房间广播：A 与 B 同房，A 发 broadcast，B 收到；A 自己不收到
 func TestPollingRoomBroadcast(t *testing.T) {
 	_, ts := newTestServer(t, Options{})
 	a := newPollClient(t, ts.URL)
@@ -194,7 +194,7 @@ func TestPollingRoomBroadcast(t *testing.T) {
 	}
 }
 
-// 长轮询在没有数据时必须及时返回 noop（或 ping），不能挂满 25 秒。
+// 空闲轮询必须按 pingInterval 返回 noop 或 ping，不能挂满 25 秒
 func TestPollingNoopOnIdle(t *testing.T) {
 	_, ts := newTestServer(t, Options{PingInterval: 80 * time.Millisecond, PingTimeout: 2 * time.Second})
 	c := newPollClient(t, ts.URL)
@@ -210,7 +210,7 @@ func TestPollingNoopOnIdle(t *testing.T) {
 	}
 }
 
-// 鉴权拒绝：UseAuth 返回错误 → 客户端收到 connect_error，而不是连上。
+// UseAuth 返回错误时客户端收到 connect_error，连接建立不起来
 func TestConnectRejectedByAuth(t *testing.T) {
 	srv := NewServer(Options{})
 	srv.UseAuth(func(h *Handshake) error {
@@ -254,7 +254,7 @@ func TestConnectRejectedByAuth(t *testing.T) {
 	}
 }
 
-// 未知 sid 必须 400，不能静默建新会话（会让断线客户端以为还活着）。
+// 未知 sid 必须 400，不能静默建新会话
 func TestUnknownSessionRejected(t *testing.T) {
 	_, ts := newTestServer(t, Options{})
 	resp, err := http.Get(ts.URL + "/socket.io/?EIO=4&transport=polling&sid=nope")
@@ -267,7 +267,7 @@ func TestUnknownSessionRejected(t *testing.T) {
 	}
 }
 
-// 非 EIO=4 必须拒绝：v3 的编码是长度前缀，混着处理只会得到乱码。
+// 非 EIO=4 必须拒绝：v3 的载荷是长度前缀编码
 func TestUnsupportedProtocolVersion(t *testing.T) {
 	_, ts := newTestServer(t, Options{})
 	resp, err := http.Get(ts.URL + "/socket.io/?EIO=3&transport=polling")
@@ -280,7 +280,7 @@ func TestUnsupportedProtocolVersion(t *testing.T) {
 	}
 }
 
-// 断线后 socket 必须从房间移除，否则广播会一直往死连接写。
+// 断线后 socket 必须同时从房间与在线表移除
 func TestDisconnectRemovesFromRoom(t *testing.T) {
 	srv, ts := newTestServer(t, Options{})
 	a := newPollClient(t, ts.URL)

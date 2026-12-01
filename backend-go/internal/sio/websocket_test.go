@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// clientFrame 构造一个客户端→服务端的帧（必须带掩码）。
+// clientFrame 构造客户端到服务端的帧，必须带掩码
 func clientFrame(opcode byte, fin bool, payload []byte) []byte {
 	var hdr []byte
 	b0 := opcode
@@ -39,10 +39,10 @@ func clientFrame(opcode byte, fin bool, payload []byte) []byte {
 	return append(hdr, masked...)
 }
 
-// memConn 是带缓冲的内存连接。
+// memConn 是带缓冲的内存连接
 //
-// 不能用 net.Pipe：它是同步无缓冲的，服务端回 pong/close 时会一直阻塞到
-// 对端读取，而测试里对端往往已经写完退出，于是整个测试挂死。
+// 不能用 net.Pipe：它同步无缓冲，服务端回 pong/close 时会阻塞到对端读取，
+// 对端往往已写完退出，测试会挂死
 type memConn struct {
 	peer   *memConn
 	mu     sync.Mutex
@@ -99,7 +99,7 @@ func (c *memConn) SetDeadline(time.Time) error      { return nil }
 func (c *memConn) SetReadDeadline(time.Time) error  { return nil }
 func (c *memConn) SetWriteDeadline(time.Time) error { return nil }
 
-// newPipePair 返回 (服务端 wsConn, 客户端连接)。
+// newPipePair 返回服务端 wsConn 与客户端连接
 func newPipePair(t *testing.T) (*wsConn, *memConn) {
 	t.Helper()
 	server, client := newMemPair()
@@ -124,7 +124,7 @@ func TestWSReadMessageText(t *testing.T) {
 	}
 }
 
-// 分片消息必须重组：engine.io 发送大载荷时会分片，不重组会把一条消息切成多条。
+// 分片消息必须重组：engine.io 发大载荷时会分片
 func TestWSReadMessageFragmented(t *testing.T) {
 	ws, client := newPipePair(t)
 	go func() {
@@ -141,7 +141,7 @@ func TestWSReadMessageFragmented(t *testing.T) {
 	}
 }
 
-// 收到 ping 必须自动回 pong，否则客户端会按 pingTimeout 断开。
+// 收到 ping 必须自动回 pong，否则客户端会按 pingTimeout 断开
 func TestWSRespondsToPing(t *testing.T) {
 	ws, client := newPipePair(t)
 	go func() {
@@ -155,7 +155,7 @@ func TestWSRespondsToPing(t *testing.T) {
 	if msg != "after" {
 		t.Fatalf("msg = %q", msg)
 	}
-	// 读回 pong 帧
+	// pong 帧必须带回 ping 的载荷
 	var hdr [2]byte
 	if _, err := io.ReadFull(client, hdr[:]); err != nil {
 		t.Fatalf("读 pong 头: %v", err)
@@ -182,7 +182,7 @@ func TestWSCloseFrame(t *testing.T) {
 	}
 }
 
-// 帧长度跨越 125/126/65535 三个编码分支，写读都要一致。
+// 帧长度跨越 125 / 126 / 65535 三个编码分支，写读都要一致
 func TestWSWriteReadLengthBoundaries(t *testing.T) {
 	for _, n := range []int{0, 1, 125, 126, 65535, 65536} {
 		ws, client := newPipePair(t)
@@ -204,7 +204,7 @@ func TestWSWriteReadLengthBoundaries(t *testing.T) {
 	}
 }
 
-// readClientMessage 从客户端视角读一条消息（服务端帧不带掩码）。
+// readClientMessage 从客户端视角读一条消息，服务端帧不带掩码
 func readClientMessage(br *bufio.Reader) (string, error) {
 	var hdr [2]byte
 	if _, err := io.ReadFull(br, hdr[:]); err != nil {

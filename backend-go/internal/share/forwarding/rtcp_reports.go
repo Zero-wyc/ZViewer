@@ -15,7 +15,7 @@ func configureRTCPReports(registry *interceptor.Registry, downTrack func(uint32)
 		return err
 	}
 	// DownTrack matches RTT against its latest SR. LiveKit's three-second
-	// cadence leaves ordinary one-second RR rounds time to return that marker.
+	// cadence leaves ordinary one-second RR rounds time to return that marker
 	sender, err := report.NewSenderInterceptor(report.SenderInterval(3 * time.Second))
 	if err != nil {
 		return err
@@ -50,7 +50,7 @@ func (sender *senderReports) BindRTCPWriter(writer interceptor.RTCPWriter) inter
 			if report, ok := packet.(*rtcp.SenderReport); ok {
 				if track := sender.downTrack(report.SSRC); track != nil {
 					// Pion owns cadence; DownTrack owns the projected video clock and
-					// its matching RR/RTT state. Audio keeps the ordinary Pion report.
+					// its matching RR/RTT state. Audio keeps the ordinary Pion report
 					report = track.CreateSenderReport()
 					if report == nil {
 						continue

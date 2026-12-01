@@ -35,8 +35,8 @@ type Output struct {
 
 // Snapshot is read by the parent at its input-frame boundary. Current means
 // accepted for forwarding, not remotely decoded. Prepare admits codec work,
-// not network delivery, from the latest supplied budget (initial or observed).
-// Its caller gates observed-only decisions with Transport.TargetBitrate.
+// not network delivery, from the latest supplied budget.
+// Callers gate observed-only decisions with Transport.TargetBitrate.
 // -1 means no selected layer.
 type Snapshot struct {
 	Prepare, Target, Requested, Current int32
@@ -77,8 +77,8 @@ func (output *Output) reconcileLocked(budgetReduced bool) {
 	}
 	available, rates := output.Receiver().GetLayeredBitrate()
 	if len(available) > 0 {
-		// Availability can precede LiveKit's asynchronous discovery notification.
-		// Apply that observed layer before allocation can invalidate its target.
+		// Availability can precede LiveKit's asynchronous discovery notification,
+		// so apply it before allocation can invalidate the target
 		output.DownTrack.UpTrackMaxPublishedLayerChange(slices.Max(available))
 	}
 	measured := false
@@ -95,11 +95,9 @@ func (output *Output) reconcileLocked(budgetReduced bool) {
 	stable := !budgetReduced && output.hasAllocation && !output.IsDeficient() && congestion != bwe.CongestionStateCongested
 	if !measured || (output.feedbackObserved != nil && !output.feedbackObserved()) || stable {
 		if len(available) > 0 {
-			// Source history is not this new connection's capacity. Bootstrap
-			// through the library until video can establish real feedback;
-			// pausing against the initial estimate would prevent that feedback.
-			// Stable streams also retain the library's optimal allocation, including
-			// while individual layers' bitrate windows are becoming available.
+			// Source history is not this connection's capacity: bootstrap through the
+			// library until video has real feedback, pausing would prevent that feedback
+			// Stable streams keep the library's optimal allocation while layer windows fill in
 			output.allocation = output.AllocateOptimal(false, congestion == bwe.CongestionStateEarlyWarning)
 			output.hasAllocation = true
 		}
@@ -109,9 +107,8 @@ func (output *Output) reconcileLocked(budgetReduced bool) {
 	remaining := output.budget
 	retained := buffer.InvalidLayer
 	if !budgetReduced && output.hasAllocation {
-		// Match the library's cooperative allocation: changed source measurements
-		// do not imply congestion. Retain a valid target; only a lower connection
-		// budget constrains it again. Larger outputs still need available headroom.
+		// Changed source measurements do not imply congestion: retain a valid target,
+		// and only a lower connection budget constrains it again
 		transition := output.ProvisionalAllocateGetCooperativeTransition(false)
 		if transition.From.IsValid() && transition.From == transition.To {
 			retained = transition.To
@@ -134,8 +131,8 @@ func (output *Output) reconcileLocked(budgetReduced bool) {
 			remaining -= used
 		}
 	}
-	// Only a live local encoder can follow this child's budget below the current
-	// lowest-layer measurement; raw forwarding retains the library pause policy.
+	// Only a live local encoder can follow this child's budget below the lowest-layer
+	// measurement; raw forwarding retains the library pause policy
 	output.allocation = output.ProvisionalAllocateCommit()
 	output.hasAllocation = true
 }
@@ -162,8 +159,8 @@ func (output *Output) State() Snapshot {
 			}
 		}
 	}
-	// Below the lowest ceiling, keep one codec output eligible for rate control;
-	// otherwise pausing would retire the output needed to recover delivery.
+	// Below the lowest ceiling keep one codec output eligible for rate control,
+	// otherwise pausing retires the output needed to recover delivery
 	if prepare < 0 && output.budget > 0 {
 		prepare = lowest
 	}
@@ -184,17 +181,15 @@ func (output *Output) probeDemand() (int64, int64) {
 		return 0, 0
 	}
 	usage := output.BandwidthRequested()
-	// A live encoder can adapt below its current logical layer's ceiling. That
-	// unmet demand exists even without a higher layer; raw forwarding cannot
-	// consume it. Restore it before exploring a larger spatial output.
+	// A live encoder can adapt below its current logical layer's ceiling; that unmet
+	// demand exists without a higher layer and raw forwarding cannot consume it
 	if ceiling := controlledLayerCeiling(output.Receiver(), output.allocation.TargetLayer.Spatial); ceiling > output.budget {
 		return max(ceiling-usage, 0), usage
 	}
 	if transition, available := output.GetNextHigherTransition(false); available {
 		return transition.BandwidthDelta, usage
 	}
-	// Dormant ceilings are desired demand only. They never enter the receiver's
-	// measured bitrate table or authorize forwarding an unavailable layer.
+	// Dormant ceilings are desired demand only, never measured bitrate or delivery authority
 	next, desired := int32(buffer.DefaultMaxLayerSpatial+1), int64(0)
 	layers := buffer.GetVideoLayersForMimeType(output.Receiver().Mime(), output.Receiver().TrackInfo())
 	for _, layer := range layers {
@@ -260,8 +255,8 @@ func (output *Output) writeRTP(packet *buffer.ExtPacket, layer int32, receiver s
 	return written
 }
 
-// SetReceiver registers its raw DownTrack; retain the complete output wrapper
-// and reject callbacks already in flight from a detached receiver.
+// outputReceiver registers the raw DownTrack while rejecting callbacks already
+// in flight from a detached receiver
 type outputReceiver struct {
 	*Source
 	output   *Output
@@ -298,7 +293,7 @@ func (sender *outputSourceSender) Close() {
 
 func (sender *outputSourceSender) withReceiver(fn func()) {
 	// AddDownTrack invokes initial metadata synchronously inside SetReceiver,
-	// which already holds writeMu. Later source events take the normal lock.
+	// which already holds writeMu; later source events take the normal lock
 	if !sender.registering.Load() {
 		sender.Output.writeMu.Lock()
 		defer sender.Output.writeMu.Unlock()
@@ -333,8 +328,8 @@ func (sender *outputSourceSender) UpTrackBitrateReport(layers []int32, rates sfu
 }
 
 func (sender *outputSourceSender) HandleRTCPSenderReportData(payloadType webrtc.PayloadType, layer int32, _ *livekit.RTCPSenderReportState) error {
-	// Registration already owns writeMu. Serialize bootstrap callbacks and
-	// read accepted state so a queued older snapshot cannot replace a live SR.
+	// Registration already owns writeMu; read accepted state so a queued older
+	// snapshot cannot replace a live SR
 	apply := func() error {
 		if sender.Output.Receiver() != sender.receiver {
 			return nil
@@ -362,8 +357,8 @@ func (output *Output) replaceReceiver(receiver *outputReceiver) error {
 	if output.IsClosed() {
 		return io.ErrClosedPipe
 	}
-	// A different source has different RTP/NTP references even with the same
-	// logical layer SSRCs. Restart clears those references; Resync does not.
+	// A different source has different RTP/NTP references even with the same layer
+	// SSRCs, and only restart clears those references
 	output.DownTrack.ReceiverRestart(output.Receiver())
 	output.DownTrack.SetReceiver(receiver)
 	output.mu.Lock()
@@ -374,8 +369,8 @@ func (output *Output) replaceReceiver(receiver *outputReceiver) error {
 	return nil
 }
 
-// BeginFrame fences a controlled Native input before any of its outputs arrive.
-// Raw RTP has no such boundary and keeps DownTrack's ordinary switching path.
+// BeginFrame fences a controlled Native input before any of its outputs arrive
+// Raw RTP has no such boundary and keeps DownTrack's ordinary switching path
 func (output *Output) BeginFrame() {
 	output.writeMu.Lock()
 	defer output.writeMu.Unlock()
@@ -412,8 +407,8 @@ func (output *Output) receiverRestartLocked(receiver sfu.TrackReceiver) {
 	output.DownTrack.ReceiverRestart(receiver)
 	output.mu.Lock()
 	output.current = -1
-	// ReceiverBase updates availability after forwarding a new input. Arm the
-	// library's existing acquisition target before that first recovery AU arrives.
+	// ReceiverBase updates availability after forwarding a new input, so arm the
+	// library's acquisition target before the first recovery AU arrives
 	if !output.closed {
 		output.allocation = output.AllocateOptimal(false, false)
 		output.hasAllocation = true

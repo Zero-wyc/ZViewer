@@ -11,18 +11,16 @@ import (
 )
 
 const (
-	// SiteCookie 是 /signal 的站点通行证。Path 限定在信令路径上，不跟着
-	// 每个静态资源跑一遍请求头。
+	// SiteCookie 是 /signal 的站点通行证，Path 限定在信令路径上
 	SiteCookie = "zv_piik_site"
-	// TTL 只覆盖「刚拿凭证 → 建连」这段；重连前重新取一次凭证即可。
+	// TTL 覆盖「拿凭证到建连」这段，重连前重新取一次凭证
 	siteTicketTTL = 10 * time.Minute
 )
 
-// GrantSiteAccess 为当前浏览器签发通行证。
+// GrantSiteAccess 为当前浏览器签发通行证
 //
-// Piik 的 site access 是它自己的门（站点密码），ZViewer 的等价物是「登录且
-// 通过房间校验」，凭证下发那一步已经验过了，这里只把结论变成一枚短期 cookie，
-// 供 WebSocket 升级时复述——WS 没法带 Authorization 头。
+// ZViewer 的 site access 等价物是「登录且通过房间校验」，凭证下发时已验过；
+// 这里把结论变成一枚短期 cookie，供 WebSocket 升级时复述，WS 带不了 Authorization 头
 func (b *Bridge) GrantSiteAccess(w http.ResponseWriter, r *http.Request, subject string) {
 	value := b.signTicket(subject, time.Now().Add(siteTicketTTL))
 	http.SetCookie(w, &http.Cookie{
@@ -36,12 +34,11 @@ func (b *Bridge) GrantSiteAccess(w http.ResponseWriter, r *http.Request, subject
 	})
 }
 
-// siteAccess 是 Piik 的 SiteAccessAtUpgrade 回调。
+// siteAccess 是 Piik 的 SiteAccessAtUpgrade 回调
 func (b *Bridge) siteAccess(r *http.Request) bool {
 	cookie, err := r.Cookie(SiteCookie)
 	if err != nil || cookie.Value == "" {
-		// 没有 cookie 的升级请求按未登录处理：房主会被拒，观众还能靠 grant
-		// 过门（Piik 自己这条分支就是给邀请链接留的）。
+		// 没有 cookie 的升级请求按未登录处理：房主被拒，观众仍可凭 grant 过门
 		return false
 	}
 	return b.verifyTicket(cookie.Value, time.Now())

@@ -1,12 +1,12 @@
 package voicertc
 
-// 语音链路的端到端验证：真实建 PC、真实收发 RTP。
+// 语音链路的端到端验证：真实建 PC、真实收发 RTP
 //
-// 假客户端严格照前端 `useSfuVoice` 的流程走：
-//  1. 先 addTrack 再应用 offer（反过来那条 m-line 会留成 recvonly，没声音）；
-//  2. **每一个** offer 都要应答——成员进出会让服务端发 re-offer，
-//     只答第一次的话后来加入的人的声音就再也到不了；
-//  3. answer 原样带回 revision，tracks 只列自己真正发的那一条。
+// 假客户端按前端 useSfuVoice 的流程走：
+//  1. 先 addTrack 再应用 offer，反过来那条 m-line 会留成 recvonly，没声音
+//  2. 每个 offer 都要应答，成员进出会让服务端发 re-offer，
+//     只答第一次的话后来加入的人的声音就再也到不了
+//  3. answer 原样带回 revision，tracks 只列自己真正发的那一条
 
 import (
 	"encoding/json"
@@ -20,7 +20,7 @@ import (
 	"zviewer/backend/internal/share/sfu"
 )
 
-// voiceClient 是一个假浏览器。
+// voiceClient 是假浏览器
 type voiceClient struct {
 	peerID       string
 	connectionID string
@@ -30,7 +30,7 @@ type voiceClient struct {
 	answered     chan struct{}
 }
 
-// voiceRTP 造一个像样的 Opus 包（内容不重要，能被转发就行）。
+// voiceRTP 造一个 Opus 包，内容不重要，能被转发即可
 func voiceRTP(sequence uint16, timestamp uint32) *rtp.Packet {
 	return &rtp.Packet{
 		Header: rtp.Header{
@@ -44,7 +44,7 @@ func voiceRTP(sequence uint16, timestamp uint32) *rtp.Packet {
 	}
 }
 
-// connectVoiceClient 让一个成员完整加进语音并建好 PC。
+// connectVoiceClient 让一个成员完整加进语音并建好 PC
 func connectVoiceClient(
 	t *testing.T,
 	service *Service,
@@ -96,7 +96,7 @@ func connectVoiceClient(
 		}
 	})
 
-	// 自己的候选要回给服务端，否则服务端收不到我们的媒体。
+	// 自己的候选要回给服务端，否则服务端收不到我们的媒体
 	pc.OnICECandidate(func(candidate *webrtc.ICECandidate) {
 		if candidate == nil {
 			return
@@ -112,10 +112,9 @@ func connectVoiceClient(
 	return client
 }
 
-// pump 持续消费服务端下发的 offer 与候选。
+// pump 持续消费服务端下发的 offer 与候选
 //
-// 单 goroutine 自然串行化：应答是有状态的（先 setRemote 再 createAnswer），
-// 两条并发应答会撞在一起。
+// 单 goroutine 串行化：应答有状态（先 setRemote 再 createAnswer），并发会撞
 func (c *voiceClient) pump(t *testing.T, service *Service, sink *sink, conn Conn) {
 	seen := 0
 	var lastRevision uint64
@@ -153,7 +152,7 @@ func (c *voiceClient) pump(t *testing.T, service *Service, sink *sink, conn Conn
 	}
 }
 
-// answer 应答一份 offer，与前端逐条对齐。
+// answer 应答一份 offer，与前端逐条对齐
 func (c *voiceClient) answer(
 	t *testing.T,
 	service *Service,
@@ -203,7 +202,7 @@ func (c *voiceClient) answer(
 	}
 }
 
-// sendSignalFrame 把一条信令塞回控制面。
+// sendSignalFrame 把一条信令塞回控制面
 func sendSignalFrame(
 	t *testing.T,
 	service *Service,
@@ -223,7 +222,7 @@ func sendSignalFrame(
 	service.Handle(conn, []json.RawMessage{frame})
 }
 
-// waitConnected 等第一份 offer 被应答并且 ICE 连上。
+// waitConnected 等第一份 offer 被应答并且 ICE 连上
 func (c *voiceClient) waitConnected(t *testing.T) {
 	t.Helper()
 	select {
@@ -242,7 +241,7 @@ func (c *voiceClient) waitConnected(t *testing.T) {
 	t.Fatalf("%s 20s 内没连上，ICE=%s", c.peerID, c.pc.ICEConnectionState())
 }
 
-// speak 持续说话，直到返回的函数被调用。
+// speak 持续发 RTP，返回的函数用于停止
 func (c *voiceClient) speak() func() {
 	stop := make(chan struct{})
 	var once sync.Once
@@ -272,7 +271,7 @@ func TestVoiceRelayForwardsAudioBetweenMembers(t *testing.T) {
 	bob := connectVoiceClient(t, service, sink, "bob")
 	alice.waitConnected(t)
 	bob.waitConnected(t)
-	// bob 加入会让 alice 收到 re-offer；等两边都稳定再推流。
+	// bob 加入会让 alice 收到 re-offer，等两边稳定再推流
 	time.Sleep(400 * time.Millisecond)
 
 	stopSpeaking := alice.speak()
@@ -311,7 +310,7 @@ func TestVoiceRelayStopsForwardingAfterLeave(t *testing.T) {
 		return len(members) == 1 && members[0].PeerID == "bob"
 	})
 
-	// 清掉退出瞬间还在管道里的包，再看后续是否还有新的。
+	// 清掉退出瞬间管道里的包，再看后续是否还有新的
 	deadline := time.Now().Add(700 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		select {
@@ -326,12 +325,12 @@ func TestVoiceRelayStopsForwardingAfterLeave(t *testing.T) {
 	}
 }
 
-// 三人房：每个人都要听到别人。
+// 三人房：每个人都要听到别人
 //
 // 两人测试覆盖不到两件事：
-//   - fan-out：发布者自己那条连接**不参与**转发（它只有 recvonly 槽）；
-//   - re-offer：第三个人加入时前两人的订阅集合变了，服务端必须再协商一次，
-//     客户端只答第一次就会「后来的人听不见」。
+//   - fan-out：发布者自己那条连接不参与转发，它只有 recvonly 槽
+//   - re-offer：第三人加入后前两人的订阅集合变了，服务端必须再协商一次，
+//     客户端只答第一次就会让后来的人听不见
 func TestVoiceRelayFansOutToEveryMember(t *testing.T) {
 	service, sink, capture := newHandshakeService(t)
 
@@ -343,7 +342,7 @@ func TestVoiceRelayFansOutToEveryMember(t *testing.T) {
 	for _, client := range clients {
 		client.waitConnected(t)
 	}
-	// 再协商是异步的，等三方链路都稳定。
+	// 再协商是异步的，等三方链路稳定
 	time.Sleep(1000 * time.Millisecond)
 
 	stops := make([]func(), 0, len(clients))
@@ -357,7 +356,7 @@ func TestVoiceRelayFansOutToEveryMember(t *testing.T) {
 	}()
 
 	for _, listener := range clients {
-		// 每人要收到「另外两个人」的声音：来自两条不同远端流的包。
+		// 每人要收到另外两人的声音，即两条不同远端流的包
 		sources := make(map[uint32]struct{})
 		deadline := time.Now().Add(20 * time.Second)
 		for len(sources) < 2 && time.Now().Before(deadline) {

@@ -71,8 +71,8 @@ func TestOutputUsesLibraryAllocationAndExactLifetime(t *testing.T) {
 	if state := output.State(); state.Target != -1 || state.Current != -1 {
 		t.Fatalf("unmeasured source pretended to have a target: %+v", state)
 	}
-	// LiveKit publishes layer discovery asynchronously. Availability can arrive
-	// first; allocation must use that observation without waiting for its notice.
+	// LiveKit publishes layer discovery asynchronously; availability can arrive first
+	// and allocation must use it without waiting for the notification
 	receiver.available = []int32{0}
 	output.UpTrackLayersChange()
 	if state := output.State(); state.Target != 0 || state.Paused {
@@ -111,14 +111,14 @@ func TestOutputUsesLibraryAllocationAndExactLifetime(t *testing.T) {
 			t.Fatalf("budget %d: %+v", check.budget, state)
 		}
 	}
-	// A budget below every nominal output still reaches the lowest codec, while
-	// only actual reduced media may make the library resume its network target.
+	// A budget below every nominal output still reaches the lowest codec, while only
+	// actual reduced media may make the library resume its network target
 	output.SetBudget(60_000)
 	if state := output.State(); !state.Paused || state.Target != -1 || state.Prepare != 0 || state.VideoBudget != 60_000 {
 		t.Fatalf("below-lowest budget cannot request codec adaptation: %+v", state)
 	}
-	// A new child's seed cannot veto a warm source's first video. Receiving
-	// feedback alone is not congestion; a committed reduction constrains it again.
+	// A new child's seed cannot veto a warm source's first video
+	// Receiving feedback alone is not congestion, a committed reduction constrains it again
 	observed := false
 	output.feedbackObserved = func() bool { return observed }
 	output.Reconcile()
@@ -140,9 +140,8 @@ func TestOutputUsesLibraryAllocationAndExactLifetime(t *testing.T) {
 	if state := output.State(); state.Paused || state.Target != 0 {
 		t.Fatalf("live lowest codec could not continue bitrate adaptation: %+v", state)
 	}
-	// An adapting encoder can be constrained inside its current logical layer.
-	// Restore that layer's own ceiling before probing a higher spatial output,
-	// including when there is no higher output at all.
+	// An adapting encoder can be constrained inside its current logical layer, so
+	// restore that layer's own ceiling before probing a higher spatial output
 	receiver.rates[0][0] = 50_000
 	output.Reconcile()
 	for _, maximum := range []int32{2, 0} {
@@ -193,9 +192,9 @@ func TestOutputUsesLibraryAllocationAndExactLifetime(t *testing.T) {
 	if state := sibling.State(); state.Paused || state.Target != 2 || state.VideoBudget != 1_000_000 || receiver.rates[2][0] != 900_000 {
 		t.Fatalf("weak-child adaptation changed the shared high output: %+v", state)
 	}
-	// Frame complexity and RTP overhead can briefly exceed a nominal ceiling.
-	// A source measurement is not new evidence that this connection lost capacity.
-	// The layers' measurement windows can also become available independently.
+	// Frame complexity and RTP overhead can briefly exceed a nominal ceiling, and a
+	// source measurement is not new evidence that this connection lost capacity
+	// The layers' measurement windows can also become available independently
 	receiver.rates[2][0] = 0
 	sibling.UpTrackBitrateAvailabilityChange()
 	if state := sibling.State(); state.Target != 2 {
@@ -232,8 +231,8 @@ func TestOutputUsesLibraryAllocationAndExactLifetime(t *testing.T) {
 		t.Fatalf("stable allocation ignored a changed subscription limit: %+v", state)
 	}
 	receiver.rates[0][0] = 100_000
-	// A stopped upper output has no actual bitrate. Admission may prepare it,
-	// but the library must not select it until it is genuinely available again.
+	// A stopped upper output has no actual bitrate, so admission may prepare it but
+	// allocation must not select it until it is genuinely available again
 	receiver.rates = sfu.Bitrates{{100_000}}
 	receiver.available = []int32{0}
 	output.SetBudget(1_000_000)
@@ -250,8 +249,8 @@ func TestOutputUsesLibraryAllocationAndExactLifetime(t *testing.T) {
 		t.Fatalf("preparation exceeded child maximum: %+v", state)
 	}
 	output.SetMaxSpatialLayer(2)
-	// Allocation-only fixture: put the accepted frame on a different layer so
-	// BeginFrame must fence it. The real RTP gate verifies emitted frames.
+	// Allocation-only fixture: put the accepted frame on a different layer so BeginFrame
+	// must fence it; the real RTP gate verifies emitted frames
 	output.current = (output.State().Target + 1) % 3
 	before := output.State()
 	output.BeginFrame()

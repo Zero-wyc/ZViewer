@@ -12,15 +12,8 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// issue #45 的现场复刻：非管理员账号的 Emby。
-//
-//   - POST /emby/Users/authenticatebyname —— 正常返回 AccessToken + User.Id；
-//   - GET  /emby/Users/Me —— Emby 没有这个端点，把 "Me" 当 GUID 解析 → 500；
-//   - GET  /emby/Users    —— 需要 ManageServer，普通观影账号 → 403；
-//   - GET  /emby/Users/{id}/Views —— 正常。
-//
-// 旧实现只在「有 API Key」时才用库里存的 userId，账号密码挂载于是每次都
-// 走 Me()：先吃一个 500，再撞 403，媒体库直接打不开。
+// fakeEmby 复刻非管理员账号的 Emby：Me 把 "Me" 当 GUID 解析返回 500，
+// 全量 /Users 需要 ManageServer 返回 403，authenticatebyname 与 Views 正常
 type fakeEmby struct {
 	*httptest.Server
 	userID string
@@ -69,7 +62,7 @@ func newFakeEmby(t *testing.T, userID string, admin bool) *fakeEmby {
 	return f
 }
 
-// count 返回某个「方法 + 路径」被打了几次。
+// count 返回某个「方法 + 路径」被请求了几次
 func (f *fakeEmby) count(methodPath string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -84,10 +77,7 @@ func (f *fakeEmby) count(methodPath string) int {
 
 func strPtr(v string) *string { return &v }
 
-// 账号密码挂载 + 库里已存 userId：直接用，不发 /Users/Me，也不发 /Users。
-//
-// 这是 issue #45 的回归点：旧实现的判定把「有 API Key」也算进条件里，
-// 账号密码挂载永远拿不到自己的 userId。
+// 账号密码挂载且库里已存 userId 时直接使用，不发 /Users/Me，也不发 /Users
 func TestResolveSessionPrefersStoredUserID(t *testing.T) {
 	f := newFakeEmby(t, "u-alice", false)
 	mount := &store.Mount{
@@ -116,7 +106,7 @@ func TestResolveSessionPrefersStoredUserID(t *testing.T) {
 	}
 }
 
-// 库里没有 userId（老数据）时用登录结果里的 User.Id，仍然不发 /Users。
+// 库里没有 userId（老数据）时用登录结果里的 User.Id，仍然不发 /Users
 func TestResolveSessionUsesLoginUserIDWhenRowHasNone(t *testing.T) {
 	f := newFakeEmby(t, "u-bob", false)
 	mount := &store.Mount{
@@ -138,7 +128,7 @@ func TestResolveSessionUsesLoginUserIDWhenRowHasNone(t *testing.T) {
 	}
 }
 
-// API Key + 库里已有 userId：一个请求都不该发。
+// API Key 且库里已有 userId 时不发任何请求
 func TestResolveSessionAPIKeyUsesStoredUserID(t *testing.T) {
 	f := newFakeEmby(t, "u-carol", false)
 	mount := &store.Mount{
@@ -160,7 +150,7 @@ func TestResolveSessionAPIKeyUsesStoredUserID(t *testing.T) {
 	}
 }
 
-// 「API Key + 库里没有 userId」是唯一还需要 Me() 的路径：保留兜底。
+// API Key 且库里没有 userId 是唯一还需要 Me() 的路径
 func TestResolveSessionFallsBackToUserList(t *testing.T) {
 	f := newFakeEmby(t, "u-dave", true)
 	mount := &store.Mount{
@@ -176,7 +166,7 @@ func TestResolveSessionFallsBackToUserList(t *testing.T) {
 	if session.UserID != "admin-1" {
 		t.Errorf("应取列表里的管理员，实际 %q", session.UserID)
 	}
-	// testProtocol 声明了 /Users/Me，所以这里会先试一次再回退。
+	// testProtocol 声明了 /Users/Me，所以这里会先试一次再回退
 	if got := f.count("GET /emby/Users"); got != 1 {
 		t.Errorf("/Users 应被请求一次，实际 %d", got)
 	}

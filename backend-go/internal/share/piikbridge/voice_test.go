@@ -9,10 +9,9 @@ import (
 	"github.com/coder/websocket"
 )
 
-// readState 读到一条满足条件的 room-voice-state 为止。
+// readState 读到一条满足条件的 room-voice-state 为止
 //
-// 服务端每次状态变化都会推一份完整快照，且请求调度是异步的：这里必须轮询
-// 而不是只读一条，否则用例会在「房主刚 publish、树还没铺」的瞬间失败。
+// 状态变化会推完整快照且调度异步，必须轮询，否则会在树还没铺好时失败
 func readState(t *testing.T, conn *websocket.Conn, predicate func(map[string]any) bool) map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -73,10 +72,9 @@ func voiceConnections(state map[string]any) []map[string]any {
 	return connections
 }
 
-// TestVoiceHostJoinsAndPublishes 房主连上 /signal 后能进语音并发布。
+// TestVoiceHostJoinsAndPublishes 房主连上 /signal 后能进语音并发布
 //
-// 这是前端 `usePiikVoice` 依赖的第一个事实：没有房主 join，服务端会让所有
-// 其他人收到 not-enabled。
+// 没有房主 join 时，服务端会让其他人收到 not-enabled
 func TestVoiceHostJoinsAndPublishes(t *testing.T) {
 	bridge, server := newTestBridge(t)
 	creds, err := bridge.Host("ROOMVOICE")
@@ -117,7 +115,7 @@ func TestVoiceHostJoinsAndPublishes(t *testing.T) {
 	}
 }
 
-// TestVoiceViewerWaitsForHost 房主没进语音时，观众 join 会拿到 not-enabled。
+// TestVoiceViewerWaitsForHost 房主没进语音时，观众 join 拿到 not-enabled
 func TestVoiceViewerWaitsForHost(t *testing.T) {
 	bridge, server := newTestBridge(t)
 	if _, err := bridge.Host("ROOMVOICE2"); err != nil {
@@ -158,8 +156,8 @@ func TestVoiceViewerWaitsForHost(t *testing.T) {
 	}
 }
 
-// TestVoiceViewerGetsEdgeToHost 两人都进语音后，服务端要给出「观众挂房主」
-// 这条边，并且把发起方指定为房主——前端据此决定谁 offer。
+// TestVoiceViewerGetsEdgeToHost 两人都进语音后，服务端给出观众挂房主的边，
+// 并把发起方指定为房主，前端据此决定谁 offer
 func TestVoiceViewerGetsEdgeToHost(t *testing.T) {
 	bridge, server := newTestBridge(t)
 	hostCreds, err := bridge.Host("ROOMVOICE3")

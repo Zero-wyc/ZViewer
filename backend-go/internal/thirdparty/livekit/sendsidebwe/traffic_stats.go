@@ -22,7 +22,6 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-// -----------------------------------------------------------
 
 type WeightedLossConfig struct {
 	MinDurationForLossValidity time.Duration `yaml:"min_duration_for_loss_validity,omitempty"`
@@ -40,7 +39,6 @@ var (
 	}
 )
 
-// -----------------------------------------------------------
 
 type trafficStatsParams struct {
 	Config WeightedLossConfig
@@ -104,12 +102,9 @@ func (ts *trafficStats) CapturedTrafficRatio() float64 {
 		return 0.0
 	}
 
-	// apply a penalty for lost packets,
-	// the rationale being packet dropping is a strategy to relieve congestion
-	// and if they were not dropped, they would have increased queuing delay,
-	// as it is not possible to know the reason for the losses,
-	// apply a small penalty to receive delta aggregate to simulate those packets
-	// building up queuing delay.
+	// Dropping is a congestion relief strategy, so lost packets would have added
+	// queuing delay had they not been dropped. Loss reason is unknowable, so a
+	// small penalty on the recv delta aggregate simulates that buildup.
 	return min(1.0, float64(ts.sendDelta)/float64(ts.recvDelta+ts.lossPenalty()))
 }
 
@@ -122,7 +117,7 @@ func (ts *trafficStats) WeightedLoss() float64 {
 	totalPackets := float64(ts.lostPackets + ts.ackedPackets)
 	pps := totalPackets * 1e6 / float64(durationMicro)
 
-	// longer duration, i. e. more time resolution, lower pps is acceptable as the measurement is more stable
+	// longer duration, i. e. better time resolution, makes lower pps acceptable
 	deltaDuration := time.Duration(durationMicro*1000) - ts.params.Config.BaseDuration
 	if deltaDuration < 0 {
 		deltaDuration = 0
@@ -137,11 +132,11 @@ func (ts *trafficStats) WeightedLoss() float64 {
 		lossRatio = float64(ts.lostPackets) / totalPackets
 	}
 
-	// Log10 is used to give higher weight for the same loss ratio at higher packet rates,
+	// Log10 gives higher weight to the same loss ratio at higher packet rates,
 	// for e.g.
-	//    - 10% loss at 20 pps = 0.1 * log10(20) = 0.130
-	//    - 10% loss at 100 pps = 0.1 * log10(100) = 0.2
-	//    - 10% loss at 1000 pps = 0.1 * log10(1000) = 0.3
+	//    10% loss at 20 pps = 0.1 * log10(20) = 0.130
+	//    10% loss at 100 pps = 0.1 * log10(100) = 0.2
+	//    10% loss at 1000 pps = 0.1 * log10(1000) = 0.3
 	return lossRatio * math.Log10(pps)
 }
 

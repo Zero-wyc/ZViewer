@@ -60,7 +60,7 @@ func TestPacketizerKeepsVP8IdentityAcrossAccessUnits(t *testing.T) {
 	}
 }
 
-// This measures RTP bookkeeping only, never repeated video encoding.
+// Measures RTP bookkeeping only, no video encoding.
 func BenchmarkSharedFramePacketization(b *testing.B) {
 	data := make([]byte, 20*1024)
 	for _, children := range []int{1, 2} {

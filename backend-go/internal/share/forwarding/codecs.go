@@ -10,7 +10,7 @@ import (
 )
 
 // Each outgoing connection offers one primary video codec and Opus (111).
-// RTX keeps late repair outside the primary stream's SRTP replay window.
+// RTX keeps late repair outside the primary stream's SRTP replay window
 func registerVideoCodec(media *webrtc.MediaEngine, codec webrtc.RTPCodecParameters) error {
 	if err := media.RegisterCodec(codec, webrtc.RTPCodecTypeVideo); err != nil {
 		return err
@@ -28,7 +28,7 @@ func registerVideoCodec(media *webrtc.MediaEngine, codec webrtc.RTPCodecParamete
 
 // ReadRTP restores repaired packets to the admitted primary track. Pion can
 // queue RTX before RID admission initializes SSRC or the first primary read
-// initializes PayloadType. Ordinary packets retain their wire identity checks.
+// initializes PayloadType. Ordinary packets retain their wire identity checks
 func ReadRTP(track *webrtc.TrackRemote) (*rtp.Packet, interceptor.Attributes, error) {
 	packet, attributes, err := track.ReadRTP()
 	if err == nil && attributes.Get(webrtc.AttributeRtxPayloadType) != nil {
@@ -39,7 +39,7 @@ func ReadRTP(track *webrtc.TrackRemote) (*rtp.Packet, interceptor.Attributes, er
 }
 
 // WithRTX restricts a negotiated offer to one primary codec and its associated
-// repair stream. Selecting a media codec must not discard packet-loss recovery.
+// repair stream. Selecting a media codec must not discard packet-loss recovery
 func WithRTX(primary webrtc.RTPCodecParameters, negotiated []webrtc.RTPCodecParameters) []webrtc.RTPCodecParameters {
 	selected := []webrtc.RTPCodecParameters{primary}
 	for _, repair := range negotiated {

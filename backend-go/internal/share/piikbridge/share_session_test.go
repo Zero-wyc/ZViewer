@@ -9,10 +9,10 @@ import (
 	"github.com/coder/websocket"
 )
 
-// readUntil 读到第一条满足条件的消息为止，中途的消息全部丢弃。
+// readUntil 读到第一条满足条件的消息为止，中途消息全部丢弃
 //
-// 服务端的 route 调度是异步的：`route-update` 会先来一条 revision 0 的空
-// 分配，再来带 candidate 的那条。只读一条一定会读到空的那条。
+// route 调度是异步的：route-update 先来一条 revision 0 的空分配，
+// 再来带 candidate 的那条，只读一条会读到空的
 func readUntil(
 	t *testing.T,
 	conn *websocket.Conn,
@@ -53,12 +53,11 @@ func assignmentOf(message map[string]any) map[string]any {
 	return assignment
 }
 
-// TestShareHostStartsSharingAndAssignsViewer 走通 S3b 的服务端主干：
+// TestShareHostStartsSharingAndAssignsViewer 走通服务端主干：
 // 房主只进房不开播（roomOnly + roomSession）→ start-sharing → 观众接入 →
-// 两端各自拿到同一条候选边。
+// 两端各自拿到同一条候选边
 //
-// 这条链路之前在 Piik 上游只被它自己的 UI 覆盖；ZViewer 的桥接层换了房间
-// 模型（自己的 roomId、自己的身份表），必须单独锁住。
+// 桥接层换了房间模型（自己的 roomId 与身份表），这条链路需要单独锁住
 func TestShareHostStartsSharingAndAssignsViewer(t *testing.T) {
 	bridge, server := newTestBridge(t)
 	hostCred, err := bridge.Host("ROOMSHARE1")
@@ -68,8 +67,8 @@ func TestShareHostStartsSharingAndAssignsViewer(t *testing.T) {
 
 	hostTicket := bridge.signTicket("1", time.Now().Add(time.Minute))
 	hostConn := dialSignal(t, server, hostTicket)
-	// 先进房、后开播：roomOnly 让认证不产生 publication，roomSession 才允许
-	// 之后用 start-sharing 补一次。缺任意一个都会失败（见下面两条用例）。
+	// 先进房后开播：roomOnly 让认证不产生 publication，roomSession 才允许随后 start-sharing
+	// 缺任意一个都会失败，见下面两条用例
 	payload := hostAuth(hostCred)
 	payload["roomOnly"] = true
 	payload["roomSession"] = true
@@ -110,7 +109,7 @@ func TestShareHostStartsSharingAndAssignsViewer(t *testing.T) {
 		t.Fatalf("观众没有 peerId: %v", message)
 	}
 
-	// 房主侧：新边挂在它下面。
+	// 房主侧的新边挂在它下面
 	hostUpdate := readUntil(t, hostConn, "route-update", func(m map[string]any) bool {
 		return candidateOf(m) != nil
 	})
@@ -126,7 +125,7 @@ func TestShareHostStartsSharingAndAssignsViewer(t *testing.T) {
 		t.Fatalf("房主的下游 = %v，期望只有 %s", children, viewerPeerID)
 	}
 
-	// 观众侧：上游指向房主。
+	// 观众侧的上游指向房主
 	viewerUpdate := readUntil(t, viewerConn, "route-update", func(m map[string]any) bool {
 		return candidateOf(m) != nil
 	})
@@ -141,8 +140,8 @@ func TestShareHostStartsSharingAndAssignsViewer(t *testing.T) {
 }
 
 // TestShareStartSharingNeedsRoomOnly 锁住协议细节：只带 roomSession 时，
-// 认证会把 shareGeneration 自动填成 sessionID，随后的 start-sharing 撞上
-// 「已有一个代际」，只能拿到 sharing-start-failed。
+// 认证会把 shareGeneration 自动填成 sessionID，随后的 start-sharing
+// 撞上已有一个代际，只能拿到 sharing-start-failed
 func TestShareStartSharingNeedsRoomOnly(t *testing.T) {
 	bridge, server := newTestBridge(t)
 	creds, err := bridge.Host("ROOMSHARE2")
@@ -171,8 +170,8 @@ func TestShareStartSharingNeedsRoomOnly(t *testing.T) {
 	}
 }
 
-// TestShareStartSharingRequiresRoomSession 没有 roomSession 时 start-sharing
-// 直接被拒——这是「旧客户端」的路径，不能悄悄放行。
+// TestShareStartSharingRequiresRoomSession 没有 roomSession 时 start-sharing 直接被拒，
+// 旧客户端走的就是这条路径，不能放行
 func TestShareStartSharingRequiresRoomSession(t *testing.T) {
 	bridge, server := newTestBridge(t)
 	creds, err := bridge.Host("ROOMSHARE3")
@@ -187,7 +186,7 @@ func TestShareStartSharingRequiresRoomSession(t *testing.T) {
 		t.Fatalf("握手 = %q (%v)", kind, message)
 	}
 
-	// 重新连一条不带 roomSession 的会话：同一个 token 会顶掉上一条。
+	// 重新连一条不带 roomSession 的会话，同一个 token 会顶掉上一条
 	second := dialSignal(t, server, bridge.signTicket("1", time.Now().Add(time.Minute)))
 	bare := hostAuth(creds)
 	if kind, message := authenticate(t, second, bare); kind != "authenticated" {

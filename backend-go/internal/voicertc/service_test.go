@@ -11,7 +11,7 @@ import (
 	"zviewer/backend/internal/share/sfu"
 )
 
-// sink 记录所有下发的消息，并提供「等到某类消息」的等待原语。
+// sink 记录所有下发的消息，并提供等待某类消息的辅助方法
 type sink struct {
 	mu       sync.Mutex
 	messages []recorded
@@ -43,7 +43,7 @@ func (s *sink) all() []recorded {
 	return append([]recorded(nil), s.messages...)
 }
 
-// lastState 返回发给某条连接的最后一份 state。
+// lastState 返回发给某条连接的最后一份 state
 func (s *sink) lastState(t *testing.T, socketID string) StateMessage {
 	t.Helper()
 	records := s.all()
@@ -57,7 +57,7 @@ func (s *sink) lastState(t *testing.T, socketID string) StateMessage {
 	return StateMessage{}
 }
 
-// lastDescription 返回发给某条连接的最后一份 offer。
+// lastDescription 返回发给某条连接的最后一份 offer
 func (s *sink) lastDescription(t *testing.T, socketID string) sfu.VoiceDescription {
 	t.Helper()
 	records := s.all()
@@ -76,7 +76,7 @@ func (s *sink) lastDescription(t *testing.T, socketID string) sfu.VoiceDescripti
 	return sfu.VoiceDescription{}
 }
 
-// waitFor 轮询直到条件成立（媒体协商在 goroutine 里，不能同步断言）。
+// waitFor 轮询直到条件成立，媒体协商在 goroutine 里，不能同步断言
 func (s *sink) waitFor(t *testing.T, what string, condition func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -89,11 +89,10 @@ func (s *sink) waitFor(t *testing.T, what string, condition func() bool) {
 	t.Fatalf("等待超时：%s", what)
 }
 
-// waitQuiet 等到消息流静默一段时间后返回。
+// waitQuiet 等到消息流静默一段时间后返回
 //
-// voice.join 之后的 SDP offer 与 ICE candidate 是在 goroutine 里陆续下发的，
-// 只等 ConnectionID 非空就拿「当前消息条数」当下限，会把协商尾巴算进后续
-// 断言里（实测能差 4 条：1 个 offer + 3 个 candidate）。
+// voice.join 之后的 SDP offer 与 ICE candidate 在 goroutine 里陆续下发，
+// 只等 ConnectionID 非空就把当前消息条数当下限，会把协商尾巴算进后续断言
 func (s *sink) waitQuiet(t *testing.T, quietFor time.Duration) {
 	t.Helper()
 	const totalTimeout = 5 * time.Second
@@ -114,7 +113,7 @@ func (s *sink) waitQuiet(t *testing.T, quietFor time.Duration) {
 	t.Fatalf("消息流在 %s 内没有静默", totalTimeout)
 }
 
-// countErrors 返回发给某条连接的错误数。
+// countErrors 返回发给某条连接的错误数
 func (s *sink) countErrors(socketID string) int {
 	total := 0
 	for _, record := range s.all() {
@@ -125,7 +124,7 @@ func (s *sink) countErrors(socketID string) int {
 	return total
 }
 
-// lastError 返回发给某条连接的最后一条错误。
+// lastError 返回发给某条连接的最后一条错误
 func (s *sink) lastError(t *testing.T, socketID string) ErrorMessage {
 	t.Helper()
 	records := s.all()
@@ -139,10 +138,9 @@ func (s *sink) lastError(t *testing.T, socketID string) ErrorMessage {
 	return ErrorMessage{}
 }
 
-// newTestService 构造一个真实媒体面的语音控制面。
+// newTestService 构造一个真实媒体面的语音控制面
 //
-// 媒体面是真的（端口由内核分配）：语音的价值全在「真的能建连转发」，
-// 用假 Media 测出来的只是分发逻辑。测试不真的建连，所以看不到画面/声音。
+// 媒体面真实、端口由内核分配；测试不真的建连，看不到画面与声音
 func newTestService(t *testing.T) (*Service, *sink, *sfu.Media) {
 	t.Helper()
 	engine, err := sfu.NewEngine(sfu.EngineOptions{
@@ -166,12 +164,12 @@ func newTestService(t *testing.T) (*Service, *sink, *sfu.Media) {
 	return service, recorder, media
 }
 
-// memberConn 造一条在房间里的连接。
+// memberConn 造一条在房间里的连接
 func memberConn(socketID, roomID string) Conn {
 	return Conn{ID: socketID, InRoom: func(id string) bool { return id == roomID }}
 }
 
-// send 把一帧 JSON 交给控制面。
+// send 把一帧 JSON 交给控制面
 func send(t *testing.T, service *Service, conn Conn, frame string) {
 	t.Helper()
 	service.Handle(conn, []json.RawMessage{json.RawMessage(frame)})
@@ -200,7 +198,7 @@ func TestVoiceJoinPublishesOneConnectionPerMember(t *testing.T) {
 		}
 		return false
 	})
-	// 单人房间：只有自己那一路 recvonly，没有可订阅的别人。
+	// 单人房间只有自己那一路 recvonly，没有可订阅的别人
 	if tracks := sink.lastDescription(t, "host").Tracks; len(tracks) != 1 {
 		t.Fatalf("单人房间应只有 1 条轨道，实际 %d: %+v", len(tracks), tracks)
 	}
@@ -225,7 +223,7 @@ func TestVoiceSecondMemberSubscribesToTheFirst(t *testing.T) {
 		return tracks == 2
 	})
 
-	// 两个人的订阅集合互为对方：offer 里必须包含对方那条发布。
+	// 两人的订阅集合互为对方，offer 里必须包含对方那条发布
 	description := sink.lastDescription(t, "viewer-1")
 	ids := make([]string, 0, len(description.Tracks))
 	for _, track := range description.Tracks {
@@ -240,7 +238,7 @@ func TestVoiceSecondMemberSubscribesToTheFirst(t *testing.T) {
 	if len(state.Members) != 2 {
 		t.Fatalf("房主应看到 2 位成员，实际 %+v", state.Members)
 	}
-	// 别人的 connectionId 不下发。
+	// 别人的 connectionId 不下发
 	for _, member := range state.Members {
 		if member.PeerID != "host" && member.ConnectionID != "" {
 			t.Fatalf("不该把别人的 connectionId 下发: %+v", member)
@@ -267,7 +265,7 @@ func TestVoiceMuteRequiresHostAndOnlyTargetsOthers(t *testing.T) {
 	send(t, service, memberConn("viewer-1", "r1"), `{"t":"voice.join","roomId":"r1"}`)
 	sink.waitFor(t, "两人都在", func() bool { return len(sink.lastState(t, "host").Members) == 2 })
 
-	// 非房主：明确回报，不静默失败——否则前端只会觉得按钮没反应。
+	// 非房主明确回报 CodeNotHost，否则前端只会觉得按钮没反应
 	send(t, service, memberConn("viewer-1", "r1"),
 		`{"t":"voice.mute","roomId":"r1","peerId":"host","muted":true}`)
 	failure := sink.lastError(t, "viewer-1")
@@ -275,7 +273,7 @@ func TestVoiceMuteRequiresHostAndOnlyTargetsOthers(t *testing.T) {
 		t.Fatalf("非房主应收到 %s，实际 %+v", CodeNotHost, failure)
 	}
 
-	// 房主静音观众：观众收到 voice.muted，成员表里标成静音。
+	// 房主静音观众后，观众收到 voice.muted，成员表里标成静音
 	before := sink.countErrors("host")
 	send(t, service, memberConn("host", "r1"),
 		`{"t":"voice.mute","roomId":"r1","peerId":"viewer-1","muted":true}`)
@@ -329,12 +327,10 @@ func TestVoiceSignalRequiresOwnConnection(t *testing.T) {
 	})
 	mine := sink.lastState(t, "host").Self.ConnectionID
 
-	// 等协商尾巴（offer + candidate）下发完，否则它们会被算成
-	// 「伪造请求产生的消息」。
+	// 等协商尾巴 offer 与 candidate 下发完，否则会被算成伪造请求产生的消息
 	sink.waitQuiet(t, 150*time.Millisecond)
 	before := len(sink.all())
-	// 拿别人的 connectionId：静默丢弃，连错误都不回（回了等于告诉对方
-	// 「这个 id 存在」，而它本来就不该被猜到）。
+	// 拿别人的 connectionId 静默丢弃，连错误都不回，回了等于确认该 id 存在
 	send(t, service, memberConn("host", "r1"),
 		`{"t":"voice.signal","roomId":"r1","connectionId":"vc_notmine","kind":"candidate","payload":{"candidate":"x"}}`)
 	time.Sleep(200 * time.Millisecond)
@@ -342,8 +338,7 @@ func TestVoiceSignalRequiresOwnConnection(t *testing.T) {
 		t.Fatalf("伪造 connectionId 不该产生任何消息，实际新增 %d 条", len(sink.all())-before)
 	}
 
-	// 自己的 connectionId：一次不合法的候选会被媒体层拒绝，但路由是通的
-	// （不产生 protocol 层错误）。这里只断言不会报「信令被拒」以外的错误。
+	// 自己的 connectionId 走通路由，不合法的候选由媒体层拒绝，不产生协议层错误
 	send(t, service, memberConn("host", "r1"),
 		`{"t":"voice.signal","roomId":"r1","connectionId":"`+mine+`","kind":"candidate","payload":{"candidate":"garbage"}}`)
 	if sink.countErrors("host") != 0 {
@@ -360,7 +355,7 @@ func TestVoiceDetachClearsMembership(t *testing.T) {
 	service.Detach("viewer-1")
 	sink.waitFor(t, "观众已断开", func() bool { return len(sink.lastState(t, "host").Members) == 1 })
 
-	// 重复 Detach 不应有副作用。
+	// 重复 Detach 不产生副作用
 	service.Detach("viewer-1")
 	if members := sink.lastState(t, "host").Members; len(members) != 1 {
 		t.Fatalf("重复清理改变了成员表: %+v", members)
@@ -414,6 +409,6 @@ func TestVoiceDropRoomClosesEverything(t *testing.T) {
 	if err := service.media.Close(); err != nil {
 		t.Fatalf("媒体面关闭失败: %v", err)
 	}
-	// 关房后再来一条消息不应 panic（成员表已清空）。
+	// 关房后再来一条消息不应 panic，成员表已清空
 	send(t, service, memberConn("host", "r1"), `{"t":"voice.join","roomId":"r1"}`)
 }

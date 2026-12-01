@@ -33,8 +33,7 @@ type TransportOptions struct {
 	ConnectionID   string
 	InitialBitrate int
 	Audio          webrtc.TrackLocal
-	// OnDemandChanged must only signal its owner without blocking or reentering
-	// Transport. Callers can coalesce signals in their existing bounded owner.
+	// OnDemandChanged must only signal its owner, without blocking or reentering Transport
 	OnDemandChanged func()
 }
 
@@ -103,9 +102,8 @@ func NewTransport(options TransportOptions) (_ *Transport, err error) {
 	}, webrtc.RTPCodecTypeVideo); err != nil {
 		return nil, err
 	}
-	// DownTrack owns video retransmission; registering default NACK interceptors
-	// here would create a second responder. Pion schedules reports, while the
-	// DownTrack supplies its projected video clock and matching RTT state.
+	// DownTrack owns video retransmission: default NACK interceptors here would create
+	// a second responder; Pion schedules reports, DownTrack supplies the projected clock
 	if err = configureRTCPReports(registry, func(ssrc uint32) *sfu.DownTrack {
 		if transport.Output.SSRC() == ssrc {
 			return transport.Output.DownTrack
@@ -340,11 +338,9 @@ func (transport *Transport) OnTransportCCFeedback(_ *sfu.DownTrack, packet *rtcp
 	}
 }
 
-// HandleTWCCFeedback invokes this synchronously under the transport's event
-// lock. Like LiveKit's allocator, retain committed capacity while a recovery
-// probe is sending or settling; its congestion ends exploration in driveProbeLocked.
-// Outside that probe, congestion can reduce capacity; only a valid completed
-// probe can increase it. Warning/clear transitions are not capacity measurements.
+// HandleTWCCFeedback invokes this synchronously under the transport's event lock
+// Retain committed capacity while a recovery probe sends or settles; outside that probe
+// congestion can reduce capacity and only a valid completed probe can increase it
 func (transport *Transport) OnCongestionStateChange(_, state bwe.CongestionState, capacity int64) {
 	if transport.probe.Id == ccutils.ProbeClusterIdInvalid &&
 		state == bwe.CongestionStateCongested && capacity > 0 && capacity < transport.target.Load() {
@@ -458,8 +454,8 @@ func (transport *Transport) stopProbeLocked() {
 	transport.pacer.cancelProbes(transport.probe.Id)
 }
 
-// AddCluster returns the exact cluster synchronously. Initializing it there
-// avoids reentering the Prober while its own cluster-start mutex is held.
+// AddCluster returns the exact cluster synchronously; initializing it there avoids
+// reentering the Prober while its own cluster-start mutex is held
 func (*Transport) OnProbeClusterSwitch(ccutils.ProbeClusterInfo) {}
 
 func (transport *Transport) OnSendProbe(bytesToSend int) {
@@ -471,8 +467,8 @@ func (transport *Transport) OnSendProbe(bytesToSend int) {
 	}
 	written := transport.Output.WriteProbePackets(bytesToSend, true)
 	transport.prober.ProbesSent(written)
-	// Zero can be a temporary non-frame-boundary. The library-supplied cluster
-	// duration bounds retries; only connection/RR authority controls readiness.
+	// Zero can be a temporary non-frame-boundary; the cluster duration bounds retries
+	// and only connection/RR authority controls readiness
 }
 
 func (transport *Transport) OnPacerProbeObserverClusterComplete(id ccutils.ProbeClusterId) {
@@ -488,9 +484,8 @@ type EgressStats struct {
 	Packets, RTPBytes, DroppedPackets uint64
 }
 
-// The SDK owns packet timing; bounded tickets keep original packet ownership
-// here until a ticket sends or Stop retires it. SFU's unpaced writer assumes
-// already-paced input, which does not hold for locally encoded whole frames.
+// The SDK owns packet timing; bounded tickets keep packet ownership here until a
+// ticket sends or Stop retires it, since SFU's unpaced writer expects paced input
 type boundedPacer struct {
 	packetpacer.Pacer
 	sender  *pacer.Base
@@ -507,10 +502,9 @@ type boundedPacer struct {
 }
 
 func newPacedQueue(log logger.Logger, limit, bitrate int) *boundedPacer {
-	// A 3 ms service interval spreads native frame bursts across shallow network
-	// queues; retain Pion's 1.5 pacing headroom. The SDK's 200 ms drain target
-	// prevents a stale low estimate from trapping already encoded frames for
-	// seconds; this is not a network latency promise.
+	// 3 ms service interval spreads native frame bursts across shallow queues, keeping
+	// Pion's 1.5 pacing headroom; the SDK's 200 ms drain target is not a latency promise
+	// but a bound on holding encoded frames under a stale low estimate
 	queue := newBoundedPacer(packetpacer.NewPacerLeakyBucket(3*time.Millisecond,
 		int(float64(bitrate)*1.5), 200*time.Millisecond, log), log, limit)
 	queue.bitrate.Store(int64(bitrate))
@@ -538,13 +532,13 @@ func (queue *boundedPacer) Enqueue(packet *pacer.Packet) {
 	}
 	ticket := &pacedPacket{owner: queue, packet: packet}
 	queue.pending[ticket] = struct{}{}
-	// The SDK reads the cloned header and payload length, then writes through the
-	// ticket. Only our sender reads payload bytes or assigns TWCC identity;
-	// cancellation can release its pools before the scheduling ticket is visited.
+	// The SDK reads the cloned header and payload length then writes through the ticket
+	// Only our sender reads payload bytes or assigns TWCC identity; cancellation can
+	// release its pools before the scheduling ticket is visited
 	header := packet.Header.Clone()
 	proxy := &packetpacer.Packet{Header: &header, Payload: packet.Payload, Writer: ticket.WriteRTP}
-	// The SDK counts header and payload, but omits RTP padding. This proxy is
-	// only a scheduling ticket; the original packet owns serialization below.
+	// The SDK counts header and payload but omits RTP padding; the proxy is only a
+	// scheduling ticket and the original packet owns serialization below
 	if header.PaddingSize > 0 {
 		proxy.Payload = make([]byte, len(packet.Payload)+int(header.PaddingSize))
 	}
@@ -565,8 +559,8 @@ func (queue *boundedPacer) cancelProbes(id ccutils.ProbeClusterId) {
 		if ticket.packet != nil && ticket.packet.IsProbe && ticket.packet.ProbeClusterId == id {
 			packets = append(packets, ticket.packet)
 			ticket.packet = nil
-			// The scheduling proxy still occupies the library queue. Keep its
-			// admission slot charged until that proxy is actually dequeued.
+			// The scheduling proxy still occupies the library queue, keeping its
+			// admission slot charged until that proxy is actually dequeued
 		}
 	}
 	queue.mu.Unlock()

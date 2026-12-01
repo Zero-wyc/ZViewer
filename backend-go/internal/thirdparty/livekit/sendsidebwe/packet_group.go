@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Modified by Piik: use feedback state; the first receive timestamp can be zero.
-// Track loss membership for the full packet history, independently of ACK count.
-// Tolerate ordinary clock-rate skew in delay inference, retaining raw traffic measurements.
+// Modified by Piik: per-packet feedback state, the first receive timestamp can be
+// zero, loss membership spans the full packet history independently of ACK count,
+// and delay inference tolerates ordinary clock-rate skew.
 package sendsidebwe
 
 import (
@@ -26,14 +26,12 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-// -------------------------------------------------------------
 
 var (
 	errGroupFinalized = errors.New("packet group is finalized")
 	errOldPacket      = errors.New("packet is older than packet group start")
 )
 
-// -------------------------------------------------------------
 
 type PacketGroupConfig struct {
 	MinPackets        int           `yaml:"min_packets,omitempty"`
@@ -47,7 +45,6 @@ var (
 	}
 )
 
-// -------------------------------------------------------------
 
 type stat struct {
 	numPackets int
@@ -78,7 +75,6 @@ func (s stat) MarshalLogObject(e zapcore.ObjectEncoder) error {
 	return nil
 }
 
-// -------------------------------------------------------------
 
 type classStat struct {
 	primary stat
@@ -121,7 +117,6 @@ func (c classStat) MarshalLogObject(e zapcore.ObjectEncoder) error {
 	return nil
 }
 
-// -------------------------------------------------------------
 
 type packetGroupParams struct {
 	Config       PacketGroupConfig
@@ -186,12 +181,12 @@ func (p *packetGroup) Add(pi *packetInfo, sendDelta, recvDelta int64, isLost boo
 
 	p.acked.add(int(pi.size), pi.isRTX, pi.isProbe)
 	if pi.feedback == packetFeedbackReceivedAfterLoss && p.snBitmap.IsSet(pi.sequenceNumber) {
-		// Only undo a loss that this group observed. Reset/new groups may see
-		// late ACKs whose earlier loss belonged to a retired measurement.
+		// Only undo a loss this group observed; a reset/new group may see late
+		// ACKs whose earlier loss belonged to a retired measurement.
 		p.lost.remove(int(pi.size), pi.isRTX, pi.isProbe)
 	}
-	// Absolute sequence slots cover every packet still in the tracker. A fresh
-	// ACK clears an expired slot without undoing another packet's historical loss.
+	// Absolute sequence slots cover every packet still in the tracker, so a
+	// fresh ACK clears a stale slot without undoing another packet's loss.
 	p.snBitmap.Clear(pi.sequenceNumber)
 
 	p.aggregateSendDelta += sendDelta

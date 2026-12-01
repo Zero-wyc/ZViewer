@@ -24,7 +24,6 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-// -------------------------------------------------------------
 
 type ProbePacketGroupConfig struct {
 	PacketGroup PacketGroupConfig `yaml:"packet_group,omitempty"`
@@ -48,7 +47,6 @@ var (
 	}
 )
 
-// -------------------------------------------------------------
 
 type probePacketGroupParams struct {
 	Config       ProbePacketGroupConfig
@@ -122,8 +120,8 @@ func (p *probePacketGroup) Add(pi *packetInfo, sendDelta, recvDelta int64, isLos
 
 	p.maxSequenceNumber = max(p.maxSequenceNumber, pi.sequenceNumber)
 
-	// The first received probe packet starts this measurement window.
-	// The transport's previous packet may precede it by an idle interval.
+	// The first received probe packet starts this measurement window;
+	// the transport's previous packet may precede it by an idle interval.
 	if !isLost && p.acked.numPackets() == 0 {
 		sendDelta, recvDelta = 0, 0
 	}

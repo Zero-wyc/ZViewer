@@ -14,10 +14,10 @@ import (
 	"zviewer/backend/internal/share/sfu"
 )
 
-// logCapture 收集控制面的日志，用来断言「服务端有没有拒绝这次信令」。
+// logCapture 收集控制面的日志，用来断言服务端有没有拒绝这次信令
 //
-// 信令被拒在线上是**静默**的（不回报错误，避免替攻击者确认 id 存在），
-// 所以测试只能从日志判断——这也正是排查现场问题时唯一能看的地方。
+// 信令被拒在线上是静默的，不回报错误以免替攻击者确认 id 存在，
+// 所以测试只能从日志判断
 type logCapture struct {
 	mu      sync.Mutex
 	entries []string
@@ -56,7 +56,7 @@ func (c *logCapture) waitFor(t *testing.T, what, fragment string) {
 	t.Fatalf("等待日志「%s」超时（%s）：\n%s", fragment, what, joined)
 }
 
-// newHandshakeService 构造一个带日志捕获的控制面。
+// newHandshakeService 构造一个带日志捕获的控制面
 func newHandshakeService(t *testing.T) (*Service, *sink, *logCapture) {
 	t.Helper()
 	capture := &logCapture{}
@@ -73,7 +73,7 @@ func newHandshakeService(t *testing.T) (*Service, *sink, *logCapture) {
 	return service, recorder, capture
 }
 
-// fakeBrowser 是一个最小客户端：解析服务端的 offer，造一个合法的 answer。
+// fakeBrowser 是解析服务端 offer 并造合法 answer 的最小客户端
 type fakeBrowser struct {
 	pc *webrtc.PeerConnection
 }
@@ -88,10 +88,10 @@ func newFakeBrowser(t *testing.T) *fakeBrowser {
 	return &fakeBrowser{pc: pc}
 }
 
-// answer 对服务端 offer 造一个合法应答，并返回线上载荷。
+// answer 对服务端 offer 造合法应答，并返回线上载荷
 //
-// 这里刻意按前端 useSfuVoice 的逻辑走：按 publicationId 找自己那条 m-line，
-// 把麦克风挂上去，answer 的 tracks 只列这一条。
+// 按前端 useSfuVoice 的逻辑：按 publicationId 找自己那条 m-line，
+// 挂上麦克风，answer 的 tracks 只列这一条
 func (b *fakeBrowser) answer(
 	t *testing.T,
 	offer sfu.VoiceDescription,
@@ -100,9 +100,8 @@ func (b *fakeBrowser) answer(
 ) map[string]any {
 	t.Helper()
 	if includeTrack {
-		// 与前端一致：**先** addTrack，再应用远端 offer。反过来做（先 setRemote
-		// 再 replaceTrack）在浏览器里会把那条 m-line 留成 recvonly，服务端永远
-		// 收不到声音——pion 更直接，recvonly 的 transceiver 连 sender 都没有。
+		// 与前端一致：先 addTrack 再应用远端 offer；反过来会把 m-line
+		// 留成 recvonly，服务端永远收不到声音
 		track, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{
 			MimeType: webrtc.MimeTypeOpus, ClockRate: 48_000, Channels: 2,
 		}, "audio", "voice_"+selfPeerID)
@@ -142,7 +141,7 @@ func (b *fakeBrowser) answer(
 	}
 }
 
-// waitOffer 等一份发给某条连接的 offer。
+// waitOffer 等一份发给某条连接的 offer
 func (s *sink) waitOffer(t *testing.T, socketID string) sfu.VoiceDescription {
 	t.Helper()
 	s.waitFor(t, "收到 offer", func() bool {
@@ -157,7 +156,7 @@ func (s *sink) waitOffer(t *testing.T, socketID string) sfu.VoiceDescription {
 	return s.lastDescription(t, socketID)
 }
 
-// sendAnswer 把应答原样塞回控制面。
+// sendAnswer 把应答原样塞回控制面
 func sendAnswer(
 	t *testing.T,
 	service *Service,
@@ -180,7 +179,7 @@ func sendAnswer(
 	service.Handle(conn, []json.RawMessage{frame})
 }
 
-// connRoom 取出测试连接所在的房间（测试里只 join 一个房间）。
+// connRoom 返回测试连接所在的房间，测试里只 join 一个房间
 func connRoom(Conn) string { return "r1" }
 
 func TestVoiceHandshakeAcceptsBrowserAnswer(t *testing.T) {
@@ -202,7 +201,7 @@ func TestVoiceHandshakeAcceptsBrowserAnswer(t *testing.T) {
 	payload := browser.answer(t, offer, "host", true)
 	sendAnswer(t, service, memberConn("host", "r1"), state.Self.ConnectionID, payload)
 
-	// 服务端接受后不会再拒绝；用「没有拒绝日志」判定成功。
+	// 服务端接受后不会再拒绝，用没有拒绝日志判定成功
 	time.Sleep(300 * time.Millisecond)
 	if capture.contains("信令被拒") {
 		t.Fatalf("合法应答被拒了：\n%s", strings.Join(capture.entries, ""))
@@ -220,7 +219,7 @@ func TestVoiceHandshakeRejectsStaleRevision(t *testing.T) {
 
 	browser := newFakeBrowser(t)
 	payload := browser.answer(t, offer, "host", true)
-	// 改小 revision：服务端拿它跟 pending 比，不等即拒。
+	// 改小 revision，服务端拿它跟 pending 比，不等即拒
 	payload["revision"] = float64(offer.Revision) - 1
 	sendAnswer(t, service, memberConn("host", "r1"), state.Self.ConnectionID, payload)
 
@@ -238,7 +237,7 @@ func TestVoiceHandshakeRejectsUnauthorizedTrack(t *testing.T) {
 
 	browser := newFakeBrowser(t)
 	payload := browser.answer(t, offer, "host", true)
-	// 把 pub 改成别人的：answer 只能声明「自己真正发」的那一条。
+	// 把 publicationId 改成别人的，answer 只能声明自己真正发的那一条
 	tracks, _ := payload["tracks"].([]map[string]any)
 	if len(tracks) == 0 {
 		t.Fatal("测试前提：应答里应有自己那条轨道")
@@ -259,7 +258,7 @@ func TestVoiceHandshakeRejectsForeignConnectionID(t *testing.T) {
 
 	browser := newFakeBrowser(t)
 	payload := browser.answer(t, offer, "host", true)
-	// 拿一个不存在的 connectionId：连 SignalVoice 都不该进（更不会有拒绝日志）。
+	// 用不存在的 connectionId，连 SignalVoice 都不该进，也不会有拒绝日志
 	sendAnswer(t, service, memberConn("host", "r1"), "vc_foreign", payload)
 
 	time.Sleep(300 * time.Millisecond)
@@ -268,11 +267,10 @@ func TestVoiceHandshakeRejectsForeignConnectionID(t *testing.T) {
 	}
 }
 
-// TestStatePrecedesFirstOffer 钉住下发顺序：`voice.state` 必须先于任何信令。
+// TestStatePrecedesFirstOffer 钉住下发顺序：voice.state 必须先于任何信令
 //
-// 客户端收到 `voice.signal` 时先比对 connectionId，凭空拿到一条还没见过的
-// connectionId 只会当成「不是我的连接」丢掉。state 晚到 = 第一个 offer 被
-// 丢掉 = 语音里坐着但媒体永远连不上（浏览器侧实测就是这个症状）。
+// 客户端收到 voice.signal 时先比对 connectionId，没见过的会被当成别人的连接丢掉；
+// state 晚到会让第一个 offer 被丢，表现为坐在语音里但媒体连不上
 func TestStatePrecedesFirstOffer(t *testing.T) {
 	service, sink, _ := newHandshakeService(t)
 	send(t, service, memberConn("host", "r1"), `{"t":"voice.join","roomId":"r1","name":"房主"}`)
@@ -288,7 +286,7 @@ func TestStatePrecedesFirstOffer(t *testing.T) {
 		if _, ok := record.message.(StateMessage); ok && stateIndex < 0 {
 			stateIndex = index
 		}
-		// 候选和 offer 都算信令：两者都带着 connectionId。
+		// 候选和 offer 都算信令，两者都带 connectionId
 		if _, ok := record.message.(SignalOutMessage); ok && signalIndex < 0 {
 			signalIndex = index
 		}

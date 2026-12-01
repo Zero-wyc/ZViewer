@@ -77,8 +77,7 @@ func TestClampRangeHeader(t *testing.T) {
 		{"空值", "", ""},
 		{"开放式收敛", "bytes=0-", "bytes=0-8388607"},
 		{"开放式非零起点", "bytes=1024-", "bytes=1024-8389631"},
-		// 显式 end 必须原样透传：dash.js 的 4K segment 常超过 8MB，
-		// 截断会让 fragment 不完整、播放持续缓冲
+		// 显式 end 原样透传：dash.js 的 4K segment 常超 8MB，截断会让 fragment 不完整
 		{"显式区间不截断", "bytes=0-15000000", "bytes=0-15000000"},
 		{"尾部 suffix 透传", "bytes=-500", "bytes=-500"},
 		{"多段透传", "bytes=0-10,20-30", "bytes=0-10,20-30"},
@@ -94,14 +93,13 @@ func TestClampRangeHeader(t *testing.T) {
 }
 
 func TestClampRangeHeaderDisabled(t *testing.T) {
-	// maxChunk<=0 表示不限制（AVPlayer 专用流要完整范围）
+	// maxChunk<=0 表示不限制，AVPlayer 专用流要完整范围
 	if got := ClampRangeHeader("bytes=0-", 0); got != "bytes=0-" {
 		t.Fatalf("不限速时应原样返回，实际 %q", got)
 	}
 }
 
-// 直通流（WebDAV OpenStream）在上游 206 用 `*` 表示总长未知时，
-// 仍要给出合法的 206 与 Content-Range，而不是退化成 200。
+// 上游 206 用 * 表示总长未知时仍返回 206 和 Content-Range，不退化成 200
 func TestPipeRangeStreamUnknownTotal(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/webdav/stream", nil)
 	rec := httptest.NewRecorder()
@@ -127,7 +125,7 @@ func TestPipeRangeStreamUnknownTotal(t *testing.T) {
 	}
 }
 
-// ETag / Last-Modified 要能随字节流透传，同时不能覆盖代理层自己写的头。
+// ETag / Last-Modified 随字节流透传，但不能覆盖代理层写的头
 func TestPipeRangeStreamExtraHeaders(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/webdav/stream", nil)
 	rec := httptest.NewRecorder()

@@ -1,4 +1,4 @@
-// Package proxy 的上游转发能力，以及影片流的凭证解析。
+// Package proxy 负责上游转发与影片流凭证解析
 package proxy
 
 import (
@@ -13,44 +13,40 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// StreamError 是影片流解析失败的业务错误。
+// StreamError 是影片流解析失败的业务错误
 //
-// Code 与 Node 的 StreamMovieError.code 同名（NOT_FOUND / NO_SERVER），
-// 挂载源的 handlers 会按 code 分流成不同的 HTTP 文案。
+// Code 取 NOT_FOUND / NO_SERVER，挂载源的 handlers 按 code 分流 HTTP 文案
 type StreamError struct {
 	Message string
 	Code    string
 	Status  int
-	// FromCache 表示命中了「影片不存在」熔断缓存：调用方据此静默日志，
-	// 避免观众端自动重试把日志刷爆（实测单个已删影片 3 天内被请求 3717 次）。
+	// FromCache 表示命中「影片不存在」熔断缓存，调用方据此静默日志，
+	// 避免观众端自动重试刷爆日志
 	FromCache bool
 }
 
 func (e *StreamError) Error() string { return e.Message }
 
-// 熔断与缓存的时间参数，与 stream-movie.ts 一致。
+// 熔断与缓存的时间参数
 const (
 	notFoundTTL    = 30 * time.Second
 	movieStreamTTL = 30 * time.Second
 	movieStreamCap = 500
 )
 
-// ResolvedMovieStream 是 /stream 代理所需的全部上下文。
+// ResolvedMovieStream 是 /stream 代理所需的全部上下文
 type ResolvedMovieStream struct {
 	Movie *store.Movie
 	Mount *store.Mount
-	// 有显式挂载时使用其当前凭证；无挂载身份的旧记录保留影片凭证优先。
+	// 有显式挂载时使用其当前凭证；无 sourceMountId 的旧记录优先用影片自身凭证
 	Username string
 	Password string
 }
 
-// StreamResolver 负责把 movieId 解析成可用的上游凭证。
+// StreamResolver 把 movieId 解析成可用的上游凭证
 //
-// 两条缓存各司其职：
-//   - notFound：被删影片的快速失败（30s），防止重试风暴；
-//   - streams：正常解析结果（30s / 500 条），削减每个 Range 请求的 DB 查询。
-//
-// 变更影片或挂载后必须调 Invalidate，否则切源后最多 30 秒仍在用旧凭证。
+// notFound 缓存 30s 快速失败，streams 缓存 30s / 500 条，减少每个 Range 请求的 DB 查询
+// 变更影片或挂载后必须调 Invalidate，否则切源后最多 30 秒仍在用旧凭证
 type StreamResolver struct {
 	Movies *store.Movies
 	Rooms  *store.Rooms
@@ -66,7 +62,7 @@ type streamEntry struct {
 	expire time.Time
 }
 
-// NewStreamResolver 构造解析器。
+// NewStreamResolver 构造解析器
 func NewStreamResolver(movies *store.Movies, rooms *store.Rooms, mounts *store.Mounts) *StreamResolver {
 	return &StreamResolver{
 		Movies:   movies,
@@ -77,7 +73,7 @@ func NewStreamResolver(movies *store.Movies, rooms *store.Rooms, mounts *store.M
 	}
 }
 
-// Invalidate 清除单个影片的缓存（影片更新/删除后调用）。
+// Invalidate 清除单个影片的缓存，影片更新或删除后调用
 func (r *StreamResolver) Invalidate(movieID int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -85,7 +81,7 @@ func (r *StreamResolver) Invalidate(movieID int64) {
 	delete(r.notFound, movieID)
 }
 
-// Clear 清空全部缓存（房间影片被清空后调用）。
+// Clear 清空全部缓存，房间影片被清空后调用
 func (r *StreamResolver) Clear() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -93,20 +89,17 @@ func (r *StreamResolver) Clear() {
 	r.notFound = make(map[int64]time.Time, 16)
 }
 
-// NormalizeServerURL 允许调用方在按 serverUrl 匹配挂载前做规范化。
+// NormalizeServerURL 供调用方在按 serverUrl 匹配挂载前规范化
 //
-// openlist 的 movie.serverUrl 存的是用户原始输入，而挂载表里是补了 /dav
-// 的规范地址；不 normalize 会因后缀差异匹配落空，表现为「影片配了密码
-// 却提示未授权」。
+// movie.serverUrl 存用户原始输入，挂载表里是补了 /dav 的规范地址，
+// 不 normalize 会匹配落空，表现为「影片配了密码却提示未授权」
 type ResolveOptions struct {
 	NormalizeServerURL func(string) string
 }
 
-// Resolve 解析影片流所需的 Movie 与凭证。
+// Resolve 解析影片流所需的 Movie 与凭证
 //
-// 挂载解析优先级：
-//  1. movie.sourceMountId（添加/更新时锚定的挂载，多挂载场景下唯一确定）；
-//  2. 按 serverUrl + source + 房间房主 匹配（仅没有 sourceMountId 的旧数据兜底）。
+// 挂载优先取 movie.sourceMountId；没有时按 serverUrl + source + 房间房主匹配
 func (r *StreamResolver) Resolve(ctx context.Context, movieID int64, source string, opts *ResolveOptions) (*ResolvedMovieStream, error) {
 	now := time.Now()
 
@@ -185,7 +178,7 @@ func (r *StreamResolver) Resolve(ctx context.Context, movieID int64, source stri
 	return resolved, nil
 }
 
-// pruneLocked 清理过期条目；调用方必须持有 mu。
+// pruneLocked 清理过期条目；调用方必须持有 mu
 func (r *StreamResolver) pruneLocked(now time.Time) {
 	for id, at := range r.notFound {
 		if now.Sub(at) >= notFoundTTL {
@@ -197,8 +190,7 @@ func (r *StreamResolver) pruneLocked(now time.Time) {
 			delete(r.streams, id)
 		}
 	}
-	// 超容量时按过期时间淘汰最旧的一批（近似 LRU）：每个条目都会在 30s 内
-	// 过期，不存在长期热数据被误杀的问题。
+	// 超容量时淘汰过期时间最早的条目：每个条目 30s 内都会过期，不存在长期热数据
 	for len(r.streams) > movieStreamCap {
 		var oldestID int64
 		var oldest time.Time
@@ -212,7 +204,7 @@ func (r *StreamResolver) pruneLocked(now time.Time) {
 	}
 }
 
-// MovieIDFromRequest 从 query 或路径里取 movieId。
+// MovieIDFromRequest 从 query 或路径里取 movieId
 func MovieIDFromRequest(r *http.Request) (int64, error) {
 	raw := r.URL.Query().Get("movieId")
 	if raw == "" {

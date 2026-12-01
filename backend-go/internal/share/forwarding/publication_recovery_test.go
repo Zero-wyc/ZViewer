@@ -18,9 +18,8 @@ import (
 	"zviewer/backend/internal/share/encoded"
 )
 
-// Like the direct-transport recovery gate, this uses real ICE/DTLS/RTP/TWCC
-// with synthetic video payload. Frame arrival is not decoded FPS or picture
-// quality. The link changes in place; reconnecting must not hide recovery loss.
+// Uses real ICE/DTLS/RTP/TWCC with synthetic video payload; frame arrival is not
+// decoded FPS or picture quality, and the link changes in place without reconnecting
 func TestPublicationConstrainedRecovery(t *testing.T) {
 	if os.Getenv("PIIK_TRANSPORT_RECOVERY") == "" {
 		t.Skip("set PIIK_TRANSPORT_RECOVERY=1 for the bounded virtual-network gate")

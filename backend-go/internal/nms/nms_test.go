@@ -23,7 +23,7 @@ func TestGenerateStreamKey(t *testing.T) {
 		}
 		seen[key] = struct{}{}
 	}
-	// 32 次全撞的可能性极低（55^8），这里只防「返回值恒定」这种低级错误。
+	// 只防返回值恒定；32 次全撞的概率是 55^-8
 	if len(seen) < 30 {
 		t.Errorf("32 次只生成 %d 个不同密钥，随机性可疑", len(seen))
 	}
@@ -45,7 +45,7 @@ func TestRtmpServerURL(t *testing.T) {
 		{
 			name: "SERVER_HOST 优先于 Host 头",
 			cfg:  Config{RtmpPort: 1935, ServerHost: "push.example.com"},
-			// 请求来自局域网地址也不影响：显式配置永远最高优先
+			// 显式配置优先于 Host 头
 			hostHeader: "192.168.1.10:3333",
 			want:       "rtmp://push.example.com:1935/live",
 		},
@@ -81,7 +81,7 @@ func TestLiveUpstreamKeepsOriginalURI(t *testing.T) {
 }
 
 func TestAvailableCachesResultAndInvalidateReProbes(t *testing.T) {
-	// 起一个只监听不回话的 TCP 服务：探测只需连得上。
+	// 只监听不回话，探测只需连得上
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("监听失败: %v", err)
@@ -105,7 +105,7 @@ func TestAvailableCachesResultAndInvalidateReProbes(t *testing.T) {
 		t.Errorf("5 次调用应只探测 1 次（TTL 内走缓存），实际 %d 次", calls)
 	}
 
-	// 时间前进超过 TTL：重新探测
+	// 超过 TTL 重新探测
 	svc.now = func() time.Time { return time.Unix(1700000000+int64(availabilityTTL/time.Second)+1, 0) }
 	svc.probe = func(context.Context) error {
 		calls++
@@ -118,7 +118,7 @@ func TestAvailableCachesResultAndInvalidateReProbes(t *testing.T) {
 		t.Errorf("超过 TTL 应重新探测，实际 %d 次", calls)
 	}
 
-	// 缓存期内即便探测实现变了也沿用旧值
+	// TTL 内沿用旧值，即使探测实现变了
 	svc.probe = func(context.Context) error {
 		calls++
 		return nil
@@ -140,7 +140,7 @@ func TestAvailableCachesResultAndInvalidateReProbes(t *testing.T) {
 }
 
 func TestAvailableReportsFalseWhenPortClosed(t *testing.T) {
-	// 先占用再释放，保证这个端口确实没人听
+	// 先占用再释放，确保端口没人监听
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("监听失败: %v", err)
@@ -155,7 +155,7 @@ func TestAvailableReportsFalseWhenPortClosed(t *testing.T) {
 }
 
 func TestDisabledSkipsProbe(t *testing.T) {
-	// STREAM_PUSH_ENABLED=0 与 Node 同名开关：显式关闭时不探测、恒不可用。
+	// 显式关闭时不探测，恒不可用
 	t.Setenv("STREAM_PUSH_ENABLED", "0")
 	calls := 0
 	svc := New(Config{HTTPFLVBase: "http://127.0.0.1:1", Disabled: true})
@@ -194,7 +194,7 @@ func TestConfigFromEnvPorts(t *testing.T) {
 		t.Errorf("显式 NMS_HTTP_FLV_URL 未生效: %q", got)
 	}
 
-	// 非法端口回落默认值（Node 是 parseInt 出 NaN 拼进 URL，这里选择修正）
+	// 非法端口回落默认值
 	t.Setenv("NMS_HTTP_FLV_URL", "")
 	t.Setenv("HTTP_FLV_PORT", "abc")
 	t.Setenv("RTMP_PORT", "70000")

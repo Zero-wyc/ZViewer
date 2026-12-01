@@ -1,9 +1,6 @@
-// Package proxy 是统一的 HTTP 上游媒体代理与 Range 输出实现。
+// Package proxy 是统一的 HTTP 上游媒体代理与 Range 输出实现
 //
-// 对应 Node 版 services/proxy/（http-proxy.ts + range-stream.ts）。
-// 历史上 B 站 CDN、图片、动画源等 5 个以上端点各自复制了一份
-// 「构造上游头 → 转发 → 透传 Range/Content-* → 管道输出」，CORS 处理还不一致；
-// 这里收敛为单一实现，各端点只声明差异项。
+// 各端点只声明差异项，上游头、Range 与 Content-* 透传、CORS 都由这里统一处理
 package proxy
 
 import (
@@ -23,17 +20,15 @@ import (
 	"zviewer/backend/internal/netutil"
 )
 
-// DefaultProxyUA 是上游请求的默认 UA（桌面 Chrome）。
+// DefaultProxyUA 是上游请求的默认 UA（桌面 Chrome）
 //
-// 防盗链场景必须给一个像浏览器的 UA：源站会按 UA 拒绝 curl/空 UA。
+// 防盗链源站会按 UA 拒绝 curl 或空 UA，必须给一个像浏览器的
 const DefaultProxyUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-// defaultUpstreamTimeout 只覆盖「连接 + 等待响应头」这一段。
+// defaultUpstreamTimeout 只覆盖连接与等待响应头，不含 body 传输
 const defaultUpstreamTimeout = 30 * time.Second
 
-// passthroughHeaders 是需要回传给客户端的上游响应头（白名单）。
-//
-// 白名单而非全透传：上游的 Set-Cookie / CSP 之类透给浏览器会打乱本站语义。
+// passthroughHeaders 是回传给客户端的上游响应头白名单，Set-Cookie、CSP 不透传
 var passthroughHeaders = []string{
 	"Content-Length",
 	"Accept-Ranges",
@@ -42,11 +37,10 @@ var passthroughHeaders = []string{
 	"Last-Modified",
 }
 
-// SetWildcardCORS 设置通配 CORS 头。
+// SetWildcardCORS 设置通配 CORS 头
 //
-// video.src 跨源加载媒体时必须有 ACAO:*，否则会被 ORB 阻止。
-// 携带凭证（credentials: include）的请求不能用通配 CORS——那类端点应传
-// CORSGlobal 交给全局 cors 中间件反射 Origin。
+// video.src 跨源加载媒体必须有 ACAO:*，否则会被 ORB 阻止；带凭证的请求
+// 不能用通配 CORS，那类端点传 CORSGlobal，交给全局 cors 中间件反射 Origin
 func SetWildcardCORS(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")
@@ -54,13 +48,13 @@ func SetWildcardCORS(w http.ResponseWriter) {
 	h.Set("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
 }
 
-// CORS 模式。
+// CORS 取值
 const (
 	CORSWildcard = "wildcard"
 	CORSGlobal   = "global"
 )
 
-// UpstreamHeaders 是透传给上游的客户端头。
+// UpstreamHeaders 是透传给上游的客户端头
 type UpstreamHeaders struct {
 	Referer   string
 	Origin    string
@@ -70,7 +64,7 @@ type UpstreamHeaders struct {
 	Extra map[string]string
 }
 
-// HTTPOptions 是单次代理的差异项声明。
+// HTTPOptions 是单次代理的差异项声明
 type HTTPOptions struct {
 	// URL 上游地址（调用方需已完成校验）
 	URL string
@@ -78,7 +72,7 @@ type HTTPOptions struct {
 	Headers UpstreamHeaders
 	// CORS 见 CORSWildcard / CORSGlobal，默认 wildcard
 	CORS string
-	// DefaultContentType 上游未返回 Content-Type 时的兜底，默认 application/octet-stream
+	// DefaultContentType 上游未返回 Content-Type 时的默认，默认 application/octet-stream
 	DefaultContentType string
 	// CacheControl 追加到响应的缓存策略（会自动补 no-transform）
 	CacheControl string
@@ -92,9 +86,8 @@ type HTTPOptions struct {
 	PublicOnly bool
 	// ValidateTarget applies the endpoint's resource policy to every redirect hop.
 	ValidateTarget func(*url.URL) error
-	// OnUpstreamStatus 可选：上游返回非 2xx 时回调。
-	// 用于「签名直链过期」这类自愈场景——调用方在这里失效自己的直链缓存，
-	// 下一次请求就会重新换链，而不是在 TTL 窗口内拿着死 URL 反复 403。
+	// OnUpstreamStatus 可选：上游返回非 2xx 时回调
+	// 用于签名直链过期自愈：调用方在此失效自己的直链缓存，下次请求重新换链
 	OnUpstreamStatus func(status int)
 	// RewriteHLSUri 可选：改写 m3u8 里的每一条 URI
 	RewriteHLSUri func(uri, playlistURL string) string
@@ -103,7 +96,7 @@ type HTTPOptions struct {
 }
 
 // ResolveUpstreamURL follows a media gateway's redirects without relaying its
-// media body. It shares the proxy's per-hop credential and target policy.
+// media body, sharing the proxy's per-hop credential and target policy.
 // A final CDN can allow CORS even when the gateway's redirect response does not.
 func ResolveUpstreamURL(ctx context.Context, opts HTTPOptions) (string, error) {
 	timeout := 10 * time.Second
@@ -148,14 +141,11 @@ func ResolveUpstreamURL(ctx context.Context, opts HTTPOptions) (string, error) {
 	return "", errors.New("media redirect resolution failed")
 }
 
-// ProxyHTTPUpstream 代理一个 HTTP 上游资源。
+// ProxyHTTPUpstream 代理一个 HTTP 上游资源
 //
-// 行为约定（与 Node 版一致，逐条都是踩过坑的）：
-//   - 透传 Range，回传 Content-Range / Accept-Ranges / Content-Length；
-//   - 开放式 Range 收敛为 8MiB 分片，避免探测请求拉走整个文件；
-//   - 上游非 2xx 透传状态码，且正文不转发（GET 的 Content-Length 置零）；
-//   - 超时 504、网络异常 502，均在未发头时给出 JSON；
-//   - 客户端断连时立刻中断上游，避免「人已下线、流量还在跑」。
+// 透传 Range 与 Content-Range / Accept-Ranges / Content-Length，开放式 Range
+// 收敛为 8MiB 分片；上游非 2xx 透传状态码但不转发正文；超时 504、网络异常 502，
+// 客户端断连时立刻中断上游
 func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions) {
 	if opts.CORS == "" {
 		opts.CORS = CORSWildcard
@@ -183,8 +173,7 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 	logf := func(format string, args ...any) {
 		log.Printf("["+opts.LogTag+"] "+format, args...)
 	}
-	// 流量日志：URL / 字节数 / 耗时，用于定位带宽来源。
-	// 正常完成记状态码，异常路径用 ABORTED / ERR 标记（与 Node 版口径一致）。
+	// 流量日志：URL、字节数、耗时，用于定位带宽来源
 	traffic := func(label string) {
 		logf("proxy %s %s %dms range=%s %s", label, formatBytes(bytesSent),
 			time.Since(startTime).Milliseconds(), orDash(rangeHeader), truncateURL(requestURL))
@@ -198,8 +187,8 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 	}()
 
 	resp, finalURL, err := state.fetch(client, r, opts)
-	// 内网目标配错 scheme 的兜底：https 连不上就降级 http 重试一次。
-	// 覆盖两类症状：快速失败（ECONNREFUSED / 证书错误）与 TLS 握手挂到超时。
+	// https 连不上就降级 http 重试一次，仅限内网目标
+	// 覆盖快速失败（ECONNREFUSED、证书错误）与 TLS 握手挂到超时
 	if err != nil && shouldDowngradeToHTTP(requestURL) {
 		if clientGone(r) {
 			return
@@ -229,7 +218,7 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 			return
 		}
 	}
-	// 响应头已到，取消连接阶段的超时；body 传输由客户端断连检测兜底。
+	// 响应头已到，停掉连接阶段的超时
 	state.stopTimer()
 	defer resp.Body.Close()
 
@@ -242,8 +231,7 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 			SetWildcardCORS(w)
 		}
 		copyPassthroughHeaders(w.Header(), resp)
-		// 错误响应不转发正文：GET 的长度必须为零，否则客户端会一直等缺失的字节；
-		// HEAD 保留上游的表示长度。
+		// 错误响应不转发正文：GET 的 Content-Length 置零，HEAD 保留上游表示长度
 		if r.Method != http.MethodHead {
 			w.Header().Set("Content-Length", "0")
 		}
@@ -251,8 +239,8 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 		return
 	}
 
-	// 转发上游状态码：Range 请求上游返回 206 时必须转发 206，
-	// 否则前端看到 200 会当成完整响应，Content-Range 语义全丢。
+	// Range 请求上游返回 206 时必须转发 206，否则前端会当成完整响应，
+	// Content-Range 语义丢失
 	if opts.CORS == CORSWildcard {
 		SetWildcardCORS(w)
 	}
@@ -265,9 +253,7 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 			return
 		}
 		h := w.Header()
-		// 必须带 charset：Node 用的是 express 的 res.send(string)，
-		// 它会给任何字符串响应体补 `; charset=utf-8`。少了这半句，
-		// 两端 Content-Type 不一，播放器对 HLS 的嗅探策略也可能不同。
+		// 必须带 charset：少了它两端 Content-Type 不一致，播放器对 HLS 的嗅探策略可能不同
 		h.Set("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
 		h.Set("Cache-Control", "private, no-store")
 		w.WriteHeader(resp.StatusCode)
@@ -297,10 +283,9 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 	traffic(okLabel(resp.StatusCode))
 }
 
-// attemptState 管理一次上游尝试的超时与取消。
+// attemptState 管理一次上游尝试的超时与取消
 //
-// 超时只覆盖到"收到响应头"为止：开放式 Range 下载（bytes=0-）的 body
-// 可能持续数分钟，把整个请求套上超时会把正常的长传输切断。
+// 超时只覆盖到收到响应头为止：开放式 Range 下载的 body 可能持续数分钟
 type attemptState struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -324,7 +309,7 @@ func (s *attemptState) stopTimer() {
 	}
 }
 
-// fetch 发起请求并按需手动跟随重定向（publicOnly 时逐跳做 SSRF 校验）。
+// fetch 发起请求并手动跟随重定向，PublicOnly 时逐跳做 SSRF 校验
 func (s *attemptState) fetch(client *http.Client, r *http.Request, opts HTTPOptions) (*http.Response, string, error) {
 	maxRedirects := 20
 	if opts.PublicOnly {
@@ -389,7 +374,7 @@ func (s *attemptState) fetch(client *http.Client, r *http.Request, opts HTTPOpti
 	return nil, target, errors.New("上游重定向过多")
 }
 
-// defaultClient 是不自动跟随重定向的 client（重定向由 attemptState.fetch 处理）。
+// defaultClient 是不自动跟随重定向的 client，重定向由 attemptState.fetch 处理
 func defaultClient() *http.Client {
 	return sharedClient
 }
@@ -448,7 +433,7 @@ func newProxyClient(publicOnly bool) *http.Client {
 	}
 }
 
-// applyUpstreamHeaders 构造上游请求头：UA / Referer / Origin / Cookie / Range。
+// applyUpstreamHeaders 构造上游请求头：UA / Referer / Origin / Cookie / Range
 func applyUpstreamHeaders(req *http.Request, client *http.Request, h UpstreamHeaders) {
 	ua := strings.TrimSpace(h.UserAgent)
 	if ua == "" {
@@ -471,8 +456,7 @@ func applyUpstreamHeaders(req *http.Request, client *http.Request, h UpstreamHea
 	if v := ClampRangeHeader(client.Header.Get("Range"), MaxRangeChunkBytes); v != "" {
 		req.Header.Set("Range", v)
 	}
-	// 条件请求头：ETag/Last-Modified 已回传给客户端，补传协商头才能激活
-	// 304 缓存，否则透传的 ETag 是个"死头"。
+	// 补传协商头才能激活 304：ETag / Last-Modified 已回传给客户端
 	if v := client.Header.Get("If-None-Match"); v != "" {
 		req.Header.Set("If-None-Match", v)
 	}
@@ -481,16 +465,14 @@ func applyUpstreamHeaders(req *http.Request, client *http.Request, h UpstreamHea
 	}
 }
 
-// ClampRangeHeader 把客户端的开放式 Range 收敛为有界分片。
+// ClampRangeHeader 把客户端的开放式 Range 收敛为有界分片
 //
-// 只处理 `bytes=N-` 这种开放式请求：浏览器 <video> 的探测请求就是开放式，
-// 直接透传会让上游一次性返回整个文件（数百 MB～数 GB），客户端拿到元数据
-// 后往往立即断开——这是代理场景最大的无效流量来源。
+// 只处理 bytes=N-：浏览器 <video> 的探测请求就是开放式，直接透传会让上游
+// 一次返回整个文件（数百 MB～数 GB），而客户端拿到元数据后往往立即断开
 //
-// **显式 end 的 range（bytes=start-end）必须原样透传**：dash.js 的虚拟 MPD
-// 按单个完整 segment 发起显式 Range，4K 下单个 m4s 常有 8–15MB，截断会让
-// dash.js 拿到不完整 fragment、反复重试，表现为只有 4K 卡顿。
-// 尾部 suffix（bytes=-N）与多段 Range 同样原样透传（长度天然有限）。
+// 显式 end 的 range 必须原样透传：dash.js 的虚拟 MPD 按单个完整 segment 发起
+// 显式 Range，4K 下单个 m4s 常有 8–15MB，截断会让 dash.js 反复重试
+// 尾部 suffix 与多段 Range 同样原样透传，长度天然有限
 func ClampRangeHeader(rangeValue string, maxChunk int64) string {
 	raw := strings.TrimSpace(rangeValue)
 	if raw == "" || maxChunk <= 0 {
@@ -524,10 +506,9 @@ func ClampRangeHeader(rangeValue string, maxChunk int64) string {
 	return fmt.Sprintf("bytes=%d-%d", start, start+maxChunk-1)
 }
 
-// applyResponseHeaders 写成功响应的头。
+// applyResponseHeaders 写成功响应的头
 func applyResponseHeaders(h http.Header, resp *http.Response, client *http.Request, defaultContentType, cacheControl string) {
-	// Content-Type：B 站 CDN 偶发把视频标成 application/json，
-	// 此时用调用方的 defaultContentType 纠正，避免 MSE 引擎或浏览器拒收。
+	// B 站 CDN 偶发把视频标成 application/json，用调用方的 defaultContentType 纠正
 	upstreamType := resp.Header.Get("Content-Type")
 	contentType := upstreamType
 	switch {
@@ -548,13 +529,11 @@ func applyResponseHeaders(h http.Header, resp *http.Response, client *http.Reque
 			h.Set(name, v)
 		}
 	}
-	// 上游没给 Accept-Ranges 时兜底声明：浏览器看不到它就不会发 Range 请求，
-	// 结果变成整文件下载而非流式播放。
+	// 上游没给 Accept-Ranges 时默认声明，否则浏览器不会发 Range，变成整文件下载
 	if h.Get("Accept-Ranges") == "" {
 		h.Set("Accept-Ranges", "bytes")
 	}
-	// 提示反向代理不要缓冲响应体（Nginx 默认会先落盘再转发，
-	// 大体积长连接 Range 流会延迟、超时甚至耗尽内存/磁盘）。
+	// 提示反向代理不要缓冲响应体，大体积长连接 Range 流会延迟、超时甚至耗尽内存/磁盘
 	h.Set("X-Accel-Buffering", "no")
 	h.Set("X-Proxy-Buffering", "no")
 	// no-transform 禁止中间代理转换/压缩响应体（如把 video/mp4 当文本处理）
@@ -565,8 +544,7 @@ func applyResponseHeaders(h http.Header, resp *http.Response, client *http.Reque
 	}
 }
 
-// copyPassthroughHeaders 透传语义头（错误响应也要给：416 的 Content-Range
-// 是 RFC 9110 要求的，不透传客户端就不知道可用范围）。
+// copyPassthroughHeaders 透传语义头，错误响应也要给：416 的 Content-Range 是 RFC 9110 要求的
 func copyPassthroughHeaders(h http.Header, resp *http.Response) {
 	for _, name := range passthroughHeaders {
 		if v := resp.Header.Get(name); v != "" {
@@ -575,10 +553,9 @@ func copyPassthroughHeaders(h http.Header, resp *http.Response) {
 	}
 }
 
-// streamBody 把上游 body 写给客户端，边写边计数并立即 flush。
+// streamBody 把上游 body 写给客户端，边写边计数并立即 flush
 //
-// flush 不能省：小分片（m3u8、短 segment）若留在缓冲里，播放端会等到
-// 缓冲填满才收到数据，表现为起播慢、拖动后长时间转圈。
+// flush 不能省：m3u8 与短 segment 留在缓冲里会让播放端等缓冲填满，起播慢
 func streamBody(w http.ResponseWriter, body io.Reader, bytesSent *int64) (int64, error) {
 	buf := make([]byte, 32<<10)
 	var copied int64
@@ -603,7 +580,7 @@ func streamBody(w http.ResponseWriter, body io.Reader, bytesSent *int64) (int64,
 	}
 }
 
-// isHLS 判断是否需要改写播放列表。
+// isHLS 判断是否需要改写播放列表
 func isHLS(resp *http.Response, finalURL string) bool {
 	if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "mpegurl") {
 		return true
@@ -612,7 +589,7 @@ func isHLS(resp *http.Response, finalURL string) bool {
 	return strings.Contains(lower, ".m3u8")
 }
 
-// rewritePlaylist 逐行改写 m3u8：注释行只改 URI="..." 属性，其余行整体替换。
+// rewritePlaylist 逐行改写 m3u8：注释行只改 URI="..." 属性，其余行整体替换
 func rewritePlaylist(playlist, baseURL string, rewrite func(uri, playlistURL string) string) string {
 	lines := strings.Split(playlist, "\n")
 	for i, line := range lines {
@@ -629,7 +606,7 @@ func rewritePlaylist(playlist, baseURL string, rewrite func(uri, playlistURL str
 	return strings.Join(lines, "\n")
 }
 
-// rewriteTagURIs 处理 #EXT-X-KEY / #EXT-X-MAP 这类带 URI="..." 的标签。
+// rewriteTagURIs 处理 #EXT-X-KEY / #EXT-X-MAP 这类带 URI="..." 的标签
 func rewriteTagURIs(line, baseURL string, rewrite func(uri, playlistURL string) string) string {
 	const marker = `URI="`
 	var out strings.Builder
@@ -653,12 +630,12 @@ func rewriteTagURIs(line, baseURL string, rewrite func(uri, playlistURL string) 
 	}
 }
 
-// resolveAddresses 是 DNS 解析钩子，单测里替换掉以免依赖真实网络。
+// resolveAddresses 是 DNS 解析钩子，单测里替换掉以免依赖真实网络
 var resolveAddresses = netutil.ResolveInternalAddresses
 
-// assertPublicTarget 校验目标既不是内网字面量、也不解析到内网。
+// assertPublicTarget 校验目标既不是内网字面量、也不解析到内网
 //
-// 只看 URL 里的主机名不够：攻击者可以用一个解析到 127.0.0.1 的公网域名。
+// 只看 URL 里的主机名不够：攻击者可以用一个解析到 127.0.0.1 的公网域名
 func assertPublicTarget(target string) error {
 	parsed, err := url.Parse(target)
 	if err != nil {
@@ -684,7 +661,7 @@ func assertPublicTarget(target string) error {
 	return nil
 }
 
-// shouldDowngradeToHTTP 判断 https 上游是否值得降级 http 重试（仅内网目标）。
+// shouldDowngradeToHTTP 判断 https 上游是否值得降级 http 重试，仅限内网目标
 func shouldDowngradeToHTTP(raw string) bool {
 	parsed, err := url.Parse(raw)
 	if err != nil {
@@ -702,7 +679,7 @@ func isRedirect(status int) bool {
 	return false
 }
 
-// clientGone 判断是不是客户端主动断开（此时不该再写任何响应）。
+// clientGone 判断是不是客户端主动断开，此时不该再写任何响应
 func clientGone(r *http.Request) bool {
 	return r.Context().Err() != nil
 }
@@ -711,10 +688,9 @@ func hasCompressedBody(resp *http.Response) bool {
 	return resp.Uncompressed || resp.Header.Get("Content-Encoding") != ""
 }
 
-// writeJSON 写一个已序列化好的 JSON 响应体。
+// writeJSON 写一个已序列化好的 JSON 响应体
 //
-// 这里不引 httpx：proxy 包要能独立被非 HTTP 层引用（后续 stream-movie 也会用），
-// 且响应体形状极简，多一层依赖只会绕。
+// 不引 httpx：proxy 包要能被非 HTTP 层独立引用，响应体形状极简
 func writeJSON(w http.ResponseWriter, status int, body string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json; charset=utf-8")
@@ -722,7 +698,7 @@ func writeJSON(w http.ResponseWriter, status int, body string) {
 	_, _ = io.WriteString(w, body)
 }
 
-// jsonString 把 Go 字符串转成 JSON 字面量（只处理引号与反斜杠，够用且不引依赖）。
+// jsonString 把 Go 字符串转成 JSON 字面量，只处理引号、反斜杠与换行
 func jsonString(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')

@@ -33,7 +33,7 @@ func TestStopPublishingKicksEmbeddedPublisher(t *testing.T) {
 	if !svc.StopPublishing(key) {
 		t.Fatal("StopPublishing should report the kicked publisher")
 	}
-	// 连接被服务端关闭：客户端读到 EOF。给一点余量等 serve 的 defer unpublish。
+	// 连接被服务端关闭，客户端读到 EOF；留余量等 serve 的 defer unpublish
 	deadline := time.Now().Add(2 * time.Second)
 	for len(svc.embedded.hub.streamKeys()) > 0 {
 		if time.Now().After(deadline) {

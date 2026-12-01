@@ -12,9 +12,9 @@ import (
 )
 
 // AddICECandidate preserves the standard JSON generation at Pion's boundary.
-// Pion checks the SDP-line ufrag extension, but ignores UsernameFragment itself.
+// Pion checks the SDP-line ufrag extension, but ignores UsernameFragment itself
 func AddICECandidate(connection *webrtc.PeerConnection, candidate webrtc.ICECandidateInit) error {
-	// Keep Pion's missing-description and end-of-gathering lifecycle handling.
+	// Keep Pion's missing-description and end-of-gathering lifecycle handling
 	if connection.RemoteDescription() == nil || candidate.Candidate == "" {
 		return connection.AddICECandidate(candidate)
 	}
@@ -40,7 +40,7 @@ func AddICECandidate(connection *webrtc.PeerConnection, candidate webrtc.ICECand
 
 // NewUDPMux retains Pion's socket and candidate policy, but reads current local
 // addresses at each gathering. Its default stdnet snapshot otherwise survives
-// ICE restart (and every new SFU connection sharing that mux).
+// ICE restart (and every new SFU connection sharing that mux)
 func NewUDPMux(params ice.UDPMuxParams) *ice.UDPMuxDefault {
 	if params.Net == nil {
 		params.Net = &muxNetwork{}
@@ -49,7 +49,7 @@ func NewUDPMux(params ice.UDPMuxParams) *ice.UDPMuxDefault {
 }
 
 // UDPMux uses Net only to enumerate interfaces. Take a fresh, private snapshot
-// per read instead of mutating a shared stdnet.Net during concurrent gatherings.
+// per read instead of mutating a shared stdnet.Net during concurrent gatherings
 type muxNetwork struct{ stdnet.Net }
 
 func (*muxNetwork) Interfaces() ([]*transport.Interface, error) {

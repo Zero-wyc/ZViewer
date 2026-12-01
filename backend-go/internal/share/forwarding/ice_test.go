@@ -46,7 +46,7 @@ func TestCandidateContentErrorsRemainSeparateFromConnectionLifecycle(t *testing.
 			t.Fatalf("candidate content did not retain a disposable operation error: %v", err)
 		}
 	}
-	// Invalid input cannot poison a later valid candidate or gathering completion.
+	// Invalid input cannot poison a later valid candidate or gathering completion
 	for _, candidate := range []webrtc.ICECandidateInit{{Candidate: valid}, {}} {
 		if err := AddICECandidate(connection, candidate); err != nil {
 			t.Fatalf("valid candidate following rejection: %v", err)

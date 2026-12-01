@@ -20,7 +20,7 @@ func TestMediaAddressRewriteRules(t *testing.T) {
 	if len(rule.External) != 1 || rule.External[0] != "203.0.113.7" {
 		t.Fatalf("External = %v", rule.External)
 	}
-	// Append 是这里的关键：替换掉本地候选会让同网段与本机客户端失去可用的路。
+	// Append 是关键：替换本地候选会让同网段与本机客户端失去可用路径
 	if rule.Mode != webrtc.ICEAddressRewriteAppend {
 		t.Fatalf("Mode = %v，期望 Append", rule.Mode)
 	}
@@ -29,7 +29,7 @@ func TestMediaAddressRewriteRules(t *testing.T) {
 	}
 }
 
-// 域名不能直接交给 pion：它只认 IP 字面量，报错会拖到建 PeerConnection 时。
+// 域名不能交给 pion，它只认 IP 字面量，报错会拖到建 PeerConnection 时
 func TestMediaAddressRewriteRulesRejectsHostname(t *testing.T) {
 	for _, value := range []string{"zviewer.example.com", "", "2001:db8::1"} {
 		if _, err := mediaAddressRewriteRules(value); err == nil {
@@ -38,7 +38,7 @@ func TestMediaAddressRewriteRulesRejectsHostname(t *testing.T) {
 	}
 }
 
-// 起真引擎收集一次候选：公网地址必须作为**额外**候选出现，本地候选不能丢。
+// 起真引擎收集候选：公网地址必须作为额外候选出现，本地候选不能丢
 func TestNewEngineAppendsPublicCandidate(t *testing.T) {
 	for _, disableTCP := range []bool{true, false} {
 		name := "仅UDP"
@@ -91,9 +91,9 @@ func TestNewEngineAppendsPublicCandidate(t *testing.T) {
 	}
 }
 
-// 端口转换（路由器 / Docker / FRP 把外部 53333 转到本机随机端口）时，
-// 公网候选里必须有**带外部端口**的那一条；写成本机端口，对端就是在打一个
-// 公网上没人听的端口——这正是「局域网能看、5G 黑屏」的成因。
+// 端口转换（路由器、Docker、FRP 把外部 53333 转到本机随机端口）时，
+// 公网候选里必须有带外部端口的那条，写成本机端口则对端打的是公网上
+// 无人监听的端口，表现为局域网能看、5G 黑屏
 func TestNewEngineAdvertisesPublicPort(t *testing.T) {
 	engine, err := NewEngine(EngineOptions{
 		Port:          0,
@@ -137,15 +137,14 @@ func TestNewEngineAdvertisesPublicPort(t *testing.T) {
 	if !publicTCP {
 		t.Fatalf("候选里没有带外部端口 53337 的公网 TCP 地址: %v", collected)
 	}
-	// 局域网候选不能被端口映射顶掉：同一网段的观众只能靠它，很多路由器
-	// 不支持公网 IP 回环（hairpin）。
+	// 局域网候选不能被端口映射顶掉：同网段观众只能靠它，很多路由器不支持 hairpin
 	if !localUDP {
 		t.Fatalf("本地 UDP 候选丢了: %v", collected)
 	}
 }
 
-// 公网地址变化（家宽重新拨号）后，新连接必须拿到新候选：只在启动时探一次
-// 的实现，会让候选一直指向旧 IP，表现为「本来能看，过一会儿又黑屏」。
+// 公网地址变化（家宽重新拨号）后，新连接必须拿到新候选；只在启动时探一次
+// 会让候选一直指向旧 IP，表现为本来能看、过一会儿又黑屏
 func TestUpdatePublicEndpointRefreshesCandidates(t *testing.T) {
 	engine, err := NewEngine(EngineOptions{Port: 0, DisableTCP: true})
 	if err != nil {
@@ -180,8 +179,8 @@ func TestUpdatePublicEndpointRefreshesCandidates(t *testing.T) {
 	}
 }
 
-// mDNS 候选（`<uuid>.local`）只有浏览器能解析，CLI / APP / 屏蔽 mDNS 的企业
-// 网络全都连不上；媒体端口本来就要暴露，藏主机名没有收益。
+// mDNS 候选（<uuid>.local）只有浏览器能解析，CLI、APP、屏蔽 mDNS 的企业
+// 网络全都连不上；媒体端口本来就要暴露，藏主机名没有收益
 func TestCandidatesDisableMDNS(t *testing.T) {
 	engine, err := NewEngine(EngineOptions{Port: 0, DisableTCP: true})
 	if err != nil {
@@ -200,7 +199,7 @@ func TestCandidatesDisableMDNS(t *testing.T) {
 	}
 }
 
-// gatherCandidates 用引擎的 SettingEngine 收一轮候选，等收集结束再返回。
+// gatherCandidates 用引擎的 SettingEngine 收一轮候选，等收集结束再返回
 func gatherCandidates(t *testing.T, engine *Engine) []string {
 	t.Helper()
 	api := webrtc.NewAPI(webrtc.WithSettingEngine(engine.Settings()))
@@ -226,7 +225,7 @@ func gatherCandidates(t *testing.T, engine *Engine) []string {
 	if err != nil {
 		t.Fatalf("createOffer 失败: %v", err)
 	}
-	// 候选在 setLocalDescription 之后才开始收集。
+	// 候选在 setLocalDescription 之后才开始收集
 	if err := pc.SetLocalDescription(offer); err != nil {
 		t.Fatalf("setLocalDescription 失败: %v", err)
 	}

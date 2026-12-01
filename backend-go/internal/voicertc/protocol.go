@@ -1,13 +1,11 @@
-// Package voicertc 是自建语音聊天的控制面。
+// Package voicertc 是自建语音聊天的控制面
 //
-// 拓扑是**星形**：房间里每个成员各一条到 SFU 的连接，上行是自己的麦克风，
-// 下行是其他所有人的麦克风。媒体层（internal/share/sfu 的 voice 部分）负责
-// 真正的转发，这里只做身份、成员表、计划计算与信令透传。
+// 拓扑是星形：每个成员各一条到 SFU 的连接，上行是自己的麦克风，
+// 下行是其他所有人的麦克风。媒体层（internal/share/sfu 的 voice 部分）
+// 负责真正的转发，这里只做身份、成员表、计划计算与信令透传
 //
-// 为什么不像 Piik 那样做「成员互助的树」：Piik 的语音树是给桌面端的多路
-// 场景准备的，需要客户端把收到的媒体再转发给别人；ZViewer 的房间上限是
-// maxViewers 1..100（默认 10），星形在 11 人时是 11 条连接、约 110 条转发
-// 路径，服务端上行带宽约 4 Mbps——完全够用，而且不需要浏览器互相中继。
+// 房间上限 maxViewers 1..100（默认 10），11 人时是 11 条连接、
+// 约 110 条转发路径，服务端上行带宽约 4 Mbps，不需要浏览器互相中继
 package voicertc
 
 import (
@@ -18,10 +16,10 @@ import (
 	"zviewer/backend/internal/strictjson"
 )
 
-// Event 是语音在 socket.io 上的唯一事件名（上下行共用）。
+// Event 是语音在 socket.io 上的唯一事件名，上下行共用
 const Event = "voice"
 
-// 客户端 → 服务器的消息类型。
+// 客户端到服务器的消息类型
 const (
 	TypeJoin   = "voice.join"
 	TypeLeave  = "voice.leave"
@@ -30,7 +28,7 @@ const (
 	TypeKick   = "voice.kick"
 )
 
-// 服务器 → 客户端的消息类型。
+// 服务器到客户端的消息类型
 const (
 	TypeState  = "voice.state"
 	TypeMuted  = "voice.muted"
@@ -38,7 +36,7 @@ const (
 	TypeError  = "voice.error"
 )
 
-// 错误码。
+// 错误码
 const (
 	CodeInvalidMessage = "INVALID_MESSAGE"
 	CodeNoRoom         = "NO_ROOM"
@@ -49,28 +47,24 @@ const (
 	CodeUnavailable    = "VOICE_UNAVAILABLE"
 )
 
-// 字段长度上限。房间 id / socket id 都远小于此值，超限即判定为畸形输入。
+// 字段长度上限，房间 id 与 socket id 都远小于此值，超限即判定为畸形输入
 const (
 	maxIDLength    = 128
 	maxPayloadSize = 64 * 1024
 	maxNameLength  = 64
 )
 
-// ErrUnknownType 表示 `t` 不在已知集合里。
+// ErrUnknownType 表示 t 不在已知集合里
 var ErrUnknownType = errors.New("unknown voice message type")
 
-// ==================== 客户端消息 ====================
-
-// ClientMessage 是客户端消息的公共接口。
+// ClientMessage 是客户端消息的公共接口
 type ClientMessage interface {
 	MessageType() string
 }
 
-// JoinMessage 加入房间语音。
+// JoinMessage 加入房间语音
 //
-// Name 是展示用的昵称。刻意由客户端自报而不是服务端反查 socket 数据：
-// 房间里本来就用客户端自报的 username 展示（viewer-joined 同源），
-// 这里保持一致，不额外引入一条只有语音才走的身份解析路径。
+// Name 是展示昵称，由客户端自报，与 viewer-joined 使用的 username 同源
 type JoinMessage struct {
 	T      string `json:"t"`
 	RoomID string `json:"roomId"`
@@ -79,7 +73,7 @@ type JoinMessage struct {
 
 func (m JoinMessage) MessageType() string { return m.T }
 
-// LeaveMessage 退出房间语音（不断开 socket）。
+// LeaveMessage 退出房间语音，不断开 socket
 type LeaveMessage struct {
 	T      string `json:"t"`
 	RoomID string `json:"roomId"`
@@ -87,7 +81,7 @@ type LeaveMessage struct {
 
 func (m LeaveMessage) MessageType() string { return m.T }
 
-// SignalMessage 透传 SFU 的 SDP / ICE。`kind` 只允许 description | candidate。
+// SignalMessage 透传 SFU 的 SDP / ICE，kind 只允许 description 与 candidate
 type SignalMessage struct {
 	T            string          `json:"t"`
 	RoomID       string          `json:"roomId"`
@@ -98,7 +92,7 @@ type SignalMessage struct {
 
 func (m SignalMessage) MessageType() string { return m.T }
 
-// MuteMessage 是房主对某个成员的强制静音。
+// MuteMessage 是房主对某个成员的强制静音
 type MuteMessage struct {
 	T      string `json:"t"`
 	RoomID string `json:"roomId"`
@@ -108,7 +102,7 @@ type MuteMessage struct {
 
 func (m MuteMessage) MessageType() string { return m.T }
 
-// KickMessage 把某个成员移出语音。
+// KickMessage 把某个成员移出语音
 type KickMessage struct {
 	T      string `json:"t"`
 	RoomID string `json:"roomId"`
@@ -117,34 +111,32 @@ type KickMessage struct {
 
 func (m KickMessage) MessageType() string { return m.T }
 
-// ==================== 服务器消息 ====================
-
-// ServerMessage 是服务器消息的公共接口。
+// ServerMessage 是服务器消息的公共接口
 type ServerMessage interface {
 	MessageType() string
 }
 
-// Member 是成员表的一行。
+// Member 是成员表的一行
 type Member struct {
 	PeerID string `json:"peerId"`
-	// Name 是展示昵称（客户端自报，可能为空）。
+	// Name 是展示昵称，客户端自报，可能为空
 	Name string `json:"name,omitempty"`
-	// ConnectionID 是这条成员在 SFU 上的连接身份（下发给本人，用于给信令打标）。
+	// ConnectionID 是这条成员在 SFU 上的连接身份，下发给本人用于给信令打标
 	ConnectionID string `json:"connectionId,omitempty"`
-	// Publishing 表示这位成员正在发布麦克风。
+	// Publishing 表示这位成员正在发布麦克风
 	Publishing bool `json:"publishing"`
-	// Muted 是**他人视角**的静音状态（房主强制静音或本人自报）。
+	// Muted 是他人视角的静音状态，房主强制静音或本人自报
 	Muted bool `json:"muted"`
 }
 
-// SelfState 是「我自己」的那份身份。
+// SelfState 是「我自己」的身份
 type SelfState struct {
 	PeerID       string `json:"peerId"`
 	ConnectionID string `json:"connectionId"`
 	Muted        bool   `json:"muted"`
 }
 
-// StateMessage 是一次完整的语音状态快照。客户端收到它即丢弃本地旧态。
+// StateMessage 是完整的语音状态快照，客户端收到即丢弃本地旧态
 type StateMessage struct {
 	T        string    `json:"t"`
 	RoomID   string    `json:"roomId"`
@@ -156,7 +148,7 @@ type StateMessage struct {
 
 func (m StateMessage) MessageType() string { return m.T }
 
-// SignalOutMessage 把 SFU 的 SDP / ICE 送进某条连接。
+// SignalOutMessage 把 SFU 的 SDP / ICE 送进某条连接
 type SignalOutMessage struct {
 	T            string          `json:"t"`
 	RoomID       string          `json:"roomId"`
@@ -167,7 +159,7 @@ type SignalOutMessage struct {
 
 func (m SignalOutMessage) MessageType() string { return m.T }
 
-// MutedMessage 广播某个成员的静音状态变化。
+// MutedMessage 广播某个成员的静音状态变化
 type MutedMessage struct {
 	T      string `json:"t"`
 	RoomID string `json:"roomId"`
@@ -177,7 +169,7 @@ type MutedMessage struct {
 
 func (m MutedMessage) MessageType() string { return m.T }
 
-// KickedMessage 通知被移出语音的成员（也广播给其他人）。
+// KickedMessage 通知被移出语音的成员，也广播给其他人
 type KickedMessage struct {
 	T      string `json:"t"`
 	RoomID string `json:"roomId"`
@@ -187,8 +179,7 @@ type KickedMessage struct {
 
 func (m KickedMessage) MessageType() string { return m.T }
 
-// ErrorMessage 回报一次失败。语音的 `voice` 事件同样是即发即忘，
-// 没有 ack 通道，所以失败必须显式下发。
+// ErrorMessage 回报一次失败，voice 事件没有 ack 通道，失败必须显式下发
 type ErrorMessage struct {
 	T       string `json:"t"`
 	RoomID  string `json:"roomId"`
@@ -198,8 +189,7 @@ type ErrorMessage struct {
 
 func (m ErrorMessage) MessageType() string { return m.T }
 
-// ==================== 严格解码 ====================
-
+// typeOf 取出帧的 t 字段，缺失或不是字符串时返回 ErrUnknownType
 func typeOf(data []byte) (string, error) {
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(data, &probe); err != nil {
@@ -216,9 +206,9 @@ func typeOf(data []byte) (string, error) {
 	return value, nil
 }
 
-// DecodeClient 把一帧解码成具体的客户端消息。
+// DecodeClient 把一帧解码成具体的客户端消息
 //
-// 所有失败都是拒绝，不做任何降级：未知 `t`、未知字段、缺必填字段都会返回错误。
+// 所有失败都拒绝，不做降级：未知 t、未知字段、缺必填字段都返回错误
 func DecodeClient(data []byte) (ClientMessage, error) {
 	if len(data) > strictjson.MaxFrameBytes {
 		return nil, fmt.Errorf("voice frame exceeds %d bytes", strictjson.MaxFrameBytes)

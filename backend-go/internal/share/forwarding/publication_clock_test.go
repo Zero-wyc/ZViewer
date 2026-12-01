@@ -85,7 +85,7 @@ func TestPublicationDormantLayerRetainsClockAcrossGeneration(t *testing.T) {
 	}
 	check(publication.SetConnected())
 	origin := time.Now().Add(-2 * time.Second)
-	// Stream trackers attach asynchronously; establish both actual wire outputs.
+	// Stream trackers attach asynchronously; establish both actual wire outputs
 	for frame := 0; frame < 30; frame++ {
 		pts := time.Duration(frame) * time.Second / 60
 		check(source.BeginFrame(pts, origin.Add(pts)))
@@ -126,7 +126,7 @@ func TestPublicationDormantLayerRetainsClockAcrossGeneration(t *testing.T) {
 	if highBefore == nil {
 		t.Fatal("dormant high report absent before reentry")
 	}
-	// Wait until the new capture has advanced 5s while only the low rendition runs.
+	// Wait until the new capture has advanced 5s while only the low rendition runs
 	timer := time.NewTimer(time.Until(replacementOrigin.Add(5 * time.Second)))
 	defer timer.Stop()
 	select {
@@ -134,7 +134,7 @@ func TestPublicationDormantLayerRetainsClockAcrossGeneration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	// The dormant high SR has advanced normally on its previous timestamp clock.
+	// The dormant high SR has advanced normally on its previous timestamp clock
 	highLatest := publication.tracks[1].CreateSenderReport()
 	if highLatest == nil {
 		t.Fatal("dormant high report absent at 5s")
@@ -145,7 +145,7 @@ func TestPublicationDormantLayerRetainsClockAcrossGeneration(t *testing.T) {
 		t.Fatal("dormant high rendition resumes with a backward clock; actual retained publication cannot emit its new sender report")
 	}
 	// A fixed initial RTP anchor is valid. Its elapsed clock must survive the
-	// replacement even though the renditions last emitted different input PTS.
+	// replacement even though the renditions last emitted different input PTS
 	expected := replacementOrigin.Add(5 * time.Second).Sub(origin.Add(2 * time.Second))
 	actual := time.Duration(timestamps[1].Load()-previousHigh) * time.Second / 90_000
 	if mismatch := actual - expected; mismatch.Abs() > time.Millisecond {

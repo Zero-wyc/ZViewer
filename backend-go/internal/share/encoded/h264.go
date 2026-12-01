@@ -3,7 +3,7 @@ package encoded
 import "encoding/hex"
 
 // H264ConstrainedBaselineLevel recognizes the equivalent coding-tool subsets
-// in RFC 6184 Table 5. Callers own their permitted level range.
+// in RFC 6184 Table 5. Callers own their permitted level range
 func H264ConstrainedBaselineLevel(value string) (byte, bool) {
 	if len(value) != 6 {
 		return 0, false

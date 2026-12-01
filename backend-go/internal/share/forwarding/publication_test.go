@@ -149,12 +149,12 @@ func checkPublicationProbeCapacity(t *testing.T, received bool) {
 	})}
 	bandwidth.target.Store(target)
 	bandwidth.SetBWEListener(&publicationCapacityRecorder{})
-	// A real non-congesting probe after reset still carries the library's
-	// initial capacity. A successful 800 kbps probe cannot prove 100 Mbps.
+	// A real non-congesting probe after reset still carries the library's initial
+	// capacity; a successful 800 kbps probe cannot prove 100 Mbps
 	start := time.Now().Add(-time.Second)
 	recorder := twcc.NewRecorder(42)
-	// Establish transport history before the idle interval. The initial packet
-	// has relative time zero, so include a subsequent packet as in a live stream.
+	// Establish transport history before the idle interval; the initial packet
+	// has relative time zero, so include a subsequent packet as in a live stream
 	for _, age := range []time.Duration{6 * time.Second, 5 * time.Second} {
 		previous := start.Add(-age).UnixMicro()
 		sequence := bandwidth.RecordPacketSendAndGetSequenceNumber(previous, 200, false, ccutils.ProbeClusterIdInvalid, false)
@@ -192,7 +192,7 @@ func checkPublicationProbeCapacity(t *testing.T, received bool) {
 		if done {
 			if received {
 				// Allow the first-packet/time-window difference in the library's
-				// acknowledged rate, but never its untouched 100 Mbps initial value.
+				// acknowledged rate, but never its untouched 100 Mbps initial value
 				if signal != ccutils.ProbeSignalNotCongesting || capacity <= target || capacity > 1_000_000 {
 					t.Fatalf("unexpected acknowledged probe capacity: signal=%v committed=%d sent=%.0f", signal, capacity, info.Result.Bitrate())
 				}
@@ -421,8 +421,8 @@ func TestPublicationSimulcastReuseAudioDemandAndClose(t *testing.T) {
 	if counters := publication.Counters(); counters.Frames[0] == 0 || counters.Frames[1] == 0 || counters.AudioBytes == 0 {
 		t.Fatalf("successful RTP writes were not accounted per encoding: %+v", counters)
 	}
-	// Lose a real simulcast packet, then delay its NACK beyond SRTP's replay
-	// window. The publishing path needs the same negotiated repair as P2P.
+	// Lose a real simulcast packet, then delay its NACK beyond SRTP's replay window
+	// The publishing path needs the same negotiated RTX repair as P2P
 	missingSequence.Store(uint32(uint16(lastSequence.Load() + 1)))
 	publication.pacer.mu.Lock()
 	publication.pacer.limit = 0
@@ -464,7 +464,7 @@ func TestPublicationSimulcastReuseAudioDemandAndClose(t *testing.T) {
 	}
 	frameData = sfu.VP8KeyFrame8x8
 	// Once real bitrate measurements exist, one shared capacity update must
-	// constrain the sum of both video RID allocations.
+	// constrain the sum of both video RID allocations
 	for {
 		_, rates := source.GetLayeredBitrate()
 		if rates[0][0] > 0 && rates[1][0] > 0 {
@@ -477,8 +477,8 @@ func TestPublicationSimulcastReuseAudioDemandAndClose(t *testing.T) {
 			t.Fatal("publication did not measure both available encodings")
 		}
 	}
-	// The sender-report owner must also receive its matching receiver feedback.
-	// Delayed real RTCP distinguishes an observed RTT from loopback's zero ms.
+	// The sender-report owner must also receive its matching receiver feedback
+	// Delayed real RTCP distinguishes an observed RTT from loopback's zero ms
 	for publication.tracks[0].GetTrackStats().RttMax < 10 {
 		write()
 		select {
@@ -488,8 +488,8 @@ func TestPublicationSimulcastReuseAudioDemandAndClose(t *testing.T) {
 		}
 	}
 	publication.bandwidth.OnCongestionStateChange(bwe.CongestionStateNone, bwe.CongestionStateCongested, 1_000)
-	// Empty allocations also request zero while the allocator's event is queued.
-	// Wait for the committed deficit as well as its shared capacity bound.
+	// Empty allocations also request zero while the allocator's event is queued
+	// Wait for the committed deficit as well as its shared capacity bound
 	for publication.tracks[0].BandwidthRequested()+publication.tracks[1].BandwidthRequested() > 1_000 || !publication.Counters().Limited {
 		select {
 		case <-time.After(5 * time.Millisecond):
@@ -504,13 +504,13 @@ func TestPublicationSimulcastReuseAudioDemandAndClose(t *testing.T) {
 		t.Fatalf("clear transport feedback hid the committed publication allocation deficit: state=%v counters=%+v low=%v high=%v", publication.bandwidth.CongestionState(), publication.Counters(), publication.tracks[0].IsDeficient(), publication.tracks[1].IsDeficient())
 	}
 	// Retire high output while allocation is paused, before the low-cache
-	// rollover below can queue frames for it.
+	// rollover below can queue frames for it
 	check(publication.SetActiveCount(1))
 	if publication.RequiredActiveCount() != 1 {
 		t.Fatal("publication did not reduce its direct demand")
 	}
-	// A paused sender's recent packets can age out while capture continues.
-	// Recovery must still send a probe when those RTX payloads are unavailable.
+	// A paused sender's recent packets can age out while capture continues
+	// Recovery must still send a probe when those RTX payloads are unavailable
 	if publication.tracks[0].WriteProbePackets(300, true) == 0 {
 		t.Fatal("publication has no receiver-report authority for padding probes")
 	}
@@ -524,8 +524,8 @@ func TestPublicationSimulcastReuseAudioDemandAndClose(t *testing.T) {
 	if publication.tracks[0].WriteProbePackets(300, false) == 0 {
 		t.Fatal("publication probe stalled after its forwarded packets left the source cache")
 	}
-	// Restore this allocation fixture's capacity explicitly. A congestion event
-	// cannot prove an increase; this test covers RID reuse, not bandwidth probing.
+	// Restore this allocation fixture's capacity explicitly: a congestion event
+	// cannot prove an increase, and this test covers RID reuse, not bandwidth probing
 	publication.bandwidth.target.Store(1_000_000)
 	publication.allocator.SetChannelCapacity(1_000_000)
 	// Drain packets already admitted by the pacer before observing inactive output.
@@ -544,8 +544,8 @@ func TestPublicationSimulcastReuseAudioDemandAndClose(t *testing.T) {
 	if publication.Counters().Limited {
 		t.Fatal("publication stayed limited after requested low output recovered and high was deactivated")
 	}
-	// The report after paused RTX probing must still match the primary clock.
-	// DownTrack omits reports while no layer is selected, then resumes normally.
+	// The report after paused RTX probing must still match the primary clock
+	// DownTrack omits reports while no layer is selected, then resumes normally
 	for len(lowReports) > 0 {
 		<-lowReports
 	}
@@ -557,8 +557,8 @@ func TestPublicationSimulcastReuseAudioDemandAndClose(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("resumed publication did not report its media clock")
 	}
-	// A live encoder can be constrained inside its sole requested RID. The
-	// inactive high RID and a fitting measured rate must not hide that demand.
+	// A live encoder can be constrained inside its sole requested RID
+	// The inactive high RID and a fitting measured rate must not hide that demand
 	source.SetLowestLayerRateControlled(true)
 	publication.bandwidth.target.Store(80_000)
 	if !publication.Counters().Limited {

@@ -26,18 +26,18 @@ type publicationEntry struct {
 	fence PublicationFence
 	state resourceState
 	// Subscriptions are counted and looked up by exact connection; their
-	// iteration order does not affect drain order.
+	// iteration order does not affect drain order
 	subscriptions map[string]*subscriptionEntry
 }
 
-// Publication insertion order determines the router's physical drain order.
+// Publication insertion order determines the router's physical drain order
 type roomPublications = ordered.Map[string, *publicationEntry]
 
 // Admission tracks reserved, committed and draining SFU capacity. The signaling
 // server serializes access under its mutex; capacity stays charged until physical
-// retirement is confirmed through CompleteDrain or CompleteSubscriptionDrain.
+// retirement is confirmed through CompleteDrain or CompleteSubscriptionDrain
 type Admission struct {
-	// BeginDrainAll also preserves room insertion order.
+	// BeginDrainAll also preserves room insertion order
 	rooms           ordered.Map[string, *roomPublications]
 	ingressCapacity int
 	egressCapacity  int
@@ -45,7 +45,7 @@ type Admission struct {
 	egressInUse     int
 }
 
-// NewAdmission requires capacities from validated configuration.
+// NewAdmission requires capacities from validated configuration
 func NewAdmission(options AdmissionOptions) *Admission {
 	assertPositiveSafeInteger(options.IngressCapacity, "SFU ingress capacity")
 	assertPositiveSafeInteger(options.EgressCapacity, "SFU egress capacity")
@@ -114,7 +114,7 @@ func (admission *Admission) ReserveSubscription(fence SubscriptionFence) bool {
 
 // CommitPublication promotes the reserved publication and subscriptions and
 // returns older committed publications for physical retirement. The boolean
-// reports acceptance; a repeated commit succeeds without scheduling another drain.
+// reports acceptance; a repeated commit succeeds without scheduling another drain
 func (admission *Admission) CommitPublication(fence PublicationFence) ([]PublicationFence, bool) {
 	assertFence(fence)
 	room, _ := admission.rooms.Get(fence.RoomID)
@@ -217,7 +217,7 @@ func (admission *Admission) HasSubscription(fence SubscriptionFence) bool {
 	return entry != nil && entry.fence == fence && entry.state != stateDraining
 }
 
-// In-process closure revokes this exact connection; no reusable token remains.
+// In-process closure revokes this exact connection; no reusable token remains
 func (admission *Admission) CompleteSubscriptionDrain(fence SubscriptionFence) bool {
 	publication := admission.publication(fence.PublicationFence)
 	if publication == nil {

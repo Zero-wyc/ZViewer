@@ -22,7 +22,6 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-// ------------------------------------------------------
 
 const (
 	cOutlierReportFactor            = 3
@@ -32,7 +31,6 @@ const (
 	cReferenceTimeResolution = 64 // 64 ms
 )
 
-// ------------------------------------------------------
 
 type twccFeedbackParams struct {
 	Logger logger.Logger

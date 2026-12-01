@@ -9,21 +9,20 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// DefaultVoiceCapacity 是一场语音里最多能有几路发布。
+// DefaultVoiceCapacity 是一场语音里最多能有几路发布
 //
-// 取值跟着 ZViewer 自己的房间上限走：`create-room` 允许 maxViewers 1..100
-// （internal/room/handlers.go），加上房主就是 101。这是媒体层的准入上界，
-// 不是产品策略——房间人数由房间域管，这里只防「绕过房间直接塞满 SFU」。
+// 房间上限 maxViewers 1..100 加房主为 101（internal/room/handlers.go）；
+// 这是媒体层准入上界，只防绕过房间直接塞满 SFU
 const DefaultVoiceCapacity = 101
 
-// VoicePublication is an already-authorized source, including one relayed by a peer.
+// VoicePublication is an already-authorized source, including one relayed by a peer
 type VoicePublication struct {
 	ID     string `json:"id"`
 	PeerID string `json:"peerId"`
 }
 
 // VoiceConnectionPlan supplies physical work for one junction of the room graph.
-// The caller owns admission, publication authority, routing and eventual retirement.
+// The caller owns admission, publication authority, routing and eventual retirement
 type VoiceConnectionPlan struct {
 	RoomID, PeerID, SessionID, ConnectionID string
 	Publish, Subscribe                      []VoicePublication
@@ -35,7 +34,7 @@ type VoiceTrack struct {
 }
 
 // Offers name both directions; answers name only tracks the peer actually sends.
-// Revision fences an answer from earlier negotiation on the same connection.
+// Revision fences an answer from earlier negotiation on the same connection
 type VoiceDescription struct {
 	Revision uint64                    `json:"revision"`
 	SDP      webrtc.SessionDescription `json:"sdp"`
@@ -53,12 +52,12 @@ type VoiceMediaEvent struct {
 	Description                             *VoiceDescription
 	Candidate                               *webrtc.ICECandidateInit
 	State                                   webrtc.PeerConnectionState
-	// Recheck transport evidence after the receiver acquires its authority lock.
+	// Recheck transport evidence after the receiver acquires its authority lock
 	IsCurrentState func() bool
 }
 
 // VoiceRuntime commits plans and retirement synchronously. The returned work
-// performs SDP or physical close outside the caller's authority mutex.
+// performs SDP or physical close outside the caller's authority mutex
 type VoiceRuntime interface {
 	ConfigureVoice(VoiceConnectionPlan, func(VoiceMediaEvent)) (func() error, error)
 	SignalVoice(room, peer, session, connection string, signal VoiceSignal) error
@@ -87,8 +86,9 @@ func newVoiceMedia(settings func() webrtc.SettingEngine, capacity int) *voiceMed
 	}
 }
 
-// settingEngine 取一份当前 ICE 配置快照。语音与共享共用同一对媒体端口，
-// 对外地址变化时两者必须同时生效，所以都走 Engine.Settings 的实时快照。
+// settingEngine 取一份当前 ICE 配置快照
+//
+// 语音与共享共用同一对媒体端口，对外地址变化时两者必须同时生效
 func (m *voiceMedia) settingEngine() webrtc.SettingEngine {
 	if m.settings == nil {
 		return webrtc.SettingEngine{}
@@ -122,7 +122,7 @@ func normalizeVoicePlan(plan VoiceConnectionPlan, capacity int) (VoiceConnection
 }
 
 // ConfigureVoice commits publication authority before returning SDP work. The
-// caller runs that work outside its authority lock; it uses the current plan.
+// caller runs that work outside its authority lock; it uses the current plan
 func (media *Media) ConfigureVoice(plan VoiceConnectionPlan, emit func(VoiceMediaEvent)) (func() error, error) {
 	v := media.voice
 	v.mu.Lock()
@@ -145,8 +145,8 @@ func (media *Media) ConfigureVoice(plan VoiceConnectionPlan, emit func(VoiceMedi
 		return nil, errors.New("voice connection is retiring")
 	}
 	if c == nil {
-		// One committed connection per member. The room's one transition may
-		// replace both the Host junction and its first child connection.
+		// One committed connection per member; the room's one transition may
+		// replace both the Host junction and its first child connection
 		roomCount := 0
 		for key := range v.connections {
 			if key.room == plan.RoomID {
@@ -170,8 +170,8 @@ func (media *Media) ConfigureVoice(plan VoiceConnectionPlan, emit func(VoiceMedi
 	if changed {
 		c.version++
 	}
-	// RTP authorization changes before any deferred SDP work. A removed sender
-	// cannot continue delivering packets while an older answer remains pending.
+	// RTP authorization changes before any deferred SDP work; a removed sender
+	// cannot keep delivering packets while an older answer remains pending
 	for id, out := range c.outgoing {
 		if !slices.Contains(plan.Subscribe, out.source()) {
 			out.disable()
@@ -194,7 +194,7 @@ func (media *Media) SignalVoice(room, peer, session, connection string, signal V
 }
 
 // CloseVoice synchronously revokes delivery, retaining the capacity charge until
-// the caller runs the returned physical close and reader join outside authority.
+// the caller runs the returned physical close and reader join outside authority
 func (media *Media) CloseVoice(room, peer, session, connection string) func() error {
 	v := media.voice
 	v.mu.Lock()

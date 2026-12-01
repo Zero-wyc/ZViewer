@@ -1,7 +1,5 @@
 package sfu
 
-// Ported from tests/sfu-resource-admission.test.ts.
-
 import (
 	"slices"
 	"strings"
@@ -77,7 +75,7 @@ func expectDrained(t *testing.T, drained []PublicationFence, ok bool, want ...Pu
 
 func TestAdmissionRequiresExplicitCapacities(t *testing.T) {
 	// Number.MAX_SAFE_INTEGER + 1 and 0; the TypeScript third case, 1.5, cannot
-	// be expressed by Go's int.
+	// be expressed by Go's int
 	for _, ingressCapacity := range []int{0, maxSafeInteger + 1} {
 		expectPanic(t, "positive safe integer", func() {
 			NewAdmission(AdmissionOptions{IngressCapacity: ingressCapacity, EgressCapacity: 1})
@@ -316,7 +314,7 @@ func TestAdmissionDrainsEveryGenerationExactlyOnce(t *testing.T) {
 		t.Fatal("the replacement and the other room must reserve")
 	}
 
-	// Insertion order, not map order: the drain tasks are created from it.
+	// Insertion order, not map order: the drain tasks are created from it
 	firstRoom := admission.BeginDrainRoom("1")
 	if !slices.Equal(firstRoom, []PublicationFence{active, replacement}) {
 		t.Fatalf("beginDrainRoom = %v, want [active replacement]", firstRoom)
@@ -360,7 +358,7 @@ func TestAdmissionRejectsInvalidFences(t *testing.T) {
 }
 
 // TestAdmissionAssertsNoUnderflow reaches the accounting assertion the public
-// state machine cannot reach, by corrupting the egress counter first.
+// state machine cannot reach, by corrupting the egress counter first
 func TestAdmissionAssertsNoUnderflow(t *testing.T) {
 	admission := NewAdmission(AdmissionOptions{IngressCapacity: 1, EgressCapacity: 1})
 	active := publicationFence("1", "publication_active")

@@ -111,10 +111,9 @@ func (source *Source) TrackInfo() *livekit.TrackInfo {
 	return utils.CloneProto(source.currentTrackInfo.Load())
 }
 
-// ReceiverBase reads initial metadata before registering the subscriber. A
-// concurrent discovery notification can fall into that gap. Refresh after
-// registration; DownTrack's seen-layer setters retain the highest observation.
-// Replay accepted clocks so a new forwarder need not await another wire report.
+// ReceiverBase reads initial metadata before registering the subscriber, and a
+// concurrent discovery notification can land in that gap, so refresh afterwards
+// Replay accepted clocks so a new forwarder need not await another wire report
 func (source *Source) AddDownTrack(track sfu.TrackSender) error {
 	if err := source.ReceiverBase.AddDownTrack(track); err != nil {
 		return err
@@ -178,9 +177,8 @@ func setLayerFormats(info *livekit.TrackInfo, formats []LayerFormat) error {
 	return nil
 }
 
-// UpdateFormats changes one source owner's declared layer metadata without
-// replacing its buffers or packet identities. Zero values remain unknown.
-// The caller serializes updates with its capture/source generation changes.
+// UpdateFormats changes declared layer metadata without replacing buffers or packet
+// identities; zero values stay unknown and the caller serializes with generation changes
 func (source *Source) UpdateFormats(formats []LayerFormat) error {
 	source.mu.Lock()
 	closed, count := source.closed, len(source.buffers)
@@ -341,9 +339,9 @@ func (source *Source) LocalTime(layer int, sourceTime time.Time) (time.Time, boo
 	return time.Unix(0, report.AtAdjusted).Add(delta), true
 }
 
-// CopyCorrelation shares an already received clock with an internal RTP copy.
-// The original owns network-delay estimation; this buffer still extends and
-// orders its own RTP timestamps, including when it starts after a wrap.
+// CopyCorrelation shares an already received clock with an internal RTP copy
+// The original owns network-delay estimation; this buffer still extends and orders
+// its own RTP timestamps, including when it starts after a wrap
 func (source *Source) CopyCorrelation(layer int, original *Source) error {
 	input, err := original.layerBuffer(layer)
 	if err != nil {
@@ -357,9 +355,9 @@ func (source *Source) CopyCorrelation(layer int, original *Source) error {
 	return source.SetCorrelation(layer, report)
 }
 
-// SetCorrelation receives the source owner's RTP/NTP mapping and its known
-// local input time in At. Encoder completion is not a network delay observation.
-// The layer must already have received RTP; the media core owns report ordering.
+// SetCorrelation takes the owner's RTP/NTP mapping and its known local input time
+// in At; encoder completion is not a network delay observation
+// The layer must already have received RTP; the media core owns report ordering
 func (source *Source) SetCorrelation(layer int, correlation *livekit.RTCPSenderReportState) error {
 	input, err := source.layerBuffer(layer)
 	if err != nil {

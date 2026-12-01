@@ -36,7 +36,7 @@ func TestMapLiveIterationSkipsDeletedAndVisitsAppended(t *testing.T) {
 		visited = append(visited, key)
 		switch key {
 		case "a":
-			m.Delete("c") // deleted before its turn: skipped, like a JS Map
+			m.Delete("c") // deleted before its turn: skipped
 		case "b":
 			m.Set("e", 1) // appended during iteration: visited
 		}

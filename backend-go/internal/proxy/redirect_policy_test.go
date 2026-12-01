@@ -124,7 +124,7 @@ func TestRedirectFinalURLIsHLSBaseAndLoopBounded(t *testing.T) {
 }
 
 func TestPublicTransportRejectsActualPrivateDial(t *testing.T) {
-	// This exercises the actual dial boundary, not only URL pre-validation.
+	// Exercises the actual dial boundary, not just URL pre-validation
 	transport := publicClient.Transport.(*http.Transport)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

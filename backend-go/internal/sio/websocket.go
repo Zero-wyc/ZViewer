@@ -14,13 +14,11 @@ import (
 	"sync"
 )
 
-// RFC 6455 服务端最小实现。
+// RFC 6455 服务端最小实现，只覆盖 Engine.IO 需要的能力：文本帧、分片重组、ping/pong、close
 //
-// 只覆盖 Engine.IO 需要的部分：文本帧、分片重组、ping/pong、close。
-// 不实现的（本场景用不到）：扩展协商（permessage-deflate）、二进制消息、
-// 客户端角色。engine.io 的 websocket 传输只用文本帧。
+// 不实现扩展协商（permessage-deflate）、二进制消息与客户端角色，engine.io 的 websocket 传输只用文本帧
 
-// wsAcceptGUID 是 RFC 6455 规定的固定拼接串，参与 Sec-WebSocket-Accept 计算。
+// wsAcceptGUID 是 RFC 6455 参与 Sec-WebSocket-Accept 计算的固定 GUID
 const wsAcceptGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 const (
@@ -32,14 +30,13 @@ const (
 	wsOpPong         = 0xA
 )
 
-// errWSClosed 表示对端发了 close 帧或连接已断。
+// errWSClosed 表示对端发了 close 帧或连接已断
 var errWSClosed = errors.New("sio: websocket 连接已关闭")
 
-// wsConn 是一条已完成握手的 WebSocket 连接。
+// wsConn 是一条已完成握手的 WebSocket 连接
 //
-// 读写各自加锁：读由单个 goroutine 驱动，写可能来自广播（任意 goroutine）。
-// net.Conn 的 Write 不保证并发安全，缺少这把锁会出现帧交错、
-// 表现为客户端 JSON 解析失败然后直接断开。
+// 读由单个 goroutine 驱动，写可能来自任意 goroutine；net.Conn 的 Write 不保证
+// 并发安全，缺这把锁会出现帧交错，客户端 JSON 解析失败后直接断开
 type wsConn struct {
 	conn       net.Conn
 	br         *bufio.Reader
@@ -48,7 +45,7 @@ type wsConn struct {
 	closeOnce  sync.Once
 }
 
-// headerHasToken 判断以逗号分隔的头里是否含某个 token（大小写不敏感）。
+// headerHasToken 判断逗号分隔的头里是否含某个 token（大小写不敏感）
 func headerHasToken(h http.Header, name, token string) bool {
 	for _, v := range h.Values(name) {
 		for _, part := range strings.Split(v, ",") {
@@ -60,10 +57,10 @@ func headerHasToken(h http.Header, name, token string) bool {
 	return false
 }
 
-// upgradeWebSocket 完成握手并把底层连接从 http.Server 手里接管过来。
+// upgradeWebSocket 完成握手并从 http.Server 手里接管底层连接
 //
-// 必须用 Hijacker：握手之后这条连接不再走 net/http 的读写路径，
-// 继续由 ResponseWriter 管理会把 WebSocket 帧当作非法 HTTP 报文。
+// 必须用 Hijacker：握手后这条连接不再走 net/http 的读写路径，
+// 继续由 ResponseWriter 管理会把 WebSocket 帧当作非法 HTTP 报文
 func upgradeWebSocket(w http.ResponseWriter, r *http.Request, maxPayload int64) (*wsConn, error) {
 	if !headerHasToken(r.Header, "Connection", "upgrade") {
 		return nil, errors.New("websocket: Connection 头缺少 upgrade")
@@ -78,11 +75,8 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request, maxPayload int64) 
 	if v := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Version")); v != "13" {
 		return nil, fmt.Errorf("websocket: 不支持的版本 %q", v)
 	}
-	// 用 ResponseController 而不是直接 `w.(http.Hijacker)`：主服务会把
-	// ResponseWriter 包成 statusRecorder（记录状态码与字节数），那层包装
-	// 不实现 Hijacker，直接断言必然失败——表现是「HTTP 接口一切正常，
-	// 但 WebSocket 永远连不上，只报 websocket error」。ResponseController
-	// 会顺着 Unwrap 找到真正的写入器。
+	// 用 ResponseController 而不是直接 w.(http.Hijacker)：主服务把 ResponseWriter
+	// 包成 statusRecorder，那层不实现 Hijacker，断言失败时只报 websocket error
 	conn, brw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		return nil, fmt.Errorf("websocket: Hijack 失败: %w", err)
@@ -100,7 +94,7 @@ func upgradeWebSocket(w http.ResponseWriter, r *http.Request, maxPayload int64) 
 	return &wsConn{conn: conn, br: brw.Reader, maxPayload: maxPayload}, nil
 }
 
-// readFrame 读一帧并解掩码。返回 (opcode, fin, payload)。
+// readFrame 读一帧并解掩码，返回 opcode、fin、payload
 func (c *wsConn) readFrame() (byte, bool, []byte, error) {
 	var hdr [2]byte
 	if _, err := io.ReadFull(c.br, hdr[:]); err != nil {
@@ -128,7 +122,7 @@ func (c *wsConn) readFrame() (byte, bool, []byte, error) {
 			return 0, false, nil, err
 		}
 		u := binary.BigEndian.Uint64(ext[:])
-		// 超过 1 TiB 直接拒绝，避免 make([]byte, huge) 触发 OOM
+		// 超过 1 TiB 直接拒绝，避免按声明长度分配内存
 		if u > 1<<40 {
 			return 0, false, nil, errors.New("websocket: 帧长度非法")
 		}
@@ -158,7 +152,7 @@ func (c *wsConn) readFrame() (byte, bool, []byte, error) {
 	return opcode, fin, payload, nil
 }
 
-// ReadMessage 读一条完整消息（自动重组分片、自动回 pong）。
+// ReadMessage 读一条完整消息，自动重组分片、自动回 pong
 func (c *wsConn) ReadMessage() (string, error) {
 	var buf []byte
 	inFragment := false
@@ -176,7 +170,7 @@ func (c *wsConn) ReadMessage() (string, error) {
 		case wsOpPong:
 			continue
 		case wsOpClose:
-			// 回一个 close 帧再退出，这是 RFC 要求的关闭握手
+			// 回一个 close 帧再退出，RFC 要求的关闭握手
 			_ = c.writeFrame(wsOpClose, payload)
 			return "", errWSClosed
 		case wsOpContinuation:
@@ -199,7 +193,7 @@ func (c *wsConn) ReadMessage() (string, error) {
 	}
 }
 
-// writeFrame 写一帧（服务端帧不带掩码，FIN 恒为 1）。
+// writeFrame 写一帧，服务端帧不带掩码，FIN 恒为 1
 func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -230,12 +224,12 @@ func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
 	return nil
 }
 
-// WriteText 以文本帧发送一条消息。
+// WriteText 以文本帧发送一条消息
 func (c *wsConn) WriteText(s string) error {
 	return c.writeFrame(wsOpText, []byte(s))
 }
 
-// Close 发送 close 帧并关闭底层连接（可重复调用）。
+// Close 发送 close 帧并关闭底层连接，可重复调用
 func (c *wsConn) Close() error {
 	var err error
 	c.closeOnce.Do(func() {

@@ -12,10 +12,7 @@ import (
 	"time"
 )
 
-// stubResolver 把 DNS 解析钉死，避免单测依赖真实网络。
-//
-// 这是一条重要的隔离：公网代理的 SSRF 拦截会调 DNS，
-// 单测若真去解析域名，测试会随机失败在别人的 DNS 上。
+// stubResolver 把 DNS 解析钉死，SSRF 拦截会调 DNS，单测不能依赖真实网络
 func stubResolver(t *testing.T, internal []string, err error) {
 	t.Helper()
 	prev := resolveAddresses
@@ -23,9 +20,7 @@ func stubResolver(t *testing.T, internal []string, err error) {
 	t.Cleanup(func() { resolveAddresses = prev })
 }
 
-// clientDialing 返回一个"总是拨到指定地址"的 client。
-//
-// 这样测试可以用公网域名当 URL（过 SSRF 检查），实际连的是本地 httptest。
+// clientDialing 让 client 总是拨到 httptest，URL 仍用公网域名以过 SSRF 检查
 func clientDialing(t *testing.T, server *httptest.Server) *http.Client {
 	t.Helper()
 	addr := strings.TrimPrefix(server.URL, "http://")
@@ -42,7 +37,7 @@ func clientDialing(t *testing.T, server *httptest.Server) *http.Client {
 	}
 }
 
-// runProxy 起一个 httptest 响应端，再把代理的响应写进 recorder。
+// runProxy 起 httptest 响应端，把代理响应写进 recorder
 func runProxy(t *testing.T, upstream http.Handler, req *http.Request, opts HTTPOptions) *httptest.ResponseRecorder {
 	t.Helper()
 	srv := httptest.NewServer(upstream)
@@ -175,7 +170,7 @@ func TestProxyNon2xxPassesStatusWithoutBody(t *testing.T) {
 	if got := rec.Header().Get("Content-Range"); got != "bytes */12345" {
 		t.Fatalf("Content-Range 未透传: %q", got)
 	}
-	// 正文不转发：长度按 0 回，否则客户端会等 999 字节
+	// 正文不转发，Content-Length 按 0 回，否则客户端会等 999 字节
 	if got := rec.Header().Get("Content-Length"); got != "0" {
 		t.Fatalf("错误响应 Content-Length 应为 0，实际 %q", got)
 	}
@@ -263,7 +258,7 @@ func TestProxyTimeoutReturns504(t *testing.T) {
 }
 
 func TestProxyRejectsInternalTarget(t *testing.T) {
-	// 字面量内网目标：PublicOnly 下必须在发起请求前就拒掉
+	// 字面量内网目标在 PublicOnly 下发起请求前就拒掉
 	resolveAddresses = func(string) ([]string, error) { return nil, nil }
 	t.Cleanup(func() { resolveAddresses = nil })
 	prev := resolveAddresses

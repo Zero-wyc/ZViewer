@@ -14,7 +14,7 @@ import (
 )
 
 // A late child must establish real video/TWCC even when its initial estimate
-// is below the source's measured rate. Payloads exercise RTP, not decoding.
+// is below the source's measured rate. Payloads exercise RTP, not decoding
 func TestTransportBootstrapsWarmRawSource(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

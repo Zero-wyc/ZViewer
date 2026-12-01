@@ -2,7 +2,7 @@ package proxy
 
 import "strings"
 
-// MediaFormat 是容器格式的归一化枚举（对应 mediaFormat.ts 的 MediaFormat）。
+// MediaFormat 是容器格式的归一化枚举
 type MediaFormat string
 
 const (
@@ -42,10 +42,9 @@ var contentTypeByFormat = map[MediaFormat]string{
 	FormatUnknown: "application/octet-stream",
 }
 
-// DetectMediaFormat 按扩展名判断容器格式。
+// DetectMediaFormat 按扩展名判断容器格式
 //
-// 只认最后一个点后面那段，且点不能在末尾（`a.mkv.tmp` 之类要落到 unknown，
-// 否则会把未下完的临时文件当成可播放媒体）。
+// 只认最后一个点之后的部分，且点不能在末尾，避免把 a.mkv.tmp 当成可播放媒体
 func DetectMediaFormat(filename string) MediaFormat {
 	if filename == "" {
 		return FormatUnknown
@@ -60,10 +59,9 @@ func DetectMediaFormat(filename string) MediaFormat {
 	return FormatUnknown
 }
 
-// ContentTypeForFormat 返回该容器对应的 MIME。
+// ContentTypeForFormat 返回该容器对应的 MIME
 //
-// 上游（OpenList 的 raw_url 指向各家网盘）经常把 Content-Type 报成
-// application/octet-stream，播放器据此判断会用错解码器；这里按扩展名兜底。
+// 上游网盘常把 Content-Type 报成 application/octet-stream，播放器据此会选错解码器
 func ContentTypeForFormat(f MediaFormat) string {
 	if ct, ok := contentTypeByFormat[f]; ok {
 		return ct

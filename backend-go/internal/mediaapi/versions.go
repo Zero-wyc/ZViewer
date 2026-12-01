@@ -12,29 +12,27 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// VersionInfo 是前端可展示的一个版本（MediaSource）。
+// VersionInfo 是前端可展示的一个版本（MediaSource）
 type VersionInfo struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
-	// 以下三项在 Node 侧是「有值才出现」（`...(x !== undefined ? {x} : {})`），
-	// 所以必须用 omitempty，而不是下发 null。
+	// 以下三项有值才出现，用 omitempty，不能下发 null
 	Height    *int   `json:"height,omitempty"`
 	Size      *int64 `json:"size,omitempty"`
 	Container string `json:"container,omitempty"`
 }
 
-// jsToFixed1 复刻 JS 的 Number.prototype.toFixed(1)。
+// jsToFixed1 复刻 JS 的 Number.prototype.toFixed(1)
 //
-// 必须自己算，不能直接用 fmt.Sprintf("%.1f")：Go 的小数格式化是「四舍六入
-// 五取偶」，1.25 输出 1.2；JS 的 toFixed 在恰好一半时取较大的值，输出 1.3。
-// 影片大小经常正好落在 x.x5 GB（1.25 * 2^30 是精确可表示的二进制值），
-// 用 Go 的默认格式化会让版本标签与 Node 不一致。
+// 不能直接用 fmt.Sprintf("%.1f")：Go 是四舍六入五取偶，1.25 得 1.2；
+// JS 的 toFixed 在恰好一半时取较大值，得 1.3
+// 标签会与旧版不一致
 func jsToFixed1(value float64) string {
 	rounded := math.Round(value*10) / 10
 	return strconv.FormatFloat(rounded, 'f', 1, 64)
 }
 
-// FormatSize 复刻版本标签里的体积文案：≥1GB 用 GB 保留 1 位，否则整数 MB。
+// FormatSize 复刻版本标签里的体积文案：≥1GB 用 GB 保留 1 位，否则整数 MB
 func FormatSize(size int64) string {
 	gb := float64(size) / (1024 * 1024 * 1024)
 	if gb >= 1 {
@@ -43,10 +41,10 @@ func FormatSize(size int64) string {
 	return strconv.FormatInt(int64(math.Round(float64(size)/(1024*1024))), 10) + "MB"
 }
 
-// BuildVersions 把 MediaSources 转成前端可展示的版本列表。
+// BuildVersions 把 MediaSources 转成前端可展示的版本列表
 //
 // 标签拼接顺序固定为「版本名 · 分辨率 · 容器 · 体积」，缺一项跳过该段；
-// 四段全缺时退化成「版本 N」（N 从 1 开始）。
+// 四段全缺时退化成「版本 N」，N 从 1 开始
 func BuildVersions(sources []MediaSource) []VersionInfo {
 	versions := make([]VersionInfo, 0, len(sources))
 	for i, source := range sources {
@@ -96,7 +94,7 @@ func BuildVersions(sources []MediaSource) []VersionInfo {
 	return versions
 }
 
-// SelectSource 按 mediaSourceId 选版本；未匹配时回退第一个（服务器默认）。
+// SelectSource 按 mediaSourceId 选版本；未匹配时回退第一个（服务器默认）
 func SelectSource(sources []MediaSource, mediaSourceID string) MediaSource {
 	if mediaSourceID != "" {
 		for _, source := range sources {
@@ -108,38 +106,38 @@ func SelectSource(sources []MediaSource, mediaSourceID string) MediaSource {
 	return sources[0]
 }
 
-// browserSupportedAudio 是浏览器原生能解码的音轨编码。
+// browserSupportedAudio 是浏览器原生能解码的音轨编码
 //
 // 不在表里的（DTS / EAC3 / TrueHD / AC3…）需要服务器转码成 AAC，
-// 否则画面能播、声音全无——用户只会反馈「没声音」。
+// 否则画面能播、声音全无
 var browserSupportedAudio = map[string]bool{
 	"aac": true, "mp3": true, "flac": true, "opus": true, "vorbis": true,
 }
 
-// ResolveParams 是构建 resolve 响应的入参。
+// ResolveParams 是构建 resolve 响应的入参
 type ResolveParams struct {
 	Session *Session
 	Mount   *store.Mount
-	// Mounts 用于直链升级自愈时回写 httpsDirect（可为 nil）。
+	// Mounts 用于直链升级自愈时回写 httpsDirect（可为 nil）
 	Mounts *store.Mounts
 	ItemID string
-	// MountID 是代理地址里的挂载 ID。
+	// MountID 是代理地址里的挂载 ID
 	MountID int64
-	// Prefix 是路由前缀（emby / jellyfin），决定代理与流地址。
+	// Prefix 是路由前缀（emby / jellyfin），决定代理与流地址
 	Prefix string
-	// MediaSourceID 指定版本；空则取第一个。
+	// MediaSourceID 指定版本；空则取第一个
 	MediaSourceID string
-	// MovieID 提供时额外返回 streamUrl（观众可访问，不依赖请求者自有挂载）。
+	// MovieID 提供时额外返回 streamUrl（观众可访问，不依赖请求者自有挂载）
 	MovieID *int64
 	// ResolveDirectRedirects is requested only for actual direct playback.
 	ResolveDirectRedirects bool
 }
 
-// BuildResolvePayload 构建 resolve / movie-source 的统一响应。
+// BuildResolvePayload 构建 resolve / movie-source 的统一响应
 //
-// 顺序与 Node 一致：取 PlaybackInfo → 选版本 → 音轨兼容性 → 代理/直链 URL。
+// 顺序固定：PlaybackInfo → 选版本 → 音轨兼容性 → 代理 / 直链 URL
 // 直链必须走 UpgradeDirectURLValidated：httpsDirect 是配置期的一次性探测缓存，
-// 源站拆了反向代理之后它会陈旧，不现场复验就会下发连不上的 https 地址。
+// 源站拆了反向代理之后它会陈旧，不复验就会下发连不上的 https 地址
 func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]any, error) {
 	sources, err := params.Session.Client.PlaybackInfo(ctx, params.ItemID, params.Session.UserID)
 	if err != nil {
@@ -148,8 +146,7 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 	source := SelectSource(sources, params.MediaSourceID)
 	versions := BuildVersions(sources)
 
-	// 音轨兼容性：Node 是 `!!audioStream && !!audioStream.Codec && !supported`，
-	// Codec 缺失与空串在 !! 下等价，都算「不需要转码」。
+	// Codec 缺失与空串都算不需要转码
 	var audioStream *MediaStream
 	for i := range source.MediaStreams {
 		if source.MediaStreams[i].Type == "Audio" {
@@ -166,7 +163,7 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 		}
 	}
 
-	// title 取 Path 的文件名部分；Path 为空/缺失时退化成 item-<id>。
+	// title 取 Path 的文件名部分，Path 为空或缺失时退化成 item-<id>
 	title := "item-" + params.ItemID
 	if source.Path != nil {
 		name := *source.Path
@@ -178,16 +175,15 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 		}
 	}
 
-	// format 用的是 `source.Path ?? title`：Path **缺失**时用 title，
-	// Path 是空串时原样传给 detectMediaFormat（→ unknown）。
-	// 这两种情形必须分开，否则「路径为空」的条目会判成 mp4/mkv。
+	// format 取 source.Path，缺失时才用 title；Path 是空串要原样传给
+	// DetectMediaFormat 得到 unknown，否则「路径为空」的条目会判成 mp4/mkv
 	formatSource := title
 	if source.Path != nil {
 		formatSource = *source.Path
 	}
 	format := string(proxy.DetectMediaFormat(formatSource))
-	// Some hosted libraries forbid transcoding and redirect even main.m3u8 to
-	// the original file. Keep its container so the browser can handle MKV/DTS.
+	// Some hosted libraries forbid transcoding and send even main.m3u8 to the
+	// original file, so keep its container for the browser to handle MKV/DTS
 	transcodingAllowed := source.SupportsTranscoding == nil || *source.SupportsTranscoding
 	audioTranscodeDisabled := needsAudioTranscode && !transcodingAllowed
 	useAudioTranscode := needsAudioTranscode && !audioTranscodeDisabled
@@ -195,7 +191,7 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 		format = "hls"
 	}
 
-	// 多版本时才带选档参数：单版本多带一个 ms 会让 upstream URL 与 Node 不一致。
+	// 单版本多带一个 ms 会让 upstream URL 与旧版不一致
 	msQuery := ""
 	upstreamMsQuery := ""
 	if len(sources) > 1 {
@@ -206,7 +202,7 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 	if useAudioTranscode {
 		transcodeQuery = "&at=1"
 	} else if !transcodingAllowed {
-		// Explicitly override legacy movie rows whose persisted format is hls.
+		// Override legacy movie rows whose persisted format is hls
 		transcodeQuery = "&at=0"
 	}
 
@@ -221,15 +217,14 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 			strconv.FormatInt(*params.MovieID, 10) + transcodeQuery + msQuery
 	}
 
-	// token 直接拼进 query（Node 没做编码）：令牌是 ASCII 字母数字，
-	// 编码与否字节相同，这里保持一致。
+	// token 直接拼进 query：令牌是 ASCII 字母数字，编码与否字节相同
 	token := params.Session.Token()
 	baseURL := params.Session.Client.BaseURL
 	proto := params.Session.Client.Protocol()
 	directURLRaw := proto.DirectURL(baseURL, token, params.ItemID, useAudioTranscode, upstreamMsQuery)
 	directURL := mountutil.UpgradeDirectURLValidated(ctx, params.Mounts, params.Mount, directURLRaw)
 
-	// format 是 'hls' 时前端才会挂 HLS 引擎，写成别的值等于播放不了。
+	// 只有 format 为 'hls' 时前端才挂 HLS 引擎，别的值等于播放不了
 	payload := map[string]any{
 		"title":                  title,
 		"videoUrl":               proxyURL,
@@ -267,7 +262,7 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 	return payload, nil
 }
 
-// containerValue 对应 `source.Container ?? ”`（原值，不做 trim）。
+// containerValue 对应 source.Container ?? ""，原值不做 trim
 func containerValue(container *string) string {
 	if container == nil {
 		return ""

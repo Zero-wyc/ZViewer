@@ -6,10 +6,8 @@ import (
 	"zviewer/backend/internal/netutil"
 )
 
-// testProtocol 是测试用的 Emby 协议快照。
-//
-// 真实协议常量在 internal/emby 里；mediaapi 不能反向 import 它（会成环），
-// 所以测试里留一份形状相同的定义，用来校验请求管线本身。
+// testProtocol 是测试用的 Emby 协议快照
+// 真实常量在 internal/emby，mediaapi 反向 import 会成环，这里留一份形状相同的定义
 var testProtocol = Protocol{
 	Name:       "emby-test",
 	Label:      "Emby",

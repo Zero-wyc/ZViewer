@@ -13,7 +13,7 @@ import (
 	pionmedia "github.com/pion/webrtc/v4/pkg/media"
 )
 
-// eventSink 收集 Media 回调，并把它当成「信令服务器」：候选要原样喂回对端。
+// eventSink 收集 Media 回调，并把候选原样喂回对端
 type eventSink struct {
 	mu     sync.Mutex
 	events []MediaEvent
@@ -25,7 +25,7 @@ func (sink *eventSink) push(event MediaEvent) {
 	sink.events = append(sink.events, event)
 }
 
-// candidates 返回某个连接上收到的候选（空 ConnectionID 表示发布端）。
+// candidates 返回某个连接上收到的候选，空 ConnectionID 表示发布端
 func (sink *eventSink) candidates(viewerPeerID, connectionID string) []webrtc.ICECandidateInit {
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
@@ -45,11 +45,10 @@ func (sink *eventSink) count() int {
 	return len(sink.events)
 }
 
-// newTestEngine 起一个临时代媒体引擎（内核分配端口，TCP 关掉）。
+// newTestEngine 起一个临时媒体引擎，内核分配端口，关掉 TCP
 //
-// 监听地址必须留空（所有接口）：只绑 127.0.0.1 时，测试里的「浏览器」收集到
-// 的是网卡地址，往 127.0.0.1 发包在 Windows 上根本不成立，ICE 会永远停在
-// connecting——那是测试环境问题，不是中继问题。
+// 监听地址必须留空（所有接口）：只绑 127.0.0.1 时测试里的浏览器收集到网卡地址，
+// 往 127.0.0.1 发包在 Windows 上不成立，ICE 会一直停在 connecting
 func newTestEngine(t *testing.T) *Engine {
 	t.Helper()
 	engine, err := NewEngine(EngineOptions{
@@ -81,7 +80,7 @@ func testMetadata() PublicationMedia {
 	}
 }
 
-// fakeBrowser 是测试里的「浏览器」：一条 sender 或 receiver PC。
+// fakeBrowser 是测试里的浏览器，一条 sender 或 receiver PC
 type fakeBrowser struct {
 	pc    *webrtc.PeerConnection
 	onICE func(*webrtc.ICECandidate)
@@ -104,7 +103,7 @@ func newFakeBrowser(t *testing.T) *fakeBrowser {
 }
 
 // waitGatheringDone 等本端候选收集完，这样 LocalDescription 里就带着候选，
-// 不必在测试里实现完整的 trickle 往返。
+// 不必在测试里实现完整的 trickle 往返
 func (browser *fakeBrowser) waitGatheringDone(t *testing.T) webrtc.SessionDescription {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -121,10 +120,10 @@ func (browser *fakeBrowser) waitGatheringDone(t *testing.T) webrtc.SessionDescri
 	return webrtc.SessionDescription{}
 }
 
-// pumpCandidates 把 SFU 侧收集到的候选持续补喂给对端。
+// pumpCandidates 把 SFU 侧收集到的候选持续补喂给对端
 //
 // 生产里这些候选走 share.sfu-signal{kind:candidate}，测试里没有信令通道，
-// 直接用事件缓冲区代替。返回的 stop 必须在测试结束前调用。
+// 直接用事件缓冲区代替；返回的 stop 必须在测试结束前调用
 func pumpCandidates(sink *eventSink, viewerPeerID, connectionID string, pc *webrtc.PeerConnection) func() {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -167,8 +166,8 @@ func waitConnected(t *testing.T, pc *webrtc.PeerConnection, what string) {
 	t.Fatalf("%s 15s 内没有连上（当前 %s）", what, pc.ConnectionState())
 }
 
-// TestRelayForwardsPublisherTrackToSubscriber 是全链路的证明：
-// 房主推流 → SFU 收下 → 观众订阅 → 观众真的收到 RTP。
+// TestRelayForwardsPublisherTrackToSubscriber 覆盖房主推流、SFU 收下、
+// 观众订阅到收到 RTP 的整条链路
 func TestRelayForwardsPublisherTrackToSubscriber(t *testing.T) {
 	engine := newTestEngine(t)
 	sink := &eventSink{}
@@ -213,7 +212,7 @@ func TestRelayForwardsPublisherTrackToSubscriber(t *testing.T) {
 	stopPublisherCandidates := pumpCandidates(sink, "", fence.PublicationGeneration, publisher.pc)
 	defer stopPublisherCandidates()
 
-	// 推流：直到 SFU 侧的 OnTrack 触发（PrepareSubscriber 会等它）。
+	// 推流直到 SFU 侧 OnTrack 触发，PrepareSubscriber 会等它
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -221,7 +220,7 @@ func TestRelayForwardsPublisherTrackToSubscriber(t *testing.T) {
 		defer wg.Done()
 		ticker := time.NewTicker(20 * time.Millisecond)
 		defer ticker.Stop()
-		// 一帧 VP8 关键帧的最小心跳负载（S=1, PID=0 + 键帧头 + 起始码）。
+		// 一帧 VP8 关键帧的最小负载（S=1、PID=0、键帧头、起始码）
 		sample := []byte{0x10, 0x00, 0x00, 0x9d, 0x01, 0x2a, 0x80, 0x02, 0xe0, 0x01}
 		for {
 			select {
@@ -294,7 +293,7 @@ func TestRelayForwardsPublisherTrackToSubscriber(t *testing.T) {
 	}
 }
 
-// TestRelayRejectsUnknownPublication 证明身份栅栏生效：没准备的发布不能订阅。
+// TestRelayRejectsUnknownPublication 验证身份栅栏：没准备的发布不能订阅
 func TestRelayRejectsUnknownPublication(t *testing.T) {
 	engine := newTestEngine(t)
 	media := NewMedia(MediaOptions{Settings: engine.Settings()})
@@ -304,19 +303,19 @@ func TestRelayRejectsUnknownPublication(t *testing.T) {
 	if err := media.PreparePublication(fence, fence.PublicationGeneration, testMetadata()); err != nil {
 		t.Fatalf("准备发布失败: %v", err)
 	}
-	// 换一个发布代际 → 不是同一路发布。
+	// 换一个发布代际即不是同一路发布
 	other := testFence()
 	other.PublicationGeneration = NewPublicationGeneration()
 	if media.HasPublication(other, other.PublicationGeneration) {
 		t.Fatal("不同代际不应命中同一发布")
 	}
-	// 同代际但 connectionId 不匹配 → 也不认。
+	// 同代际但 connectionId 不匹配也不认
 	if media.HasPublication(fence, "route_other") {
 		t.Fatal("connectionId 不匹配不应命中发布")
 	}
 }
 
-// TestPublicationRejectsInvalidMetadata 守住准入边界（非法元数据直接拒）。
+// TestPublicationRejectsInvalidMetadata 验证非法元数据被直接拒绝
 func TestPublicationRejectsInvalidMetadata(t *testing.T) {
 	engine := newTestEngine(t)
 	media := NewMedia(MediaOptions{Settings: engine.Settings()})
@@ -337,7 +336,7 @@ func TestPublicationRejectsInvalidMetadata(t *testing.T) {
 	}
 }
 
-// TestEngineBindsSamePortForUDPAndTCP 守「同号端口」这条部署要求。
+// TestEngineBindsSamePortForUDPAndTCP 验证 UDP 与 TCP 同号端口的部署要求
 func TestEngineBindsSamePortForUDPAndTCP(t *testing.T) {
 	engine, err := NewEngine(EngineOptions{Port: 0, ListenHost: "127.0.0.1", IncludeLoopback: true})
 	if err != nil {

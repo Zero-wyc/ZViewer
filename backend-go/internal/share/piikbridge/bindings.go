@@ -12,19 +12,16 @@ import (
 	"zviewer/backend/internal/piik/server/protocol"
 )
 
-// bindingFileName 是「ZViewer 房间 → Piik 房间码」的映射文件。
+// bindingFileName 是 ZViewer 房间到 Piik 房间码的映射文件
 //
-// 为什么要单独存一份明文 token/grant：Piik 的 room 库里只放摘要
-// （`host_token_digest` / `viewer_grant_digest`），拿不回原文。房间本体能靠
-// 数据库恢复，但没有明文凭证就没人能再进这个房间——房主会撞 INVALID_TOKEN，
-// 观众手里的 grant 也一起作废，持久化就白做了。所以映射跟房间库一起落在
-// 同一个目录，权限 0600，且只在进程自己手里。
+// 单独存一份明文 token 与 grant：Piik 的 room 库只放摘要
+// （host_token_digest / viewer_grant_digest），拿不回原文；
+// 没有明文凭证，重启后没人能再进这个房间。映射与房间库同目录，权限 0600
 const bindingFileName = "piik-bindings.json"
 
 const bindingVersion = 1
 
-// bindingDocument 是文件的外层结构。带 version 是为了以后换格式时有据可依，
-// 而不是靠猜字段。
+// bindingDocument 是文件的外层结构，带 version 便于识别格式
 type bindingDocument struct {
 	Version int             `json:"version"`
 	Rooms   []storedBinding `json:"rooms"`
@@ -37,23 +34,18 @@ type storedBinding struct {
 	ViewerGrant   string `json:"viewerGrant"`
 }
 
-// bindingFile 是映射文件的读写端。写入走「临时文件 + rename」，避免进程
-// 在写到一半时被杀掉，留下半个 JSON 把下次启动的映射全吃掉。
+// bindingFile 是映射文件的读写端，写入走临时文件加 rename，避免留下半个 JSON
 type bindingFile struct {
 	path string
 }
 
-// openBindingFile 读取映射文件。
+// openBindingFile 读取映射文件，error 的两种含义由 file 是否为 nil 区分
 //
-// 返回的 error 有两种含义，用 file 是否为 nil 区分：
+//	file 非 nil  文件内容损坏，已把原文件挪到 <path>.corrupt，返回空映射，
+//	             调用方可以照常继续写
+//	file 为 nil  文件读不动（权限、坏盘），调用方应退回纯内存
 //
-//   - file 非 nil + error：文件内容坏了。已把原文件挪到 `<path>.corrupt`，
-//     返回空映射，调用方可以照常继续写——宁可丢一次映射（房间会在空房超时后
-//     回收），也不要让一个手改坏的逗号把共享整体拦在门外。
-//   - file 为 nil + error：文件读不动（权限、坏盘）。写回去也大概率失败，
-//     调用方应退回纯内存。
-//
-// 文件不存在是正常情况（第一次启动），返回空映射即可。
+// 文件不存在是正常情况（首次启动），返回空映射
 func openBindingFile(path string) (*bindingFile, map[string]binding, error) {
 	rooms := map[string]binding{}
 	data, err := os.ReadFile(path)
@@ -100,8 +92,7 @@ func (stored storedBinding) toBinding() (binding, bool) {
 	}, true
 }
 
-// save 整份重写。映射最多几十条（一个进程同时在开的房间数），重写比增量
-// 追加简单得多，也不会出现「追加到一半」的中间态。
+// save 整份重写，映射最多几十条，重写不会出现追加到一半的中间态
 func (f *bindingFile) save(rooms map[string]binding) error {
 	document := bindingDocument{
 		Version: bindingVersion,
@@ -115,7 +106,7 @@ func (f *bindingFile) save(rooms map[string]binding) error {
 			ViewerGrant:   current.grant,
 		})
 	}
-	// 按房间 ID 排序：同样的映射永远写出同样的字节，diff 里不会全是噪声。
+	// 按房间 ID 排序，同样的映射写出同样的字节，diff 无噪声
 	sort.Slice(document.Rooms, func(i, j int) bool {
 		return document.Rooms[i].ZViewerRoomID < document.Rooms[j].ZViewerRoomID
 	})
@@ -134,8 +125,7 @@ func writeFileAtomically(path string, data []byte) error {
 		return err
 	}
 	tempPath := temp.Name()
-	// CreateTemp 已经是 0600；显式再设一次是因为 Windows 上只保证「新文件不带
-	// 继承来的宽权限」，不同版本表现不一致。
+	// CreateTemp 已是 0600，再显式设置一次是因为 Windows 各版本权限继承行为不一致
 	if err := temp.Chmod(0o600); err != nil {
 		_ = temp.Close()
 		_ = os.Remove(tempPath)

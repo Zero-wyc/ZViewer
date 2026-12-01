@@ -2,9 +2,8 @@ package sio
 
 import "testing"
 
-// 黄金值全部取自 socket.io-parser@4 的 Encoder 实际输出。
-// 任何一个字符的偏差都会让 socket.io-client 直接丢弃该包（不报错），
-// 表现为「事件发了但前端没反应」，所以这里逐字节锁死。
+// 黄金值取自 socket.io-parser@4 的 Encoder 实际输出；客户端遇到任何字符偏差
+// 会静默丢弃该包，所以这里逐字节锁死
 func TestEncodeSioPacket(t *testing.T) {
 	cases := []struct {
 		name string
@@ -141,7 +140,7 @@ func TestDecodeSioPacketRejectsBadInput(t *testing.T) {
 	}
 }
 
-// 往返一致性：解码再编码必须得到同一串。
+// 往返一致性：解码再编码必须得到同一串
 func TestSioPacketRoundTrip(t *testing.T) {
 	raws := []string{
 		`42["a",1,"b"]`,
@@ -175,8 +174,7 @@ func TestSplitPayload(t *testing.T) {
 	}
 }
 
-// 握手载荷的 upgrades 在直连 WebSocket 时必须为空数组，
-// 否则客户端会尝试自我升级（engine.io 会因此断开连接）。
+// 直连 WebSocket 时 upgrades 必须为空数组，否则客户端会尝试自我升级
 func TestHandshakeJSON(t *testing.T) {
 	srv := NewServer(Options{})
 	withUpgrade := srv.handshakeJSON("abc", true)

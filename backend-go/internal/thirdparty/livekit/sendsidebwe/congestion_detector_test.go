@@ -306,7 +306,7 @@ func TestHandleTWCCFeedbackReservedSymbol(t *testing.T) {
 				Config: defaultCongestionDetectorConfig,
 				Logger: logger.GetLogger(),
 			})
-			// the first packet sent is the send time base and never joins a group, so keep it out of the report
+			// the first packet sets the send time base and never joins a group, so leave it out
 			now := mono.UnixMicro()
 			c.RecordPacketSendAndGetSequenceNumber(now, 1200, false, ccutils.ProbeClusterIdInvalid, false)
 			sns := make([]uint16, 5)

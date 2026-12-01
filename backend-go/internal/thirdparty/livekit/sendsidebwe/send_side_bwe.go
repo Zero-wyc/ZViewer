@@ -29,31 +29,21 @@ var _ bwe.BWE = (*SendSideBWE)(nil)
 // Based on a simplified/modified version of JitterPath paper
 // (https://homepage.iis.sinica.edu.tw/papers/lcs/2114-F.pdf)
 //
-// TWCC feedback is used to calculate delta one-way-delay.
-// It is accumulated/propagated to determine in which region
-// groups of packets are operating in.
-//
-// In simplified terms,
+// TWCC feedback is used to calculate delta one-way-delay, accumulated and
+// propagated to determine which region groups of packets operate in:
 //   o JQR (Join Queuing Region) is when channel is congested.
 //   o DQR (Disjoint Queuing Region) is when channel is not.
 //
-// Packets are grouped and thresholds applied to smooth over
-// small variations. For example, in the paper,
-//    if propagated_queuing_delay + delta_one_way_delay > 0 {
-//       possibly_operating_in_jqr
-//    }
-// But, in this implementation it is checked at packet group level,
-// i. e. using queuing delay and aggregated delta one-way-delay of
-// the group and a minimum value threshold is applied before declaring
-// that a group is in JQR.
+// The paper checks propagated_queuing_delay + delta_one_way_delay > 0 per
+// packet; here it is checked at packet group level using the queuing delay and
+// aggregated delta one-way-delay of the group, with a minimum threshold
+// applied before declaring a group to be in JQR.
 //
-// There is also hysteresis to make transisitons smoother, i.e. if the
-// metric is above a certain threshold, it is JQR and it is DQR only if it
-// is below a certain value and the gap in between those two thresholds
-// are treated as interdeterminate groups.
+// Two thresholds plus hysteresis keep transitions smooth: above the upper
+// threshold is JQR, below the lower is DQR, and the gap in between is
+// treated as indeterminate.
 //
 
-// ---------------------------------------------------------------------------
 
 type SendSideBWEConfig struct {
 	CongestionDetector CongestionDetectorConfig `yaml:"congestion_detector,omitempty"`
@@ -65,7 +55,6 @@ var (
 	}
 )
 
-// ---------------------------------------------------------------------------
 
 type SendSideBWEParams struct {
 	Config SendSideBWEConfig
@@ -148,4 +137,3 @@ func (s *SendSideBWE) ProbeClusterFinalize() (ccutils.ProbeSignal, int64, bool) 
 	return s.congestionDetector.ProbeClusterFinalize()
 }
 
-// ------------------------------------------------

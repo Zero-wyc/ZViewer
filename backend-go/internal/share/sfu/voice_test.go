@@ -235,7 +235,7 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 			}
 		}
 	}
-	// Pause the first answer to prove a forged publication cannot consume it.
+	// Pause the first answer to prove a forged publication cannot consume it
 	a.hold.Store(true)
 	connected := make(chan VoiceMediaEvent, 1)
 	if err = configureVoiceForTest(service, aPlan, func(event VoiceMediaEvent) {
@@ -273,7 +273,7 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 		t.Fatal("voice was echoed to its incoming connection")
 	}
 
-	// A late close from a previous session cannot touch the current physical PC.
+	// A late close from a previous session cannot touch the current physical PC
 	if err = closeVoiceForTest(service, aPlan.RoomID, aPlan.PeerID, "old_session", aPlan.ConnectionID); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 		t.Fatal("old answer was accepted after its negotiation ended")
 	}
 
-	// Removing one publication takes effect even while its new answer is withheld.
+	// Removing one publication takes effect even while its new answer is withheld
 	a.hold.Store(true)
 	revoked := aPlan
 	revoked.Publish = []VoicePublication{a2}
@@ -297,7 +297,7 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	// A marker from the surviving source proves the same sender PC keeps flowing.
+	// A marker from the surviving source proves the same sender PC keeps flowing
 	beforeA2, beforeB := b.count(0xa2), a.count(0xb1)
 	wait(func() bool { return b.count(0xa2) >= beforeA2+3 && a.count(0xb1) >= beforeB+3 })
 	stopped := b.count(0xa1)
@@ -311,7 +311,7 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Reusing a grant must reuse its empty media section, not grow SDP forever.
+	// Reusing a grant must reuse its empty media section, not grow SDP forever
 	for range 2 {
 		if err = configureVoiceForTest(service, aPlan, a.event); err != nil {
 			t.Fatal(err)
@@ -335,7 +335,7 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 	}
 
 	// Revoke and regrant a subscription while another answer is pending. The
-	// immediate packet gate must reopen when the retained desired set is applied.
+	// immediate packet gate must reopen when the retained desired set is applied
 	b.hold.Store(true)
 	if err = service.SignalVoice(bPlan.RoomID, bPlan.PeerID, bPlan.SessionID, bPlan.ConnectionID, VoiceSignal{Renegotiate: true}); err != nil {
 		t.Fatal(err)
@@ -368,7 +368,7 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 	}
 	wait(func() bool { return b.count(0xa2) >= stopped+3 })
 
-	// Capture ending does not retire its relay connection or the other source.
+	// Capture ending does not retire its relay connection or the other source
 	a.sources[a2.ID].active.Store(false)
 	beforeB = a.count(0xb1)
 	wait(func() bool { return a.count(0xb1) >= beforeB+3 })
@@ -390,8 +390,7 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 }
 
 func TestVoiceFullRoomAdmitsBothPublicationReplacementFacets(t *testing.T) {
-	// 容量压到 4：验证的是「满员 + 替换两个 facet」的边界算术，
-	// 不是「101 条 PeerConnection 能不能建起来」。
+	// 容量压到 4，验证满员并替换两个 facet 的边界算术
 	service := NewMedia(MediaOptions{VoiceCapacity: 4})
 	t.Cleanup(func() {
 		if err := service.Close(); err != nil {
@@ -412,7 +411,7 @@ func TestVoiceFullRoomAdmitsBothPublicationReplacementFacets(t *testing.T) {
 		}
 	}
 	// Publication replacement retains the full committed graph while the one
-	// route operation connects both a new Host junction and its first child.
+	// route operation connects both a new Host junction and its first child
 	if err := configure("host", "replacement_host"); err != nil {
 		t.Fatalf("replacement Host facet was rejected: %v", err)
 	}
@@ -442,13 +441,13 @@ func TestVoiceQueuedCandidateFailureDoesNotPoisonNegotiation(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	// One disposable candidate must not leave an already-applied SDP answer
-	// pending forever or block later changes to this admitted connection.
+	// pending forever or block later changes to this admitted connection
 	if err := service.SignalVoice(plan.RoomID, plan.PeerID, plan.SessionID, plan.ConnectionID,
 		VoiceSignal{Candidate: &webrtc.ICECandidateInit{Candidate: "candidate:malformed"}}); err != nil {
 		t.Fatal(err)
 	}
 	// Additional trickle input must not turn a full bounded candidate queue
-	// into a transport error while the first 64 candidates remain usable.
+	// into a transport error while the first 64 candidates remain usable
 	for index := range 64 {
 		candidate := webrtc.ICECandidateInit{Candidate: fmt.Sprintf("candidate:queued%d 1 udp 100 127.0.0.1 %d typ host", index, 10000+index)}
 		if err := service.SignalVoice(plan.RoomID, plan.PeerID, plan.SessionID, plan.ConnectionID,

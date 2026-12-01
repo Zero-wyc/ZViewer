@@ -18,7 +18,7 @@ import (
 )
 
 // A recovered budget must not admit VP8 frames referencing discarded temporal
-// layers. Exercise the same library forwarder used by Native and SFU DownTracks.
+// layers. Exercise the same library forwarder used by Native and SFU DownTracks
 func TestVP8TemporalRecoveryRequiresDecodableFrames(t *testing.T) {
 	forwarder := sfu.NewForwarder(webrtc.RTPCodecTypeVideo, logger.GetLogger(), true, true, true, nil)
 	forwarder.DetermineCodec(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90_000}, nil,
@@ -61,7 +61,7 @@ func TestVP8TemporalRecoveryRequiresDecodableFrames(t *testing.T) {
 
 // Browser VP8 can produce L1T3 even with only one spatial encoding. Both
 // forwarding owners must retain its enhancement frames, not silently cap T0.
-// This exercises RTP forwarding; the Browser gate separately checks decoding.
+// This exercises RTP forwarding; the Browser gate separately checks decoding
 func TestForwardingPreservesVP8TemporalLayers(t *testing.T) {
 	for _, name := range []string{"transport", "publication"} {
 		t.Run(name, func(t *testing.T) {

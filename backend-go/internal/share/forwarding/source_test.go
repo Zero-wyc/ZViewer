@@ -60,7 +60,7 @@ func TestSourceSubscriptionRetainsConcurrentLayerDiscovery(t *testing.T) {
 	track := &subscribingSourceTrack{Output: transport.Output}
 	track.publish = func() {
 		// Discover a layer after reading the initial snapshot but before the
-		// subscriber is registered. Complete its real notification in that gap.
+		// subscriber is registered. Complete its real notification in that gap
 		source.StreamTrackerManager().AddTracker(0)
 		select {
 		case <-observed.published:

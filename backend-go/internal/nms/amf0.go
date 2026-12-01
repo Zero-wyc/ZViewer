@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// AMF0 只覆盖 RTMP 握手里的命令消息与数据消息（OBS 全程用 AMF0）。
-// AMF3（消息类型 17 / 0x11）不在范围内：OBS 不会发，收到就丢弃。
+// AMF0 只覆盖 RTMP 的命令消息与数据消息（OBS 全程用 AMF0）
+// AMF3（消息类型 17 / 0x11）不在范围内：OBS 不会发，收到就丢弃
 const (
 	amf0Number      byte = 0x00
 	amf0Boolean     byte = 0x01
@@ -25,10 +25,10 @@ const (
 	amf0LongString  byte = 0x0C
 )
 
-// errAMF0 是解码失败（截断/未知标记/嵌套过深）的统一错误。
+// errAMF0 是解码失败（截断/未知标记/嵌套过深）的统一错误
 var errAMF0 = errors.New("amf0: 数据格式错误")
 
-// maxAMF0Depth 防止恶意载荷用嵌套对象把栈打爆。
+// maxAMF0Depth 防止嵌套对象把栈打爆
 const maxAMF0Depth = 32
 
 type amf0Decoder struct {
@@ -81,8 +81,8 @@ func (d *amf0Decoder) f64() (float64, error) {
 	return math.Float64frombits(binary.BigEndian.Uint64(b)), nil
 }
 
-// decode 解一个 AMF0 值。返回值形态：float64 / bool / string / nil /
-// map[string]any / []any / time.Time。
+// decode 解一个 AMF0 值，返回 float64 / bool / string / nil /
+// map[string]any / []any / time.Time
 func (d *amf0Decoder) decode() (any, error) { return d.decodeDepth(0) }
 
 func (d *amf0Decoder) decodeDepth(depth int) (any, error) {
@@ -129,7 +129,7 @@ func (d *amf0Decoder) decodeWithMarker(marker byte, depth int) (any, error) {
 	case amf0Object:
 		return d.decodeObject(depth)
 	case amf0EcmaArray:
-		// 计数不可信（很多实现写 0），一律按「读到 object end 为止」处理。
+		// 计数不可信（很多实现写 0），一律读到 object end 为止
 		if _, err := d.u32(); err != nil {
 			return nil, err
 		}
@@ -202,10 +202,10 @@ func (d *amf0Decoder) decodeObject(depth int) (map[string]any, error) {
 	}
 }
 
-// writeAMF0Value 把 Go 值编码成 AMF0。
+// writeAMF0Value 把 Go 值编码成 AMF0
 //
-// 支持：nil / bool / string / 各种整型与浮点（统一成 number）/ map[string]any /
-// []any / time.Time。OBS 交互只用到这些。
+// 支持 nil / bool / string / 各种整型与浮点（统一成 number）/ map[string]any /
+// []any / time.Time，OBS 交互只用到这些
 func writeAMF0Value(buf *bytes.Buffer, v any) {
 	switch val := v.(type) {
 	case nil:
@@ -253,7 +253,7 @@ func writeAMF0Value(buf *bytes.Buffer, v any) {
 		buf.Write(raw[:])
 		buf.Write([]byte{0, 0})
 	default:
-		// 未知类型不写标记，直接当空串：宁可缺字段，也不要写出半截非法载荷。
+		// 未知类型写成字符串，避免输出半截非法载荷
 		writeAMF0String(buf, fmt.Sprint(val))
 	}
 }
@@ -286,10 +286,9 @@ func writeAMF0Object(buf *bytes.Buffer, obj map[string]any) {
 	buf.Write([]byte{0, 0, amf0ObjectEnd})
 }
 
-// writeAMF0EcmaArray 把元数据写成 ECMA array。
+// writeAMF0EcmaArray 把元数据写成 ECMA array
 //
-// onMetaData 传统上是 ECMA array；flv.js 两种都认，但写成 ECMA array
-// 与绝大多数服务端（含 OBS 自己的实现）一致。
+// onMetaData 传统上是 ECMA array；flv.js 两种都认，ECMA array 与服务端实现一致
 func writeAMF0EcmaArray(buf *bytes.Buffer, obj map[string]any) {
 	buf.WriteByte(amf0EcmaArray)
 	var raw [4]byte

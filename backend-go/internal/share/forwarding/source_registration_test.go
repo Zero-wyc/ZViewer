@@ -75,7 +75,7 @@ func TestSourceRegistrationRetainsCurrentClock(t *testing.T) {
 			}
 			defer closeTransport()
 			// Public migration state exposes the Forwarder's accepted SRs without
-			// binding a socket or making this a network/decoded-video test.
+			// binding a socket or making this a network/decoded-video test
 			for _, track := range tracks {
 				track.SeedState(sfu.DownTrackState{ForwarderState: &livekit.RTPForwarderState{
 					Started: true, RtpMunger: &livekit.RTPMungerState{},
@@ -128,7 +128,7 @@ func TestSourceRegistrationRetainsCurrentClock(t *testing.T) {
 			latest := input.buffers[0].GetSenderReportData()
 			assertClock(latest.NtpTimestamp)
 			previous := input.GetDownTracks()
-			// Even a queued callback entering after registration uses accepted state.
+			// Even a queued callback entering after registration uses accepted state
 			for _, sender := range previous {
 				check(sender.HandleRTCPSenderReportData(input.Codec().PayloadType, 0, earlier))
 			}

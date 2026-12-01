@@ -105,8 +105,8 @@ func newVoiceConnection(owner *voiceMedia, plan VoiceConnectionPlan, emit func(V
 	c := &voiceConnection{owner: owner, key: plan.key(), pc: pc, emit: emit,
 		outgoing: make(map[string]*voiceSendSlot), remote: make(map[string]VoicePublication), bindings: make(map[string]*webrtc.TrackRemote),
 		events: make(chan VoiceMediaEvent, 128), stop: make(chan struct{})}
-	// A silent room still negotiates its admitted transport. The empty receive
-	// slot is reused by a later authorized publication; it emits no audio.
+	// A silent room still negotiates its admitted transport; the empty receive
+	// slot is reused by a later authorized publication and emits no audio
 	idle, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio,
 		webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly})
 	if err != nil {
@@ -128,7 +128,7 @@ func newVoiceConnection(owner *voiceMedia, plan VoiceConnectionPlan, emit func(V
 }
 
 // The bounded emitter lets authority call Configure while holding its own lock.
-// No supplied callback runs under adapter locks or on Pion's close stack.
+// No supplied callback runs under adapter locks or on Pion's close stack
 func (c *voiceConnection) queue(event VoiceMediaEvent) {
 	select {
 	case <-c.stop:
@@ -197,7 +197,7 @@ func (c *voiceConnection) negotiate(force bool) error {
 }
 
 // offer runs only under signaling. Changes arriving while an answer is pending
-// update RTP authorization immediately and coalesce into the next offer.
+// update RTP authorization immediately and coalesce into the next offer
 func (c *voiceConnection) offer(force bool) error {
 	plan, version, err := c.snapshotPlan()
 	if err != nil {
@@ -379,8 +379,8 @@ func (c *voiceConnection) signal(signal VoiceSignal) error {
 	c.remote = remote
 	c.owner.mu.Unlock()
 	for _, candidate := range c.candidates {
-		// Candidates are disposable input, not the SDP transaction. A rejected
-		// candidate must not strand an already-applied answer in pending.
+		// Candidates are disposable input, not the SDP transaction; a rejected
+		// candidate must not strand an already-applied answer in pending
 		if err := c.addCandidate(candidate); err != nil {
 			return err
 		}

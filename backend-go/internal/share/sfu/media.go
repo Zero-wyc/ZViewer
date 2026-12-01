@@ -16,7 +16,7 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// LayerFormat 是一层的尺寸与码率。别名转出，免得调用方还要 import forwarding。
+// LayerFormat 是一层的尺寸与码率，别名转出以免调用方 import forwarding
 type LayerFormat = forwarding.LayerFormat
 
 // PublicationMedia is metadata from the authorized publisher, not a quality ladder.
@@ -38,23 +38,22 @@ type MediaEvent struct {
 }
 
 type MediaOptions struct {
-	// Settings can contain the application-owned UDP mux. Media never closes it.
+	// Settings 可带上应用自有的 UDP mux，媒体层不会关闭它
 	//
-	// SettingsFunc 优先于 Settings：媒体对外地址会随公网 IP 变化，固定快照
-	// 会让新连接继续拿到旧地址。传 Engine.Settings 即可每次取到最新配置。
+	// SettingsFunc 优先于 Settings：媒体对外地址随公网 IP 变化，固定快照会让
+	// 新连接拿到旧地址；传 Engine.Settings 即可每次取到最新配置
 	Settings     webrtc.SettingEngine
 	SettingsFunc func() webrtc.SettingEngine
 	// Events run without media locks and hand exact handles back to room authority.
 	// Physical close must be scheduled asynchronously from these callbacks.
 	Events func(MediaEvent)
-	// VoiceCapacity 是语音面允许的最大发布数；0 表示用 DefaultVoiceCapacity。
+	// VoiceCapacity 是语音面允许的最大发布数，0 表示用 DefaultVoiceCapacity
 	//
-	// 做成选项而不是写死常量，是因为它是**产品策略**（房间允许多人）而不是
-	// 媒体实现细节：容量测试要能把它压到 5 而不是真去建 100 条 PeerConnection。
+	// 做成选项是因为它属于产品策略，容量测试要能压到 5 而不必真建 100 条 PeerConnection
 	VoiceCapacity int
 }
 
-// settingEngine 取一份当前 ICE 配置快照。
+// settingEngine 取一份当前 ICE 配置快照
 func (options MediaOptions) settingEngine() webrtc.SettingEngine {
 	if options.SettingsFunc != nil {
 		return options.SettingsFunc()
@@ -84,9 +83,9 @@ type Media struct {
 	options      MediaOptions
 	mu           sync.Mutex
 	publications map[PublicationFence]*mediaPublication
-	// voice 是语音聊天面。它与屏幕共享共用同一个 SettingEngine（同一对
-	// UDP/TCP 媒体端口），但连接、编码与转发完全独立：共享是「一份编码
-	// 广播给 N 人」，语音是「N 个人互为发布者，每人各有 N-1 条下行」。
+	// voice 是语音聊天面，与屏幕共享共用同一个 SettingEngine 和媒体端口，
+	// 但连接、编码与转发独立：共享是一份编码广播给 N 人，语音是 N 人互为
+	// 发布者，每人各有 N-1 条下行
 	voice     *voiceMedia
 	closed    bool
 	closeOnce sync.Once
@@ -137,7 +136,7 @@ type mediaSubscription struct {
 	closeErr             error
 }
 
-// voiceCapacityOf 取语音发布上界，未指定时用默认值。
+// voiceCapacityOf 取语音发布上界，未指定时用默认值
 func voiceCapacityOf(options MediaOptions) int {
 	if options.VoiceCapacity > 0 {
 		return options.VoiceCapacity
@@ -214,7 +213,7 @@ func (media *Media) PreparePublication(fence PublicationFence, connectionID stri
 	publication.pc = pc
 	if metadata.Audio {
 		// 只有声明了音频才建轨：无条件创建会让纯视频共享也多出一条 m=audio，
-		// 观众 answer 里就必须声明 maxaveragebitrate，否则订阅直接被拒。
+		// 观众 answer 里就必须声明 maxaveragebitrate，否则订阅直接被拒
 		publication.audio, err = webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{
 			MimeType: webrtc.MimeTypeOpus, ClockRate: 48_000, Channels: 2,
 		}, "audio", fence.PublicationGeneration)
@@ -697,15 +696,13 @@ func (media *Media) ApplySubscriberAnswer(fence SubscriptionFence, connectionID 
 	if answer.Type != webrtc.SDPTypeAnswer {
 		return errors.New("SFU subscriber requires an answer")
 	}
-	// 码率上限取这一路音源**实际会用的码率**，不是协议上限：屏幕上带的是
-	// 64 kbps 的 Opus，而浏览器 answer 普遍不写 maxaveragebitrate（缺省
-	// 64 kbps）。拿 510 kbps 去比，等于把每一条浏览器 answer 都判成带不动，
-	// 中继会在协商阶段直接失败——观众看到的就是「切了中继还是黑屏」。
+	// 码率上限取这一路音源实际会用的码率，不是协议上限：浏览器 answer 普遍
+	// 不写 maxaveragebitrate（缺省 64 kbps），拿 510 kbps 去比会让中继在协商
+	// 阶段失败，观众看到黑屏
 	if subscriber.transport.AudioSender != nil {
 		ceiling := media.publicationAudioBitrate(fence)
 		if err := forwarding.CheckAudioReceiveLimit(answer.SDP, ceiling); err != nil {
-			// 只告警，不拒绝：拒绝这条订阅的代价是观众彻底黑屏，而这里的最坏
-			// 情况只是接收端对音频码率有额外偏好。
+			// 只告警不拒绝：拒绝会让观众彻底黑屏，最坏情况只是接收端有额外偏好
 			slog.Warn("[relay] 观众声明的接收码率低于共享音源，仍按原始码率转发",
 				"viewer", fence.ViewerPeerID, "ceiling", ceiling, "error", err)
 		}
@@ -713,10 +710,10 @@ func (media *Media) ApplySubscriberAnswer(fence SubscriptionFence, connectionID 
 	return subscriber.transport.PC.SetRemoteDescription(answer)
 }
 
-// publicationAudioBitrate 取这一路共享音源声明的音频码率。
+// publicationAudioBitrate 取这一路共享音源声明的音频码率
 //
-// 客户端没声明（0）时按 Opus 屏幕声的常用码率兜底，而不是按协议上限：
-// 接收端只承诺缺省值时，用 510 kbps 去要求它必然失败。
+// 客户端没声明（0）时按 Opus 屏幕声的常用码率默认，而不是协议上限：
+// 接收端只承诺缺省值时，用 510 kbps 要求它必然失败
 func (media *Media) publicationAudioBitrate(fence SubscriptionFence) int {
 	publication, err := media.publication(fence.PublicationFence, "")
 	if err != nil || publication.metadata.AudioBitrate == 0 {

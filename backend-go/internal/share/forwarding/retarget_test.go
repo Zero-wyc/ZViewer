@@ -226,8 +226,8 @@ func TestSourceRetargetPreservesTransportAndPublication(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			// ClearAllBuffers runs before DownTrack retirement. A queued SR still
-			// has the same receiver, but its current clock has already disappeared.
+			// ClearAllBuffers runs before DownTrack retirement, so a queued SR still has
+			// the same receiver while its current clock has already disappeared
 			for _, sender := range queued {
 				for layer, snapshot := range snapshots {
 					check(sender.HandleRTCPSenderReportData(codec.PayloadType, int32(layer), snapshot))

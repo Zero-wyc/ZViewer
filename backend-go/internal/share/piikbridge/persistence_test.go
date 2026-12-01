@@ -9,8 +9,7 @@ import (
 	"testing"
 )
 
-// openPersistent 在 dir 上起一个带房间库的桥接层。调用方负责 Close，
-// 因为「重启」这件事正好就是 Close 再 New 一次。
+// openPersistent 在 dir 上起一个带房间库的桥接层，重启即 Close 后再 New
 func openPersistent(t *testing.T, dir string) *Bridge {
 	t.Helper()
 	bridge, err := New(Options{StateDir: dir})
@@ -34,8 +33,7 @@ func readBindings(t *testing.T, dir string) bindingDocument {
 	return document
 }
 
-// 重启是最常见的一次「房间库还在不在」的检验：房主与观众手里的凭证都是
-// 进程发出去的，重启后必须仍然能进同一个房间。
+// 房主与观众手里的凭证是进程发出的，重启后必须仍能进同一个房间
 func TestRoomSurvivesRestart(t *testing.T) {
 	dir := t.TempDir()
 
@@ -69,7 +67,7 @@ func TestRoomSurvivesRestart(t *testing.T) {
 	}
 }
 
-// 映射改了就要落盘：否则重启后房间库还在、映射却是旧的。
+// 映射变化要落盘，否则重启后房间库还在但映射是旧的
 func TestReleaseForgetsPersistedBinding(t *testing.T) {
 	dir := t.TempDir()
 
@@ -101,8 +99,7 @@ func TestReleaseForgetsPersistedBinding(t *testing.T) {
 	}
 }
 
-// 房间库被删掉（换机器、手滑 rm）而映射文件还在时，死映射必须丢掉：
-// 每条死映射都占着一个房间码，9000 个码经不起几次重启。
+// 房间库被删而映射文件还在时，死映射必须丢掉，每条都占着一个房间码
 func TestStaleBindingsDroppedWhenRoomDatabaseLost(t *testing.T) {
 	dir := t.TempDir()
 
@@ -129,8 +126,7 @@ func TestStaleBindingsDroppedWhenRoomDatabaseLost(t *testing.T) {
 	}
 }
 
-// 运行期的映射失效（房间被空房回收）也要写回磁盘，否则下次重启又会把
-// 那条死映射读回来。
+// 运行期的映射失效（房间被空房回收）也要写回磁盘，否则重启会读回死映射
 func TestRecreatedRoomRewritesBinding(t *testing.T) {
 	dir := t.TempDir()
 
@@ -139,7 +135,7 @@ func TestRecreatedRoomRewritesBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Host: %v", err)
 	}
-	// 绕开 Release：只结束 Piik 房间、留下映射，模拟空房超时回收。
+	// 绕开 Release，只结束 Piik 房间并留下映射，模拟空房超时回收
 	if err := first.signal.EndRoom(host.RoomID, host.Token); err != nil {
 		t.Fatalf("EndRoom: %v", err)
 	}
@@ -157,7 +153,7 @@ func TestRecreatedRoomRewritesBinding(t *testing.T) {
 	}
 }
 
-// 映射文件坏了不该让共享整体不可用：备份原文件、按空映射启动，之后照常写。
+// 映射文件损坏时备份原文件，按空映射启动并继续写
 func TestCorruptBindingsFileRecovers(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, bindingFileName)
@@ -177,7 +173,7 @@ func TestCorruptBindingsFileRecovers(t *testing.T) {
 	}
 }
 
-// token 是明文落盘的（Piik 库里只有摘要），权限必须收紧。
+// token 明文落盘，Piik 库里只有摘要，权限必须收紧
 func TestBindingsFileIsPrivate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows 上不体现 POSIX 权限位")
@@ -196,7 +192,7 @@ func TestBindingsFileIsPrivate(t *testing.T) {
 	}
 }
 
-// 不配 StateDir 时保持纯内存：测试与嵌入式用法不该凭空多出文件。
+// 不配 StateDir 时保持纯内存，不产生文件
 func TestDefaultBridgeWritesNoFiles(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

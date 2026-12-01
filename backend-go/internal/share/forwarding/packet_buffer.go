@@ -8,7 +8,7 @@ import (
 )
 
 // packetBufferFactory uses LiveKit's claimed video RTCP reader and preserves
-// stock Pion SRTP/SRTCP bounds for all remaining streams, including audio.
+// stock Pion SRTP/SRTCP bounds for all remaining streams, including audio
 func packetBufferFactory(factory *buffer.Factory) func(packetio.BufferPacketType, uint32) io.ReadWriteCloser {
 	return func(kind packetio.BufferPacketType, ssrc uint32) io.ReadWriteCloser {
 		if kind == packetio.RTCPBufferPacket {
@@ -27,7 +27,7 @@ func packetBufferFactory(factory *buffer.Factory) func(packetio.BufferPacketType
 }
 
 // packetBuffer adapts Pion's bounded packet queue to its SRTP BufferFactory's
-// io.ReadWriteCloser contract, retaining optional packet attributes.
+// io.ReadWriteCloser contract, retaining optional packet attributes
 type packetBuffer struct {
 	*packetio.Buffer
 }

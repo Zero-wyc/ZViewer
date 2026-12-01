@@ -14,7 +14,7 @@ import (
 	"zviewer/backend/internal/piik/server/protocol"
 )
 
-// newTestBridge 起一个只挂 /signal 的桥接层。返回的凭证由调用方自己取。
+// newTestBridge 起一个只挂 /signal 的桥接层，凭证由调用方自己取
 func newTestBridge(t *testing.T) (*Bridge, *httptest.Server) {
 	t.Helper()
 	bridge, err := New(Options{})
@@ -29,7 +29,7 @@ func newTestBridge(t *testing.T) (*Bridge, *httptest.Server) {
 	return bridge, server
 }
 
-// dialSignal 按浏览器的方式连接：带 Origin，带站点通行证。
+// dialSignal 按浏览器的方式连接，带 Origin 与站点通行证
 func dialSignal(t *testing.T, server *httptest.Server, cookie string) *websocket.Conn {
 	t.Helper()
 	header := http.Header{}
@@ -47,7 +47,7 @@ func dialSignal(t *testing.T, server *httptest.Server, cookie string) *websocket
 	return conn
 }
 
-// authenticate 发一条 authenticate，返回服务端第一条消息的 type。
+// authenticate 发一条 authenticate，返回服务端第一条消息的 type 与内容
 func authenticate(t *testing.T, conn *websocket.Conn, payload map[string]any) (string, map[string]any) {
 	t.Helper()
 	raw, err := json.Marshal(payload)
@@ -154,7 +154,7 @@ func TestViewerHandshakeWithGrant(t *testing.T) {
 		t.Fatalf("unexpected credentials: %+v", creds)
 	}
 
-	// 观众走 Piik 的邀请链接分支，不需要站点通行证。
+	// 观众走 Piik 的邀请链接分支，不需要站点通行证
 	conn := dialSignal(t, server, "")
 	kind, message := authenticate(t, conn, viewerAuth(creds))
 	if kind != "authenticated" {

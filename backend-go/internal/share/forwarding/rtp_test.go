@@ -16,7 +16,7 @@ import (
 )
 
 // The second repair read begins only after Pion has queued the first repair.
-// This fences the startup race without sleeping or accessing library internals.
+// This fences the startup race without sleeping or accessing library internals
 type queuedRepair struct {
 	interceptor.NoOp
 	queued      chan struct{}
@@ -32,7 +32,7 @@ func (observer *queuedRepair) NewInterceptor(string) (interceptor.Interceptor, e
 }
 
 // Raw Pion tracks leave simulcast extensions to their sender. Mirror a Browser's
-// repaired RID so the receiver binds the retransmission to the original layer.
+// repaired RID so the receiver binds the retransmission to the original layer
 func (observer *queuedRepair) BindLocalStream(info *interceptor.StreamInfo, writer interceptor.RTPWriter) interceptor.RTPWriter {
 	var rid, repaired uint8
 	for _, extension := range info.RTPHeaderExtensions {
@@ -43,7 +43,7 @@ func (observer *queuedRepair) BindLocalStream(info *interceptor.StreamInfo, writ
 		}
 	}
 	// A valid repair can arrive while the primary SSRC probe still awaits RID.
-	// Inject it through the real negotiated SRTP writer to control that ordering.
+	// Inject it through the real negotiated SRTP writer to control that ordering
 	observer.localOnce.Do(func() {
 		observer.inject <- func(packet *rtp.Packet) error {
 			header := packet.Header.Clone()
@@ -182,7 +182,7 @@ func testEarlySimulcastRepair(t *testing.T, beforePrimary bool) {
 	var remote *webrtc.TrackRemote
 	if beforePrimary {
 		// Hold primary admission after reading a packet without RID. Repair already
-		// carries repaired RID, so Pion queues it before primary SSRC is initialized.
+		// carries repaired RID, so Pion queues it before primary SSRC is initialized
 		initial := packet.Clone()
 		for _, extension := range sender.GetParameters().HeaderExtensions {
 			if extension.URI == publicationRIDExtension {

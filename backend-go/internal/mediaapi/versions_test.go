@@ -11,8 +11,8 @@ import (
 	"zviewer/backend/internal/store"
 )
 
-// 版本标签的期望值是用 Node 的 buildEmbyVersions 跑出来的（不是我算的）：
-// 体积文案走的是 JS 的 toFixed(1)，与 Go 的 %.1f 在 .x5 边界上不一致。
+// 版本标签的期望值取自旧实现的 buildEmbyVersions
+// 体积文案走 JS 的 toFixed(1)，与 Go 的 %.1f 在 .x5 边界上不一致
 // 需要更新时先跑：
 //
 //	node -e "console.log(JSON.stringify(require('./backend/dist/services/emby-versions').buildEmbyVersions([...])))"
@@ -60,7 +60,7 @@ func TestBuildVersionsGolden(t *testing.T) {
 			hasCont: true, cont: "mp4",
 		},
 		{
-			// Size 为 0：不拼体积，但 size 字段要出现（Node 用 !== undefined 判断）
+			// Size 为 0 时不拼体积，但 size 字段照常下发
 			name: "size0",
 			source: MediaSource{
 				ID: "d", Size: int64p(0), Container: strp(""),
@@ -68,7 +68,7 @@ func TestBuildVersionsGolden(t *testing.T) {
 			label: "版本 1", size: int64p(0),
 		},
 		{
-			// 什么都没有 → 版本 N（N 从 1 开始）
+			// 四段全缺时退化成版本 N，N 从 1 开始
 			name:   "empty",
 			source: MediaSource{ID: "e"},
 			label:  "版本 1",
@@ -108,7 +108,7 @@ func TestBuildVersionsGolden(t *testing.T) {
 	}
 }
 
-// 版本序号在整份列表里递增（"版本 N" 的 N 用的是原始下标，不是过滤后的）。
+// 版本序号用原始下标，不是过滤后的
 func TestBuildVersionsIndexForFallbackLabel(t *testing.T) {
 	got := BuildVersions([]MediaSource{{ID: "a", Size: ptrInt64(0)}, {ID: "b", Size: ptrInt64(0)}})
 	if got[0].Label != "版本 1" || got[1].Label != "版本 2" {
@@ -118,7 +118,7 @@ func TestBuildVersionsIndexForFallbackLabel(t *testing.T) {
 
 func ptrInt64(v int64) *int64 { return &v }
 
-// toFixed 的边界：期望值来自 node -e "1.25.toFixed(1)" 等。
+// toFixed 的边界，期望值来自 node -e "1.25.toFixed(1)"
 func TestJSFormatSize(t *testing.T) {
 	cases := map[int64]string{
 		1342177280: "1.3GB",
@@ -150,11 +150,11 @@ func TestSelectSource(t *testing.T) {
 	}
 }
 
-// newFakeSession 起一个只回 PlaybackInfo 的假 Emby。
+// newFakeSession 起一个只回 PlaybackInfo 的假 Emby
 func newFakeSession(t *testing.T, sourcesJSON string) (*Session, string) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 客户端每个请求都必须带这两个头：会话令牌 + 客户端标识。
+		// 每个请求都要带会话令牌与客户端标识
 		if got := r.Header.Get("X-Emby-Token"); got != "tok-test" {
 			t.Errorf("X-Emby-Token = %q", got)
 		}
@@ -192,7 +192,7 @@ func TestBuildResolvePayloadSingleVersion(t *testing.T) {
 	if payload["format"] != "mkv" {
 		t.Errorf("format = %v", payload["format"])
 	}
-	// 音轨编码大小写不敏感，AAC 属于浏览器原生支持 → 不转码
+	// 音轨编码大小写不敏感，AAC 浏览器原生支持，不转码
 	if payload["needsAudioTranscode"] != false {
 		t.Errorf("AAC 不应触发转码")
 	}
@@ -256,7 +256,7 @@ func TestBuildResolvePayloadMultiVersionAndTranscode(t *testing.T) {
 	mount := &store.Mount{ID: 3, ServerURL: &baseURL, HttpsDirect: &noHTTPS}
 	movieID := int64(42)
 
-	// 选 4K 版本：DTS 音轨 → 必须转码（format=hls、at=1、main.m3u8）
+	// 选 4K 版本：DTS 音轨必须转码，format=hls、at=1、main.m3u8
 	payload, err := BuildResolvePayload(context.Background(), ResolveParams{
 		Session: session, Mount: mount, ItemID: "it", MountID: 3, Prefix: "jellyfin",
 		MediaSourceID: "ms-4k", MovieID: &movieID,
@@ -294,7 +294,7 @@ func TestBuildResolvePayloadMultiVersionAndTranscode(t *testing.T) {
 	}
 }
 
-// Path 缺失时 title / format 的兜底：title 用 item-<id>，format 仍取空串 → unknown。
+// Path 缺失时 title 用 item-<id>，format 取空串得 unknown
 func TestBuildResolvePayloadMissingPath(t *testing.T) {
 	sources := `[{"Id":"ms-x","Container":"mp4","MediaStreams":[{"Type":"Video","Height":720}]}]`
 	session, baseURL := newFakeSession(t, sources)
@@ -318,7 +318,7 @@ func TestBuildResolvePayloadMissingPath(t *testing.T) {
 	}
 }
 
-// 载荷必须是可 JSON 化的（map 里混了 nil 也不能让编码失败）。
+// 载荷必须可 JSON 化，map 里混了 nil 也不能让编码失败
 func TestBuildResolvePayloadMarshalable(t *testing.T) {
 	sources := `[{"Id":"m","Path":"a.mp4","MediaStreams":[]}]`
 	session, baseURL := newFakeSession(t, sources)

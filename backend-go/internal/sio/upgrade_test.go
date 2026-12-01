@@ -13,11 +13,10 @@ import (
 	"time"
 )
 
-// 升级流程的关键在于：服务端收到 `2probe` 时必须在**轮询通道**上补一个 noop，
-// 否则客户端要等满 pingInterval 才能停下长轮询，页面表现为「开了好几秒才转成 WebSocket」。
+// 服务端收到 2probe 时必须在轮询通道补一个 noop，否则客户端要等满 pingInterval
+// 才能停下长轮询，页面表现为开了好几秒才转成 WebSocket
 //
-// 这里把 PingInterval 设成 30s：如果 noop 没发出去，这个测试会超时失败，
-// 而不是靠掐时间碰运气。
+// PingInterval 取 30s：noop 没发出去时测试会超时失败，不靠掐时间碰运气
 func TestProbeFlushesPendingPoll(t *testing.T) {
 	srv := NewServer(Options{PingInterval: 30 * time.Second, PingTimeout: 30 * time.Second})
 	mux := http.NewServeMux()
@@ -25,7 +24,6 @@ func TestProbeFlushesPendingPoll(t *testing.T) {
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 
-	// 1. 握手拿 sid
 	resp, err := http.Get(ts.URL + "/socket.io/?EIO=4&transport=polling")
 	if err != nil {
 		t.Fatalf("握手失败: %v", err)
@@ -40,7 +38,6 @@ func TestProbeFlushesPendingPoll(t *testing.T) {
 	}
 	pollURL := ts.URL + "/socket.io/?EIO=4&transport=polling&sid=" + hs.Sid
 
-	// 2. 发起一个长轮询（此时队列为空，应当挂住）
 	polled := make(chan string, 1)
 	go func() {
 		r, err := http.Get(pollURL)
@@ -56,7 +53,7 @@ func TestProbeFlushesPendingPoll(t *testing.T) {
 	// 给它一点时间真正挂起
 	time.Sleep(100 * time.Millisecond)
 
-	// 3. 用裸 TCP 完成 WebSocket 握手（带 sid = 升级模式）
+	// 裸 TCP 完成 WebSocket 握手，带 sid 即升级模式
 	addr := ts.Listener.Addr().String()
 	conn, err := net.Dial("tcp", addr)
 	if err != nil {
@@ -95,7 +92,7 @@ func TestProbeFlushesPendingPoll(t *testing.T) {
 		}
 	}
 
-	// 4. 发 probe，必须立刻收到 3probe
+	// probe 必须立刻收到 3probe
 	if _, err := conn.Write(clientFrame(wsOpText, true, []byte("2probe"))); err != nil {
 		t.Fatalf("写 probe 失败: %v", err)
 	}
@@ -107,7 +104,7 @@ func TestProbeFlushesPendingPoll(t *testing.T) {
 		t.Fatalf("probe 应答 = %q, want 3probe", probeReply)
 	}
 
-	// 5. 关键断言：挂起的轮询必须立刻返回 noop
+	// 挂起的轮询必须立刻返回 noop
 	select {
 	case got := <-polled:
 		if got != string(eioNoop) {
@@ -117,7 +114,7 @@ func TestProbeFlushesPendingPoll(t *testing.T) {
 		t.Fatalf("probe 之后 2s 内轮询没有返回，noop 冲刷缺失")
 	}
 
-	// 6. 升级前塞一个包进队列，升级后它必须从 WebSocket 出来
+	// 升级前入队的包必须在 upgrade 之后从 WebSocket 读出
 	postResp, err := http.Post(pollURL, "text/plain;charset=UTF-8", strings.NewReader("40"))
 	if err != nil {
 		t.Fatalf("POST CONNECT 失败: %v", err)

@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Modified by Piik: finalize probes from valid acknowledged measurements,
-// not the detector's retained initial capacity; retain packets across CTR groups.
-// Only fresh packet observations may advance congestion state.
-// Inconclusive completed probes back off instead of growing their next duration.
+// Modified by Piik: finalize probes from valid acknowledged measurements, not the
+// detector's retained initial capacity; retain packets across CTR groups; only fresh
+// packet observations may advance congestion state; inconclusive completed probes
+// back off instead of growing their next duration.
 // Includes upstream #4935: consume deltas only for TWCC symbols carrying one.
 package sendsidebwe
 
@@ -32,7 +32,6 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-// -------------------------------------------------------------------------------
 
 type CongestionSignalConfig struct {
 	MinNumberOfGroups int           `yaml:"min_number_of_groups,omitempty"`
@@ -85,7 +84,6 @@ var (
 	}
 )
 
-// -------------------------------------------------------------------------------
 
 type ProbeSignalConfig struct {
 	MinBytesRatio    float64 `yaml:"min_bytes_ratio,omitempty"`
@@ -135,7 +133,6 @@ var (
 	}
 )
 
-// -------------------------------------------------------------------------------
 
 type queuingRegion int
 
@@ -158,7 +155,6 @@ func (q queuingRegion) String() string {
 	}
 }
 
-// -------------------------------------------------------------------------------
 
 type congestionReason int
 
@@ -181,7 +177,6 @@ func (c congestionReason) String() string {
 	}
 }
 
-// -------------------------------------------------------------------------------
 
 type qdMeasurement struct {
 	jqrConfig              CongestionSignalConfig
@@ -304,9 +299,8 @@ func (q *qdMeasurement) trendCoefficient() float64 {
 	concordantPairs := 0
 	discordantPairs := 0
 
-	// the packet groups are processed from newest to oldest,
-	// so a concordant pair is when the value drops,
-	// i. e. the propagated queuing delay is increasing if newer (earlier entity in slice) is higher than older (later entity in slice)
+	// groups are processed newest to oldest, so a concordant pair means the newer
+	// (earlier in slice) value is higher, i. e. propagated queuing delay is rising
 	for i := 0; i < len(q.propagatedQueuingDelays)-1; i++ {
 		for j := i + 1; j < len(q.propagatedQueuingDelays); j++ {
 			if q.propagatedQueuingDelays[i] > q.propagatedQueuingDelays[j] {
@@ -318,7 +312,7 @@ func (q *qdMeasurement) trendCoefficient() float64 {
 	}
 
 	if (concordantPairs + discordantPairs) == 0 {
-		// if the min requirements is only one sample, trend calculation is not possible, declare highest trend value
+		// a single sample admits no trend, declare the highest value
 		if len(q.propagatedQueuingDelays) == 1 {
 			return 1.0
 		}
@@ -329,7 +323,6 @@ func (q *qdMeasurement) trendCoefficient() float64 {
 	return (float64(concordantPairs) - float64(discordantPairs)) / (float64(concordantPairs) + float64(discordantPairs))
 }
 
-// -------------------------------------------------------------------------------
 
 type lossMeasurement struct {
 	jqrConfig  CongestionSignalConfig
@@ -391,7 +384,7 @@ func (l *lossMeasurement) ProcessPacketGroup(pg *packetGroup, groupIdx int) {
 		if weightedLoss > l.jqrMinLoss {
 			l.weightedLoss = weightedLoss
 			l.queuingRegion = queuingRegionJQR
-			l.isDQRSealed = true // seal DQR also as queuing region has been determined
+			l.isDQRSealed = true // seal DQR too, the region is decided
 			return
 		}
 	}
@@ -403,7 +396,7 @@ func (l *lossMeasurement) ProcessPacketGroup(pg *packetGroup, groupIdx int) {
 		if weightedLoss < l.dqrMaxLoss {
 			l.weightedLoss = weightedLoss
 			l.queuingRegion = queuingRegionDQR
-			l.isJQRSealed = true // seal JQR also as queuing region has been determined
+			l.isJQRSealed = true // seal JQR too, the region is decided
 			return
 		}
 	}
@@ -437,7 +430,6 @@ func (l *lossMeasurement) MarshalLogObject(e zapcore.ObjectEncoder) error {
 	return nil
 }
 
-// -------------------------------------------------------------------------------
 
 type CongestionDetectorConfig struct {
 	PacketGroup       PacketGroupConfig `yaml:"packet_group,omitempty"`
@@ -521,7 +513,6 @@ var (
 	}
 )
 
-// -------------------------------------------------------------------------------
 
 type congestionDetectorParams struct {
 	Config CongestionDetectorConfig
@@ -680,14 +671,9 @@ func (c *congestionDetector) HandleTWCCFeedback(report *rtcp.TransportLayerCC) {
 	// 1. go through the TWCC feedback report and record receive time as reported by remote
 	// 2. process acknowledged packet and group them
 	//
-	// losses are not recorded if a feedback report is completely lost.
-	// RFC recommends treating lost reports by ignoring packets that would have been in it.
-	// -----------------------------------------------------------------------------------
-	// | From a congestion control perspective, lost feedback messages are               |
-	// | handled by ignoring packets which would have been reported as lost or           |
-	// | received in the lost feedback messages.  This behavior is similar to            |
-	// | how a lost RTCP receiver report is handled.                                     |
-	// -----------------------------------------------------------------------------------
+	// Losses are not recorded if a feedback report is completely lost.
+	// RFC recommends treating lost reports by ignoring packets that would have been in it,
+	// similar to how a lost RTCP receiver report is handled.
 	// Reference: https://datatracker.ietf.org/doc/html/draft-holmer-rmcat-transport-wide-cc-extensions-01#page-4
 	sequenceNumber := report.BaseSequenceNumber
 	endSequenceNumberExclusive := sequenceNumber + report.PacketStatusCount
@@ -874,9 +860,9 @@ func (c *congestionDetector) ProbeClusterFinalize() (ccutils.ProbeSignal, int64,
 		c.estimatedAvailableChannelCapacity = estimatedAvailableChannelCapacity
 	}
 
-	// The regulator treats every non-congesting input as a successful probe.
-	// Missing or inconclusive feedback proves no headroom: retain that result
-	// for the caller, but retry with the regulator's existing backoff policy.
+	// The regulator treats every non-congesting input as a successful probe, so a
+	// missing or inconclusive signal is fed as congesting: the caller still gets the
+	// real result, and the retry follows the regulator's existing backoff policy.
 	regulatorSignal := probeSignal
 	regulatorBaseTime := pci.CreatedAt
 	if regulatorSignal == ccutils.ProbeSignalInconclusive {
@@ -934,7 +920,7 @@ func (c *congestionDetector) updateCongestionSignal(
 		c.qdMeasurement.ProcessPacketGroup(pg, idx)
 		c.lossMeasurement.ProcessPacketGroup(pg, idx)
 
-		// if both measurements have enough data to make a decision, stop processing groups
+		// stop once both measurements can decide
 		if c.qdMeasurement.IsSealed() && c.lossMeasurement.IsSealed() {
 			break
 		}
@@ -1021,7 +1007,7 @@ func (c *congestionDetector) congestionDetectionStateMachine() (bool, bwe.Conges
 			shouldNotify = true
 		}
 
-		// reset to get new set of samples for next trend
+		// reset for the next trend window
 		c.resetCTRTrend()
 	}
 
@@ -1068,8 +1054,7 @@ func (c *congestionDetector) updateCTRTrend(pi *packetInfo, sendDelta, recvDelta
 	}
 
 	if err := c.congestedPacketGroup.Add(pi, sendDelta, recvDelta, isLost); err == errGroupFinalized {
-		// progressively keep increasing the window and make measurements over longer windows,
-		// if congestion is not relieving, CTR will trend down
+		// windows keep growing; if congestion does not ease, CTR trends down
 		c.congestedTrafficStats.Merge(c.congestedPacketGroup.Traffic())
 
 		ts := newTrafficStats(trafficStatsParams{
@@ -1101,8 +1086,7 @@ func (c *congestionDetector) estimateAvailableChannelCapacity() {
 		return
 	}
 
-	// when congested, use contributing groups,
-	// else use a time windowed measurement
+	// when congested use the contributing groups, else a time windowed measurement
 	useWindow := false
 	isAggValid := true
 	minGroupIdx := 0
@@ -1173,12 +1157,9 @@ func (c *congestionDetector) updateCongestionState(state bwe.CongestionState) (b
 	fromState := c.congestionState
 	c.congestionState = state
 
-	// when in congested state, monitor changes in captured traffic ratio (CTR)
-	// to ensure allocations are in line with latest estimates, it is possible that
-	// the estimate is incorrect when congestion starts and the allocation may be
-	// sub-optimal and not enough to reduce/relieve congestion, by monitoring CTR
-	// on a continuous basis allocations can be adjusted in the direction of
-	// reducing/relieving congestion
+	// In congested state monitor captured traffic ratio (CTR): the initial estimate can
+	// be off, so continuous CTR monitoring keeps adjusting allocations in the direction
+	// that reduces and relieves congestion.
 	if state == bwe.CongestionStateCongested && fromState != bwe.CongestionStateCongested {
 		c.createCTRTrend()
 	} else if state != bwe.CongestionStateCongested {

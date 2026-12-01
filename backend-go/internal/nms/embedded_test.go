@@ -15,8 +15,6 @@ import (
 	"time"
 )
 
-// ---- 测试用的假推流客户端 ----
-
 func freePort(t *testing.T) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -45,9 +43,7 @@ func startTestServer(t *testing.T) (*embeddedServer, int) {
 	return srv, rtmpPort
 }
 
-// newFLVServer 把内嵌媒体服务的拉流侧挂到随机端口的 httptest 上。
-// 产品里 /live 由 api 层直接调用 ServeFLV（不监听端口），这里只是为了能用
-// http.Client 读一条真实的长连接流。
+// newFLVServer 把拉流侧挂到 httptest 上；产品里 /live 直接调用 ServeFLV，不监听端口
 func newFLVServer(t *testing.T, srv *embeddedServer) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(srv.ServeFLV))
@@ -100,7 +96,7 @@ func (p *fakePublisher) handshake() {
 	if _, err := io.ReadFull(p.conn, s1); err != nil {
 		p.t.Fatalf("读 S1 失败: %v", err)
 	}
-	// 与 OBS 一样，在发送任何 RTMP 命令前必须收到 S2。
+	// 发 RTMP 命令前必须收到 S2，OBS 同样如此
 	s2 := make([]byte, handshakeSize)
 	if _, err := io.ReadFull(p.conn, s2); err != nil {
 		p.t.Fatalf("读 S2 失败: %v", err)
@@ -126,7 +122,7 @@ func (p *fakePublisher) sendCommand(name string, txn float64, args ...any) {
 	}
 }
 
-// readCommandName 读下一条命令消息并返回命令名（跳过音频/视频等非命令消息）。
+// readCommandName 读下一条命令消息，跳过音视频等非命令消息
 func (p *fakePublisher) readCommandName(timeout time.Duration) string {
 	p.t.Helper()
 	_ = p.conn.SetReadDeadline(time.Now().Add(timeout))
@@ -137,8 +133,7 @@ func (p *fakePublisher) readCommandName(timeout time.Duration) string {
 		if err != nil {
 			p.t.Fatalf("读服务端消息失败: %v", err)
 		}
-		// 服务端第一条就是把出方向块大小改成 4096（OBS 也会照做），
-		// 测试端要跟着改，否则会把后续大消息的续块当成新消息解析。
+		// 服务端首条消息把出方向块大小改成 4096，测试端要跟着改，否则续块会被当成新消息
 		if msg.TypeID == msgSetChunkSize && len(msg.Payload) >= 4 {
 			p.cr.setChunkSize(binary.BigEndian.Uint32(msg.Payload[:4]))
 			continue
@@ -185,7 +180,7 @@ func (p *fakePublisher) publish(key string) {
 	if name := p.readCommandName(2 * time.Second); name != "_result" {
 		p.t.Fatalf("createStream 应答 = %q", name)
 	}
-	// publish 走 streamID=1（服务端固定分配的那个）
+	// publish 走服务端固定分配的 streamID=1
 	var buf bytes.Buffer
 	writeAMF0String(&buf, "publish")
 	writeAMF0Value(&buf, float64(5))
@@ -228,8 +223,6 @@ func (p *fakePublisher) send(tag flvTag) {
 	}
 }
 
-// ---- 用例 ----
-
 func TestAMF0RoundTrip(t *testing.T) {
 	values := []any{
 		float64(42),
@@ -253,7 +246,7 @@ func TestAMF0RoundTrip(t *testing.T) {
 }
 
 func TestChunkWriterReaderReassembly(t *testing.T) {
-	// 800 字节 > 128 默认块大小，强制走 fmt0 + fmt3 续块。
+	// 800 字节超过 128 块大小，强制走 fmt0 + fmt3 续块
 	payload := bytes.Repeat([]byte{0xAB}, 800)
 	var buf bytes.Buffer
 	cw := newChunkWriter(&buf)
@@ -296,8 +289,7 @@ func TestEmbeddedRTMPToFLV(t *testing.T) {
 	pub.send(flvTag{typ: msgVideo, ts: 33, data: pframe})
 	pub.send(flvTag{typ: msgAudio, ts: 40, data: audioFrame})
 
-	// 给服务端一点时间把帧写进 hub（同一连接内的处理是同步的，
-	// 这里只是避免与 HTTP 订阅建立竞争）。
+	// 等服务端把帧写进 hub，避免与 HTTP 订阅竞争
 	time.Sleep(100 * time.Millisecond)
 
 	resp, err := http.Get(flv.URL + "/live/ABCD2345.flv")
@@ -387,8 +379,7 @@ func TestServiceEmbeddedAvailability(t *testing.T) {
 	}
 }
 
-// TestServiceServeFLV 验证拉流侧的分工：内嵌模式进程内接管，
-// 外部模式 / 未启动时一律交回调用方的反代路径。
+// TestServiceServeFLV 验证拉流侧分工：内嵌模式进程内接管，外部模式或未启动时交回调用方的反代
 func TestServiceServeFLV(t *testing.T) {
 	svc := New(Config{
 		RtmpPort: freePort(t),
@@ -413,7 +404,7 @@ func TestServiceServeFLV(t *testing.T) {
 	if !svc.ServeFLV(rec, httptest.NewRequest(http.MethodGet, "/live/ABCD2345.flv", nil)) {
 		t.Fatal("内嵌模式应接管 /live")
 	}
-	// 没有 OBS 在推 → 媒体服务自己的 404（而不是反代层的 502）
+	// 没有推流时返回媒体服务自己的 404，不是反代的 502
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("状态码 = %d, want 404（%s）", rec.Code, rec.Body.String())
 	}
@@ -424,9 +415,7 @@ func TestServiceServeFLV(t *testing.T) {
 	}
 }
 
-// TestEmbeddedDoesNotBindFLVPort 守住「拉流侧不监听」：内嵌服务只占 RTMP 端口，
-// HTTPFLVBase 指向的端口必须还能被别的进程（这里是测试自己）绑上。
-// 旧实现会在这里启一个 127.0.0.1:3335 的 HTTP listener，从而让本用例失败。
+// TestEmbeddedDoesNotBindFLVPort 守住拉流侧不监听：内嵌服务只占 RTMP 端口，HTTPFLVBase 端口仍可被其他进程绑定
 func TestEmbeddedDoesNotBindFLVPort(t *testing.T) {
 	flvPort := freePort(t)
 	srv := newEmbeddedServer(Config{
@@ -448,7 +437,7 @@ func TestEmbeddedDoesNotBindFLVPort(t *testing.T) {
 }
 
 func TestServiceFallsBackWhenPortBusy(t *testing.T) {
-	// 端口被占（等价于运维自己跑了外部 NMS）时不致命，降级为探测模式。
+	// 端口被占（等价于外部 NMS 在跑）时不致命，降级为探测模式
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("占端口失败: %v", err)
@@ -471,7 +460,7 @@ func TestServiceFallsBackWhenPortBusy(t *testing.T) {
 	}
 }
 
-// readFLVTags 从 FLV 流里读最多 n 个 tag（跳过 prevTagSize）。
+// readFLVTags 从 FLV 流读最多 n 个 tag，跳过 prevTagSize
 func readFLVTags(t *testing.T, r io.Reader, n int) []flvTag {
 	t.Helper()
 	tags := make([]flvTag, 0, n)

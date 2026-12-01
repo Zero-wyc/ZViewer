@@ -1,5 +1,5 @@
-// Package encoded contains shared encoded-video primitives, independent of
-// room authority, capture implementation and PeerConnection lifecycle.
+// Package encoded holds encoded-video primitives shared across rooms,
+// independent of room authority, capture and PeerConnection lifecycle.
 package encoded
 
 import (
@@ -11,23 +11,23 @@ import (
 
 const MaxAccessUnitBytes = 4 * 1024 * 1024
 
-// At the 1200-byte media MTU, this window covers a maximum-sized fragmented AU
-// with header headroom. It does not promise unlimited tiny-NAL packetization.
+// At the 1200-byte media MTU this window covers a fragmented max-size AU plus
+// header headroom; it does not bound tiny-NAL packetization.
 const MaxPacketWindow = MaxAccessUnitBytes / 1024
 const videoClockRate = 90_000
 
 var ErrInvalidTimestamp = errors.New("encoded video timestamp is not monotonic")
 
-// Frame is one complete codec access unit. Recovery includes the codec
-// configuration needed to decode independently of previous output.
+// Frame is one complete codec access unit. Recovery carries the codec
+// configuration, so it decodes without previous output.
 type Frame struct {
 	Data          []byte
 	PTS, Duration time.Duration
 	Recovery      bool
 }
 
-// Packetizer preserves one outbound RTP sequence and source timeline across
-// complete access units. Its owner serializes calls; it buffers no media.
+// Packetizer keeps one outbound RTP sequence and source timeline across access
+// units. The owner must serialize calls; it buffers no media.
 type Packetizer struct {
 	rtp                rtp.Packetizer
 	hasTimestamp       bool

@@ -73,11 +73,8 @@ func NewPublication(options TransportOptions) (_ *Publication, err error) {
 	publication.pacer.sender = pacer.NewBase(log, publication.bandwidth)
 	publication.allocator = streamallocator.NewStreamAllocator(streamallocator.StreamAllocatorParams{
 		Config: streamallocator.DefaultStreamAllocatorConfig, BWE: publication.bandwidth,
-		// Piik 用的是 livekit-server 的个人 fork，那里多一个
-		// `AdditionalProbeDemand` 字段（把编码器的探测需求转给分配器）。
-		// 上游 1.13.11 没有这个字段，这里用上游并接受这点差异：只是探测
-		// 略保守，转发与带宽估计路径完全一致。改用 fork 需要 replace 到
-		// 第三方个人仓库，供应链上不划算。
+		// 上游 1.13.11 的 StreamAllocatorParams 没有 AdditionalProbeDemand 字段
+		// 编码器的探测需求因此不转给分配器，探测略保守，转发与带宽估计路径不变
 		Pacer: publication.pacer, Logger: log,
 	}, true, true)
 	publication.allocator.Start()
@@ -128,8 +125,8 @@ func NewPublication(options TransportOptions) (_ *Publication, err error) {
 		return nil, err
 	}
 	var transceiver *webrtc.RTPTransceiver
-	// Pion's diagnostic PC.ID is clock-based and can repeat. Source membership
-	// needs a unique physical owner even when signaling reuses a connection ID.
+	// Pion's diagnostic PC.ID is clock-based and can repeat, so source membership
+	// needs a unique owner even when signaling reuses a connection ID
 	subscriberID := rand.Text()
 	for index := range options.Source.TrackInfo().Layers {
 		receiver := &publicationLayer{Source: options.Source, layer: int32(index), publication: publication}
@@ -216,10 +213,10 @@ func (publication *Publication) CurrentSource() *Source {
 	return publication.source
 }
 
-// ReplaceSource keeps every RID, allocator, counter and sender on this PC.
+// ReplaceSource keeps every RID, allocator, counter and sender on this PC
 func (publication *Publication) ReplaceSource(next *Source) error {
 	recovery := false
-	// Source feedback may retire this publication; release all locks first.
+	// Source feedback may retire this publication, so release all locks first
 	defer func() {
 		if recovery {
 			for layer := range next.TrackInfo().Layers {
@@ -254,8 +251,8 @@ func (publication *Publication) ReplaceSource(next *Source) error {
 		receiver := &publicationLayer{Source: next, layer: int32(index), publication: publication, attached: publication.attached}
 		track.ReceiverRestart(track.Receiver())
 		track.SetReceiver(receiver)
-		// The subscribed max layer did not change, so SetReceiver's layer
-		// notification alone does not wake the allocator for this fresh input.
+		// The subscribed max layer is unchanged, so SetReceiver's layer notification
+		// alone does not wake the allocator for this fresh input
 		publication.allocator.OnSubscriptionChanged(track)
 	}
 	publication.source = next
@@ -274,8 +271,8 @@ func (publication *Publication) SetActiveCount(count int) error {
 	}
 	publication.activeCount = count
 	for index, track := range publication.tracks {
-		// Publisher demand is authoritative even while allocation is paused;
-		// subscription visibility mute may be ignored by the framework then.
+		// Publisher demand is authoritative even while allocation is paused,
+		// when the framework may ignore visibility mute
 		track.PubMute(index >= count)
 	}
 	return nil
@@ -287,8 +284,8 @@ func (publication *Publication) RequiredActiveCount() int {
 	if publication.closed || !publication.attached {
 		return 0
 	}
-	// The allocator still needs actual input for requested encodings when it
-	// probes recovery. This is codec demand, not affordable or delivered upload.
+	// The allocator needs actual input for requested encodings while probing recovery
+	// This is codec demand, not affordable or delivered upload
 	return publication.activeCount
 }
 
@@ -304,8 +301,8 @@ func (publication *Publication) LowestLayerBudget() int64 {
 }
 
 // A local encoder can need more bandwidth without another spatial layer.
-// Keep desired output separate from measured source bitrate and capacity;
-// the allocator remains the only owner of probe timing and recovery.
+// Desired output stays separate from measured bitrate and capacity;
+// the allocator owns probe timing and recovery.
 func (publication *Publication) encoderProbeDemand() int64 {
 	publication.mu.Lock()
 	defer publication.mu.Unlock()
@@ -385,8 +382,8 @@ func (*Publication) OnCodecNegotiated(webrtc.RTPCodecCapability) {}
 func (*Publication) OnDownTrackClose(bool)                       {}
 func (*Publication) OnStreamStarted(time.Duration)               {}
 
-// Each RID exposes precisely one existing layer to the allocator; another RID
-// can never substitute the same lower output and charge it twice.
+// Each RID exposes exactly one existing layer to the allocator, so another RID
+// can never substitute the same lower output and charge it twice
 type publicationLayer struct {
 	*Source
 	layer       int32
@@ -628,9 +625,8 @@ func (bandwidth *publicationBWE) Reset() {
 }
 
 func (bandwidth *publicationBWE) OnCongestionStateChange(from, to bwe.CongestionState, capacity int64) {
-	// As for an individual Transport, only a completed non-congesting probe
-	// can raise capacity. The allocator ignores congestion during a probe; the
-	// encoder-facing budget must retain that same value through settling.
+	// Only a completed non-congesting probe can raise capacity; the allocator ignores
+	// congestion during a probe and the encoder-facing budget keeps that value while settling
 	if !bandwidth.probing.Load() && to == bwe.CongestionStateCongested && capacity > 0 && capacity < bandwidth.target.Load() {
 		bandwidth.target.Store(capacity)
 		if bandwidth.pacer != nil {
