@@ -21,11 +21,11 @@ import (
 	"zviewer/backend/internal/netproxy"
 )
 
-// 引擎统一的抓取器。语义对齐 crawler/engine/fetch.py：
-//   - 默认 UA 与浏览器一致，Accept-Language 偏中文；
-//   - 自己声明 gzip/deflate 并手写解压（Go 只在自动协商时才解 gzip）；
-//   - 编码探测顺序：响应头 charset → <meta charset> → BOM → utf-8；
-//   - 单次最多读 maxBytes，5xx/429/网络错误重试，退避 0.6s×次数。
+// 引擎统一的抓取器，语义与 crawler/engine/fetch.py 一致
+//
+// 默认 UA 与浏览器一致，Accept-Language 偏中文；自己声明 gzip/deflate 并手写解压；
+// 编码探测顺序为响应头 charset、<meta charset>、BOM、utf-8；
+// 单次最多读 maxBytes，5xx、429 与网络错误重试，退避 600ms 乘次数
 
 const (
 	defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
@@ -39,8 +39,8 @@ var (
 	httpURLRe       = regexp.MustCompile(`(?i)^https?://`)
 )
 
-// FetchResult 是一次抓取的结果。Raw 是解压后的字节，Text 是按探测到的
-// 编码解码出的字符串，Encoding 是最终采用的编码名。
+// FetchResult 是一次抓取的结果：Raw 为解压后的字节，Text 为按探测编码解码的文本，
+// Encoding 为最终采用的编码名
 type FetchResult struct {
 	Status   int
 	URL      string
@@ -50,7 +50,7 @@ type FetchResult struct {
 	Encoding string
 }
 
-// FetcherOptions 控制抓取行为。
+// FetcherOptions 控制抓取行为
 type FetcherOptions struct {
 	Timeout     time.Duration
 	MaxBytes    int64
@@ -59,7 +59,7 @@ type FetcherOptions struct {
 	InsecureTLS bool
 }
 
-// Fetcher 可复用，内部持有 http.Client。
+// Fetcher 可复用，内部持有 http.Client
 type Fetcher struct {
 	client    *http.Client
 	maxBytes  int64
@@ -68,8 +68,8 @@ type Fetcher struct {
 	timeout   time.Duration
 }
 
-// NewFetcher 构造抓取器。Transport 用 netproxy：桌面端由 Explorer 拉起，
-// 没有 HTTP_PROXY 环境变量，直接走 http.DefaultTransport 等于永远直连。
+// NewFetcher 构造抓取器，Transport 取自 netproxy
+// 桌面端由 Explorer 拉起，没有 HTTP_PROXY 环境变量，用默认 Transport 会永远直连
 func NewFetcher(opts FetcherOptions) *Fetcher {
 	transport := netproxy.Transport()
 	if opts.InsecureTLS {
@@ -100,7 +100,7 @@ func NewFetcher(opts FetcherOptions) *Fetcher {
 	}
 }
 
-// Request 描述一次抓取请求。
+// Request 描述一次抓取请求
 type Request struct {
 	URL     string
 	Method  string
@@ -109,7 +109,7 @@ type Request struct {
 	Timeout time.Duration
 }
 
-// Fetch 执行抓取，失败返回 *EngineError（code=fetch_error）。
+// Fetch 执行抓取，失败返回 code 为 fetch_error 的 *EngineError
 func (f *Fetcher) Fetch(ctx context.Context, req Request) (*FetchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -157,8 +157,8 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*FetchResult, error) 
 	return nil, lastErr
 }
 
-// retryable 只对 5xx / 429 / 网络层错误重试；4xx（含 403 验证页）直接上抛，
-// 让上层走人机验证流程。
+// retryable 只对 5xx、429 与网络层错误重试，4xx（含 403 验证页）直接上抛，
+// 由上层走人机验证流程
 func retryable(err error) bool {
 	engineErr, ok := err.(*EngineError)
 	if !ok || engineErr.Code != "fetch_error" {
@@ -241,7 +241,7 @@ func (f *Fetcher) once(ctx context.Context, target string, req Request, headers 
 	}, nil
 }
 
-// decodeContent 手动解 gzip/deflate。解不开就原样返回（Python 同款容错）。
+// decodeContent 手动解 gzip/deflate，解不开原样返回
 func decodeContent(headers map[string]string, raw []byte) []byte {
 	encoding := strings.ToLower(headers["content-encoding"])
 	switch {
@@ -272,7 +272,7 @@ func decodeContent(headers map[string]string, raw []byte) []byte {
 	return raw
 }
 
-// detectEncoding 按 header → meta → BOM 的顺序探测编码。
+// detectEncoding 按 header、meta、BOM 的顺序探测编码
 func detectEncoding(headers map[string]string, raw []byte) string {
 	if match := charsetHeaderRe.FindStringSubmatch(headers["content-type"]); len(match) > 1 {
 		return strings.ToLower(match[1])
@@ -293,11 +293,9 @@ func detectEncoding(headers map[string]string, raw []byte) string {
 	return "utf-8"
 }
 
-// decodeText 把字节解成字符串。返回实际采用的编码名（探测失败回退 utf-8）。
+// decodeText 把字节解成字符串，返回实际采用的编码名，探测失败回退 utf-8
 //
-// 用 WHATWG 编码标签表（htmlindex）而不是 Python 的 codecs 名字：
-// gb2312 在这里按 GBK 解，是浏览器行为，不会因为个别字报错；
-// 非法字节统一替换成 U+FFFD，与 Python 的 errors="replace" 等价。
+// 编码名走 WHATWG 标签表（htmlindex），gb2312 按 GBK 解，非法字节替换为 U+FFFD
 func decodeText(raw []byte, name string) (string, string) {
 	normalized := strings.ToLower(strings.TrimSpace(name))
 	switch normalized {
@@ -326,12 +324,11 @@ func decodeText(raw []byte, name string) (string, string) {
 	return string(decoded), normalized
 }
 
-// DecodeText 按编码名解码字节，返回文本与实际采用的编码（验证反代复用）。
+// DecodeText 按编码名解码字节，返回文本与实际采用的编码，供验证反代复用
 func DecodeText(raw []byte, name string) (string, string) { return decodeText(raw, name) }
 
-// QuoteKeyword 按指定编码把关键词转成百分号编码，等价 Python 的
-// urllib.parse.quote(keyword, safe="")：只保留 A-Za-z0-9-._~，空格编成 %20。
-// 国内站点常见 encoding=gbk，先转字节再编码，不能直接对 UTF-8 编码。
+// QuoteKeyword 按指定编码把关键词转成百分号编码
+// 只保留 A-Za-z0-9-._~，空格编成 %20；国内站点常见 gbk，需先转字节再编码
 func QuoteKeyword(keyword, encoding string) (string, error) {
 	trimmed := strings.TrimSpace(keyword)
 	payload := []byte(trimmed)
@@ -367,7 +364,7 @@ func isUnreserved(b byte) bool {
 	return false
 }
 
-// joinURL 等价 Python 的 urljoin：以 base 为基准解析 ref。
+// joinURL 以 base 为基准解析 ref
 func joinURL(base, ref string) string {
 	trimmed := strings.TrimSpace(ref)
 	if trimmed == "" {

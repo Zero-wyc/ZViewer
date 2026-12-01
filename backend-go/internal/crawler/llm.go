@@ -15,13 +15,12 @@ import (
 	"zviewer/backend/internal/netproxy"
 )
 
-// OpenAI 兼容的对话客户端（DeepSeek / 通义 / 自建 vLLM 都能用）。
+// OpenAI 兼容的对话客户端（DeepSeek / 通义 / 自建 vLLM 都能用）
 //
-// 与 Python 版 llm.py 的差别只有传输层：那边用 urllib 逐行读，这边用
-// bufio.Scanner；SSE 分片解析、tool_calls 按 index 拼接、流式失败回退非流式的
-// 行为都保持一致——agent 的 function calling 依赖这些细节。
+// SSE 分片解析、tool_calls 按 index 拼接、流式失败回退非流式，
+// agent 的 function calling 依赖这些细节
 
-// LLMConfig 是 config.json 的 llm 段。
+// LLMConfig 是 config.json 的 llm 段
 type LLMConfig struct {
 	BaseURL         string
 	APIKey          string
@@ -32,20 +31,20 @@ type LLMConfig struct {
 	ReasoningEffort string
 }
 
-// LLMClient 是一次会话复用的客户端。
+// LLMClient 是一次会话复用的客户端
 type LLMClient struct {
 	config LLMConfig
 	client *http.Client
 }
 
-// ToolCall 是一条模型要求调用的工具。
+// ToolCall 是一条模型要求调用的工具
 type ToolCall struct {
 	ID        string
 	Name      string
 	Arguments map[string]any
 }
 
-// ChatResult 是一次对话的归一化结果。
+// ChatResult 是一次对话的归一化结果
 type ChatResult struct {
 	Content      string
 	Reasoning    string
@@ -54,23 +53,23 @@ type ChatResult struct {
 	Usage        map[string]any
 }
 
-// ChatOptions 覆盖单次请求的参数。
+// ChatOptions 覆盖单次请求的参数
 type ChatOptions struct {
 	Tools      []map[string]any
 	ToolChoice string
-	// ReasoningEffort 覆盖配置里的全局推理力度（空 = 用配置值）。
+	// ReasoningEffort 覆盖配置里的全局推理力度（空 = 用配置值）
 	ReasoningEffort string
 	Temperature     *float64
 	MaxTokens       int
 	ResponseFormat  map[string]any
 	Model           string
-	// OnDelta 在流式模式下逐段回调：kind 为 reasoning / content。
+	// OnDelta 在流式模式下逐段回调：kind 为 reasoning / content
 	OnDelta func(kind, text string)
-	// Cancel 返回 true 时中断生成。
+	// Cancel 返回 true 时中断生成
 	Cancel func() bool
 }
 
-// NewLLMClient 构造客户端。base_url 允许已经带 /v1。
+// NewLLMClient 构造客户端，base_url 允许已经带 /v1
 func NewLLMClient(config LLMConfig) *LLMClient {
 	timeout := config.TimeoutSec
 	if timeout <= 0 {
@@ -103,7 +102,7 @@ func (c *LLMClient) model(explicit string) string {
 	return "deepseek-chat"
 }
 
-// ListModels 拉取 /models，用于 GUI 的模型下拉。
+// ListModels 拉取 /models，用于 GUI 的模型下拉
 func (c *LLMClient) ListModels(ctx context.Context) ([]string, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -146,7 +145,7 @@ func (c *LLMClient) authorize(request *http.Request) {
 	}
 }
 
-// payload 组装请求体。
+// payload 组装请求体
 func (c *LLMClient) payload(messages []map[string]any, opts ChatOptions, stream bool) map[string]any {
 	temperature := c.config.Temperature
 	if opts.Temperature != nil {
@@ -185,7 +184,7 @@ func (c *LLMClient) payload(messages []map[string]any, opts ChatOptions, stream 
 	return body
 }
 
-// Chat 非流式对话。
+// Chat 非流式对话
 func (c *LLMClient) Chat(ctx context.Context, messages []map[string]any, opts ChatOptions) (*ChatResult, error) {
 	if strings.TrimSpace(c.config.APIKey) == "" {
 		return nil, LLMError("尚未配置大模型 API Key，请在 GUI 的爬虫引擎页填写", nil)
@@ -221,7 +220,7 @@ func (c *LLMClient) Chat(ctx context.Context, messages []map[string]any, opts Ch
 	return ParseChatResponse(decoded), nil
 }
 
-// ChatStream 流式对话。服务端不支持流式（连不上/没吐任何增量）时自动回退 Chat。
+// ChatStream 流式对话。服务端不支持流式（连不上/没吐任何增量）时自动回退 Chat
 func (c *LLMClient) ChatStream(ctx context.Context, messages []map[string]any, opts ChatOptions) (*ChatResult, error) {
 	if strings.TrimSpace(c.config.APIKey) == "" {
 		return nil, LLMError("尚未配置大模型 API Key，请在 GUI 的爬虫引擎页填写", nil)
@@ -338,7 +337,7 @@ func (c *LLMClient) ChatStream(ctx context.Context, messages []map[string]any, o
 		return nil, LLMError("流式响应中断: "+err.Error(), nil)
 	}
 	if !emitted && finishReason == "" {
-		// 服务端不认 stream 参数：拿不到任何增量就重来一次。
+		// 服务端不认 stream 参数：拿不到任何增量就重来一次
 		return c.Chat(ctx, messages, opts)
 	}
 
@@ -365,7 +364,7 @@ func (c *LLMClient) ChatStream(ctx context.Context, messages []map[string]any, o
 	}, nil
 }
 
-// parseArguments 把工具参数 JSON 解成对象；坏 JSON 原样塞进 __raw（agent 要回给模型）。
+// parseArguments 把工具参数 JSON 解成对象；坏 JSON 原样塞进 __raw（agent 要回给模型）
 func parseArguments(raw string) map[string]any {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -384,7 +383,7 @@ func parseArguments(raw string) map[string]any {
 	return object
 }
 
-// ParseChatResponse 把非流式响应归一化成 ChatResult。
+// ParseChatResponse 把非流式响应归一化成 ChatResult
 func ParseChatResponse(decoded map[string]any) *ChatResult {
 	result := &ChatResult{Usage: map[string]any{}}
 	if rawUsage, ok := decoded["usage"].(map[string]any); ok {
@@ -424,7 +423,7 @@ func ParseChatResponse(decoded map[string]any) *ChatResult {
 	return result
 }
 
-// AssistantMessage 把结果转回 messages 里的一条 assistant 消息（供下一轮携带）。
+// AssistantMessage 把结果转回 messages 里的一条 assistant 消息，供下一轮携带
 func (r *ChatResult) AssistantMessage() map[string]any {
 	message := map[string]any{"role": "assistant", "content": r.Content}
 	if len(r.ToolCalls) > 0 {

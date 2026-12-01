@@ -81,7 +81,7 @@ func TestChallengeCookieRoundTrip(t *testing.T) {
 		t.Errorf("cookie path = %q", rewritten[0])
 	}
 
-	// 浏览器回传：只有带前缀的才吸收，且去前缀存原名。
+	// 浏览器回传只吸收带前缀的 Cookie，存原名
 	store.AbsorbBrowserCookies(session, "other=1; "+prefix+"sid=abc123")
 	if store.CookieCount(session) != 2 {
 		t.Fatalf("cookies = %d", store.CookieCount(session))
@@ -125,7 +125,7 @@ func TestChallengeRewriteHTML(t *testing.T) {
 	if !strings.Contains(out, "__crawlerProxyMap") {
 		t.Error("shim script missing")
 	}
-	// shim 必须出现在 <head ...> 之后（在页面脚本之前生效）。
+	// shim 必须在 <head> 之后、页面脚本之前
 	headIndex := strings.Index(strings.ToLower(out), "<head")
 	shimIndex := strings.Index(out, "__crawlerProxyMap")
 	if headIndex < 0 || shimIndex < headIndex {
@@ -151,7 +151,7 @@ func TestChallengeFetchRedirectAndOrigin(t *testing.T) {
 		http.Redirect(w, r, "/final", http.StatusFound)
 	})
 	mux.HandleFunc("/final", func(w http.ResponseWriter, r *http.Request) {
-		// 第二跳必须带上第一跳收到的 Cookie。
+		// 第二跳带上第一跳的 Cookie
 		if cookie, err := r.Cookie("sid"); err != nil || cookie.Value != "s1" {
 			t.Errorf("cookie not forwarded, got %v", err)
 		}
@@ -181,7 +181,7 @@ func TestChallengeFetchRedirectAndOrigin(t *testing.T) {
 		t.Error("cookie from redirect not absorbed")
 	}
 
-	// 跨域重定向：不跟随，原样返回 302。
+	// 跨域重定向不跟随，原样返回 302
 	escaped, err := store.Fetch(session, server.URL+"/escape", "GET", nil, nil, 5)
 	if err != nil {
 		t.Fatalf("fetch escape: %v", err)
@@ -190,7 +190,7 @@ func TestChallengeFetchRedirectAndOrigin(t *testing.T) {
 		t.Errorf("cross-origin redirect should stop, status=%d", escaped.Status)
 	}
 
-	// 跨域地址直接拒绝。
+	// 请求其他源直接拒绝
 	if _, err := store.Fetch(session, "https://other.com/x", "GET", nil, nil, 5); err == nil || ErrorCode(err) != "challenge_origin_mismatch" {
 		t.Errorf("other origin should be refused, got %v", err)
 	}
@@ -205,7 +205,7 @@ func TestChallengeProxyBaseShape(t *testing.T) {
 	if got := store.ToProxy(session, "/a/b?q=1", "https://example.com/x/y"); got != want+"/a/b?q=1" {
 		t.Errorf("toProxy = %q", got)
 	}
-	// 非同源、data:、# 锚点都原样返回。
+	// 非同源、data:、# 锚点原样返回
 	for _, raw := range []string{"https://other.com/z", "data:image/png;base64,xx", "#top"} {
 		if got := store.ToProxy(session, raw, "https://example.com/x"); got != raw {
 			t.Errorf("toProxy(%q) = %q", raw, got)

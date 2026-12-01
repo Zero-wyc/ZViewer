@@ -69,7 +69,7 @@ func TestExtractHTML(t *testing.T) {
 	if err != nil {
 		t.Fatalf("extract: %v", err)
 	}
-	// 5 个 container：1 条重复（按 url 去重）、1 条缺 url、1 条全空 → 只剩 2 条。
+	// 5 个 container 去掉重复、缺 url、全空后剩 2 条
 	if len(items) != 2 {
 		t.Fatalf("want 2 items, got %d: %+v", len(items), items)
 	}
@@ -83,14 +83,14 @@ func TestExtractHTML(t *testing.T) {
 	if first["url"] != "https://example.com/movie/1" {
 		t.Errorf("url not absolutised: %q", first["url"])
 	}
-	// cover 默认补绝对地址；已经是绝对地址的保持不变。
+	// cover 补绝对地址，已是绝对地址的保持原样
 	if first["cover"] != "https://example.com/img/1.jpg" {
 		t.Errorf("cover = %q", first["cover"])
 	}
 	if items[1]["cover"] != "https://cdn.example.com/2.jpg" {
 		t.Errorf("absolute cover changed: %q", items[1]["cover"])
 	}
-	// 连续空白（含换行）折叠成单空格。
+	// 连续空白（含换行）折叠成单空格
 	if first["description"] != "国产科幻 电影" {
 		t.Errorf("description = %q", first["description"])
 	}
@@ -101,7 +101,7 @@ func TestContainsPseudo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	// Python 版 :contains 不区分大小写，cascadia 是区分大小写的。
+	// :contains 不区分大小写
 	found, err := dom.SelectAll(`.result-item:contains("流浪地球2")`)
 	if err != nil {
 		t.Fatalf("contains: %v", err)
@@ -109,7 +109,7 @@ func TestContainsPseudo(t *testing.T) {
 	if len(found) != 1 {
 		t.Fatalf("want 1 match for :contains, got %d", len(found))
 	}
-	// 验证 :not 与 :nth-child 可用。
+	// :not 与 :nth-child 可用
 	if _, err := dom.SelectAll(`.result-item:not(.empty):nth-child(1)`); err != nil {
 		t.Fatalf("not/nth-child: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestContainsCaseInsensitive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	// 规则作者常写 :contains("HD")，站点可能写 hd。Python 版两种都命中。
+	// :contains("HD") 也命中站点的 hd
 	found, err := dom.SelectAll(`.x:contains("HD")`)
 	if err != nil {
 		t.Fatalf("contains: %v", err)
@@ -178,8 +178,7 @@ func TestExtractJSON(t *testing.T) {
 	if items[0]["url"] != "https://api.example.com/play/1" {
 		t.Errorf("url = %q", items[0]["url"])
 	}
-	// //img/1.jpg 的 netloc 就是 img，urljoin 补成 https://img/1.jpg
-	// （Python 的 urljoin 同样是这个结果，不是拼成 api.example.com/img）。
+	// //img/1.jpg 的 netloc 是 img，urljoin 得 https://img/1.jpg
 	if items[0]["cover"] != "https://img/1.jpg" {
 		t.Errorf("cover = %q", items[0]["cover"])
 	}
@@ -196,7 +195,7 @@ func TestJSONPathForms(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	cases := map[string]int{
-		"a.b":            1, // 命中一个 list 本身
+		"a.b":            1, // 命中 list 本身
 		"a.b[*].t":       2,
 		"$.a.b[1].t":     1,
 		"a.b[0]":         1,
@@ -321,7 +320,7 @@ func TestQuoteKeyword(t *testing.T) {
 	if gbkEncoded != "%C1%F7%C0%CB%B5%D8%C7%F2" {
 		t.Errorf("gbk quote = %s", gbkEncoded)
 	}
-	// 空格编成 %20（不是 +），与 Python 的 quote(safe="") 一致。
+	// 空格编成 %20，不是 +
 	spaced, err := QuoteKeyword("a b", "utf-8")
 	if err != nil {
 		t.Fatalf("quote: %v", err)
@@ -378,7 +377,7 @@ func TestDecodeGBK(t *testing.T) {
 	if encoding != "gbk" {
 		t.Errorf("encoding = %q", encoding)
 	}
-	// 声明 gb2312 时按 GBK 解（浏览器行为），不因个别字报错。
+	// 声明 gb2312 时按 GBK 解，浏览器行为
 	text2312, _ := decodeText(raw, "gb2312")
 	if text2312 != "流浪地球" {
 		t.Errorf("gb2312 decoded = %q", text2312)

@@ -51,7 +51,7 @@ func TestStoreSaveAndVersion(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 	if saved.ID != "site" {
-		// name 是纯中文，slugify 后为空 → 回退成 "site"（Python 同款）。
+		// 纯中文名 slugify 后为空，回退成 site
 		t.Errorf("id = %q", saved.ID)
 	}
 	if saved.Version != 1 {
@@ -71,7 +71,7 @@ func TestStoreSaveAndVersion(t *testing.T) {
 		t.Errorf("created_at changed: %q -> %q", createdAt, updated.CreatedAt)
 	}
 
-	// 同名第二个规则要有独立 id。
+	// 同名第二个规则有独立 id
 	second, err := store.Save(newTestRule("例子站", "other.com"), "")
 	if err != nil {
 		t.Fatalf("save second: %v", err)
@@ -111,7 +111,7 @@ func TestStoreUpdateMergesSections(t *testing.T) {
 	if updated.Parse.Limit != 5 {
 		t.Errorf("limit = %d", updated.Parse.Limit)
 	}
-	// 浅合并：patch 没提的 container 要保留。
+	// 浅合并，patch 没提的 container 保留
 	if updated.Parse.Container != ".item" {
 		t.Errorf("container lost: %q", updated.Parse.Container)
 	}
@@ -243,7 +243,7 @@ func TestStoreExportImport(t *testing.T) {
 		t.Errorf("imported = %d", len(target.List(true)))
 	}
 
-	// 再导一次应当是更新而不是新增。
+	// 再导一次是更新而不是新增
 	report, err = target.ImportBundle(payload, "merge", false)
 	if err != nil {
 		t.Fatalf("reimport: %v", err)
@@ -253,10 +253,9 @@ func TestStoreExportImport(t *testing.T) {
 	}
 }
 
-// decodeBundle 把导出结果过一遍 JSON，模拟「从文件读回来的规则包」。
+// decodeBundle 过一遍 JSON，模拟从文件读回的规则包。
 //
-// 直接把 ExportBundle 的 map 喂给导入器是不对的：那里的 rules 是 []*Rule，
-// 而导入器只认 JSON 解码后的 []any——跳过这一步会得到「必须包含 rules 数组」。
+// 导入器只认 JSON 解码后的 []any，直接传 []*Rule 会报「必须包含 rules 数组」
 func decodeBundle(t *testing.T, bundle map[string]any) map[string]any {
 	t.Helper()
 	encoded, err := json.Marshal(bundle)
@@ -270,8 +269,7 @@ func decodeBundle(t *testing.T, bundle map[string]any) map[string]any {
 	return payload
 }
 
-// 跨机引用必须逐个说清楚：账号、房间白名单、root 可见性在目标机都会"变味"，
-// 报告不说，用户只会看到「导入成功」然后搜不出东西。
+// 账号、房间白名单、root 可见性跨机后会失效，必须逐条警告
 func TestImportBundlePortabilityWarnings(t *testing.T) {
 	dir := t.TempDir()
 	source, _ := NewRuleStore(filepath.Join(dir, "source"))
@@ -301,7 +299,7 @@ func TestImportBundlePortabilityWarnings(t *testing.T) {
 	}
 }
 
-// 勾选清空后：规则不再引用源机的账号与房间，报告用 notes 记下实际改了什么。
+// 清空后规则不再引用源机的账号与房间，改写记录在 notes
 func TestImportBundleClearsCrossMachineRefs(t *testing.T) {
 	dir := t.TempDir()
 	source, _ := NewRuleStore(filepath.Join(dir, "source"))
@@ -344,7 +342,7 @@ func TestImportBundleClearsCrossMachineRefs(t *testing.T) {
 	}
 }
 
-// 包级元信息不匹配只警告不拒绝：宁可导进来让人看见，也别一句「格式不对」挡死。
+// 包级元信息不匹配只警告不拒绝
 func TestImportBundleWarnsOnBundleMetadata(t *testing.T) {
 	dir := t.TempDir()
 	source, _ := NewRuleStore(filepath.Join(dir, "source"))
@@ -370,7 +368,7 @@ func TestImportBundleWarnsOnBundleMetadata(t *testing.T) {
 	}
 }
 
-// replace 是「先清空再导入」：源包少了某条规则时，目标机也要跟着消失。
+// replace 先清空再导入，源包没有的规则在目标机删除
 func TestImportBundleReplaceDropsMissingRules(t *testing.T) {
 	dir := t.TempDir()
 	source, _ := NewRuleStore(filepath.Join(dir, "source"))

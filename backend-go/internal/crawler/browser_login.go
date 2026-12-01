@@ -9,14 +9,14 @@ import (
 	"time"
 )
 
-// 浏览器可见窗口与登录态导出。
+// 浏览器可见窗口与登录态导出
 //
-// Python 版 browser.py 支持「无头 ↔ 可见」两种模式共用一个 profile，
-// 人工登录后用 save_login 把 Cookie 存成账号。Go 侧按同样的语义实现：
-//   - 切换模式 = 关掉当前实例、按新模式的参数重启（profile 不变，登录态保留）；
-//   - Cookie 通过 CDP Network.getAllCookies 读取，只取匹配站点的部分。
+// 无头与可见两种模式共用一个 profile：切换模式即关掉当前实例、按新参数重启，
+// profile 不变，登录态保留；人工登录后由 save_login 把 Cookie 存成账号
+//
+// Cookie 通过 CDP Network.getAllCookies 读取，只取匹配站点的部分
 
-// Mode 返回当前模式（"" / "headless" / "visible"）。
+// Mode 返回当前模式：空串、headless 或 visible
 func (b *Browser) Mode() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -29,35 +29,35 @@ func (b *Browser) Mode() string {
 	return "visible"
 }
 
-// LaunchMode 按指定模式重启浏览器并可选打开页面。mode 为 headless / visible。
+// LaunchMode 按指定模式重启浏览器，mode 取 headless 或 visible
 func (b *Browser) LaunchMode(ctx context.Context, mode, target string) error {
 	headless := mode != "visible"
 	b.mu.Lock()
 	b.opts.Headless = headless
 	b.mu.Unlock()
-	// 先关掉旧实例：同一 debug 端口只能有一个 owner，否则新实例连不上。
+	// 先关掉旧实例：同一 debug 端口只能有一个 owner，否则新实例连不上
 	b.closeSession(ctx)
 	return b.Start(ctx)
 }
 
-// closeSession 关掉 CDP 连接并让浏览器进程退出（不动 profile 目录）。
+// closeSession 关闭 CDP 连接并让浏览器进程退出，不动 profile 目录
 func (b *Browser) closeSession(ctx context.Context) {
 	b.mu.Lock()
 	client := b.client
 	b.client = nil
 	b.mu.Unlock()
 	if client != nil {
-		// Browser.close 会连带关掉整个浏览器；失败也无所谓，下面还会按端口兜底。
+		// Browser.close 会连带关掉整个浏览器，失败也不影响后续等待端口释放
 		_ = client.Call(ctx, "Browser.close", map[string]any{}, nil)
 		client.Close()
 	} else if ws := fetchWebSocketURL(ctx, fmt.Sprintf("http://127.0.0.1:%d/json/version", b.port)); ws != "" {
-		// 孤儿实例（上次切换留下的）：连 browser-level target 让它自己退出。
+		// 上次切换遗留的孤儿实例：连 browser-level target 让它退出
 		if orphan, err := newCDPClient(ctx, ws); err == nil {
 			_ = orphan.Call(ctx, "Browser.close", map[string]any{}, nil)
 			orphan.Close()
 		}
 	}
-	// 端口释放有延迟，等一小会儿再让 Start 去抢。
+	// 端口释放有延迟，等它空出来再让 Start 去抢
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if fetchWebSocketURL(ctx, fmt.Sprintf("http://127.0.0.1:%d/json/version", b.port)) == "" {
@@ -71,7 +71,7 @@ func (b *Browser) closeSession(ctx context.Context) {
 	}
 }
 
-// Show 把窗口显示出来（必要时从无头切到可见），并打开指定页面。
+// Show 把窗口显示出来，必要时从无头切到可见，并打开指定页面
 func (b *Browser) Show(ctx context.Context, target string) (map[string]any, error) {
 	trimmed := strings.TrimSpace(target)
 	if b.Mode() != "visible" {
@@ -93,7 +93,7 @@ func (b *Browser) Show(ctx context.Context, target string) (map[string]any, erro
 	}, nil
 }
 
-// Hide 收起窗口转回无头（保留页面与 profile 登录态）。
+// Hide 收起窗口转回无头，保留页面与 profile 登录态
 func (b *Browser) Hide(ctx context.Context) (map[string]any, error) {
 	if b.Mode() == "" {
 		return map[string]any{"success": true, "mode": "", "message": "浏览器没有在运行。"}, nil
@@ -117,7 +117,7 @@ func (b *Browser) Hide(ctx context.Context) (map[string]any, error) {
 	}, nil
 }
 
-// OpenLogin 是 GUI「显示登录窗口」调用的入口，返回状态快照。
+// OpenLogin 是 GUI「显示登录窗口」的入口，返回状态快照
 func (b *Browser) OpenLogin(ctx context.Context, target string) (map[string]any, error) {
 	result, err := b.Show(ctx, target)
 	if err != nil {
@@ -130,13 +130,13 @@ func (b *Browser) OpenLogin(ctx context.Context, target string) (map[string]any,
 	}, nil
 }
 
-// CloseBrowser 关掉浏览器（GUI「关闭浏览器」）。
+// CloseBrowser 关闭浏览器，对应 GUI 的「关闭浏览器」
 func (b *Browser) CloseBrowser(ctx context.Context) (map[string]any, error) {
 	b.closeSession(ctx)
 	return map[string]any{"success": true, "status": b.Status()}, nil
 }
 
-// ClearProfile 删除 profile 目录（仅浏览器已关闭时允许，避免删正在用的文件）。
+// ClearProfile 删除 profile 目录，仅在浏览器已关闭时允许
 func (b *Browser) ClearProfile() (map[string]any, error) {
 	if b.Mode() != "" {
 		return nil, newError("browser_error", "请先关闭浏览器再清空 profile", nil)
@@ -151,13 +151,13 @@ func (b *Browser) ClearProfile() (map[string]any, error) {
 	return map[string]any{"success": true, "cleared": true}, nil
 }
 
-// CookiesFor 读取匹配站点的 Cookie（含 domain 过滤）。
+// CookiesFor 读取匹配站点的 Cookie，按 domain 过滤
 func (b *Browser) CookiesFor(ctx context.Context, site string) ([]map[string]any, error) {
 	client := b.clientLocked()
 	if client == nil {
 		return nil, newError("browser_error", "浏览器未启动", nil)
 	}
-	// Network.getAllCookies 要求 Network 域已启用。
+	// Network.getAllCookies 要求先启用 Network 域
 	_ = client.Call(ctx, "Network.enable", map[string]any{}, nil)
 	var payload struct {
 		Cookies []map[string]any `json:"cookies"`
@@ -176,7 +176,7 @@ func (b *Browser) CookiesFor(ctx context.Context, site string) ([]map[string]any
 	return matched, nil
 }
 
-// SaveLogin 把当前页面的 Cookie 存成账号，然后关闭浏览器。
+// SaveLogin 把当前页面的 Cookie 存成账号并关闭浏览器
 func (b *Browser) SaveLogin(ctx context.Context, site, name string, accounts *AccountStore) (map[string]any, error) {
 	site = strings.ToLower(strings.TrimSpace(site))
 	if site == "" {

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// playSite 模拟一个站点：详情页 → 播放页 → 媒体文件。
+// playSite 模拟详情页 → 播放页 → 媒体文件
 type playSite struct {
 	server   *httptest.Server
 	detail   string
@@ -20,21 +20,21 @@ func newPlaySite(t *testing.T) *playSite {
 	t.Helper()
 	site := &playSite{}
 	mux := http.NewServeMux()
-	// 详情页：带 og:title 与两集选集链接（第二集是会员线路）。
+	// 详情页带 og:title 和两个选集链接，第二集是会员线路
 	mux.HandleFunc("/detail/1", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<html><head><meta property="og:title" content="流浪地球 4K"></head><body>
 			<a href="/play/1?playFrom=line1">第 1 集</a>
 			<a href="/play/2?playFrom=vip">第 2 集</a>
 		</body></html>`))
 	})
-	// 播放页：直链写在 JS 里。
+	// 播放页直链写在 JS 里
 	mux.HandleFunc("/play/1", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<html><body><script>var player={"url":"` + site.server.URL + `/media/direct.m3u8"};</script></body></html>`))
 	})
 	mux.HandleFunc("/play/2", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<html><body>会员专享</body></html>`))
 	})
-	// 规则接口：按 playFrom 返回不同线路。
+	// 规则接口按 playFrom 返回不同线路
 	mux.HandleFunc("/api/play", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Query().Get("from") {
@@ -46,7 +46,7 @@ func newPlaySite(t *testing.T) *playSite {
 			_, _ = w.Write([]byte(`{"code":0,"data":{}}`))
 		}
 	})
-	// 媒体探测：200 即可。
+	// 媒体探测返回 206
 	mux.HandleFunc("/media/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = w.Write([]byte("\x00"))
@@ -88,7 +88,7 @@ func TestPlayPageDirectLink(t *testing.T) {
 	site := newPlaySite(t)
 	defer site.server.Close()
 	rule := &Rule{Name: "本站", Site: HostOf(site.server.URL)}
-	// 详情页本身不含直链 → 会去播放页找。
+	// 详情页无直链，去播放页找
 	result, err := site.resolver().Resolve(site.detail, "", "guest", rule)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -109,7 +109,7 @@ func TestPlayPageDirectLink(t *testing.T) {
 	if episodes[0].Name != "第 1 集" {
 		t.Errorf("episode name = %q", episodes[0].Name)
 	}
-	// Referer 自动补成页面所在的 origin。
+	// Referer 补成页面的 origin
 	headers, _ := result["headers"].(map[string]string)
 	if !strings.HasPrefix(headers["Referer"], site.server.URL) {
 		t.Errorf("referer = %q", headers["Referer"])
@@ -153,12 +153,12 @@ func TestPlayRuleAPIIframeOnly(t *testing.T) {
 			API:          PlayAPI{URL: site.apiURL + "?from={playFrom}&id={id}"},
 		},
 	}
-	// 只留会员线路：把第一集链接改成 vip，接口只返回 iframe。
+	// 接口返回 iframe 时不报错
 	result, err := site.resolver().Resolve(site.detail, "", "guest", rule)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	// line1 是 native，所以仍然优先拿到 native；这里只断言没有崩。
+	// line1 是 native，优先拿到 native；这里只断言不报错
 	if result["success"] != true {
 		t.Errorf("result = %+v", result)
 	}
@@ -220,7 +220,7 @@ func TestPlayRuleScriptQualities(t *testing.T) {
 		t.Fatalf("resolve: %v", err)
 	}
 	qualities, _ := result["qualities"].([]Quality)
-	// 三条有效：1080P / 720P / 重复的 720P 被去重 → 2 条；ftp 被过滤。
+	// 重复的 720P 去重、ftp 过滤后剩 2 条
 	if len(qualities) != 2 {
 		t.Fatalf("qualities = %d: %+v", len(qualities), qualities)
 	}
@@ -311,7 +311,7 @@ func TestFillTemplate(t *testing.T) {
 	}
 }
 
-// play.episodes 用抽取段描述详情页选集：链接放在 data-href 里，通用正则抓不到。
+// play.episodes 用抽取段取详情页选集，链接在 data-href 里
 func TestPlayEpisodesFromParse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<html><body>

@@ -17,7 +17,7 @@ func TestFindBrowserBinary(t *testing.T) {
 		!strings.Contains(strings.ToLower(binary), "chromium") {
 		t.Errorf("unexpected binary: %s", binary)
 	}
-	// 显式配置了不存在的路径要报错，而不是悄悄回落。
+	// 显式配置了不存在的路径要报错，而不是悄悄回落
 	if _, err := FindBrowserBinary("/definitely/not/here/msedge"); err == nil {
 		t.Error("explicit missing binary should fail")
 	}
@@ -33,7 +33,7 @@ func TestBrowserSniff(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/page", func(w http.ResponseWriter, r *http.Request) {
-		// 页面把媒体地址写在 video 里，CollectMedia 应当捞到。
+		// 页面把媒体地址写在 video 里，CollectMedia 应当捞到
 		_, _ = w.Write([]byte(`<html><head><title>播放页</title></head><body>
 			<video src="/media/live.m3u8"></video>
 			<script>fetch('/media/live.m3u8').catch(() => {});</script>

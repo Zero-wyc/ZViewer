@@ -7,22 +7,22 @@ import (
 	"sync"
 )
 
-// 限量搜索日志：给 agent 诊断空结果 / 验证码 / 选择器漂移用。
-// 只记短预览，不落 Cookie 与响应头。
+// 限量搜索日志，供 agent 诊断空结果、验证码、选择器漂移
+// 只记短预览，不落 Cookie 与响应头
 
-// DefaultSearchLogLimit 是环形日志的默认容量。
+// DefaultSearchLogLimit 是环形日志的默认容量
 const DefaultSearchLogLimit = 200
 
-// SearchLogStore 是最多 N 条、最新的在最前的 JSON 日志。
+// SearchLogStore 是容量固定、最新在前的 JSON 日志
 type SearchLogStore struct {
 	path string
-	// 不用 limit 作字段名，避免和 http 包之类的同名概念混淆。
+
 	capacity int
 	mu       sync.Mutex
 	entries  []map[string]any
 }
 
-// NewSearchLogStore 打开日志文件（不存在则视为空）。
+// NewSearchLogStore 打开日志文件，不存在时视为空，capacity 低于 10 时取 10
 func NewSearchLogStore(path string, capacity int) (*SearchLogStore, error) {
 	if capacity <= 0 {
 		capacity = DefaultSearchLogLimit
@@ -65,7 +65,7 @@ func (s *SearchLogStore) save() {
 	_ = os.Rename(tmp, s.path)
 }
 
-// Append 压入一条记录（带 ts），返回落库后的副本。
+// Append 压入一条记录并补 ts，返回该条副本
 func (s *SearchLogStore) Append(record map[string]any) map[string]any {
 	entry := make(map[string]any, len(record)+1)
 	for key, value := range record {
@@ -82,7 +82,7 @@ func (s *SearchLogStore) Append(record map[string]any) map[string]any {
 	return entry
 }
 
-// List 按站点/来源/失败筛选，最新的在最前。
+// List 按站点、来源、失败状态筛选，最新在前，limit 上限 200
 func (s *SearchLogStore) List(limit int, site string, failuresOnly bool, source string) []map[string]any {
 	size := limit
 	if size <= 0 {
@@ -121,7 +121,7 @@ func (s *SearchLogStore) List(limit int, site string, failuresOnly bool, source 
 	return out
 }
 
-// Clear 清空日志并返回被清掉的条数。
+// Clear 清空日志并返回被清掉的条数
 func (s *SearchLogStore) Clear() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -131,14 +131,14 @@ func (s *SearchLogStore) Clear() int {
 	return count
 }
 
-// Count 返回当前条数。
+// Count 返回当前条数
 func (s *SearchLogStore) Count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.entries)
 }
 
-// BuildSearchRecord 组装一条日志记录（不落盘）。
+// BuildSearchRecord 组装一条日志记录，不落盘
 func BuildSearchRecord(rule *Rule, keyword, roomID, role string, page *Page, count, skipped int, errMsg string, tookMs int, source string, repair map[string]any) map[string]any {
 	if page == nil {
 		page = &Page{}

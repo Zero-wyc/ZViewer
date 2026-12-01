@@ -43,7 +43,7 @@ func TestAccountStoreSaveAndMask(t *testing.T) {
 		t.Errorf("non-sensitive header should stay: %v", headers["Referer"])
 	}
 
-	// Resolve 给抓取器的是明文。
+	// Resolve 给抓取器的是明文
 	resolved, err := store.Resolve(saved["id"].(string))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -55,7 +55,7 @@ func TestAccountStoreSaveAndMask(t *testing.T) {
 		t.Errorf("resolved headers = %v", resolved["headers"])
 	}
 
-	// 空 id 也要能取到空账号（规则没绑账号）。
+	// 空 id 也要能取到空账号（规则没绑账号）
 	empty, err := store.Resolve("")
 	if err != nil || len(empty) != 0 {
 		t.Errorf("empty resolve = %v %v", empty, err)
@@ -75,7 +75,7 @@ func TestAccountStoreUpdatePreservesCreatedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	createdAt := first["created_at"]
-	// 只改 notes：其余字段（cookies/password）必须沿用旧值。
+	// 只改 notes：其余字段（cookies/password）必须沿用旧值
 	second, err := store.Save(map[string]any{"id": "demo", "notes": "改了说明"})
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestAccountSlugAndMask(t *testing.T) {
 	}
 }
 
-// accounts.json 用 {"accounts": [...]} 包装，且兼容裸数组。
+// accounts.json 用 {"accounts": [...]} 包装，且兼容裸数组
 func TestAccountStoreReadsBothShapes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "accounts.json")
@@ -136,7 +136,7 @@ func TestAccountStoreReadsBothShapes(t *testing.T) {
 	if accounts := store.List(true); len(accounts) != 1 || accounts[0]["id"] != "raw" {
 		t.Fatalf("raw array not read: %+v", accounts)
 	}
-	// 写回统一成包装格式。
+	// 写回统一成包装格式
 	if _, err := store.Save(map[string]any{"id": "wrapped"}); err != nil {
 		t.Fatal(err)
 	}

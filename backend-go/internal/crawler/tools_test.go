@@ -19,7 +19,7 @@ const toolSampleHTML = `
   <div class="result-item"><span class="t">独行月球</span><a href="/play/2">播放</a></div>
 </body></html>`
 
-// newTestService 搭一个真实 httptest 站点 + 规则存储，返回可直接使用的依赖集。
+// newTestService 搭 httptest 站点和规则存储，返回依赖集
 func newTestService(t *testing.T) (*SearchService, *RuleStore, *Fetcher, string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +124,7 @@ func TestRuleToolLifecycle(t *testing.T) {
 	service, store, fetcher, base := newTestService(t)
 	registry := BuildRegistry(ToolOptions{Store: store, Search: service, Fetcher: fetcher})
 
-	// 校验失败要回 rule_error。
+	// 校验失败要回 rule_error
 	bad := registry.Call(nil, "save_rule", map[string]any{"rule": map[string]any{"name": "缺 site"}})
 	if bad["code"] != "rule_error" {
 		t.Fatalf("bad save = %+v", bad)
@@ -174,9 +174,7 @@ func TestRuleToolLifecycle(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- agent
-
-// fakeLLMServer 模拟 OpenAI /chat/completions：按脚本逐轮回复。
+// fakeLLMServer 模拟 /chat/completions，按脚本逐轮回复
 type fakeLLMServer struct {
 	mu       sync.Mutex
 	replies  []map[string]any // 每轮的 choices[0].message
@@ -199,7 +197,7 @@ func newFakeLLM(t *testing.T, replies []map[string]any) *fakeLLMServer {
 		}
 		reply := fake.replies[index]
 		fake.mu.Unlock()
-		// 流式请求要回 SSE（与真实服务一致，否则引擎会走非流式回退打乱脚本顺序）。
+		// 流式请求回 SSE，否则引擎走非流式回退打乱脚本顺序
 		if streaming, _ := body["stream"].(bool); streaming {
 			w.Header().Set("Content-Type", "text/event-stream")
 			flusher := w.(http.Flusher)
@@ -212,8 +210,8 @@ func newFakeLLM(t *testing.T, replies []map[string]any) *fakeLLMServer {
 				flusher.Flush()
 			}
 			if calls, ok := reply["tool_calls"].([]map[string]any); ok {
-				// 按 index 分片吐 tool_calls，验证流式拼接逻辑。
-				// toolReply 里 arguments 已是 JSON 字符串，直接透传（不要二次编码）。
+				// 按 index 分片吐 tool_calls
+				// arguments 已是 JSON 字符串，直接透传
 				for i, call := range calls {
 					function := call["function"].(map[string]any)
 					delta := map[string]any{"tool_calls": []map[string]any{{
@@ -315,13 +313,13 @@ func TestAgentChatFlow(t *testing.T) {
 		t.Errorf("ask_user options missing: %q", result["reply"])
 	}
 
-	// 会话已落盘，标题被 rename_session 改过。
+	// 会话已落盘，标题被 rename_session 改过
 	sessions := agent.ListSessions()
 	if len(sessions) != 1 || sessions[0]["title"] != "给测试站建规则" {
 		t.Fatalf("sessions = %+v", sessions)
 	}
 
-	// 继续对话：ask_user 之后 task_complete。
+	// 继续对话：ask_user 之后 task_complete
 	result, err = agent.Chat(ctx, ChatRequest{Message: "线路 A", SessionID: sessionID, Autonomous: true})
 	if err != nil {
 		t.Fatalf("chat 2: %v", err)
@@ -341,7 +339,7 @@ func TestAgentChatFlow(t *testing.T) {
 		t.Errorf("assistant message missing events: %+v", messages[1])
 	}
 
-	// 删除。
+	// 删除
 	if !agent.DeleteSession(sessionID) {
 		t.Error("delete session failed")
 	}

@@ -8,34 +8,34 @@ import (
 	"time"
 )
 
-// 搜索执行：解析站点规则 → 抓取或跑脚本 → 抽取结果 → 记录统计与日志。
+// 搜索执行：解析站点规则 → 抓取或跑脚本 → 抽取结果 → 记录统计与日志
 //
-// 与 Python 版一致，这一层不认识具体站点，只认规则；账号、JS 运行时、
-// 人机验证会话、规则自动修复都是接口，未配置时走降级路径（与 None 判断等价）。
+// 这一层不认识具体站点，只认规则；账号、JS 运行时、人机验证会话、
+// 规则自动修复都是接口，未配置时走降级路径
 
-// JSRunner 执行规则里的 JS 片段（脚本规则 / 挑战匹配）。
+// JSRunner 执行规则里的 JS 片段（脚本规则 / 挑战匹配）
 type JSRunner interface {
 	Run(source string, payload map[string]any, timeoutSec float64) (map[string]any, error)
 	Available() bool
 }
 
-// AccountResolver 按 id 取站点账号（Cookie 与附加请求头）。
+// AccountResolver 按 id 取站点账号（Cookie 与附加请求头）
 type AccountResolver interface {
 	Resolve(accountID string) (map[string]any, error)
 }
 
-// ChallengeSessions 管理人工验证会话（*ChallengeStore 实现）。
+// ChallengeSessions 管理人工验证会话（*ChallengeStore 实现）
 type ChallengeSessions interface {
 	Create(rule *Rule, keyword, roomID, role string, page *Page, challenge map[string]any) (*ChallengeSession, error)
 	ProxyBase(session *ChallengeSession) string
 }
 
-// RuleRepairer 让大模型修复失效的规则。
+// RuleRepairer 让大模型修复失效的规则
 type RuleRepairer interface {
 	Repair(rule *Rule, keyword, errorMessage string) (map[string]any, error)
 }
 
-// SearchOptions 是 SearchService 的依赖。
+// SearchOptions 是 SearchService 的依赖
 type SearchOptions struct {
 	Store      *RuleStore
 	Fetcher    *Fetcher
@@ -45,7 +45,7 @@ type SearchOptions struct {
 	Challenges ChallengeSessions
 }
 
-// SearchService 是搜索入口。
+// SearchService 是搜索入口
 type SearchService struct {
 	store      *RuleStore
 	fetcher    *Fetcher
@@ -63,7 +63,7 @@ type SearchService struct {
 	repairActive   bool
 }
 
-// NewSearchService 构造搜索服务。
+// NewSearchService 构造搜索服务
 func NewSearchService(opts SearchOptions) *SearchService {
 	service := &SearchService{
 		store:       opts.Store,
@@ -77,29 +77,29 @@ func NewSearchService(opts SearchOptions) *SearchService {
 	return service
 }
 
-// SetRepairer 开启规则自动修复：同一规则在 cooldown 内只尝试一次。
+// SetRepairer 开启规则自动修复：同一规则在 cooldown 内只尝试一次
 func (s *SearchService) SetRepairer(repairer RuleRepairer, enabled bool, cooldown time.Duration) {
 	s.repairer = repairer
 	s.repairEnabled = enabled
 	s.repairCooldown = cooldown
 }
 
-// Store 暴露底层规则仓库（API 层直接用）。
+// Store 暴露底层规则仓库（API 层直接用）
 func (s *SearchService) Store() *RuleStore { return s.store }
 
-// Fetcher 暴露抓取器（播放解析等复用）。
+// Fetcher 暴露抓取器（播放解析等复用）
 func (s *SearchService) Fetcher() *Fetcher { return s.fetcher }
 
-// JSRuntime 暴露脚本运行时，可能为 nil。
+// JSRuntime 暴露脚本运行时，可能为 nil
 func (s *SearchService) JSRuntime() JSRunner { return s.js }
 
-// SetJSRuntime 在 goja 运行时构造完成后注入。
+// SetJSRuntime 在 goja 运行时构造完成后注入
 func (s *SearchService) SetJSRuntime(js JSRunner) { s.js = js }
 
-// SetChallengeSessions 注入人工验证会话表。
+// SetChallengeSessions 注入人工验证会话表
 func (s *SearchService) SetChallengeSessions(sessions ChallengeSessions) { s.challenges = sessions }
 
-// ListSites 返回当前身份可见的站点列表。
+// ListSites 返回当前身份可见的站点列表
 func (s *SearchService) ListSites(roomID, role string) []map[string]any {
 	sites := make([]map[string]any, 0, 8)
 	for _, rule := range s.store.List(false) {
@@ -111,7 +111,7 @@ func (s *SearchService) ListSites(roomID, role string) []map[string]any {
 	return sites
 }
 
-// ResolveRule 先按 id、再按域名、最后按名称找规则。
+// ResolveRule 先按 id、再按域名、最后按名称找规则
 func (s *SearchService) ResolveRule(site string) (*Rule, error) {
 	trimmed := strings.TrimSpace(site)
 	if trimmed == "" {
@@ -146,7 +146,7 @@ func (s *SearchService) ResolveRule(site string) (*Rule, error) {
 	return found, nil
 }
 
-// account 取规则绑定的账号；未配置账号存储时按 Python 的语义报错。
+// account 取规则绑定的账号，未配置账号存储时报错
 func (s *SearchService) account(rule *Rule) (map[string]any, error) {
 	accountID := strings.TrimSpace(rule.Search.AccountID)
 	if accountID == "" {
@@ -158,7 +158,7 @@ func (s *SearchService) account(rule *Rule) (map[string]any, error) {
 	return s.accounts.Resolve(accountID)
 }
 
-// withAccount 把账号的请求头与 Cookie 合进去（调用方已有的键优先）。
+// withAccount 把账号的请求头与 Cookie 合进去（调用方已有的键优先）
 func withAccount(headers map[string]string, account map[string]any) map[string]string {
 	merged := make(map[string]string, len(headers)+2)
 	for key, value := range headers {
@@ -186,12 +186,12 @@ func withAccount(headers map[string]string, account map[string]any) map[string]s
 	return merged
 }
 
-// runScript 执行一段规则脚本，要求脚本返回对象。
+// runScript 执行一段规则脚本，要求脚本返回对象
 func (s *SearchService) runScript(script Script, payload map[string]any, label string) (map[string]any, error) {
 	if s.js == nil {
 		return nil, RuleError("引擎未配置 JS 运行时，无法执行脚本规则", nil)
 	}
-	// Python 版写的是 "node"；内置 goja 用 "script" 标识，两者都接受（空=默认）。
+	// runtime 取 "node"（外部约定）或 "script"（内置 goja），空值走默认
 	if runtime := strings.TrimSpace(script.Runtime); runtime != "" && runtime != "node" && runtime != "script" {
 		return nil, RuleError(label+" 脚本不支持该运行时: "+runtime, nil)
 	}
@@ -220,7 +220,7 @@ func (s *SearchService) runScript(script Script, payload map[string]any, label s
 	return result, nil
 }
 
-// rulePayload 把规则转成脚本可见的普通对象（goja 侧按 map 取值）。
+// rulePayload 把规则转成脚本可见的普通对象（goja 侧按 map 取值）
 func rulePayload(rule *Rule) map[string]any {
 	encoded, err := json.Marshal(rule)
 	if err != nil {
@@ -248,7 +248,7 @@ func logsOf(result map[string]any) []string {
 	return out
 }
 
-// fetchOrChallengePage 4xx/5xx 的验证页不当网络错误，先交给 challenge 判定。
+// fetchOrChallengePage 4xx/5xx 的验证页不当网络错误，先交给 challenge 判定
 func (s *SearchService) fetchOrChallengePage(rule *Rule, keyword string, account map[string]any, extraHeaders map[string]string) (*Page, error) {
 	page, err := s.fetch(rule, keyword, account, extraHeaders)
 	if err == nil {
@@ -281,7 +281,7 @@ func containsInt(values []int, target int) bool {
 	return false
 }
 
-// fetch 按 search.mode 抓页面：script 模式先跑脚本拿 request 或直接给 items。
+// fetch 按 search.mode 抓页面：script 模式先跑脚本拿 request 或直接给 items
 func (s *SearchService) fetch(rule *Rule, keyword string, account map[string]any, extraHeaders map[string]string) (*Page, error) {
 	if rule.Search.Mode == "script" {
 		result, err := s.runScript(rule.Search.Script, map[string]any{
@@ -373,7 +373,7 @@ func toStringMap(value map[string]any) map[string]string {
 	return out
 }
 
-// scriptBody 把脚本给的 body 转成字节：对象/数组序列化成 JSON。
+// scriptBody 把脚本给的 body 转成字节：对象/数组序列化成 JSON
 func scriptBody(value any) []byte {
 	switch typed := value.(type) {
 	case nil:
@@ -393,7 +393,7 @@ func scriptBody(value any) []byte {
 	}
 }
 
-// extract 解析页面：脚本直接给 items 时只做清洗，否则按 parse.type 分流。
+// extract 解析页面：脚本直接给 items 时只做清洗，否则按 parse.type 分流
 func (s *SearchService) extract(rule *Rule, page *Page, keyword string, account map[string]any) ([]map[string]any, int, error) {
 	if page.SkipFetch {
 		return cleanItems(page.Items, rule)
@@ -445,7 +445,7 @@ func itemsToAny(items []Item) []map[string]any {
 	return out
 }
 
-// cleanItems 清洗脚本产出的条目：只留固定字段、丢掉缺标题或链接的、按 url 去重。
+// cleanItems 清洗脚本产出的条目：只留固定字段、丢掉缺标题或链接的、按 url 去重
 func cleanItems(rawItems []any, rule *Rule) ([]map[string]any, int, error) {
 	limit := rule.Parse.Limit
 	if limit <= 0 {
@@ -476,8 +476,7 @@ func cleanItems(rawItems []any, rule *Rule) ([]map[string]any, int, error) {
 		if extra, ok := object["extra"].(map[string]any); ok {
 			item["extra"] = extra
 		}
-		// 分组字段（如 play_url / play_from）是脚本产出的额外字段，标准六字段之外
-		// 单独搬运，否则下面 attachGroups 永远拿不到值。
+		// 分组字段（play_url / play_from）是标准六字段外的额外字段，单独搬运给 attachGroups
 		if groups := rule.Parse.Groups; groups != nil {
 			for _, name := range []string{groups.Field, groups.NamesField} {
 				if name == "" {
@@ -522,7 +521,7 @@ func toFloat(value any) float64 {
 	return 0
 }
 
-// record 写搜索日志（失败不影响主流程）。
+// record 写搜索日志（失败不影响主流程）
 func (s *SearchService) record(rule *Rule, keyword, roomID, role string, started time.Time, page *Page, count, skipped int, errMsg string, repair map[string]any, source string) {
 	if s.searchLog == nil {
 		return
@@ -567,14 +566,14 @@ func (s *SearchService) runRepair(rule *Rule, keyword, errMsg string) map[string
 	return outcome
 }
 
-// Search 执行一次搜索。roomID/role 决定可见性，limit 会二次截断。
+// Search 执行一次搜索，roomID/role 决定可见性，limit 会二次截断
 func (s *SearchService) Search(site, keyword, roomID, role string, limit int, extraHeaders map[string]string, createChallenge bool) (map[string]any, error) {
 	return s.search(site, keyword, roomID, role, limit, extraHeaders, createChallenge, true)
 }
 
-// SearchReadOnly 执行一次「只读」搜索：与 Search 逻辑相同，但不会触发
-// LLM 自动修复、不会写回规则。可用性检测走这里——探测本应只读，
-// 默认词「动漫」在影视站搜不到时会触发 empty result → LLM 改写规则。
+// SearchReadOnly 执行一次只读搜索：不触发 LLM 自动修复、不写回规则
+//
+// 可用性检测走这里：默认词「动漫」在影视站搜不到会触发 empty result → LLM 改写规则
 func (s *SearchService) SearchReadOnly(site, keyword, roomID, role string, limit int, extraHeaders map[string]string) (map[string]any, error) {
 	return s.search(site, keyword, roomID, role, limit, extraHeaders, false, false)
 }
@@ -645,7 +644,7 @@ func (s *SearchService) search(site, keyword, roomID, role string, limit int, ex
 			}
 		}
 
-		// 首次失败且未命中验证页时，让大模型修规则并重试一次。
+		// 首次失败且未命中验证页时，让大模型修规则并重试一次
 		if allowRepair && attempt == 1 && failure != "" && s.repairEnabled && s.repairer != nil && s.mayRepair(rule.ID) {
 			if code := ErrorCode(lastErr); code != "challenge_required" {
 				outcome := s.runRepair(rule, trimmedKeyword, failure)
@@ -688,7 +687,7 @@ func (s *SearchService) search(site, keyword, roomID, role string, limit int, ex
 	if limit > 0 && len(items) > limit {
 		items = items[:limit]
 	}
-	// 分组剧集在抽取之后统一挂上：html/json/script 三条路径的产物形状一致。
+	// 分组剧集在抽取后统一挂上，html/json/script 三条路径产物形状一致
 	attachGroups(items, rule.Parse.Groups)
 	warnings := make([]string, 0, 3)
 	if skipped > 0 {
@@ -745,7 +744,7 @@ func stringOr(value any) string {
 	return fmt.Sprint(value)
 }
 
-// TestRule 校验并试跑一条未保存的规则（agent / MCP 用）。
+// TestRule 校验并试跑一条未保存的规则（agent / MCP 用）
 func (s *SearchService) TestRule(raw *Rule, keyword string, limit int) map[string]any {
 	started := time.Now()
 	var page *Page

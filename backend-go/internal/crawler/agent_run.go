@@ -9,17 +9,16 @@ import (
 	"time"
 )
 
-// Agent run 管理器：后台 goroutine 执行一轮对话，前端用游标轮询事件。
+// Agent run 管理器：后台 goroutine 执行一轮对话，前端用游标轮询事件
 //
-// 对应 Python 版 agent_run.py。run 在模型调用 task_complete、用户取消或
-// 出错时结束；事件上限与保留策略与 Python 一致（6000 条 / 60 个 run）。
+// run 在模型调用 task_complete、用户取消或出错时结束，事件上限 6000 条，最多保留 60 个 run
 
 const (
 	maxEventsPerRun = 6000
 	maxRuns         = 60
 )
 
-// AgentRun 是一次后台执行的快照容器。
+// AgentRun 是一次后台执行的快照容器
 type AgentRun struct {
 	ID        string
 	SessionID string
@@ -49,7 +48,7 @@ func newAgentRun(id, sessionID string) *AgentRun {
 	}
 }
 
-// Emit 追加一条事件（打上序号与毫秒时间戳）。
+// Emit 追加一条事件并补 seq 与毫秒时间戳，超过上限后丢弃
 func (r *AgentRun) Emit(event map[string]any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -66,14 +65,14 @@ func (r *AgentRun) Emit(event map[string]any) {
 	r.updatedAt = time.Now()
 }
 
-// Cancelled 返回是否已请求取消。
+// Cancelled 返回是否已请求取消
 func (r *AgentRun) Cancelled() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.cancelled
 }
 
-// RequestCancel 标记取消。
+// RequestCancel 标记取消，由执行方轮询
 func (r *AgentRun) RequestCancel() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -119,18 +118,18 @@ func (r *AgentRun) snapshot(cursor int64) map[string]any {
 	}
 }
 
-// AgentRunManager 管理活跃与近期完成的 run。
+// AgentRunManager 管理活跃与近期完成的 run
 type AgentRunManager struct {
 	mu   sync.Mutex
 	runs map[string]*AgentRun
 }
 
-// NewAgentRunManager 构造管理器。
+// NewAgentRunManager 构造管理器
 func NewAgentRunManager() *AgentRunManager {
 	return &AgentRunManager{runs: map[string]*AgentRun{}}
 }
 
-// StartRun 在后台执行一轮对话并返回 run 快照。
+// StartRun 在后台执行一轮对话，立即返回 run 快照
 func (m *AgentRunManager) StartRun(agent *RuleAgent, req ChatRequest) (map[string]any, error) {
 	message := req.Message
 	if strings.TrimSpace(message) == "" && len(req.Images) > 0 {
@@ -190,7 +189,7 @@ func (m *AgentRunManager) StartRun(agent *RuleAgent, req ChatRequest) (map[strin
 	}, nil
 }
 
-// GetRun 取 run 快照（不存在返回 nil）。
+// GetRun 取 run 快照，不存在返回 nil
 func (m *AgentRunManager) GetRun(runID string, cursor int64) map[string]any {
 	m.mu.Lock()
 	run := m.runs[runID]
@@ -201,7 +200,7 @@ func (m *AgentRunManager) GetRun(runID string, cursor int64) map[string]any {
 	return run.snapshot(cursor)
 }
 
-// CancelRun 请求取消并返回当前快照。
+// CancelRun 请求取消并返回当前快照
 func (m *AgentRunManager) CancelRun(runID string) map[string]any {
 	m.mu.Lock()
 	run := m.runs[runID]
@@ -213,7 +212,7 @@ func (m *AgentRunManager) CancelRun(runID string) map[string]any {
 	return run.snapshot(0)
 }
 
-// ActiveCount 返回仍在执行的 run 数。
+// ActiveCount 返回仍在执行的 run 数
 func (m *AgentRunManager) ActiveCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -232,8 +231,8 @@ func (r *AgentRun) snapshotLockedStatus() string {
 	return r.status
 }
 
-// pruneLocked 清理过期 run：完成超过 2 小时的先删，超量的按创建时间删。
-// 调用方必须已持有 m.mu。
+// pruneLocked 清理过期 run，完成超过 2 小时的先删，仍超量则按创建时间删
+// 调用方必须已持有 m.mu
 func (m *AgentRunManager) pruneLocked() {
 	now := time.Now()
 	stale := make([]string, 0, 4)

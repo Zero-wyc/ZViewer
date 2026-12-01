@@ -230,7 +230,7 @@ func TestJSRunnerEmptySource(t *testing.T) {
 	}
 }
 
-// 脚本规则的端到端：search.mode=script 直接给 items。
+// search.mode=script 直接给 items
 func TestSearchWithScriptMode(t *testing.T) {
 	wrapper, store, shutdown := newTestServiceWithURL(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("script mode should not fetch")
@@ -248,7 +248,7 @@ func TestSearchWithScriptMode(t *testing.T) {
 				Source:  `return { items: [{ title: input.keyword + "-1", url: "https://script.example.com/1" }] };`,
 			},
 		},
-		// 与 Python 一致：parse 段即使不参与（script 直接给 items）也要能过校验。
+		// parse 段不参与时也要能过校验
 		Parse: Parse{Type: "html", Container: ".x", Fields: map[string]Field{
 			"title": {Selector: ".t"}, "url": {Selector: "a"},
 		}},
@@ -272,7 +272,7 @@ func TestSearchWithScriptMode(t *testing.T) {
 	}
 }
 
-// parse.type=script：抓 HTML 后交给脚本解析。
+// parse.type=script：抓 HTML 后交给脚本解析
 func TestSearchWithScriptParse(t *testing.T) {
 	wrapper, store, shutdown := newTestServiceWithURL(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(sampleHTML))
@@ -295,7 +295,7 @@ func TestSearchWithScriptParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
-	// sampleHTML 里有 4 个 .title（含「重复条目」「缺链接」），清洗后全保留。
+	// sampleHTML 有 4 个 .title，清洗后全保留
 	if result["count"].(int) != 4 {
 		t.Fatalf("count = %v (items=%+v)", result["count"], result["items"])
 	}

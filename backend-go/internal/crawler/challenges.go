@@ -15,15 +15,16 @@ import (
 	"time"
 )
 
-// 人机验证会话 + 同源反代。
+// 人机验证会话与同源反代
 //
-// 站点用验证码/滑块/登录墙回应搜索时，引擎建一个短生命周期会话：记住规则、
-// 关键词，以及用户在验证页里解出来的 Cookie。页面由本进程回源后重写再吐给
-// 浏览器，所以浏览器从不直连站点（没有混合内容/CSP 问题），Cookie 也只留在
-// 服务端。Cookie 在浏览器侧全部改名为 zc_<session>_<name>，跨会话不会串。
+// 站点用验证码、滑块或登录墙回应搜索时，引擎建一个短生命周期会话，记住规则、
+// 关键词与用户在验证页解出的 Cookie
+//
+// 页面由本进程回源后重写再吐给浏览器，浏览器从不直连站点，Cookie 只留在服务端；
+// 浏览器侧的 Cookie 全部改名为 zc_<session>_<name>，跨会话不会串
 
 const (
-	// challengeProxyPrefix 与前端约定的反代前缀。
+	// challengeProxyPrefix 是与前端约定的反代前缀
 	challengeProxyPrefix = "/api/crawler/challenge"
 	challengeMaxBody     = 8 << 20
 	challengeDefaultTTL  = 30 * time.Minute
@@ -38,7 +39,7 @@ var (
 	charsetRe       = regexp.MustCompile(`(?i)charset=([\w.-]+)`)
 )
 
-// ChallengeSession 是一次待处理的人工验证。
+// ChallengeSession 是一次待处理的人工验证
 type ChallengeSession struct {
 	ID        string
 	RuleID    string
@@ -59,22 +60,21 @@ type ChallengeSession struct {
 	Completed bool
 }
 
-// ChallengeStore 是内存里的验证会话表（一两百条，进程重启即失效）。
+// ChallengeStore 是内存中的验证会话表，容量一两百条，进程重启即失效
 type ChallengeStore struct {
 	ttl      time.Duration
 	maxItems int
 
 	mu       sync.Mutex
 	sessions map[string]*ChallengeSession
-	// cookieMu 保护 session.Cookies：反代请求可能并发，验证页会同时发多个子请求。
+	// cookieMu 保护 session.Cookies，验证页会并发发多个子请求
 	cookieMu sync.Mutex
 
-	// client 必须直连且不压缩：验证页要精确控制 Cookie 与 Host，
-	// 也不能让 transport 偷偷改请求头（Python 版同样用裸 http.client）。
+	// client 必须直连且不压缩：验证页要精确控制 Cookie 与 Host 及请求头
 	client *http.Client
 }
 
-// NewChallengeStore 构造会话表。ttl<=0 用 30 分钟，maxItems<=0 用 200。
+// NewChallengeStore 构造会话表，ttl 为 0 时取 30 分钟，maxItems 为 0 时取 200
 func NewChallengeStore(ttl time.Duration, maxItems int) *ChallengeStore {
 	if ttl <= 0 {
 		ttl = challengeDefaultTTL
@@ -93,13 +93,13 @@ func NewChallengeStore(ttl time.Duration, maxItems int) *ChallengeStore {
 				DialContext:        (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
 			},
 			Timeout: 30 * time.Second,
-			// 重定向由 Fetch 自己跟，才能逐跳改写 Cookie 与 Host。
+			// 重定向由 Fetch 自己跟，才能逐跳改写 Cookie 与 Host
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
 }
 
-// Create 建会话。
+// Create 建会话
 func (s *ChallengeStore) Create(rule *Rule, keyword, roomID, role string, page *Page, challenge map[string]any) (*ChallengeSession, error) {
 	if rule == nil {
 		return nil, RuleError("验证会话缺少规则", nil)
@@ -148,10 +148,9 @@ func (s *ChallengeStore) Create(rule *Rule, keyword, roomID, role string, page *
 	return session, nil
 }
 
-// Get 取会话，过期或不存在时报错。
-// CreateLogin 建立一次「网页内登录」会话：不需要规则，只记住要登录的站点和
-// 起始页面。页面同样走同源反代，所以桌面壳与网页端都能在内嵌弹窗里完成登录 /
-// 人机验证，不依赖本机的 Edge/Chrome。
+// Get 取会话，过期或不存在时报错
+// CreateLogin 建立网页内登录会话，不需要规则，只记站点与起始页面
+// 页面同样走同源反代，桌面壳与网页端都能在内嵌弹窗里登录，不依赖本机浏览器
 func (s *ChallengeStore) CreateLogin(site, target string) (*ChallengeSession, error) {
 	pageURL := strings.TrimSpace(target)
 	siteName := strings.ToLower(strings.TrimSpace(site))
@@ -215,7 +214,7 @@ func (s *ChallengeStore) Get(sessionID string) (*ChallengeSession, error) {
 	return session, nil
 }
 
-// List 给 GUI 的待处理列表（不含 Cookie 值）。
+// List 给 GUI 的待处理列表（不含 Cookie 值）
 func (s *ChallengeStore) List(includeCompleted bool) []map[string]any {
 	now := time.Now().Unix()
 	s.mu.Lock()
@@ -223,7 +222,7 @@ func (s *ChallengeStore) List(includeCompleted bool) []map[string]any {
 	s.pruneLocked(now)
 	items := make([]map[string]any, 0, len(s.sessions))
 	for _, session := range s.sessions {
-		// 网页内登录会话由 /api/crawler/login 单独管理，不混进人机验证列表。
+		// 网页内登录会话由 /api/crawler/login 单独管理，不混进人机验证列表
 		if session.Reason == "login" {
 			continue
 		}
@@ -247,7 +246,7 @@ func (s *ChallengeStore) List(includeCompleted bool) []map[string]any {
 			"cookies":   s.CookieCount(session),
 		})
 	}
-	// 新的在前。
+	// 新的在前
 	for i := 1; i < len(items); i++ {
 		for j := i; j > 0 && items[j]["createdAt"].(int64) > items[j-1]["createdAt"].(int64); j-- {
 			items[j], items[j-1] = items[j-1], items[j]
@@ -256,7 +255,7 @@ func (s *ChallengeStore) List(includeCompleted bool) []map[string]any {
 	return items
 }
 
-// Delete 删会话。
+// Delete 删会话
 func (s *ChallengeStore) Delete(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -267,7 +266,7 @@ func (s *ChallengeStore) Delete(sessionID string) bool {
 	return true
 }
 
-// MarkCompleted 标记验证是否完成。
+// MarkCompleted 标记验证是否完成
 func (s *ChallengeStore) MarkCompleted(sessionID string, completed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -277,7 +276,7 @@ func (s *ChallengeStore) MarkCompleted(sessionID string, completed bool) {
 	}
 }
 
-// Clear 清空。
+// Clear 清空
 func (s *ChallengeStore) Clear() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -286,7 +285,7 @@ func (s *ChallengeStore) Clear() int {
 	return count
 }
 
-// CookiePairs 返回会话里已收集的 Cookie（按名字排序），用于把登录态存成账号。
+// CookiePairs 返回会话里已收集的 Cookie（按名字排序），用于把登录态存成账号
 func (s *ChallengeStore) CookiePairs(session *ChallengeSession) [][2]string {
 	if session == nil {
 		return nil
@@ -305,7 +304,7 @@ func (s *ChallengeStore) CookiePairs(session *ChallengeSession) [][2]string {
 	return pairs
 }
 
-// CookieCount 返回会话已收集的 Cookie 数量。
+// CookieCount 返回会话已收集的 Cookie 数量
 func (s *ChallengeStore) CookieCount(session *ChallengeSession) int {
 	s.cookieMu.Lock()
 	defer s.cookieMu.Unlock()
@@ -331,7 +330,7 @@ func (s *ChallengeStore) oldestLocked() string {
 	return oldest
 }
 
-// ProxyBase 返回该会话在反代下的根路径。
+// ProxyBase 返回该会话在反代下的根路径
 func (s *ChallengeStore) ProxyBase(session *ChallengeSession) string {
 	return challengeProxyPrefix + "/" + session.ID + "/site"
 }
@@ -351,7 +350,7 @@ func sameOrigin(target, origin string) bool {
 	return strings.HasPrefix(strings.ToLower(target), strings.ToLower(strings.TrimRight(origin, "/"))+"/")
 }
 
-// ToProxy 把同源地址改写成反代地址；非同源的原样返回（浏览器直连）。
+// ToProxy 把同源地址改写成反代地址；非同源的原样返回（浏览器直连）
 func (s *ChallengeStore) ToProxy(session *ChallengeSession, rawURL, baseURL string) string {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
@@ -370,7 +369,7 @@ func (s *ChallengeStore) ToProxy(session *ChallengeSession, rawURL, baseURL stri
 	return s.ProxyBase(session) + absolute[len(session.Origin):]
 }
 
-// RewriteHTML 去掉 CSP/base，改写同源资源地址，并注入 fetch/XHR 钩子。
+// RewriteHTML 去掉 CSP/base，改写同源资源地址，并注入 fetch/XHR 钩子
 func (s *ChallengeStore) RewriteHTML(session *ChallengeSession, htmlText string) string {
 	pageURL := session.PageURL
 	out := metaCSPRe.ReplaceAllString(htmlText, "")
@@ -423,7 +422,7 @@ func (s *ChallengeStore) RewriteHTML(session *ChallengeSession, htmlText string)
 	return shim + out
 }
 
-// RewriteCSS 只改写 url(...) 里的同源资源。
+// RewriteCSS 只改写 url(...) 里的同源资源
 func (s *ChallengeStore) RewriteCSS(session *ChallengeSession, cssText, cssURL string) string {
 	return rewriteCSSURLRe.ReplaceAllStringFunc(cssText, func(match string) string {
 		parts := rewriteCSSURLRe.FindStringSubmatch(match)
@@ -431,7 +430,7 @@ func (s *ChallengeStore) RewriteCSS(session *ChallengeSession, cssText, cssURL s
 	})
 }
 
-// challengeShim 在页面里把同源请求改写到反代，避免跨域与 CSP。
+// challengeShim 在页面里把同源请求改写到反代，避免跨域与 CSP
 func challengeShim(prefix, origin string) string {
 	return `<script>(function(){
 var PREFIX=` + jsString(prefix) + `, ORIGIN=` + jsString(origin) + `;
@@ -463,7 +462,7 @@ func (s *ChallengeStore) cookieName(sessionID, name string) string {
 	return "zc_" + sessionID + "_" + name
 }
 
-// cookieHeader 把会话里的原始 Cookie 拼回请求头。
+// cookieHeader 把会话里的原始 Cookie 拼回请求头
 func (s *ChallengeStore) cookieHeader(session *ChallengeSession) string {
 	s.cookieMu.Lock()
 	defer s.cookieMu.Unlock()
@@ -477,7 +476,7 @@ func (s *ChallengeStore) cookieHeader(session *ChallengeSession) string {
 	return strings.Join(parts, "; ")
 }
 
-// AbsorbBrowserCookies 从浏览器请求的 Cookie 里取回本会话的 Cookie（带前缀）。
+// AbsorbBrowserCookies 从浏览器请求的 Cookie 里取回本会话的 Cookie（带前缀）
 func (s *ChallengeStore) AbsorbBrowserCookies(session *ChallengeSession, header string) {
 	s.cookieMu.Lock()
 	defer s.cookieMu.Unlock()
@@ -495,7 +494,7 @@ func (s *ChallengeStore) AbsorbBrowserCookies(session *ChallengeSession, header 
 	}
 }
 
-// AbsorbResponseCookies 收下站点 Set-Cookie，并返回改写后的浏览器侧 Cookie。
+// AbsorbResponseCookies 收下站点 Set-Cookie，并返回改写后的浏览器侧 Cookie
 func (s *ChallengeStore) AbsorbResponseCookies(session *ChallengeSession, values []string) []string {
 	s.cookieMu.Lock()
 	defer s.cookieMu.Unlock()
@@ -521,14 +520,14 @@ func (s *ChallengeStore) AbsorbResponseCookies(session *ChallengeSession, values
 	return rewritten
 }
 
-// ChallengeResponse 是一次回源结果。
+// ChallengeResponse 是一次回源结果
 type ChallengeResponse struct {
 	Status  int
 	Headers http.Header
 	Body    []byte
 }
 
-// Fetch 用会话的 Cookie 回源，手动跟重定向（最多 maxRedirects 跳）。
+// Fetch 用会话的 Cookie 回源，手动跟重定向（最多 maxRedirects 跳）
 func (s *ChallengeStore) Fetch(session *ChallengeSession, target, method string, headers map[string]string, body []byte, maxRedirects int) (*ChallengeResponse, error) {
 	if maxRedirects <= 0 {
 		maxRedirects = 5
@@ -624,17 +623,17 @@ func (s *ChallengeStore) doRequest(session *ChallengeSession, target, method str
 	return &ChallengeResponse{Status: response.StatusCode, Headers: response.Header, Body: raw}, nil
 }
 
-// randomToken 生成 n 字节的十六进制 id（与 Python 的 token_hex(12) 同形）。
+// randomToken 生成 n 字节的十六进制 id（与 Python 的 token_hex(12) 同形）
 func randomToken(n int) string {
 	buffer := make([]byte, n)
 	if _, err := rand.Read(buffer); err != nil {
-		// 极端的熵源失败：退化成时间戳，宁可重复也不 panic。
+		// 极端的熵源失败：退化成时间戳，宁可重复也不 panic
 		return fmt.Sprintf("%024x", time.Now().UnixNano())
 	}
 	return hex.EncodeToString(buffer)
 }
 
-// CharsetOf 从 Content-Type 里取 charset，缺省 utf-8。
+// CharsetOf 从 Content-Type 里取 charset，缺省 utf-8
 func CharsetOf(contentType string) string {
 	if match := charsetRe.FindStringSubmatch(contentType); match != nil {
 		return strings.ToLower(match[1])

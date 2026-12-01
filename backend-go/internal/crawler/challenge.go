@@ -6,15 +6,17 @@ import (
 	"strings"
 )
 
-// 人机验证页识别。判定条件完全由规则提供（URL 片段 / 状态码 / 选择器 /
-// 标题 / 关键词 / 脚本），引擎不猜——没有 challenge 段的规则保持旧行为。
+// 人机验证页识别
+//
+// 判定条件全部来自规则：URL 片段、状态码、选择器、标题、关键词、脚本；
+// 没有 challenge 段的规则不做任何检测
 
 var (
 	htmlTagRe   = regexp.MustCompile(`<[^>]+>`)
 	htmlTitleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 )
 
-// Page 是一次抓取（或脚本产出）的页面。
+// Page 是一次抓取或脚本产出的页面
 type Page struct {
 	Text      string
 	PageURL   string
@@ -25,7 +27,7 @@ type Page struct {
 	Items     []any
 }
 
-// PageTitle 取 <title> 的纯文本，最多 200 字。
+// PageTitle 取 <title> 的纯文本，最多 200 字
 func PageTitle(htmlText string) string {
 	match := htmlTitleRe.FindStringSubmatch(htmlText)
 	if match == nil {
@@ -38,13 +40,13 @@ func PageTitle(htmlText string) string {
 	return title
 }
 
-// PageText 去掉所有标签并反转义实体，用于关键词探测。
+// PageText 去掉所有标签并反转义实体，用于关键词探测
 func PageText(htmlText string) string {
 	stripped := htmlTagRe.ReplaceAllString(htmlText, " ")
 	return CollapseSpace(html.UnescapeString(stripped))
 }
 
-// DetectChallenge 命中验证页时返回细节，否则 nil。
+// DetectChallenge 命中验证页时返回细节，否则返回 nil
 func DetectChallenge(rule *Rule, page *Page, js JSRunner) (map[string]any, error) {
 	challenge := rule.Challenge
 	if !challenge.Enabled {
@@ -140,14 +142,14 @@ func challengeDetails(rule *Rule, page *Page, reason, title string) map[string]a
 	}
 }
 
-// genericHints 是给 agent 用的通用验证页线索。
+// genericHints 是给 agent 用的通用验证页线索
 var genericHints = []string{
 	"验证码", "人机验证", "安全验证", "滑动验证", "请完成验证", "访问验证",
 	"captcha", "verify you are human", "are you a robot", "cloudflare",
 	"challenge-platform", "cf-chl", "geetest", "turnstile", "recaptcha",
 }
 
-// GenericSignals 对抓到的页面给出「像验证页」的判断与建议规则片段。
+// GenericSignals 判断页面是否像验证页，并给出建议的规则片段
 func GenericSignals(htmlText, url string, status int) map[string]any {
 	title := PageTitle(htmlText)
 	text := PageText(htmlText)

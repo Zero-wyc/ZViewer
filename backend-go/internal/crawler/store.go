@@ -12,15 +12,15 @@ import (
 	"time"
 )
 
-// 规则持久化：一个站点一个 JSON 文件，落在 <crawler>/data/rules/<id>.json。
-// 目录布局与文件内容必须和 Python 版互相兼容——用户可能在两边轮流开。
+// 规则持久化：一个站点一个 JSON 文件，落在 <crawler>/data/rules/<id>.json
+// 目录布局与文件内容需要能被既有规则文件直接读取
 
 var (
 	slugUnsafeRe = regexp.MustCompile(`[^a-z0-9]+`)
 	slugMaxLen   = 48
 )
 
-// Slugify 把任意字符串变成可做文件名的 id。
+// Slugify 把任意字符串变成可做文件名的 id
 func Slugify(value string) string {
 	lowered := strings.ToLower(strings.TrimSpace(value))
 	slug := slugUnsafeRe.ReplaceAllString(lowered, "-")
@@ -31,9 +31,10 @@ func Slugify(value string) string {
 	return strings.Trim(slug, "-")
 }
 
-// RuleVisibleTo 是引擎、HTTP API 与 MCP 共用的可见性模型：
+// RuleVisibleTo 是引擎、HTTP API 与 MCP 共用的可见性模型
+//
 // 停用的规则对所有人都不可见；visibility=root 只给 root；
-// allowed_rooms 为空表示所有房间，否则房间必须在列表里。
+// allowed_rooms 为空表示所有房间，否则房间必须在列表里
 func RuleVisibleTo(rule *Rule, roomID, role string) bool {
 	if rule == nil || !rule.Enabled {
 		return false
@@ -52,13 +53,13 @@ func RuleVisibleTo(rule *Rule, roomID, role string) bool {
 	return true
 }
 
-// RuleStore 是规则仓库。所有读写走同一把锁，写文件用 tmp+rename。
+// RuleStore 是规则仓库，所有读写走同一把锁，写文件用 tmp+rename
 type RuleStore struct {
 	dir string
 	mu  sync.Mutex
 }
 
-// NewRuleStore 打开（或创建）规则目录。
+// NewRuleStore 打开（或创建）规则目录
 func NewRuleStore(dir string) (*RuleStore, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -70,14 +71,14 @@ func NewRuleStore(dir string) (*RuleStore, error) {
 	return &RuleStore{dir: abs}, nil
 }
 
-// Dir 返回规则目录的绝对路径。
+// Dir 返回规则目录的绝对路径
 func (s *RuleStore) Dir() string { return s.dir }
 
 func (s *RuleStore) path(ruleID string) string {
 	return filepath.Join(s.dir, ruleID+".json")
 }
 
-// readFile 读一个规则文件。损坏时返回错误，由调用方决定是跳过还是上抛。
+// readFile 读规则文件，损坏时返回错误，由调用方决定跳过还是上抛
 func (s *RuleStore) readFile(path string) (*Rule, error) {
 	payload, err := os.ReadFile(path)
 	if err != nil {
@@ -90,12 +91,12 @@ func (s *RuleStore) readFile(path string) (*Rule, error) {
 	if rule.ID == "" {
 		rule.ID = strings.TrimSuffix(filepath.Base(path), ".json")
 	}
-	// 读入不校验（旧文件可能缺新字段），只补默认值，让列表页不因一条坏规则整体失败。
+	// 读入不校验，旧文件可能缺新字段，只补默认值
 	Normalize(&rule)
 	return &rule, nil
 }
 
-// List 返回全部规则，按名称排序。损坏的文件会被跳过（与 Python 一致）。
+// List 返回全部规则，按名称排序；损坏的文件跳过
 func (s *RuleStore) List(includeDisabled bool) []*Rule {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -139,7 +140,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// Get 按 id 取一条规则。
+// Get 按 id 取一条规则
 func (s *RuleStore) Get(ruleID string) (*Rule, error) {
 	id := strings.TrimSpace(ruleID)
 	if id == "" || strings.ContainsAny(id, `/\`) {
@@ -154,7 +155,7 @@ func (s *RuleStore) Get(ruleID string) (*Rule, error) {
 	return s.readFile(path)
 }
 
-// FindBySite 按域名找一条已启用规则，精确匹配优先。
+// FindBySite 按域名找一条已启用规则，精确匹配优先
 func (s *RuleStore) FindBySite(site string) *Rule {
 	host := HostOf(site)
 	if host == "" {
@@ -191,8 +192,8 @@ func (s *RuleStore) uniqueID(base string) string {
 
 func itoa(value int) string { return strconv.Itoa(value) }
 
-// Save 校验并写入规则。ruleID 非空表示「更新这一条」：
-// 沿用 created_at / created_by / stats，version 自增。
+// Save 校验并写入规则；ruleID 非空表示更新这一条，
+// 沿用 created_at / created_by / stats，version 自增
 func (s *RuleStore) Save(raw *Rule, ruleID string) (*Rule, error) {
 	rule, err := Validate(raw)
 	if err != nil {
@@ -240,7 +241,7 @@ func (s *RuleStore) Save(raw *Rule, ruleID string) (*Rule, error) {
 }
 
 // Update 用补丁更新规则：search / parse 是浅合并，其余键整体替换；
-// id / created_at / created_by / stats 不接受补丁。
+// id / created_at / created_by / stats 不接受补丁
 func (s *RuleStore) Update(ruleID string, patch map[string]json.RawMessage) (*Rule, error) {
 	current, err := s.Get(ruleID)
 	if err != nil {
@@ -291,7 +292,7 @@ func (s *RuleStore) Update(ruleID string, patch map[string]json.RawMessage) (*Ru
 	return s.Save(&merged, current.ID)
 }
 
-// Delete 删除一条规则，返回是否真的删掉了。
+// Delete 删除一条规则，返回是否真的删掉了
 func (s *RuleStore) Delete(ruleID string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -305,7 +306,7 @@ func (s *RuleStore) Delete(ruleID string) (bool, error) {
 	return true, nil
 }
 
-// RecordSearch 记录一次搜索的成败。写失败静默丢弃（统计不该影响主流程）。
+// RecordSearch 记录一次搜索的成败，写失败静默丢弃，统计不影响主流程
 func (s *RuleStore) RecordSearch(ruleID string, ok bool, errorMessage string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -339,7 +340,7 @@ func (s *RuleStore) RecordSearch(ruleID string, ok bool, errorMessage string) {
 	_ = s.write(rule)
 }
 
-// ExportBundle 导出一份可移植的规则包。
+// ExportBundle 导出一份可移植的规则包
 func (s *RuleStore) ExportBundle(ruleIDs []string) map[string]any {
 	wanted := map[string]struct{}{}
 	for _, id := range ruleIDs {
@@ -365,36 +366,32 @@ func (s *RuleStore) ExportBundle(ruleIDs []string) map[string]any {
 	}
 }
 
-// ImportOptions 描述「从别处搬来的规则包」该怎么落地。
+// ImportOptions 描述「从别处搬来的规则包」该怎么落地
 //
-// 规则包里有两类引用换机器后必然失真，调用方必须显式选择怎么处理：
-//   - search.account_id / play.account_id 指向源机器的 accounts.json（Cookie 资产），
-//     目标机没有同名账号时，规则一搜就报「账号不存在」；
-//   - allowed_rooms 是源服务器的房间 ID，目标机对不上就等于对所有人都隐身。
+// 规则包里有两类引用换机器后必然失真：search.account_id / play.account_id 指向
+// 源机器的 accounts.json，allowed_rooms 是源服务器的房间 ID
 //
-// ClearAccounts / ClearRooms 为真时在落库前清空对应引用。注意清空房间列表的
-// 语义是「对所有房间开放」，是放大可见范围，调用方应二次确认。
+// ClearAccounts / ClearRooms 为真时在落库前清空对应引用；清空房间列表等于对所有
+// 房间开放，是放大可见范围，调用方应二次确认
 type ImportOptions struct {
 	Mode          string
 	DryRun        bool
 	ClearAccounts bool
 	ClearRooms    bool
-	// HasAccount 判断目标机有没有这个账号；nil 表示无从检查（不产生警告）。
+	// HasAccount 判断目标机有没有这个账号；nil 表示无从检查（不产生警告）
 	HasAccount func(accountID string) bool
 }
 
-// ImportBundle 是 ImportOptions 的简写：merge/replace + 是否 dry-run。
+// ImportBundle 是 ImportOptions 的简写：merge/replace + 是否 dry-run
 func (s *RuleStore) ImportBundle(payload any, mode string, dryRun bool) (map[string]any, error) {
 	return s.ImportBundleWithOptions(payload, ImportOptions{Mode: mode, DryRun: dryRun})
 }
 
-// ImportBundleWithOptions 导入规则包。merge 按 id 或「名称+站点」匹配已有规则并更新，
-// replace 先清空再导入；dryRun 只做校验不落盘。
+// ImportBundleWithOptions 导入规则包：merge 按 id 或「名称+站点」匹配已有规则并更新，
+// replace 先清空再导入；dryRun 只做校验不落盘
 //
-// 报告里除了 imported/updated/failed，还带两样东西：
-//   - warnings：包级问题（kind/format 不匹配、声明条数与实际不符）；
-//   - items[].warnings / items[].notes：单条规则的「换机后可能搜不出来」提示，
-//     以及按选项实际清空了哪些引用。前端与 CLI 共用这份报告，不用各拼一套话。
+// 报告除 imported/updated/failed 外还有 warnings（包级问题）与
+// items[].warnings / items[].notes（单条规则的换机提示、实际清空了哪些引用）
 func (s *RuleStore) ImportBundleWithOptions(payload any, opts ImportOptions) (map[string]any, error) {
 	incoming, bundleWarnings, err := decodeImportBundle(payload)
 	if err != nil {
@@ -408,8 +405,8 @@ func (s *RuleStore) ImportBundleWithOptions(payload any, opts ImportOptions) (ma
 		return nil, RuleError("导入模式只能是 merge 或 replace", nil)
 	}
 
-	// replace 是不可逆的：先整包备份到 <root>/backup-<时间>.json，再清空。
-	// 备份失败就中止——宁可导不进去，也不能把用户现有的规则抹掉。
+	// replace 不可逆：先整包备份到 <root>/backup-<时间>.json 再清空，
+	// 备份失败就中止，不能把现有规则抹掉
 	backupFile := ""
 	if mode == "replace" && !opts.DryRun {
 		backupFile, err = s.backupBeforeReplace()
@@ -448,7 +445,7 @@ func (s *RuleStore) ImportBundleWithOptions(payload any, opts ImportOptions) (ma
 			continue
 		}
 
-		// 清洗必须早于校验：Validate 校验的是「真正要落库的那一份」。
+		// 清洗必须早于校验：Validate 校验的是真正要落库的那一份
 		notes := applyImportCleanup(&candidate, opts)
 		itemWarnings := importWarnings(&candidate, opts)
 
@@ -525,8 +522,8 @@ func (s *RuleStore) ImportBundleWithOptions(payload any, opts ImportOptions) (ma
 	return report, nil
 }
 
-// backupBeforeReplace 把当前全部规则写进 <root>/backup-<时间>.json 并返回路径。
-// 空库不备份（没什么可丢的，留一堆空文件反而碍事）。
+// backupBeforeReplace 把当前全部规则写进 <root>/backup-<时间>.json 并返回路径
+// 空库不备份
 func (s *RuleStore) backupBeforeReplace() (string, error) {
 	existing := s.List(true)
 	if len(existing) == 0 {
@@ -537,7 +534,7 @@ func (s *RuleStore) backupBeforeReplace() (string, error) {
 	if err != nil {
 		return "", RuleErrorf("replace 前备份失败，已中止（没有改动任何规则）：%v", err)
 	}
-	// 文件名不能带冒号（Windows），所以不用 NowISO 的格式。
+	// 文件名不能带冒号（Windows），所以不用 NowISO 的格式
 	name := "backup-" + time.Now().Format("20060102-150405") + ".json"
 	path := filepath.Join(filepath.Dir(filepath.Dir(s.dir)), name)
 	if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
@@ -546,11 +543,11 @@ func (s *RuleStore) backupBeforeReplace() (string, error) {
 	return path, nil
 }
 
-// importBundleKind 是规则包的 kind 标识；导出与导入共用一份，改名就两边一起改。
+// importBundleKind 是规则包的 kind 标识，导出与导入共用一份，改名就两边一起改
 const importBundleKind = "zviewer-crawler-rules"
 
-// decodeImportBundle 接受三种形态：bundle（含 kind/format）、{"rules":[...]}、裸规则数组。
-// 包级元信息不匹配只警告不拒绝：宁可导进来让用户看到，也比一句「格式不对」强。
+// decodeImportBundle 接受三种形态：bundle（含 kind/format）、{"rules":[...]}、裸规则数组
+// 包级元信息不匹配只警告不拒绝，先导进来让用户看到
 func decodeImportBundle(payload any) ([]any, []string, error) {
 	switch typed := payload.(type) {
 	case map[string]any:
@@ -579,7 +576,7 @@ func decodeImportBundle(payload any) ([]any, []string, error) {
 	}
 }
 
-// applyImportCleanup 按选项抹掉跨机引用，返回「实际做了什么」给报告用。
+// applyImportCleanup 按选项抹掉跨机引用，返回实际做过的操作给报告用
 func applyImportCleanup(rule *Rule, opts ImportOptions) []string {
 	var notes []string
 	if opts.ClearAccounts {
@@ -601,8 +598,8 @@ func applyImportCleanup(rule *Rule, opts ImportOptions) []string {
 	return notes
 }
 
-// importWarnings 指出「这条规则导进来以后大概搜不出来」的原因。
-// 只在真的能判断时才说：没有账号库（HasAccount=nil）就不猜。
+// importWarnings 指出这条规则导进来后大概搜不出来的原因
+// 只在真的能判断时才说：没有账号库（HasAccount=nil）就不猜
 func importWarnings(rule *Rule, opts ImportOptions) []string {
 	var warnings []string
 	if !opts.ClearAccounts && opts.HasAccount != nil {
@@ -626,7 +623,7 @@ func importWarnings(rule *Rule, opts ImportOptions) []string {
 	return warnings
 }
 
-// anyInt 读 JSON 解码后的数字（float64/json.Number）或数字字符串。
+// anyInt 读 JSON 解码后的数字（float64/json.Number）或数字字符串
 func anyInt(value any) int {
 	switch typed := value.(type) {
 	case float64:
@@ -645,7 +642,7 @@ func anyInt(value any) int {
 }
 
 
-// findExistingForImport 先按 id 找，再按「名称 + 站点」找。
+// findExistingForImport 先按 id 找，再按「名称 + 站点」找
 func (s *RuleStore) findExistingForImport(candidate *Rule) *Rule {
 	if slug := Slugify(candidate.ID); slug != "" {
 		if _, err := os.Stat(s.path(slug)); err == nil {
@@ -666,7 +663,7 @@ func (s *RuleStore) findExistingForImport(candidate *Rule) *Rule {
 	return nil
 }
 
-// write 原子写入：先写 .json.tmp 再 rename，避免半截文件。
+// write 原子写入：先写 .json.tmp 再 rename，避免半截文件
 func (s *RuleStore) write(rule *Rule) error {
 	path := s.path(rule.ID)
 	payload, err := json.MarshalIndent(rule, "", "  ")

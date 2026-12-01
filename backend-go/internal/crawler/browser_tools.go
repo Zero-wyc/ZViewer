@@ -9,16 +9,14 @@ import (
 	"time"
 )
 
-// 给 LLM 工具用的浏览器包装方法。
+// 给 LLM 工具用的浏览器包装方法
 //
-// CDP 只提供 Evaluate/Navigate 等原语，这里按工具的语义组合：
-// 读取文本、读 HTML、点元素、看 Cookie 概要。所有方法都要求浏览器
-// 已启动（Start 过），否则返回 browser_error。
+// CDP 只提供 Evaluate、Navigate 等原语，这里按工具语义组合出读文本、读 HTML、
+// 点元素、看 Cookie 概要；未启动时返回 browser_error
 
-// Status 返回浏览器当前状态（供 browser_status 工具与 GUI）。
+// Status 返回浏览器当前状态，供 browser_status 工具与 GUI 使用
 func (b *Browser) Status() map[string]any {
-	// 注意：不能持着 b.mu 调用 evaluateURL —— 那条路径会再次锁 b.mu（不可重入），
-	// 会把自己锁死，随后所有浏览器工具都跟着卡住。
+	// 不能持着 b.mu 调 evaluateURL，它会再次加锁导致死锁
 	b.mu.Lock()
 	client := b.client
 	port := b.port
@@ -45,7 +43,7 @@ func (b *Browser) Status() map[string]any {
 	return status
 }
 
-// OpenPage 打开页面并等待渲染，返回标题与正文摘要。
+// OpenPage 打开页面并等待渲染，返回标题与正文摘要
 func (b *Browser) OpenPage(ctx context.Context, target string, waitSec float64) (map[string]any, error) {
 	if err := b.Start(ctx); err != nil {
 		return nil, err
@@ -76,7 +74,7 @@ func (b *Browser) OpenPage(ctx context.Context, target string, waitSec float64) 
 	}, nil
 }
 
-// PageText 读取当前页面正文；selector 非空时限定区域，maxChars 截断。
+// PageText 读取页面正文，selector 非空时限定区域，maxChars 截断
 func (b *Browser) PageText(ctx context.Context, selector string, maxChars int) (string, string, error) {
 	if err := b.ensureStarted(ctx); err != nil {
 		return "", "", err
@@ -101,7 +99,7 @@ func (b *Browser) PageText(ctx context.Context, selector string, maxChars int) (
 	return text, pageURL, nil
 }
 
-// PageHTML 读取渲染后的 HTML，maxChars 截断（0 = 不限制但最多 200KB）。
+// PageHTML 读取渲染后的 HTML，maxChars 截断，0 表示最多 200KB
 func (b *Browser) PageHTML(ctx context.Context, maxChars int) (string, string, error) {
 	if err := b.ensureStarted(ctx); err != nil {
 		return "", "", err
@@ -120,7 +118,7 @@ func (b *Browser) PageHTML(ctx context.Context, maxChars int) (string, string, e
 	return htmlText, pageURL, nil
 }
 
-// EvalValue 执行任意 JS 表达式（支持 await），返回值与当前页面地址。
+// EvalValue 执行任意 JS 表达式，支持 await，返回值与当前页面地址
 func (b *Browser) EvalValue(ctx context.Context, script string) (any, string, error) {
 	if err := b.ensureStarted(ctx); err != nil {
 		return nil, "", err
@@ -133,7 +131,7 @@ func (b *Browser) EvalValue(ctx context.Context, script string) (any, string, er
 	return value, pageURL, nil
 }
 
-// Click 点击第一个匹配的元素（scrollIntoView 后调用原生 click）。
+// Click 先 scrollIntoView 再对第一个匹配元素调用原生 click
 func (b *Browser) Click(ctx context.Context, selector string) (map[string]any, error) {
 	if err := b.ensureStarted(ctx); err != nil {
 		return nil, err
@@ -157,7 +155,7 @@ func (b *Browser) Click(ctx context.Context, selector string) (map[string]any, e
 	return result, nil
 }
 
-// CookieSummary 返回当前页面的 Cookie 名称与数量（不含值）。
+// CookieSummary 返回当前页面的 Cookie 名称与数量，不含值
 func (b *Browser) CookieSummary(ctx context.Context) (map[string]any, error) {
 	if err := b.ensureStarted(ctx); err != nil {
 		return nil, err
@@ -199,7 +197,7 @@ func (b *Browser) CookieSummary(ctx context.Context) (map[string]any, error) {
 	}, nil
 }
 
-// evaluateURL 读当前页面地址（失败返回空串，不当作错误）。
+// evaluateURL 读当前页面地址
 func (b *Browser) evaluateURL() (string, error) {
 	value, err := b.Evaluate(context.Background(), "location.href")
 	if err != nil {
@@ -209,7 +207,7 @@ func (b *Browser) evaluateURL() (string, error) {
 	return text, nil
 }
 
-// ensureStarted 没启动就先启动（工具调用方不关心复用细节）。
+// ensureStarted 未启动时先启动
 func (b *Browser) ensureStarted(ctx context.Context) error {
 	if b.clientLocked() != nil {
 		return nil

@@ -12,10 +12,10 @@ var placeholderRe = regexp.MustCompile(`(?i)\{(keyword|query)\}`)
 
 var httpAbsoluteRe = regexp.MustCompile(`(?i)^https?://`)
 
-// NowISO 与 Python 的 strftime("%Y-%m-%dT%H:%M:%S%z") 同形：2026-11-22T01:35:00+0800。
+// NowISO 返回 2026-11-22T01:35:00+0800 形式的本地时间
 func NowISO() string { return time.Now().Format("2006-01-02T15:04:05-0700") }
 
-// HostOf 从站点或 URL 里取出域名，去掉端口、路径与首尾点。
+// HostOf 从站点或 URL 取出域名，去掉端口、路径与首尾点
 func HostOf(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -32,7 +32,7 @@ func HostOf(value string) string {
 	return strings.Trim(strings.ToLower(strings.TrimSpace(trimmed)), ".")
 }
 
-// RuleMatchesHost 判断规则是否属于某个域名（含子域与父域）。
+// RuleMatchesHost 判断规则是否属于某域名，含子域与父域
 func RuleMatchesHost(rule *Rule, host string) bool {
 	normalized := HostOf(host)
 	if normalized == "" || rule == nil {
@@ -53,10 +53,9 @@ func RuleMatchesHost(rule *Rule, host string) bool {
 	return false
 }
 
-// Normalize 填默认值、统一大小写与类型，不做语义校验。
+// Normalize 填默认值、统一大小写与类型，不做语义校验
 //
-// 注意 Enabled 的默认值在反序列化阶段就已确定（缺省为 true），这里不再兜底：
-// 从 JSON 读进来的规则不可能把「没写」带到这一步。
+// Enabled 的默认值在反序列化阶段确定，这里不再处理
 func Normalize(rule *Rule) *Rule {
 	rule.Format = RuleFormat
 	rule.Name = strings.TrimSpace(rule.Name)
@@ -157,7 +156,7 @@ func Normalize(rule *Rule) *Rule {
 	return rule
 }
 
-// normalizeParse 归一一个抽取段（parse 与 play.episodes 共用同一套默认值）。
+// normalizeParse 归一抽取段，parse 与 play.episodes 共用同一套默认值
 func normalizeParse(parse Parse) Parse {
 	if parse.Type == "" {
 		parse.Type = "html"
@@ -227,7 +226,7 @@ func containsString(values []string, target string) bool {
 	return false
 }
 
-// Validate 归一后做语义校验，返回可直接落库的副本。
+// Validate 归一后做语义校验，返回可直接落库的副本
 func Validate(raw *Rule) (*Rule, error) {
 	if raw == nil {
 		return nil, RuleError("规则必须是 JSON 对象", nil)
@@ -273,8 +272,7 @@ func Validate(raw *Rule) (*Rule, error) {
 	}
 
 	parse := rule.Parse
-	// groups 引用的字段是「额外字段」：它们不在标准六字段里，但必须出现在 parse.fields，
-	// 否则规则跑起来永远解析不到集数。这里一并做白名单与存在性校验。
+	// groups 引用的字段不属于标准六字段，必须出现在 parse.fields 里，否则永远解析不到集数
 	groupFields := map[string]bool{}
 	if parse.Groups != nil {
 		if parse.Groups.Field == "" {
@@ -315,10 +313,8 @@ func Validate(raw *Rule) (*Rule, error) {
 			if name != "extra" && !containsString(ruleFieldNames, name) && !groupFields[name] {
 				errors = append(errors, "parse.fields 不支持字段 "+name)
 			}
-			// title 允许留空选择器：表示「取容器自身文本」，订阅源里成组出现的
-			// 条目（<a> 包着片名）就是这种形态。
-			// 选择器留空 = 取容器自身；此时只要给了 attr 仍然能取到值
-			// （ani-subs 的「列表项本身就是链接」形态）。
+			// title 允许留空选择器，表示取容器自身文本
+			// 选择器留空但给了 attr 时仍能取到值，对应列表项本身就是链接的形态
 			if field.Selector == "" && field.XPath == "" && name != "title" && strings.TrimSpace(field.Attr) == "" {
 				errors = append(errors, "parse.fields."+name+" 缺少 selector 或 xpath")
 			}
@@ -390,7 +386,7 @@ func hasErrorFor(errors []string, prefix string) bool {
 	return false
 }
 
-// BuiltRequest 是替换好关键词的搜索请求。
+// BuiltRequest 是替换好关键词的搜索请求
 type BuiltRequest struct {
 	Method  string
 	URL     string
@@ -398,7 +394,7 @@ type BuiltRequest struct {
 	Body    []byte
 }
 
-// BuildRequest 替换 {keyword}/{query} 并按 search.encoding 做百分号编码。
+// BuildRequest 替换 {keyword} 与 {query}，按 search.encoding 做百分号编码
 func BuildRequest(rule *Rule, keyword string) (*BuiltRequest, error) {
 	trimmed := strings.TrimSpace(keyword)
 	if trimmed == "" {
@@ -445,7 +441,7 @@ func hasHeader(headers map[string]string, name string) bool {
 	return false
 }
 
-// PublicView 生成给前端的视图：外层驼峰，include_parse 时附带内部结构（snake_case）。
+// PublicView 生成前端视图，外层驼峰，includeParse 为真时附带 snake_case 内部结构
 func PublicView(rule *Rule, includeParse bool) map[string]any {
 	stats := rule.Stats
 	view := map[string]any{
@@ -487,7 +483,7 @@ func emptyIfNil(values []string) []string {
 	return values
 }
 
-// DecodeRule 从 JSON 字节解出一条规则并完成归一与校验。
+// DecodeRule 从 JSON 解出一条规则，完成归一与校验
 func DecodeRule(data []byte) (*Rule, error) {
 	var rule Rule
 	if err := json.Unmarshal(data, &rule); err != nil {

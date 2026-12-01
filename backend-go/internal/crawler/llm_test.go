@@ -66,7 +66,7 @@ func TestLLMChatToolCalls(t *testing.T) {
 	if call.ID != "call_1" || call.Name != "search_site" || call.Arguments["site"] != "a.com" {
 		t.Errorf("call = %+v", call)
 	}
-	// 回填成 assistant 消息时 arguments 必须是字符串。
+	// 回填 assistant 消息时 arguments 必须是字符串
 	message := result.AssistantMessage()
 	calls, ok := message["tool_calls"].([]any)
 	if !ok || len(calls) != 1 {
@@ -112,7 +112,7 @@ func TestLLMChatStream(t *testing.T) {
 	if len(deltas) != 3 {
 		t.Errorf("deltas = %v", deltas)
 	}
-	// tool_calls 分片要按 index 拼成一个完整调用。
+	// tool_calls 分片按 index 拼成一个调用
 	if len(result.ToolCalls) != 1 || result.ToolCalls[0].Name != "do_x" {
 		t.Fatalf("tool calls = %+v", result.ToolCalls)
 	}
@@ -125,7 +125,7 @@ func TestLLMStreamFallsBackToChat(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		// 第一轮（stream=true）什么都不吐，模拟不支持流式的服务端。
+		// 模拟不支持流式的服务端：stream=true 时直接返回
 		if strings.Contains(readBody(t, r), `"stream":true`) {
 			w.WriteHeader(http.StatusOK)
 			return

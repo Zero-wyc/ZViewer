@@ -6,17 +6,17 @@ import (
 	"strings"
 )
 
-// 规则的类型定义与 JSON 读写。
+// 规则的类型定义与 JSON 读写
 //
-// 规则文件是用户资产，字段名以 snake_case 为准；同时兼容 Python 版
-// normalize 接受过的驼峰别名（item_selector / playUrlRegex / skipFrom …）。
-// 未知键会被丢弃（Python 版会原样保留），这是刻意的取舍：规则 schema
-// 由本包唯一裁决，保留未知键只会让「写错的字段名」静默生效。
+// 规则文件是用户资产，字段名以 snake_case 为准，同时接受驼峰别名
+// （item_selector、playUrlRegex、skipFrom 等）
+//
+// 未知键一律丢弃：schema 由本包唯一裁决，保留未知键会让写错的字段名静默生效
 
-// RuleFormat 是当前规则格式版本。
+// RuleFormat 是当前规则格式版本
 const RuleFormat = 1
 
-// 合法的可见性与验证页状态码集合。
+// 合法的可见性与验证页状态码集合
 var (
 	ruleVisibilities    = []string{"public", "root"}
 	challengeStatuses   = []int{403, 429, 503} // 供上层参考，非强制
@@ -25,7 +25,7 @@ var (
 	queryPlaceholderAlt = "{query}"
 )
 
-// RuleStats 记录规则的使用情况。
+// RuleStats 记录规则使用情况
 type RuleStats struct {
 	Searches   int     `json:"searches"`
 	Successes  int     `json:"successes"`
@@ -34,14 +34,14 @@ type RuleStats struct {
 	LastError  *string `json:"last_error"`
 }
 
-// Script 是一段 JS 规则片段。
+// Script 是一段 JS 规则片段
 type Script struct {
 	Runtime    string  `json:"runtime"`
 	Source     string  `json:"source"`
 	TimeoutSec float64 `json:"timeout_sec"`
 }
 
-// SearchRequest 描述搜索请求。
+// SearchRequest 描述搜索请求
 type SearchRequest struct {
 	Method   string            `json:"method"`
 	URL      string            `json:"url"`
@@ -50,7 +50,7 @@ type SearchRequest struct {
 	BodyType string            `json:"body_type"`
 }
 
-// Search 是搜索段。
+// Search 是搜索段
 type Search struct {
 	Mode      string        `json:"mode"`
 	Request   SearchRequest `json:"request"`
@@ -59,26 +59,26 @@ type Search struct {
 	AccountID string        `json:"account_id"`
 }
 
-// Field 是一个字段的抽取规格。
+// Field 是一个字段的抽取规格
 type Field struct {
 	Selector string `json:"selector,omitempty"`
-	// XPath 是 CSS 选择器的替代（Kazumi 等外站规则只有 XPath）。
-	// 容器声明了 container_xpath 时，字段表达式相对容器节点求值。
+	// XPath 是 CSS 选择器的替代，外站规则常只提供 XPath
+	// 容器声明 container_xpath 时，字段表达式相对容器节点求值
 	XPath  string `json:"xpath,omitempty"`
 	Path   string `json:"path,omitempty"`
 	Attr   string `json:"attr,omitempty"`
 	Regex  string `json:"regex,omitempty"`
 	Group  int    `json:"group,omitempty"`
 	Prefix string `json:"prefix,omitempty"`
-	// Absolute 三态：nil 表示按字段名默认（url/cover 为 true）。
+	// Absolute 三态，nil 表示按字段名默认，url 与 cover 默认 true
 	Absolute *bool `json:"absolute,omitempty"`
 }
 
-// Parse 是解析段。
+// Parse 是解析段
 type Parse struct {
 	Type      string `json:"type"`
 	Container string `json:"container,omitempty"`
-	// ContainerXPath 非空时改用 XPath 选条目（Container 忽略）。
+	// ContainerXPath 非空时改用 XPath 选条目，Container 被忽略
 	ContainerXPath string           `json:"container_xpath,omitempty"`
 	ListPath       string           `json:"list_path,omitempty"`
 	Fields         map[string]Field `json:"fields"`
@@ -86,11 +86,11 @@ type Parse struct {
 	BaseURL        string           `json:"base_url"`
 	DedupeBy       string           `json:"dedupe_by"`
 	Limit          int              `json:"limit"`
-	// Groups 把某个已抽取字段拆成「线路 + 集数」（CMS/TVBox 的 vod_play_url 形态）。
+	// Groups 把某个已抽取字段拆成线路与集数，即 CMS/TVBox 的 vod_play_url 形态
 	Groups *GroupSpec `json:"groups,omitempty"`
 }
 
-// Challenge 是人机验证识别段。
+// Challenge 是人机验证识别段
 type Challenge struct {
 	Enabled       bool     `json:"enabled"`
 	URLContains   []string `json:"url_contains"`
@@ -104,14 +104,14 @@ type Challenge struct {
 	Note          string   `json:"note"`
 }
 
-// PlayAPI 是播放地址接口段。
+// PlayAPI 是播放地址接口段
 type PlayAPI struct {
 	URL      string            `json:"url"`
 	Headers  map[string]string `json:"headers"`
 	SkipFrom []string          `json:"skipFrom"`
 }
 
-// Play 是播放解析段。
+// Play 是播放解析段
 type Play struct {
 	Headers      map[string]string `json:"headers"`
 	Script       Script            `json:"script"`
@@ -119,12 +119,12 @@ type Play struct {
 	PlayURLRegex string            `json:"play_url_regex"`
 	EpisodeRegex string            `json:"episode_regex"`
 	AccountID    string            `json:"account_id"`
-	// Episodes 用解析段描述详情页选集（容器 + title/url 字段）。
-	// 有了它，选集就不必依赖 episode_regex 去猜页面结构。
+	// Episodes 用解析段描述详情页选集，容器加 title 与 url 字段
+	// 配了它就不再依赖 episode_regex 猜页面结构
 	Episodes *Parse `json:"episodes,omitempty"`
 }
 
-// Rule 是一条站点规则。
+// Rule 是一条站点规则
 type Rule struct {
 	ID           string    `json:"id,omitempty"`
 	Format       int       `json:"format"`
@@ -146,7 +146,7 @@ type Rule struct {
 	Play         *Play     `json:"play,omitempty"`
 }
 
-// rawObject 是「先解成键表再手动取」的中间形态，用来实现别名与类型容错。
+// rawObject 是先解成键表再手动取值的中间形态，用于处理别名与松散类型
 type rawObject map[string]json.RawMessage
 
 func toRawObject(data []byte) (rawObject, error) {
@@ -160,7 +160,7 @@ func toRawObject(data []byte) (rawObject, error) {
 	return obj, nil
 }
 
-// pick 返回第一个存在且非 null 的值。
+// pick 返回第一个存在且非 null 的值
 func (o rawObject) pick(keys ...string) (json.RawMessage, bool) {
 	for _, key := range keys {
 		value, ok := o[key]
@@ -192,7 +192,7 @@ func (o rawObject) object(keys ...string) rawObject {
 	return child
 }
 
-// looseString 等价 Python 的 _text：什么类型都转成去掉首尾空白的字符串。
+// looseString 把任意 JSON 类型转成去掉首尾空白的字符串
 func looseString(raw json.RawMessage) string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return ""
@@ -208,7 +208,7 @@ func looseString(raw json.RawMessage) string {
 	return strings.TrimSpace(string(raw))
 }
 
-// looseFloat 尽力转成浮点数，失败返回 0。
+// looseFloat 转成浮点数，失败返回 0
 func looseFloat(raw json.RawMessage) float64 {
 	text := looseString(raw)
 	if text == "" {
@@ -221,7 +221,7 @@ func looseFloat(raw json.RawMessage) float64 {
 	return value
 }
 
-// looseInt 尽力转成整数，失败返回 0。
+// looseInt 转成整数，失败返回 0，小数部分截断
 func looseInt(raw json.RawMessage) int {
 	text := looseString(raw)
 	if text == "" {
@@ -236,7 +236,7 @@ func looseInt(raw json.RawMessage) int {
 	return 0
 }
 
-// looseBool 只认 JSON 的 true/false。
+// looseBool 只认 JSON 的 true/false
 func looseBool(raw json.RawMessage) bool {
 	var value bool
 	if err := json.Unmarshal(raw, &value); err == nil {
@@ -245,7 +245,7 @@ func looseBool(raw json.RawMessage) bool {
 	return false
 }
 
-// looseStringMap 把对象转成 map[string]string，忽略 null 值。
+// looseStringMap 把对象转成 map[string]string，忽略 null 值
 func looseStringMap(raw json.RawMessage) map[string]string {
 	out := map[string]string{}
 	if len(raw) == 0 || string(raw) == "null" {
@@ -264,7 +264,7 @@ func looseStringMap(raw json.RawMessage) map[string]string {
 	return out
 }
 
-// looseStringList 接受字符串或字符串数组，丢弃空项。
+// looseStringList 接受字符串或字符串数组，丢弃空项
 func looseStringList(raw json.RawMessage) []string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
@@ -295,7 +295,7 @@ func parseScript(raw json.RawMessage) Script {
 	if len(raw) == 0 || string(raw) == "null" {
 		return Script{}
 	}
-	// 字符串简写 = 只有 source。
+	// 字符串简写只表示 source
 	var source string
 	if err := json.Unmarshal(raw, &source); err == nil {
 		return Script{Source: source}
@@ -318,7 +318,7 @@ func parseField(raw json.RawMessage, kind string) Field {
 	if len(raw) == 0 || string(raw) == "null" {
 		return Field{}
 	}
-	// 字符串简写：html 规则是 selector，json 规则是 path。
+	// 字符串简写：html 规则是 selector，json 规则是 path
 	var text string
 	if err := json.Unmarshal(raw, &text); err == nil {
 		if kind == "json" {
@@ -363,7 +363,7 @@ func parseFields(raw json.RawMessage, kind string) map[string]Field {
 	return out
 }
 
-// UnmarshalJSON 实现规则读入：只做类型搬运，默认值全部交给 Normalize。
+// UnmarshalJSON 读入规则，只做类型搬运，默认值交给 Normalize
 func (r *Rule) UnmarshalJSON(data []byte) error {
 	object, err := toRawObject(data)
 	if err != nil {
@@ -378,8 +378,7 @@ func (r *Rule) UnmarshalJSON(data []byte) error {
 	r.CreatedAt = object.str("created_at", "createdAt")
 	r.UpdatedAt = object.str("updated_at", "updatedAt")
 	r.Visibility = object.str("visibility")
-	// enabled 缺省为 true（与 Python 的 bool(rule.get("enabled", True)) 一致）；
-	// 零值无法区分「没写」与「写了 false」，所以在读入时就把默认值定下来。
+	// enabled 缺省为 true，零值分不清「没写」与「写了 false」，读入时即定下默认值
 	r.Enabled = true
 	if value, ok := object.pick("enabled"); ok {
 		r.Enabled = looseBool(value)
@@ -472,7 +471,7 @@ func (r *Rule) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// parseParseObject 解析一个「抽取段」（parse 与 play.episodes 共用）。
+// parseParseObject 解析一个抽取段，parse 与 play.episodes 共用
 func parseParseObject(object rawObject) Parse {
 	out := Parse{
 		Type:           object.str("type"),

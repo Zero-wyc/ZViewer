@@ -9,22 +9,17 @@ import (
 	"time"
 )
 
-// 把站点详情页解析成播放器可直接使用的媒体地址。
+// 把站点详情页解析成播放器可直接使用的媒体地址
 //
-// 优先级与 Python 版一致：
-//  0. 规则 play.script（反爬站点在脚本里算签名）
-//  1. 规则 play.api（按 episode 页里的 playFrom 等变量逐条线路尝试）
-//  2. 页面 HTML/JS 里直接写着 m3u8/mp4/flv
-//  3. 前几个播放页里再找一次直链
-//  4. 离屏浏览器兜底（BrowserSniffer，未实现前跳过）
-//  5. 只有 iframe 时返回 format=iframe，由前端决定降级
+// 顺序：规则 play.script → 规则 play.api 逐条线路 → 页面里的 m3u8/mp4/flv
+// → 前 3 个播放页再找直链 → 离屏浏览器 → 只有 iframe 时返回 format=iframe
 //
-// 输出结构与 Python 版逐字段对齐：{success, site, ruleId, ruleName, title,
-// format, url, headers, pageUrl, episodes, source, note, qualities?}。
+// 输出字段：success、site、ruleId、ruleName、title、format、url、headers、
+// pageUrl、episodes、source、note、qualities
 
 var (
 	mediaRe = regexp.MustCompile(`(?i)https?://[^\s"'\\<>]+?\.(?:m3u8|mp4|flv)(?:\?[^\s"'\\<>]*)?`)
-	// 带时效签名的地址在观众端很快失效，解析时优先选不带这些参数的线路。
+	// 带时效签名的地址在观众端很快失效，解析时优先选不带这些参数的线路
 	authQueryRe = regexp.MustCompile(`(?i)(?:^|[?&])(?:auth_|auth|token|expires?|sign|signature|ts|key|auth_key)=`)
 	playLinkRe  = regexp.MustCompile(`(?is)<a[^>]+href=["']([^"']*(?:vodplay/|/player\?|/play/)[^"']*)["'][^>]*>(.*?)</a>`)
 	jsonURLRe   = regexp.MustCompile(`(?i)["']url["']\s*:\s*["']([^"']+\.(?:m3u8|mp4|flv)[^"']*)["']`)
@@ -38,17 +33,17 @@ const (
 	playProbeTime = 12 * time.Second
 )
 
-// mediaFormats 是播放器认的三种格式。
+// mediaFormats 是播放器认的三种格式
 var mediaFormats = map[string]struct{}{"hls": {}, "flv": {}, "mp4": {}}
 
-// Episode 是一条选集（playPage 是播放页，url 是脚本直接给的媒体地址）。
+// Episode 是一条选集（playPage 是播放页，url 是脚本直接给的媒体地址）
 type Episode struct {
 	Name     string `json:"name"`
 	URL      string `json:"url,omitempty"`
 	PlayPage string `json:"playPage,omitempty"`
 }
 
-// Quality 是一档清晰度。
+// Quality 是一档清晰度
 type Quality struct {
 	Name    string            `json:"name"`
 	URL     string            `json:"url"`
@@ -56,14 +51,14 @@ type Quality struct {
 	Headers map[string]string `json:"headers"`
 }
 
-// BrowserSniffer 是离屏浏览器的兜底能力（browser.go 批次实现，未实现时为 nil）。
+// BrowserSniffer 是离屏浏览器能力，未注入时为 nil
 type BrowserSniffer interface {
 	Available() bool
-	// Sniff 打开页面并嗅探媒体地址，返回最优结果与页面标题；失败返回 nil。
+	// Sniff 打开页面并嗅探媒体地址，返回最优结果与页面标题；失败返回 nil
 	Sniff(target string, headers map[string]string, episodes []Episode) (map[string]any, bool)
 }
 
-// PlayOptions 是 PlayResolver 的依赖。
+// PlayOptions 是 PlayResolver 的依赖
 type PlayOptions struct {
 	Store    *RuleStore
 	Fetcher  *Fetcher
@@ -72,7 +67,7 @@ type PlayOptions struct {
 	Browser  BrowserSniffer
 }
 
-// PlayResolver 解析播放地址。
+// PlayResolver 解析播放地址
 type PlayResolver struct {
 	store    *RuleStore
 	fetcher  *Fetcher
@@ -81,7 +76,7 @@ type PlayResolver struct {
 	browser  BrowserSniffer
 }
 
-// NewPlayResolver 构造解析器。
+// NewPlayResolver 构造解析器
 func NewPlayResolver(opts PlayOptions) *PlayResolver {
 	fetcher := opts.Fetcher
 	if fetcher == nil {
@@ -96,13 +91,13 @@ func NewPlayResolver(opts PlayOptions) *PlayResolver {
 	}
 }
 
-// SetJSRuntime 注入脚本运行时（goja 构造完成后调用）。
+// SetJSRuntime 注入脚本运行时（goja 构造完成后调用）
 func (r *PlayResolver) SetJSRuntime(js JSRunner) { r.js = js }
 
-// SetBrowser 注入离屏浏览器。
+// SetBrowser 注入离屏浏览器
 func (r *PlayResolver) SetBrowser(browser BrowserSniffer) { r.browser = browser }
 
-// DetectFormat 按扩展名判断格式，认不出返回空串。
+// DetectFormat 按扩展名判断格式，认不出返回空串
 func DetectFormat(target string) string {
 	lowered := strings.ToLower(target)
 	switch {
@@ -116,9 +111,9 @@ func DetectFormat(target string) string {
 	return ""
 }
 
-// NormalizeQualities 规范化脚本给的 qualities：校验格式、去重、合并请求头。
+// NormalizeQualities 规范化脚本给的 qualities：校验格式、去重、合并请求头
 //
-// 站点有多档清晰度时脚本每档给一条 {name,url}，具体播哪档由播放器决定。
+// 站点有多档清晰度时脚本每档给一条 {name,url}，具体播哪档由播放器决定
 func NormalizeQualities(raw any, baseHeaders map[string]string) []Quality {
 	items, ok := raw.([]any)
 	if !ok {
@@ -183,7 +178,7 @@ func NormalizeQualities(raw any, baseHeaders map[string]string) []Quality {
 	return result
 }
 
-// findRule 找第一个匹配域名且当前身份可见的启用规则。
+// findRule 找第一个匹配域名且当前身份可见的启用规则
 func (r *PlayResolver) findRule(target, roomID, role string) *Rule {
 	host := HostOf(target)
 	if host == "" || r.store == nil {
@@ -201,7 +196,7 @@ func (r *PlayResolver) findRule(target, roomID, role string) *Rule {
 	return nil
 }
 
-// account 取规则绑定的账号：play.account_id 优先，兼容只在 search 段绑定的旧规则。
+// account 取规则绑定的账号：play.account_id 优先，兼容只在 search 段绑定的旧规则
 func (r *PlayResolver) account(rule *Rule) map[string]any {
 	if rule == nil || r.accounts == nil {
 		return map[string]any{}
@@ -220,7 +215,7 @@ func (r *PlayResolver) account(rule *Rule) map[string]any {
 	return account
 }
 
-// playHeaders 合成请求头：搜索段 + 播放段，缺 Referer 时按页面补。
+// playHeaders 合成请求头：搜索段 + 播放段，缺 Referer 时按页面补
 func playHeaders(rule *Rule, pageURL string) map[string]string {
 	headers := map[string]string{}
 	if rule != nil {
@@ -246,7 +241,7 @@ func playHeaders(rule *Rule, pageURL string) map[string]string {
 }
 
 func pageTitleOf(htmlText string) string {
-	// og:title 最准，其次 h1，最后退回 <title>（浏览器兜底时页面常常只有 title）。
+	// og:title 最准，其次 h1，最后退回 <title>；浏览器渲染的页面常常只有 title
 	for _, pattern := range []*regexp.Regexp{ogTitleRe, h1TitleRe, htmlTitleRe} {
 		match := pattern.FindStringSubmatch(htmlText)
 		if match == nil {
@@ -259,7 +254,7 @@ func pageTitleOf(htmlText string) string {
 	return ""
 }
 
-// parseEpisodes 从页面里抽选集链接（可用 play.episode_regex 覆盖默认正则）。
+// parseEpisodes 从页面里抽选集链接，可用 play.episode_regex 覆盖默认正则
 func parseEpisodes(htmlText, pageURL string, playCfg *Play) []Episode {
 	pattern := playLinkRe
 	if playCfg != nil && playCfg.EpisodeRegex != "" {
@@ -298,10 +293,9 @@ func parseEpisodes(htmlText, pageURL string, playCfg *Play) []Episode {
 	return episodes
 }
 
-// episodesFromParse 用规则的 play.episodes 段从详情页抽选集。
+// episodesFromParse 用规则的 play.episodes 段从详情页抽选集
 //
-// 复用搜索结果那套抽取器（html/json/script），因此 CMS 的 JSON 详情、
-// 番剧站的选择器列表都能描述；抽到 0 集时返回 nil，调用方保留正则结果。
+// 复用搜索结果那套抽取器（html/json/script）；抽到 0 集时返回 nil，调用方保留正则结果
 func episodesFromParse(playCfg *Play, htmlText, pageURL string) []Episode {
 	if playCfg == nil || playCfg.Episodes == nil {
 		return nil
@@ -335,7 +329,7 @@ func episodesFromParse(playCfg *Play, htmlText, pageURL string) []Episode {
 	return episodes
 }
 
-// matchPlayVars 用 play_url_regex 从播放页地址里取命名分组（如 playFrom）。
+// matchPlayVars 用 play_url_regex 从播放页地址里取命名分组（如 playFrom）
 func matchPlayVars(target string, playCfg *Play) map[string]string {
 	if playCfg == nil || playCfg.PlayURLRegex == "" {
 		return nil
@@ -353,13 +347,13 @@ func matchPlayVars(target string, playCfg *Play) map[string]string {
 		if name == "" || index >= len(match) {
 			continue
 		}
-		// 命名捕获组必须用 (?P<name>) 或 (?<name>)，Go 的 SubexpNames 已经归一。
+		// 命名捕获组必须用 (?P<name>) 或 (?<name>)，Go 的 SubexpNames 已经归一
 		out[name] = match[index]
 	}
 	return out
 }
 
-// mediaFromText 从 HTML/JS 文本里找媒体直链。
+// mediaFromText 从 HTML/JS 文本里找媒体直链
 func mediaFromText(text string) string {
 	if match := mediaRe.FindString(text); match != "" {
 		return match
@@ -370,7 +364,7 @@ func mediaFromText(text string) string {
 	return ""
 }
 
-// stabilityScore 越高越稳定：无 query > 无签名 query > 带签名。
+// stabilityScore 越高越稳定：无 query > 无签名 query > 带签名
 func stabilityScore(target string) int {
 	parsed, err := url.Parse(target)
 	if err != nil || parsed.RawQuery == "" {
@@ -382,7 +376,7 @@ func stabilityScore(target string) int {
 	return 2
 }
 
-// playable 探一下地址是否真能拉（Range 1 字节），跳过 4xx 的会员/过期线路。
+// playable 探一下地址是否真能拉（Range 1 字节），跳过 4xx 的会员/过期线路
 func (r *PlayResolver) playable(target string, headers map[string]string) bool {
 	probeHeaders := make(map[string]string, len(headers)+2)
 	for key, value := range headers {
@@ -429,7 +423,7 @@ func (r *PlayResolver) runScript(script Script, payload map[string]any) (map[str
 	return result, nil
 }
 
-// buildPlayResult 组装统一输出；qualities 非空时补齐 url/format/headers。
+// buildPlayResult 组装统一输出；qualities 非空时补齐 url/format/headers
 func buildPlayResult(rule *Rule, pageURL, title, mediaURL string, headers map[string]string, episodes []Episode, source, note string, qualities []Quality, mediaFormat string) map[string]any {
 	if len(qualities) > 0 && mediaURL == "" {
 		mediaURL = qualities[0].URL
@@ -475,7 +469,7 @@ func buildPlayResult(rule *Rule, pageURL, title, mediaURL string, headers map[st
 	return result
 }
 
-// Resolve 解析一条站点地址。rule 为 nil 时按域名自动找规则。
+// Resolve 解析一条站点地址，rule 为 nil 时按域名自动找规则
 func (r *PlayResolver) Resolve(target, roomID, role string, rule *Rule) (map[string]any, error) {
 	trimmed := strings.TrimSpace(target)
 	if trimmed == "" {
@@ -495,12 +489,11 @@ func (r *PlayResolver) Resolve(target, roomID, role string, rule *Rule) (map[str
 	account := r.account(rule)
 	headers := withAccount(playHeaders(rule, trimmed), account)
 
-	// 目标本身就是媒体直链。
 	if mediaFromText(trimmed) != "" && DetectFormat(trimmed) != "" {
 		return buildPlayResult(rule, trimmed, "", trimmed, headers, nil, "direct", "", nil, ""), nil
 	}
 
-	// 0) 规则声明的播放脚本。
+	// 规则声明的播放脚本
 	if playCfg != nil && strings.TrimSpace(playCfg.Script.Source) != "" {
 		if data, err := r.runScript(playCfg.Script, map[string]any{
 			"pageUrl": trimmed,
@@ -522,21 +515,21 @@ func (r *PlayResolver) Resolve(target, roomID, role string, rule *Rule) (map[str
 	var fetchErr error
 	page, err := r.fetcher.Fetch(nil, Request{URL: trimmed, Headers: headers})
 	if err != nil {
-		// 403/验证码/JS 渲染站点：HTTP 直连拿不到，交给后面的浏览器兜底。
+		// 403/验证码/JS 渲染站点 HTTP 直连拿不到，交给后面的浏览器
 		fetchErr = err
 	} else {
 		pageURL = firstNonEmpty(page.URL, trimmed)
 		html = page.Text
 		title = pageTitleOf(html)
 		episodes = parseEpisodes(html, pageURL, playCfg)
-		// 规则给了 play.episodes 时以它为准：选择器/路径比通用正则可靠得多。
+		// 规则给了 play.episodes 时以它为准，选择器/路径比通用正则可靠
 		if parsed := episodesFromParse(playCfg, html, pageURL); len(parsed) > 0 {
 			episodes = parsed
 		}
 	}
 	_ = fetchErr
 
-	// 1) 规则声明的播放接口：逐条线路尝试，跳过会员线路。
+	// 规则声明的播放接口：逐条线路尝试，跳过会员线路
 	iframeFallback := ""
 	if playCfg != nil && strings.TrimSpace(playCfg.API.URL) != "" {
 		apiHeaders := make(map[string]string, len(headers)+2)
@@ -622,12 +615,12 @@ func (r *PlayResolver) Resolve(target, roomID, role string, rule *Rule) (map[str
 		}
 	}
 
-	// 2) 页面里直接带媒体地址。
+	// 页面里直接带媒体地址
 	if direct := mediaFromText(html); direct != "" {
 		return buildPlayResult(rule, pageURL, title, direct, headers, episodes, "page", "", nil, ""), nil
 	}
 
-	// 3) 播放页里再找一次直链。
+	// 播放页里再找一次直链，最多前 3 个
 	for index, episode := range episodes {
 		if index >= 3 {
 			break
@@ -641,14 +634,14 @@ func (r *PlayResolver) Resolve(target, roomID, role string, rule *Rule) (map[str
 		}
 	}
 
-	// 4) 离屏浏览器兜底。
+	// 离屏浏览器
 	if r.browser != nil && r.browser.Available() {
 		if sniffed, ok := r.browser.Sniff(trimmed, headers, episodes); ok {
 			return sniffed, nil
 		}
 	}
 
-	// 5) 只有 iframe 时明确返回，由前端决定是否降级打开原站。
+	// 只有 iframe 时返回 format=iframe，由前端决定是否降级打开原站
 	if iframeFallback != "" {
 		return buildPlayResult(rule, pageURL, title, iframeFallback, headers, episodes, "rule-api",
 			"该站点正片需要会员或本站不允许直接播放", nil, "iframe"), nil
@@ -657,7 +650,7 @@ func (r *PlayResolver) Resolve(target, roomID, role string, rule *Rule) (map[str
 	return nil, RuleError("没有解析到可播放地址（该站点可能需要登录/验证，或暂不支持）", nil)
 }
 
-// resolveFromScript 处理 play.script 的返回：挑一个能拉的默认档，其余进 qualities。
+// resolveFromScript 处理 play.script 的返回：挑一个能拉的默认档，其余进 qualities
 func (r *PlayResolver) resolveFromScript(rule *Rule, target, host string, headers map[string]string, data map[string]any) map[string]any {
 	merged := make(map[string]string, len(headers)+2)
 	for key, value := range headers {
@@ -750,7 +743,7 @@ func (r *PlayResolver) resolveFromScript(rule *Rule, target, host string, header
 	return result
 }
 
-// fillTemplate 用 {name} 占位符替换变量；缺变量时报规则错误（与 Python 一致）。
+// fillTemplate 用 {name} 占位符替换变量，缺变量时报规则错误
 func fillTemplate(template string, variables map[string]string) (string, error) {
 	out := template
 	for key, value := range variables {

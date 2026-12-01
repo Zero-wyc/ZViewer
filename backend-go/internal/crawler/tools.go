@@ -11,22 +11,20 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
-// 工具注册表：LLM agent 与 MCP server 共用。
+// 工具注册表：LLM agent 与 MCP server 共用
 //
 // 每个工具都返回可直接序列化的 map；出错也以 {success:false, code, error}
 // 的形式返回而不是向上抛，这样 function calling 的 tool 消息与 MCP 的
-// tools/call 都可以原样转发给模型。
+// tools/call 都能原样转发给模型
 
-// browserToolTimeout 是一条浏览器工具调用的总上限。
+// browserToolTimeout 是一条浏览器工具调用的总上限
 //
-// 卡死时宁可让 Agent 立刻拿到「浏览器没响应」的错误，也不要静默等两分钟：
-// 界面上那段时间是「正在执行」，用户只会以为对话坏了。
+// 卡死时让 Agent 立刻拿到「浏览器没响应」，而不是静默等两分钟
 const browserToolTimeout = 45 * time.Second
 
-// RuleGuide 是给模型的规则格式说明（系统提示词的 %s）。
+// RuleGuide 是给模型的规则格式说明（系统提示词的 %s）
 //
-// 与 Python 版的差别只有一处：脚本沙箱从 Node 换成了进程内的 goja，
-// 支持的全局对象是同一套（fetch/URL/URLSearchParams/TextEncoder/TextDecoder/atob/btoa）。
+// 脚本沙箱是进程内 goja，支持的全局对象：fetch/URL/URLSearchParams/TextEncoder/TextDecoder/atob/btoa
 const RuleGuide = `规则是一个 JSON 对象，结构如下：
 {
   "name": "站点名称",
@@ -111,7 +109,7 @@ url 与 cover 默认 absolute=true。
 - 用 test_play(detail_url, rule?) 验证：success=true 且 url 可拉才算通过；iframe 只说明站点不允许直接播放；返回里的 qualities 是解析器整理过的档位列表（含默认档）。规则绑定了账号时，test_play 会带上该账号的 Cookie 与请求头（用户绑定即同意），可用来验证会员/登录后才可用的线路。
 - 只给确实能播放的站点加 play 段；纯元数据站（豆瓣等）不要编造，直接说明不可播放。`
 
-// Tool 是一个可被模型调用的工具。
+// Tool 是一个可被模型调用的工具
 type Tool struct {
 	Name        string
 	Description string
@@ -119,7 +117,7 @@ type Tool struct {
 	Handler     func(ctx context.Context, args map[string]any) (map[string]any, error)
 }
 
-// OpenAISchema 返回 function calling 的声明。
+// OpenAISchema 返回 function calling 的声明
 func (t *Tool) OpenAISchema() map[string]any {
 	return map[string]any{
 		"type": "function",
@@ -131,7 +129,7 @@ func (t *Tool) OpenAISchema() map[string]any {
 	}
 }
 
-// MCPSchema 返回 MCP tools/list 的声明。
+// MCPSchema 返回 MCP tools/list 的声明
 func (t *Tool) MCPSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name,
@@ -140,18 +138,18 @@ func (t *Tool) MCPSchema() map[string]any {
 	}
 }
 
-// ToolRegistry 保存可用工具。
+// ToolRegistry 保存可用工具
 type ToolRegistry struct {
 	order []string
 	tools map[string]*Tool
 }
 
-// NewToolRegistry 建一个空注册表。
+// NewToolRegistry 建一个空注册表
 func NewToolRegistry() *ToolRegistry {
 	return &ToolRegistry{tools: map[string]*Tool{}}
 }
 
-// Register 注册（或覆盖）一个工具。
+// Register 注册（或覆盖）一个工具
 func (r *ToolRegistry) Register(tool *Tool) {
 	if tool == nil || tool.Name == "" {
 		return
@@ -162,13 +160,13 @@ func (r *ToolRegistry) Register(tool *Tool) {
 	r.tools[tool.Name] = tool
 }
 
-// Has 判断工具是否存在。
+// Has 判断工具是否存在
 func (r *ToolRegistry) Has(name string) bool {
 	_, ok := r.tools[name]
 	return ok
 }
 
-// Names 返回已注册的工具名（按注册顺序）。
+// Names 返回已注册的工具名，按字典序排序
 func (r *ToolRegistry) Names() []string {
 	out := make([]string, len(r.order))
 	copy(out, r.order)
@@ -176,7 +174,7 @@ func (r *ToolRegistry) Names() []string {
 	return out
 }
 
-// Call 执行一个工具。参数错误与内部异常都归一化成结果对象，交给模型自行修正。
+// Call 执行一个工具。参数错误与内部异常都归一化成结果对象，交给模型自行修正
 func (r *ToolRegistry) Call(ctx context.Context, name string, args map[string]any) map[string]any {
 	tool, ok := r.tools[name]
 	if !ok {
@@ -198,7 +196,7 @@ func (r *ToolRegistry) Call(ctx context.Context, name string, args map[string]an
 	return result
 }
 
-// OpenAITools 返回全部工具的 function calling 声明。
+// OpenAITools 返回全部工具的 function calling 声明
 func (r *ToolRegistry) OpenAITools() []map[string]any {
 	out := make([]map[string]any, 0, len(r.order))
 	for _, name := range r.order {
@@ -207,7 +205,7 @@ func (r *ToolRegistry) OpenAITools() []map[string]any {
 	return out
 }
 
-// MCPTools 返回全部工具的 MCP 声明。
+// MCPTools 返回全部工具的 MCP 声明
 func (r *ToolRegistry) MCPTools() []map[string]any {
 	out := make([]map[string]any, 0, len(r.order))
 	for _, name := range r.order {
@@ -216,7 +214,7 @@ func (r *ToolRegistry) MCPTools() []map[string]any {
 	return out
 }
 
-// ErrorMap 把错误转成工具结果。EngineError 保留 code 与 details。
+// ErrorMap 把错误转成工具结果，EngineError 保留 code 与 details
 func ErrorMap(err error) map[string]any {
 	if engineErr, ok := err.(*EngineError); ok {
 		return engineErr.ToMap()
@@ -224,7 +222,7 @@ func ErrorMap(err error) map[string]any {
 	return map[string]any{"success": false, "code": "internal_error", "error": err.Error()}
 }
 
-// ToolOptions 是构建注册表需要的依赖。
+// ToolOptions 是构建注册表需要的依赖
 type ToolOptions struct {
 	Store        *RuleStore
 	Search       *SearchService
@@ -235,11 +233,11 @@ type ToolOptions struct {
 	Browser      *Browser
 	Agent        *RuleAgent
 	MaxPageChars int
-	// IncludeGenerate 打开后注册 generate_rule（会自动建规则并保存，只给管理员会话）。
+	// IncludeGenerate 打开后注册 generate_rule，会自动建规则并保存，只给管理员会话
 	IncludeGenerate bool
 }
 
-// BuildRegistry 装配工具集。
+// BuildRegistry 装配工具集
 func BuildRegistry(opts ToolOptions) *ToolRegistry {
 	maxChars := opts.MaxPageChars
 	if maxChars <= 0 {
@@ -577,7 +575,7 @@ func BuildRegistry(opts ToolOptions) *ToolRegistry {
 				patch := map[string]json.RawMessage{}
 				searchPatch, _ := json.Marshal(map[string]any{"account_id": accountID})
 				patch["search"] = searchPatch
-				// 已有 play 段时同步写入，播放解析 / test_play 也能带上登录态。
+				// 已有 play 段时同步写入，播放解析与 test_play 也带上登录态
 				if current.Play != nil {
 					playPatch, _ := json.Marshal(map[string]any{"account_id": accountID})
 					patch["play"] = playPatch
@@ -726,9 +724,7 @@ func BuildRegistry(opts ToolOptions) *ToolRegistry {
 	return registry
 }
 
-// ---------------------------------------------------------------- 工具实现
-
-// pageSummary 抓页面并抽出标题、正文、表单与链接，供模型找搜索入口。
+// pageSummary 抓页面并抽出标题、正文、表单与链接，供模型找搜索入口
 func pageSummary(ctx context.Context, fetcher *Fetcher, target string, maxChars int) (map[string]any, error) {
 	response, err := fetcher.Fetch(ctx, Request{URL: target})
 	if err != nil {
@@ -815,7 +811,7 @@ func pageSummary(ctx context.Context, fetcher *Fetcher, target string, maxChars 
 	}, nil
 }
 
-// inspectHTML 执行选择器并给出样本，用于校准 container / fields。
+// inspectHTML 执行选择器并给出样本，用于校准 container / fields
 func inspectHTML(ctx context.Context, fetcher *Fetcher, target, selector string, limit int) (map[string]any, error) {
 	response, err := fetcher.Fetch(ctx, Request{URL: target})
 	if err != nil {
@@ -865,7 +861,7 @@ func inspectHTML(ctx context.Context, fetcher *Fetcher, target, selector string,
 	}, nil
 }
 
-// inspectChallenge 抓页面并给出验证特征，方便直接写 challenge 段。
+// inspectChallenge 抓页面并给出验证特征，方便直接写 challenge 段
 func inspectChallenge(ctx context.Context, fetcher *Fetcher, target, keyword string) (map[string]any, error) {
 	quoted := ""
 	if keyword != "" {
@@ -889,8 +885,6 @@ func inspectChallenge(ctx context.Context, fetcher *Fetcher, target, keyword str
 	}
 	return result, nil
 }
-
-// ---------------------------------------------------------------- 参数helper
 
 func SchemaObject(properties map[string]any, required ...string) map[string]any {
 	if properties == nil {
@@ -1032,7 +1026,7 @@ func ArgBool(args map[string]any, key string, fallback bool) bool {
 	return fallback
 }
 
-// ruleArg 把工具参数里的 rule 对象转成 *Rule。
+// ruleArg 把工具参数里的 rule 对象转成 *Rule
 func ruleArg(args map[string]any, key string) (*Rule, error) {
 	value, ok := args[key]
 	if !ok || value == nil {
@@ -1049,7 +1043,7 @@ func ruleArg(args map[string]any, key string) (*Rule, error) {
 	return &rule, nil
 }
 
-// rawObjectArg 把工具参数里的对象转成 patch 用的原始 JSON 映射。
+// rawObjectArg 把工具参数里的对象转成 patch 用的原始 JSON 映射
 func rawObjectArg(args map[string]any, key string) (map[string]json.RawMessage, error) {
 	value, ok := args[key]
 	if !ok || value == nil {
@@ -1066,7 +1060,7 @@ func rawObjectArg(args map[string]any, key string) (map[string]json.RawMessage, 
 	return patch, nil
 }
 
-// attrOf 取属性，不存在时返回空串（避免到处判空）。
+// attrOf 取属性，不存在时返回空串，避免到处判空
 func attrOf(node *goquery.Selection, name string) string {
 	if node == nil {
 		return ""
@@ -1078,7 +1072,7 @@ func attrOf(node *goquery.Selection, name string) string {
 	return value
 }
 
-// goqueryTagName 返回节点标签名（小写）。
+// goqueryTagName 返回节点标签名（小写）
 func goqueryTagName(node *goquery.Selection) string {
 	if node == nil || len(node.Nodes) == 0 {
 		return ""
@@ -1086,7 +1080,7 @@ func goqueryTagName(node *goquery.Selection) string {
 	return node.Nodes[0].Data
 }
 
-// trimFloat 把浮点参数转成干净的字符串（避免 3.0 变成 "3" 之外的怪输出）。
+// trimFloat 把浮点参数转成干净的字符串
 func trimFloat(value float64) string {
 	if value == float64(int64(value)) {
 		return fmt.Sprintf("%d", int64(value))

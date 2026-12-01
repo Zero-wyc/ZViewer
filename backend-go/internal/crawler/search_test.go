@@ -66,7 +66,7 @@ func TestSearchHTTP(t *testing.T) {
 	}
 }
 
-// testService 把 httptest server 与 service 绑在一起，省去反推 baseURL。
+// testService 把 httptest server 与 service 绑在一起
 type testService struct {
 	service *SearchService
 	store   *RuleStore
@@ -167,7 +167,7 @@ func TestSearchResolveRuleForms(t *testing.T) {
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	// 三种解析方式都应命中：id、域名、名称。
+	// id、域名、名称三种都能命中
 	for _, key := range []string{saved.ID, hostOfServer(wrapper.baseURL), "按名字找"} {
 		found, err := wrapper.service.ResolveRule(key)
 		if err != nil {
@@ -208,7 +208,7 @@ func TestSearchRecordsStats(t *testing.T) {
 }
 
 func TestSearchLogStore(t *testing.T) {
-	// 容量下限是 10（与 Python 的 max(10, limit) 一致）。
+	// 容量下限是 10
 	log, err := NewSearchLogStore(t.TempDir()+"/search-log.json", 3)
 	if err != nil {
 		t.Fatalf("new log: %v", err)
@@ -223,11 +223,11 @@ func TestSearchLogStore(t *testing.T) {
 	if len(entries) != 10 {
 		t.Fatalf("list = %d", len(entries))
 	}
-	// 最新的在最前。
+	// 最新的在最前
 	if entries[0]["count"] != 11 {
 		t.Errorf("newest first failed: %v", entries[0]["count"])
 	}
-	// 失败筛选：ok=false 的只有 count=3（index 3 是奇数）→ 以及被截掉的条目。
+	// failures 只包含 ok=false 的条目
 	failures := log.List(10, "", true, "")
 	if len(failures) == 0 {
 		t.Error("expected failures")

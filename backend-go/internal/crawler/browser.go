@@ -18,30 +18,27 @@ import (
 	"github.com/coder/websocket"
 )
 
-// 离屏 Chromium 兜底（CDP）。
+// 离屏 Chromium 驱动，走 CDP 协议
 //
-// Python 版自己实现了 RFC 6455 客户端（browser.py 前 240 行），Go 侧直接用
-// coder/websocket，剩下的只是 CDP 会话管理。这一版只做「打开页面 → 等渲染 →
-// 收集媒体地址」，可见登录窗口与 Cookie 导出留到后续（浏览器批次二）。
+// 先探测 remote-debugging 端口，已有实例能复用就直接连，否则自己拉起一个；
+// profile 目录共享，登录态才能跨次复用
 //
-// 复用策略：先探测 remote-debugging 端口，已经有人开着就直接连（Python 版启动的
-// 实例也能复用），否则自己拉起一个。profile 目录共享，登录态才能跨次复用。
+// 覆盖范围是打开页面、等渲染、收集媒体地址；可见登录窗口与 Cookie 导出尚未实现
 
 const (
 	defaultCDPPort = 9333
 	cdpStartWaits  = 40
-	// cdpProbeTimeout 是一次健康探测的上限：让页面回一句 1+1 就算活着。
+	// cdpProbeTimeout 是一次健康探测的上限，页面能返回 1+1 即视为存活
 	cdpProbeTimeout = 6 * time.Second
-	// cdpCallTimeout 是单条 CDP 命令的上限。原来 30s，一次 browser_open 要
-	// 串 4~6 条命令，卡住时整个 Agent 会静默两分钟，界面只能干等。
+	// cdpCallTimeout 是单条 CDP 命令的上限，一次 browser_open 要串 4~6 条命令
 	cdpCallTimeout = 12 * time.Second
-	// browserLaunchWaits 是等调试端口就绪的次数（每次 250ms）。
+	// browserLaunchWaits 是等调试端口就绪的次数，每次间隔 250ms
 	browserLaunchWaits = 24
-	// cdpPortTries 是「端口被死实例占着」时向后试探的端口数。
+	// cdpPortTries 是端口被死实例占用时向后试探的端口数
 	cdpPortTries = 6
 )
 
-// BrowserOptions 控制浏览器进程。
+// BrowserOptions 控制浏览器进程
 type BrowserOptions struct {
 	Bin        string
 	ProfileDir string
@@ -49,7 +46,7 @@ type BrowserOptions struct {
 	Headless   bool
 }
 
-// Browser 是一个受控的 Chromium 会话。
+// Browser 是一个受控的 Chromium 会话
 type Browser struct {
 	opts BrowserOptions
 
@@ -59,7 +56,7 @@ type Browser struct {
 	port   int
 }
 
-// NewBrowser 构造控制器（不启动进程）。
+// NewBrowser 构造控制器，不启动进程
 func NewBrowser(opts BrowserOptions) *Browser {
 	if opts.Port <= 0 {
 		opts.Port = defaultCDPPort
@@ -70,7 +67,7 @@ func NewBrowser(opts BrowserOptions) *Browser {
 	return &Browser{opts: opts, port: opts.Port}
 }
 
-// FindBrowserBinary 按 CRAWLER_BROWSER_BIN → PATH → 常见安装路径找 Chromium 内核浏览器。
+// FindBrowserBinary 依次从参数、CRAWLER_BROWSER_BIN、PATH、常见安装路径查找 Chromium
 func FindBrowserBinary(configured string) (string, error) {
 	if trimmed := strings.TrimSpace(configured); trimmed != "" {
 		if info, err := os.Stat(trimmed); err == nil && !info.IsDir() {
@@ -121,7 +118,7 @@ func FindBrowserBinary(configured string) (string, error) {
 	return "", ConfigError("找不到 Chromium 内核浏览器（Edge/Chrome），可安装或设置 engine.browser.bin")
 }
 
-// Available 判断能否用浏览器兜底：二进制存在且能开起来（这里只探二进制）。
+// Available 判断浏览器是否可用，这里只探测二进制
 func (b *Browser) Available() bool {
 	if _, err := FindBrowserBinary(b.opts.Bin); err != nil {
 		return false
@@ -129,12 +126,10 @@ func (b *Browser) Available() bool {
 	return true
 }
 
-// Start 复用已有调试端口或拉起新进程，并连上可用的 page target。
+// Start 复用已有调试端口或拉起新进程，并连上可用的 page target
 //
-// 复用之前必须探活：渲染进程崩掉后调试端口照样在听，页面级命令却一条都不回，
-// Agent 的 browser_open 会静默卡到超时（界面上就是「对话一直转圈，最后报错」）。
-// 所以这里改成：探活通过才复用，否则换端口自己拉起；第一次用常规参数，失败再补
-// --no-sandbox 重来（受限环境里渲染进程起不来）。
+// 复用前必须探活：渲染进程崩掉后调试端口仍在监听，页面级命令却一条不回；
+// 探活失败则换端口自行拉起，常规参数起不来时再补 --no-sandbox 重试
 func (b *Browser) Start(ctx context.Context) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -146,7 +141,7 @@ func (b *Browser) Start(ctx context.Context) error {
 		if err := b.attachPage(ctx, wsURL); err == nil && b.probeLocked(ctx) {
 			return nil
 		}
-		// 端口被死实例占着：断开连接，换端口自己起一个干净的。
+		// 端口被死实例占着：断开连接，换端口自己起一个干净的
 		b.resetClientLocked()
 		b.port = nextFreePort(b.port)
 	}
@@ -168,10 +163,9 @@ func (b *Browser) versionURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/json/version", b.port)
 }
 
-// launchLocked 拉起浏览器进程，等调试端口就绪后连上第一个 page target。
+// launchLocked 拉起浏览器进程，等调试端口就绪后连上第一个 page target
 //
-// extra 非空表示这是「常规参数起不来」的重试：此时换一份 profile，避免新进程
-// 注入到那个已经卡死的实例里（同 profile 的第二次启动只会开个标签页就退出）。
+// extra 非空表示重试，此时换一份 profile：同 profile 的第二次启动只会开个标签页就退出
 func (b *Browser) launchLocked(ctx context.Context, extra []string) error {
 	binary, err := FindBrowserBinary(b.opts.Bin)
 	if err != nil {
@@ -226,7 +220,7 @@ func (b *Browser) launchLocked(ctx context.Context, extra []string) error {
 	return newError("browser_error", "浏览器调试端口没有就绪", nil)
 }
 
-// probeLocked 用一条最短的 Runtime.evaluate 探页面是否还能执行脚本。
+// probeLocked 用一条最短的 Runtime.evaluate 探测页面能否执行脚本
 func (b *Browser) probeLocked(ctx context.Context) bool {
 	if b.client == nil {
 		return false
@@ -247,7 +241,7 @@ func (b *Browser) probeLocked(ctx context.Context) bool {
 	return result.Result.Value != nil
 }
 
-// dropClient 断开当前 CDP 连接；下一次工具调用会重新探活或拉起浏览器。
+// dropClient 断开当前 CDP 连接，下次工具调用会重新探活或拉起浏览器
 func (b *Browser) dropClient() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -261,7 +255,7 @@ func (b *Browser) resetClientLocked() {
 	}
 }
 
-// killLocked 结束自己拉起的浏览器进程；复用别人的实例时只断开连接。
+// killLocked 结束自己拉起的浏览器进程，复用别人的实例时只断开连接
 func (b *Browser) killLocked() {
 	b.resetClientLocked()
 	if b.cmd != nil && b.cmd.Process != nil {
@@ -270,7 +264,7 @@ func (b *Browser) killLocked() {
 	}
 }
 
-// nextFreePort 从当前端口往后找一个没人听的端口。
+// nextFreePort 从当前端口往后找未监听的端口
 func nextFreePort(from int) int {
 	for offset := 1; offset <= cdpPortTries; offset++ {
 		candidate := from + offset
@@ -281,10 +275,10 @@ func nextFreePort(from int) int {
 	return from + cdpPortTries + 1
 }
 
-// attachPage 连到 page target。
+// attachPage 连到 page target
 //
-// /json/version 给的是 browser-level 地址，在那上面 Page.navigate 不生效——
-// 必须换成 /json/list 里 type=page 的 webSocketDebuggerUrl（没有就新建标签页）。
+// /json/version 返回的是 browser-level 地址，Page.navigate 在它上面不生效，
+// 必须用 /json/list 里 type=page 的 webSocketDebuggerUrl，没有就新建标签页
 func (b *Browser) attachPage(ctx context.Context, browserWS string) error {
 	target := pageWebSocketURL(ctx, b.port)
 	if target != "" {
@@ -295,11 +289,11 @@ func (b *Browser) attachPage(ctx context.Context, browserWS string) error {
 			return nil
 		}
 	}
-	// 退化：直连 browser target，至少 Evaluate 还能跑（Navigate 会失败）。
+	// 退化到 browser target，Evaluate 可用但 Navigate 会失败
 	return b.attach(ctx, browserWS)
 }
 
-// pageWebSocketURL 取第一个 page 标签页的调试地址；没有就尝试新建。
+// pageWebSocketURL 取第一个 page 标签页的调试地址，没有则新建
 func pageWebSocketURL(ctx context.Context, port int) string {
 	if ws := listPageTarget(ctx, port); ws != "" {
 		return ws
@@ -361,13 +355,13 @@ func (b *Browser) attach(ctx context.Context, wsURL string) error {
 		return err
 	}
 	b.client = client
-	// 打开空白页就把 Page/Runtime 打开，后续 Navigate 才有事件。
+	// 先开启 Page 与 Runtime，后续 Navigate 才有事件
 	_ = client.Call(ctx, "Page.enable", map[string]any{}, nil)
 	_ = client.Call(ctx, "Runtime.enable", map[string]any{}, nil)
 	return nil
 }
 
-// Close 断开 CDP（不杀浏览器进程，profile 还要复用）。
+// Close 断开 CDP，不杀浏览器进程，profile 还要复用
 func (b *Browser) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -377,7 +371,7 @@ func (b *Browser) Close() {
 	}
 }
 
-// fetchWebSocketURL 取浏览器的调试地址；端口没人听时返回空串。
+// fetchWebSocketURL 取浏览器调试地址，端口没人监听时返回空串
 func fetchWebSocketURL(ctx context.Context, versionURL string) string {
 	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -403,7 +397,7 @@ func fetchWebSocketURL(ctx context.Context, versionURL string) string {
 	return decoded.WebSocketDebuggerURL
 }
 
-// Navigate 打开地址并等 load 事件（最多 15s，超时不算失败）。
+// Navigate 打开地址并等页面就绪，最多 15s，超时不算失败
 func (b *Browser) Navigate(ctx context.Context, target string) error {
 	client := b.clientLocked()
 	if client == nil {
@@ -414,11 +408,11 @@ func (b *Browser) Navigate(ctx context.Context, target string) error {
 		FrameID string `json:"frameId"`
 	}
 	if err := client.Call(ctx, "Page.navigate", params, &result); err != nil {
-		// 连接层面的失败基本都意味着这一轮会话已经废了：断开，下一次调用重新拉起。
+		// 连接层失败即视为会话失效，断开后由下一次调用重新拉起
 		b.dropClient()
 		return err
 	}
-	// 等渲染完成：轮询 readyState，避免依赖事件订阅的时序。
+	// 轮询 readyState 等渲染完成，不依赖事件订阅的时序
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		state, err := b.Evaluate(ctx, "document.readyState")
@@ -442,7 +436,7 @@ func (b *Browser) clientLocked() *cdpClient {
 	return b.client
 }
 
-// Evaluate 执行 JS 并返回其 JSON 值。
+// Evaluate 执行 JS 并返回其 JSON 值
 func (b *Browser) Evaluate(ctx context.Context, expression string) (any, error) {
 	client := b.clientLocked()
 	if client == nil {
@@ -468,7 +462,7 @@ func (b *Browser) Evaluate(ctx context.Context, expression string) (any, error) 
 	return result.Result.Value, nil
 }
 
-// HTML 取当前页面 HTML。
+// HTML 取当前页面 HTML
 func (b *Browser) HTML(ctx context.Context) (string, error) {
 	value, err := b.Evaluate(ctx, "document.documentElement.outerHTML")
 	if err != nil {
@@ -478,7 +472,7 @@ func (b *Browser) HTML(ctx context.Context) (string, error) {
 	return text, nil
 }
 
-// CollectMedia 收集页面里的媒体地址：performance 资源 + video/source 的 src。
+// CollectMedia 收集页面里的媒体地址：performance 资源与 video/source 的 src
 func (b *Browser) CollectMedia(ctx context.Context) ([]string, error) {
 	const script = `(() => {
 		const urls = new Set();
@@ -508,7 +502,7 @@ func (b *Browser) CollectMedia(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// nudgePlayback 尝试触发播放（静音播放/点播放按钮），让站点开始请求媒体。
+// nudgePlayback 静音播放或点击播放按钮，让站点开始请求媒体
 func (b *Browser) nudgePlayback(ctx context.Context) {
 	const script = `(() => {
 		const video = document.querySelector('video');
@@ -520,9 +514,8 @@ func (b *Browser) nudgePlayback(ctx context.Context) {
 	_, _ = b.Evaluate(ctx, script)
 }
 
-// Sniff 实现 BrowserSniffer：打开页面、触发播放、收集媒体地址。
-//
-// 只做「能拿到就返回」：拿不到返回 false，由 PlayResolver 走 iframe 或报错。
+// Sniff 实现 BrowserSniffer：打开页面、触发播放、收集媒体地址
+// 拿不到时返回 false，由 PlayResolver 改走 iframe 或报错
 func (b *Browser) Sniff(target string, headers map[string]string, episodes []Episode) (map[string]any, bool) {
 	if !b.Available() {
 		return nil, false
@@ -590,7 +583,7 @@ func (b *Browser) Sniff(target string, headers map[string]string, episodes []Epi
 	return result, true
 }
 
-// playableURL 是包级探测：Sniff 没有 PlayResolver 的 fetcher，用默认抓取器。
+// playableURL 是包级探测，Sniff 拿不到 PlayResolver 的 fetcher，用默认抓取器
 func playableURL(target string, headers map[string]string) bool {
 	probe := make(map[string]string, len(headers)+2)
 	for key, value := range headers {
@@ -618,7 +611,7 @@ func mustRequest(target string, headers map[string]string) *http.Request {
 	return request
 }
 
-// cdpClient 是最小 CDP 客户端：一个 socket、串行调用、按 id 匹配响应。
+// cdpClient 是最小 CDP 客户端：单 socket、串行调用、按 id 匹配响应
 type cdpClient struct {
 	conn *websocket.Conn
 	mu   sync.Mutex
@@ -636,7 +629,7 @@ func newCDPClient(ctx context.Context, wsURL string) (*cdpClient, error) {
 	return &cdpClient{conn: conn}, nil
 }
 
-// Call 发送一条 CDP 命令并等对应 id 的结果（期间的事件帧直接丢弃）。
+// Call 发送一条 CDP 命令并等对应 id 的结果，期间的事件帧直接丢弃
 func (c *cdpClient) Call(ctx context.Context, method string, params any, out any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -683,14 +676,14 @@ func (c *cdpClient) Call(ctx context.Context, method string, params any, out any
 	}
 }
 
-// Close 关掉连接。
+// Close 关闭连接
 func (c *cdpClient) Close() {
 	if c.conn != nil {
 		_ = c.conn.Close(websocket.StatusNormalClosure, "")
 	}
 }
 
-// portListening 判断调试端口是否已被占用（用于「复用已有实例」与诊断）。
+// portListening 判断调试端口是否已被占用，用于复用现有实例与诊断
 func portListening(port int) bool {
 	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 500*time.Millisecond)
 	if err != nil {

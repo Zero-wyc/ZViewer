@@ -9,13 +9,12 @@ import (
 	"sync"
 )
 
-// 站点账号库（crawler/data/accounts.json，权限 0600）。
+// 站点账号库 crawler/data/accounts.json，权限 0600
 //
-// 对应 Python 版 accounts.py。只有 root/管理员工具能读到明文；列表视图掩码。
-// 规则通过 search.account_id / play.account_id 引用账号，解析时把 Cookie 与
-// 请求头合进抓取请求（见 withAccount）。
+// 只有 root 与管理员工具能读到明文，列表视图掩码；规则通过
+// search.account_id、play.account_id 引用账号，Cookie 与请求头由 withAccount 合入请求
 
-// SensitiveHeaders 在掩码视图里要打码的请求头名（小写）。
+// SensitiveHeaders 是掩码视图里要打码的请求头名，小写
 var SensitiveHeaders = map[string]bool{
 	"cookie":        true,
 	"authorization": true,
@@ -23,7 +22,7 @@ var SensitiveHeaders = map[string]bool{
 	"token":         true,
 }
 
-// MaskSecret 把密钥掩码成「前 4 + ... + 后 4」，太短的只说「已设置」。
+// MaskSecret 把密钥掩码成「前 4...后 4」，8 字符以内只返回「已设置」
 func MaskSecret(value string) string {
 	if value == "" {
 		return ""
@@ -34,13 +33,13 @@ func MaskSecret(value string) string {
 	return value[:4] + "..." + value[len(value)-4:]
 }
 
-// AccountStore 读写 accounts.json。
+// AccountStore 读写 accounts.json
 type AccountStore struct {
 	path string
 	mu   sync.Mutex
 }
 
-// NewAccountStore 构造账号库（目录不存在时自动建）。
+// NewAccountStore 构造账号库，目录不存在时自动创建
 func NewAccountStore(path string) (*AccountStore, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -64,7 +63,7 @@ func (s *AccountStore) read() ([]map[string]any, error) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return nil, RuleError("账号文件损坏: "+err.Error(), nil)
 	}
-	// 兼容 {"accounts": [...]} 与裸数组两种写法。
+	// 兼容 {"accounts": [...]} 与裸数组两种写法
 	items, ok := decoded.([]any)
 	if !ok {
 		if object, isObject := decoded.(map[string]any); isObject {
@@ -94,12 +93,12 @@ func (s *AccountStore) write(accounts []map[string]any) error {
 	if err := os.Rename(tmp, s.path); err != nil {
 		return RuleError("账号文件写入失败: "+err.Error(), nil)
 	}
-	// Windows 上 chmod 基本无效，忽略错误（与 Python 一致）。
+	// Windows 上 chmod 不生效，忽略错误
 	_ = os.Chmod(s.path, 0o600)
 	return nil
 }
 
-// PublicAccountView 返回脱敏（mask=true）或带明文的视图。
+// PublicAccountView 返回视图，mask 为真时脱敏
 func PublicAccountView(account map[string]any, mask bool) map[string]any {
 	headers := map[string]any{}
 	if raw, ok := account["headers"].(map[string]any); ok {
@@ -144,7 +143,7 @@ func PublicAccountView(account map[string]any, mask bool) map[string]any {
 	return view
 }
 
-// List 返回全部账号（默认掩码）。
+// List 返回全部账号，mask 为真时脱敏
 func (s *AccountStore) List(mask bool) []map[string]any {
 	s.mu.Lock()
 	accounts, err := s.read()
@@ -159,7 +158,7 @@ func (s *AccountStore) List(mask bool) []map[string]any {
 	return out
 }
 
-// Get 按 id 取原始账号（含明文）。
+// Get 按 id 取原始账号，含明文
 func (s *AccountStore) Get(accountID string) map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -175,7 +174,7 @@ func (s *AccountStore) Get(accountID string) map[string]any {
 	return nil
 }
 
-// Require 按 id 取账号，不存在时报错。
+// Require 按 id 取账号，不存在时返回 rule_error
 func (s *AccountStore) Require(accountID string) (map[string]any, error) {
 	account := s.Get(accountID)
 	if account == nil {
@@ -184,7 +183,7 @@ func (s *AccountStore) Require(accountID string) (map[string]any, error) {
 	return account, nil
 }
 
-// Save 保存或更新账号（同 id 覆盖；未提供字段沿用旧值）。
+// Save 保存或更新账号，同 id 覆盖，未提供的字段沿用旧值
 func (s *AccountStore) Save(raw map[string]any) (map[string]any, error) {
 	if raw == nil {
 		return nil, RuleError("账号必须是 JSON 对象", nil)
@@ -260,7 +259,7 @@ func (s *AccountStore) Save(raw map[string]any) (map[string]any, error) {
 	return account, nil
 }
 
-// Delete 删除账号，返回是否真的删掉了。
+// Delete 删除账号，返回是否真的删除
 func (s *AccountStore) Delete(accountID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -280,7 +279,7 @@ func (s *AccountStore) Delete(accountID string) bool {
 	return s.write(remaining) == nil
 }
 
-// Resolve 实现 AccountResolver：给抓取器用的账号视图（含 Cookie 明文）。
+// Resolve 实现 AccountResolver，返回含 Cookie 明文的账号视图
 func (s *AccountStore) Resolve(accountID string) (map[string]any, error) {
 	if strings.TrimSpace(accountID) == "" {
 		return map[string]any{}, nil
@@ -304,7 +303,7 @@ func (s *AccountStore) Resolve(accountID string) (map[string]any, error) {
 	}, nil
 }
 
-// accountSlug 生成账号 id：小写字母数字加连字符，最多 40 字符。
+// accountSlug 生成账号 id，小写字母数字加连字符，最多 40 字符
 func accountSlug(value string) string {
 	var builder strings.Builder
 	lastDash := false

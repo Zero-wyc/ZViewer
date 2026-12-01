@@ -9,26 +9,20 @@ import (
 	"zviewer/backend/internal/cms"
 )
 
-// 三个内置库 → 本地规则的编译器。
+// 三个内置库到本地规则的编译器
 //
-// 目标不是「把所有外源都变成规则」，而是把**能用规则表达**的那部分变成规则：
+// CMS/TVBox：苹果 CMS 是标准协议，搜索与 vod_play_url 分组都能用 json 规则加
+// parse.groups 描述；AniSubs：订阅里的 web-selector 本身就是 CSS 选择器，几乎一一对应；
+// Kazumi：XPath 规则可编译，API 模式（JSONPath 加 @var 章节模板）超出规则表达能力，跳过
 //
-//   - CMS/TVBox：苹果 CMS 是标准协议，搜索与 vod_play_url 分组都能用
-//     json 规则 + parse.groups 描述，编译后与采集库的搜索结果等价；
-//   - AniSubs：订阅里的 web-selector 本来就是一串 CSS 选择器，
-//     编译成 html 规则几乎是一一对应；
-//   - Kazumi：XPath 规则可以编译（爬虫规则已支持 container_xpath），
-//     但 API 模式（JSONPath + @var 章节模板）超出规则表达能力，明确跳过。
-//
-// 编译失败一律返回「跳过 + 原因」，不产出一条跑不通的规则：导入一堆红色规则
-// 比不导入更糟。
+// 编译失败一律返回「跳过 + 原因」，不产出跑不通的规则
 
-// ImportedRule 是编译结果的一条。
+// ImportedRule 是编译结果的一条
 type ImportedRule struct {
 	Name     string   `json:"name"`
 	Rule     *Rule    `json:"rule,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
-	// Reason 非空表示跳过（这条源不适合编译成规则）。
+	// Reason 非空表示跳过，该源不适合编译成规则
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -36,19 +30,18 @@ func skipped(name, reason string) ImportedRule {
 	return ImportedRule{Name: name, Reason: reason}
 }
 
-// cmsTemplateListPath 是苹果 CMS provide/vod 的固定返回结构。
+// cmsTemplateListPath 是苹果 CMS provide/vod 的固定返回结构
 const cmsTemplateListPath = "$.list"
 
-// CMSRuleFromAPI 把一条苹果 CMS 采集接口编译成规则。
+// CMSRuleFromAPI 把一条苹果 CMS 采集接口编译成规则
 //
-// 用 ac=detail&wd= 而不是 ac=videolist&wd=：只有 detail 才带 vod_play_url，
-// 而分组剧集正是我们要的东西。多数 CMS 两个动作都支持 wd 参数。
+// 用 ac=detail 而非 ac=videolist：只有 detail 返回 vod_play_url，分组剧集依赖它
 func CMSRuleFromAPI(name, api string) ImportedRule {
 	base := strings.TrimSpace(api)
 	if at := strings.Index(base, "?"); at >= 0 {
 		base = base[:at]
 	}
-	// 保留结尾斜杠：采集接口的路径对斜杠敏感（/provide/vod/ 与 /provide/vod 是两条路由）。
+	// 采集接口对结尾斜杠敏感，/provide/vod/ 与 /provide/vod 是两条路由
 	display := strings.TrimSpace(name)
 	if display == "" {
 		display = HostOf(base)
@@ -84,7 +77,7 @@ func CMSRuleFromAPI(name, api string) ImportedRule {
 	return ImportedRule{Name: display, Rule: rule}
 }
 
-// TVBoxSites 解析 TVBox/OK影视 配置里的 CMS 站点（只取苹果 CMS 采集站）。
+// TVBoxSites 解析 TVBox/OK影视 配置里的 CMS 站点，只取苹果 CMS 采集站
 func TVBoxSites(data []byte) ([]cms.Site, error) {
 	var config struct {
 		Sites []map[string]any `json:"sites"`
@@ -108,7 +101,7 @@ func TVBoxSites(data []byte) ([]cms.Site, error) {
 	return sites, nil
 }
 
-// CMSRulesFromSites 把站点列表编译成规则（同名去重）。
+// CMSRulesFromSites 把站点列表编译成规则，同名的追加序号
 func CMSRulesFromSites(sites []cms.Site) []ImportedRule {
 	out := make([]ImportedRule, 0, len(sites))
 	names := map[string]int{}
@@ -117,7 +110,7 @@ func CMSRulesFromSites(sites []cms.Site) []ImportedRule {
 		if name == "" {
 			name = HostOf(site.API)
 		}
-		// 不同配置里常有同名站点，加序号区分，否则规则列表里两行一模一样。
+		// 不同配置里常有同名站点，加序号区分
 		if count := names[name]; count > 0 {
 			names[name] = count + 1
 			name = name + " " + itoa(count+1)
@@ -129,13 +122,12 @@ func CMSRulesFromSites(sites []cms.Site) []ImportedRule {
 	return out
 }
 
-// unquotedAttrValueRe 匹配 `[attr=value]` 里没加引号的值。
+// unquotedAttrValueRe 匹配 [attr=value] 里未加引号的值
 var unquotedAttrValueRe = regexp.MustCompile(`\[([A-Za-z_][-\w:]*)([~^$*|]?=)([^"'\]][^\]]*)\]`)
 
-// normalizeCSSSelector 给未加引号的属性值补引号。
+// normalizeCSSSelector 给未加引号的属性值补引号
 //
-// ani-subs 订阅里存在 `.nav a[href^=#playlist]` 这种写法：浏览器能跑，
-// cascadia 直接判为非法选择器并返回空集。规则里保留原样会「一条都抓不到」。
+// ani-subs 订阅里有 a[href^=#playlist] 这种写法，浏览器能跑，cascadia 判为非法并返回空集
 func normalizeCSSSelector(selector string) string {
 	trimmed := strings.TrimSpace(selector)
 	if trimmed == "" || !strings.Contains(trimmed, "[") {
@@ -154,7 +146,7 @@ func normalizeCSSSelector(selector string) string {
 	})
 }
 
-// AniSubsRule 把一条 ani-subs 媒体源（web-selector）编译成规则。
+// AniSubsRule 把一条 ani-subs 媒体源（web-selector）编译成规则
 func AniSubsRule(source anisubs.MediaSource) ImportedRule {
 	name := strings.TrimSpace(source.Arguments.Name)
 	if name == "" {
@@ -163,8 +155,8 @@ func AniSubsRule(source anisubs.MediaSource) ImportedRule {
 	return AniSubsRuleFromConfig(name, source.FactoryID, source.Arguments.SearchConfig)
 }
 
-// AniSubsRuleFromConfig 按解析好的配置编译；AniSubs 注册表用的是这个入口
-// （内置订阅没有地址，拿不到原始 MediaSource，但注册表里有 SearchConfig）。
+// AniSubsRuleFromConfig 按解析好的配置编译，AniSubs 注册表走这个入口
+// 内置订阅拿不到原始 MediaSource，只有 SearchConfig
 func AniSubsRuleFromConfig(name, factoryID string, config *anisubs.SearchConfig) ImportedRule {
 	if config == nil {
 		return skipped(name, "该源没有 web-selector 抓取配置（可能是 RSS 源）")
@@ -196,7 +188,7 @@ func AniSubsRuleFromConfig(name, factoryID string, config *anisubs.SearchConfig)
 		}
 		parse.Container = normalizeCSSSelector(selector.SelectLinks)
 		parse.Fields = map[string]Field{
-			// 名称与链接分列时，容器是链接本身，标题只能取链接文本。
+			// 名称与链接分列时容器就是链接本身，标题只能取链接文本
 			"title": {},
 			"url":   {Attr: "href"},
 		}
@@ -281,9 +273,8 @@ func AniSubsRuleFromConfig(name, factoryID string, config *anisubs.SearchConfig)
 	return ImportedRule{Name: name, Rule: rule, Warnings: warnings}
 }
 
-// deriveListPath 从 `$.data[*].name` 这类字段路径反推数组所在路径。
-//
-// 支持到最后一个属性之前：$.list[*].name → $.list[*]；$.data.items[*].n → $.data.items[*]。
+// deriveListPath 从 $.data[*].name 这类字段路径反推数组路径
+// 截到最后一个点之前：$.list[*].name 得到 $.list[*]
 func deriveListPath(path string) string {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" {
@@ -295,7 +286,7 @@ func deriveListPath(path string) string {
 	return ""
 }
 
-// kazumiRuleJSON 是 Kazumi 规则里编译要用的字段（其余字段编译无关）。
+// kazumiRuleJSON 是 Kazumi 规则里编译要用的字段
 type kazumiRuleJSON struct {
 	API           string `json:"api"`
 	Type          string `json:"type"`
@@ -313,10 +304,9 @@ type kazumiRuleJSON struct {
 	UserAgent     string `json:"userAgent"`
 }
 
-// KazumiRule 把一条 Kazumi 规则编译成规则。
+// KazumiRule 把一条 Kazumi 规则编译成规则
 //
-// 只支持 xpath 模式：Kazumi 的 api 模式是「JSONPath + @var 模板 + 章节页模板」，
-// 规则语言里没有对应物，硬编译只会得到一条搜得到、播不了的规则。
+// 只支持 xpath 模式，api 模式是 JSONPath 加 @var 模板，规则语言无法表达
 func KazumiRule(data []byte) ImportedRule {
 	var source kazumiRuleJSON
 	if err := json.Unmarshal(data, &source); err != nil {
@@ -345,7 +335,7 @@ func KazumiRule(data []byte) ImportedRule {
 		}
 		searchURL = base + searchURL
 	}
-	// Kazumi 用 @keyword，爬虫规则用 {keyword}。
+	// Kazumi 用 @keyword，爬虫规则用 {keyword}
 	searchURL = strings.ReplaceAll(searchURL, "@keyword", "{keyword}")
 	if !placeholderRe.MatchString(searchURL) {
 		return skipped(name, "searchURL 里没有 @keyword 占位符")
@@ -397,7 +387,7 @@ func KazumiRule(data []byte) ImportedRule {
 	return ImportedRule{Name: name, Rule: rule, Warnings: warnings}
 }
 
-// xpathFieldSpec 生成字段规格：表达式已带 /@attr 时直接用，否则按 attr 取属性。
+// xpathFieldSpec 生成字段规格，表达式已带 /@attr 时直接用，否则按 attr 取属性
 func xpathFieldSpec(expression, attr string) Field {
 	trimmed := strings.TrimSpace(expression)
 	spec := Field{XPath: trimmed}

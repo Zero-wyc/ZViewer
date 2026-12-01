@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// StartRun 后台执行：rename → task_complete 两个工具调用后结束。
+// StartRun 后台执行：rename → task_complete 两个工具调用后结束
 func TestAgentRunManagerLifecycle(t *testing.T) {
 	service, store, fetcher, _ := newTestService(t)
 	fake := newFakeLLM(t, []map[string]any{
@@ -49,19 +49,19 @@ func TestAgentRunManagerLifecycle(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	// 事件游标：cursor 之后没有新事件。
+	// 事件游标：cursor 之后没有新事件
 	snapshot := manager.GetRun(runID, 1000000)
 	if len(snapshot["events"].([]map[string]any)) != 0 {
 		t.Error("cursor filtering failed")
 	}
 
-	// 取消不存在的 run。
+	// 取消不存在的 run 返回 nil
 	if manager.CancelRun("run-missing") != nil {
 		t.Error("cancel missing should be nil")
 	}
 }
 
-// 消息为空必须报错，不允许起空 run。
+// 消息为空必须报错，不允许起空 run
 func TestAgentRunManagerRejectsEmpty(t *testing.T) {
 	service, store, fetcher, _ := newTestService(t)
 	registry := BuildRegistry(ToolOptions{Store: store, Search: service, Fetcher: fetcher})

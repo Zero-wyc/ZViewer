@@ -12,14 +12,15 @@ import (
 	"github.com/antchfx/htmlquery"
 )
 
-// 结果抽取。对齐 Python 的 rules.py#_extract_html / _extract_json：
-// 先按 container / list_path 拿到条目，再按 fields 逐字段取，title 与 url
-// 任一为空的条目计入 skipped，最后按 dedupe_by 去重并截到 limit。
+// 结果抽取，语义与 crawler/engine 的 _extract_html、_extract_json 一致
+//
+// 先按 container 或 list_path 取条目，再按 fields 逐字段取；title 与 url 任一为空的
+// 条目计入 skipped，最后按 dedupe_by 去重并截到 limit
 
-// Item 是一条搜索结果。字段名固定，extra 也可以出现在这里。
+// Item 是一条搜索结果，字段名固定，extra 也在此出现
 type Item map[string]string
 
-// ExtractItems 解析页面。parse.type=script 不能走这里（需要 JS 运行时）。
+// ExtractItems 解析页面，parse.type=script 需由 JS 运行时执行，不走这里
 func ExtractItems(rule *Rule, text, pageURL string) ([]Item, int, error) {
 	parse := rule.Parse
 	switch parse.Type {
@@ -76,8 +77,8 @@ func extractHTML(rule *Rule, text, pageURL string) ([]Item, int, error) {
 	return dedupeItems(items, parse.DedupeBy, parse.Limit), skipped, nil
 }
 
-// htmlFieldValue 取单字段：attr=html 是 outer，innerHTML 是 inner，
-// text/innerText 是折叠空白后的文本，其余按属性名取；最后套 regex/prefix 并补绝对地址。
+// htmlFieldValue 取单字段：attr 为 html 取 outer、innerHTML 取 inner、
+// text/innerText 取折叠空白后的文本，其余按属性名取；最后套 regex 与 prefix 并补绝对地址
 func htmlFieldValue(node *goquery.Selection, spec Field, baseURL, fieldName string) string {
 	if node == nil {
 		return ""
@@ -94,11 +95,11 @@ func htmlFieldValue(node *goquery.Selection, spec Field, baseURL, fieldName stri
 	return value
 }
 
-// applyField 套 regex（单行模式、取 group）与前缀，并把空白折叠成单空格。
+// applyField 套 regex（单行模式，取 group）与前缀，并把空白折叠成单空格
 func applyField(value string, spec Field) string {
 	out := value
 	if pattern := strings.TrimSpace(spec.Regex); pattern != "" {
-		// Python 用 re.S 让 . 跨行；Go 里用 (?s) 前缀等价。
+		// (?s) 让 . 跨行，与 re.S 等价
 		if compiled, err := regexp.Compile("(?s)" + pattern); err == nil {
 			match := compiled.FindStringSubmatch(out)
 			if match == nil {
@@ -125,9 +126,7 @@ func shouldAbsolute(spec Field, fieldName string) bool {
 	return fieldName == "url" || fieldName == "cover"
 }
 
-// extractHTMLXPath 用 XPath 选条目与字段。
-//
-// 与 CSS 分支的结果形状完全一致（Item + skipped + 去重），因此上层无感知。
+// extractHTMLXPath 用 XPath 选条目与字段，返回形状与 CSS 分支一致
 func extractHTMLXPath(rule *Rule, text, pageURL string) ([]Item, int, error) {
 	parse := rule.Parse
 	baseURL := parse.BaseURL
@@ -155,7 +154,7 @@ func extractHTMLXPath(rule *Rule, text, pageURL string) ([]Item, int, error) {
 					value = xpathFieldValue(nodes[0], spec)
 				}
 			case strings.TrimSpace(spec.Selector) == "":
-				// 没写选择器/XPath 的字段取容器自身文本，与 CSS 分支同义。
+				// 没写选择器或 XPath 的字段取容器自身文本，与 CSS 分支同义
 				value = CollapseSpace(collapseXPathText(node))
 			default:
 				return nil, 0, RuleErrorf("parse.fields.%s 在 XPath 规则里必须用 xpath 字段", name)
@@ -175,7 +174,7 @@ func extractHTMLXPath(rule *Rule, text, pageURL string) ([]Item, int, error) {
 	return dedupeItems(items, parse.DedupeBy, parse.Limit), skipped, nil
 }
 
-// xpathFieldValue 取文本或属性（attr 为 text/innerText 时取文本）。
+// xpathFieldValue 取文本或属性，attr 为 text 或 innerText 时取文本
 func xpathFieldValue(value xpathValue, spec Field) string {
 	attr := strings.TrimSpace(spec.Attr)
 	if attr == "" || attr == "text" || attr == "innerText" {
@@ -187,7 +186,7 @@ func xpathFieldValue(value xpathValue, spec Field) string {
 func extractJSON(rule *Rule, text, pageURL string) ([]Item, int, error) {
 	var data any
 	decoder := json.NewDecoder(strings.NewReader(text))
-	// UseNumber 保留原始数字写法（1.0 不会被折成 1），与 Python 的 json 语义一致。
+	// UseNumber 保留原始数字写法，1.0 不会被折成 1
 	decoder.UseNumber()
 	if err := decoder.Decode(&data); err != nil {
 		return nil, 0, RuleErrorf("站点返回的不是有效 JSON: %v", err)
@@ -234,7 +233,7 @@ func extractJSON(rule *Rule, text, pageURL string) ([]Item, int, error) {
 	return dedupeItems(items, parse.DedupeBy, parse.Limit), skipped, nil
 }
 
-// jsonScalarText 把 JSON 值转成字符串；对象/数组用紧凑 JSON（不转义 HTML 字符）。
+// jsonScalarText 把 JSON 值转成字符串，对象与数组用紧凑 JSON 且不转义 HTML 字符
 func jsonScalarText(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -261,7 +260,7 @@ func jsonScalarText(value any) string {
 	}
 }
 
-// jsonPathToken 是 JSON 路径的一段。
+// jsonPathToken 是 JSON 路径的一段
 type jsonPathToken struct {
 	kind string // all | index | key
 	key  string
@@ -271,8 +270,7 @@ type jsonPathToken struct {
 var jsonPathSegmentRe = regexp.MustCompile(`^([^\[\]]*)((?:\[[^\]]*\])*)$`)
 var jsonPathBracketRe = regexp.MustCompile(`\[([^\]]*)\]`)
 
-// jsonPath 支持 data.list / data.items[*].title / list[0][1] 这类路径，
-// 与 Python 的 _json_path 同语义。
+// jsonPath 支持 data.list、data.items[*].title、list[0][1] 这类路径
 func jsonPath(data any, path string) ([]any, error) {
 	trimmed := strings.TrimSpace(path)
 	trimmed = strings.TrimPrefix(trimmed, "$")
@@ -340,7 +338,7 @@ func jsonPath(data any, path string) ([]any, error) {
 	return values, nil
 }
 
-// splitJSONPath 按不在方括号内的点切分路径。
+// splitJSONPath 按不在方括号内的点切分路径
 func splitJSONPath(path string) []string {
 	parts := make([]string, 0, 4)
 	var buffer strings.Builder
@@ -372,7 +370,7 @@ func splitJSONPath(path string) []string {
 	return parts
 }
 
-// dedupeItems 按 dedupe_by 去重并截断到 limit（空键不参与去重，与 Python 一致）。
+// dedupeItems 按 dedupe_by 去重并截断到 limit，空键不参与去重
 func dedupeItems(items []Item, dedupeBy string, limit int) []Item {
 	seen := make(map[string]struct{}, len(items))
 	out := make([]Item, 0, len(items))

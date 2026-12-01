@@ -12,7 +12,7 @@ func (r *countingRepairer) Repair(rule *Rule, keyword, errorMessage string) (map
 	return map[string]any{"success": false, "error": "test"}, nil
 }
 
-// 可用性检测用 SearchReadOnly，空结果不该触发 LLM 修规则并写回。
+// SearchReadOnly 用于可用性检测，空结果不触发 LLM 修规则
 func TestSearchReadOnlySkipsRepair(t *testing.T) {
 	wrapper, store, shutdown := newTestServiceWithURL(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<html><body><div class="none">空</div></body></html>`))
@@ -32,7 +32,7 @@ func TestSearchReadOnlySkipsRepair(t *testing.T) {
 		t.Fatalf("只读搜索不该触发 repair，实际调用 %d 次", repairer.calls)
 	}
 
-	// 对照：普通 Search 在同样条件下确实会触发 repair。
+	// 对照：普通 Search 在同样条件下会触发 repair
 	if _, err := wrapper.service.Search("本地站", "动漫", "", "root", 3, nil, false); err != nil {
 		t.Fatalf("Search 失败: %v", err)
 	}

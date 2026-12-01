@@ -8,7 +8,7 @@ import (
 	"zviewer/backend/internal/anisubs"
 )
 
-// CMS 导入的规则要真能跑：起一个假的 provide/vod，走一次搜索并拿到分组。
+// CMS 导入的规则起假 provide/vod 走一次搜索
 func TestCMSRuleFromAPIRuns(t *testing.T) {
 	wrapper, store, shutdown := newTestServiceWithURL(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("ac"); got != "detail" {
@@ -101,7 +101,7 @@ func TestAniSubsRuleFromWebSelector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	// ani-subs 的 format a：列表项本身就是链接。
+	// ani-subs format a：列表项本身是链接
 	page := `<html><body>
 		<div class="video-list">
 			<a class="video-item" href="/v/1">片一</a>
@@ -210,7 +210,7 @@ func TestDeriveListPath(t *testing.T) {
 	}
 }
 
-// 导入的规则必须能通过校验并落库（避免产出「看起来对、存不进去」的规则）。
+// 导入的规则必须能通过校验
 func TestImportedRulesValidate(t *testing.T) {
 	rules := []*Rule{
 		CMSRuleFromAPI("站", "https://a.example.com/api.php/provide/vod/").Rule,

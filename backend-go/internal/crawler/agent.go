@@ -13,11 +13,10 @@ import (
 )
 
 // LLM agent：把一个站点 URL 变成一条保存好的 JSON 搜索规则，
-// 以及在持续会话里帮管理员维护规则（生成 / 修复 / 对话）。
+// 以及在持续会话里帮管理员维护规则（生成 / 修复 / 对话）
 //
-// 对应 Python 版 agent.py。三条系统提示词、task_complete / ask_user /
-// rename_session 的语义、auto_continue 的续跑提醒、会话落盘格式都与
-// Python 版一致——GUI 的 Agent 对话页只认这些形状。
+// 三条系统提示词、task_complete / ask_user / rename_session 的语义、
+// auto_continue 的续跑提醒、会话落盘格式都由 GUI 的 Agent 对话页依赖
 
 const generateSystemPromptTemplate = `你是 ZViewer 的站点规则生成器。用户会给你一个影视/资源站点的 URL，
 你要找出该站点的搜索入口，生成一条可执行的 JSON 规则，并用工具验证后保存。
@@ -111,7 +110,7 @@ const repairSystemPromptTemplate = `你是 ZViewer 的站点规则修复助手�
 - 只抓公开页面，不处理付费墙/DRM；需要登录时调用 browser_show 让用户人工登录，登录后 browser_save_login 保存，再继续修复。
 - 不要编造 selector；不要删除规则。`
 
-// taskCompleteTool / askUserTool / renameSessionTool 只在自主执行的对话里注入。
+// controlTool 构造内置控制工具的 function 声明，只在自主执行的对话里注入
 func controlTool(name, description string, properties map[string]any, required ...string) map[string]any {
 	schema := map[string]any{"type": "object", "properties": properties}
 	if len(required) > 0 {
@@ -162,7 +161,7 @@ const (
 	maxImageChars = 3000000
 )
 
-// NormalizeImages 校验前端传来的图片 data URL，最多 4 张。
+// NormalizeImages 校验前端传来的图片 data URL，最多 4 张
 func NormalizeImages(images []string) ([]string, error) {
 	out := make([]string, 0, len(images))
 	for index, item := range images {
@@ -184,13 +183,13 @@ func NormalizeImages(images []string) ([]string, error) {
 	return out, nil
 }
 
-// AgentConfig 是 config.json 里与 agent 相关的段。
+// AgentConfig 是 config.json 里与 agent 相关的段
 type AgentConfig struct {
-	// MaxSteps 对应 generation.max_steps（生成/修复循环的上限，默认 12）。
+	// MaxSteps 是生成/修复循环的上限，默认 12（config: generation.max_steps）
 	MaxSteps int
-	// ChatMaxSteps 对应 agent.max_steps（0 = 对话不设上限）。
+	// ChatMaxSteps 是对话步数上限，0 表示不设上限（config: agent.max_steps）
 	ChatMaxSteps int
-	// AutoContinue 是模型只回文字没调工具时的续跑次数（默认 2）。
+	// AutoContinue 是模型只回文字没调工具时的续跑次数，默认 2
 	AutoContinue     int
 	SampleKeyword    string
 	ReasoningEffort  string
@@ -198,13 +197,13 @@ type AgentConfig struct {
 	CustomPrompt     string
 }
 
-// AgentEmit 把执行过程实时推给调用方（run 管理器 / SSE）。
+// AgentEmit 把执行过程实时推给调用方（run 管理器 / SSE）
 type AgentEmit func(event map[string]any)
 
-// AgentCancel 返回 true 时在下一个检查点停止。
+// AgentCancel 返回 true 时在下一个检查点停止
 type AgentCancel func() bool
 
-// RuleAgent 是规则生成/修复/对话的执行器。
+// RuleAgent 是规则生成/修复/对话的执行器
 type RuleAgent struct {
 	llm         *LLMClient
 	registry    *ToolRegistry
@@ -214,7 +213,7 @@ type RuleAgent struct {
 	sessionsDir string
 }
 
-// NewRuleAgent 构造 agent；dataDir 下的 sessions/ 存对话。
+// NewRuleAgent 构造 agent，dataDir 下的 sessions/ 存对话
 func NewRuleAgent(llm *LLMClient, registry *ToolRegistry, store *RuleStore,
 	search *SearchService, config AgentConfig, dataDir string) (*RuleAgent, error) {
 	if config.MaxSteps <= 0 {
@@ -244,10 +243,10 @@ func NewRuleAgent(llm *LLMClient, registry *ToolRegistry, store *RuleStore,
 	}, nil
 }
 
-// DefaultModel 当前 LLM 客户端配置的模型名。
+// DefaultModel 当前 LLM 客户端配置的模型名
 func (a *RuleAgent) DefaultModel() string { return strings.TrimSpace(a.llm.config.Model) }
 
-// HasTool 判断某个工具是否已注册（测试与诊断用）。
+// HasTool 判断某个工具是否已注册（测试与诊断用）
 func (a *RuleAgent) HasTool(name string) bool { return a.registry.Has(name) }
 
 func (a *RuleAgent) systemPrompt(base string) string {
@@ -259,9 +258,7 @@ func (a *RuleAgent) systemPrompt(base string) string {
 		"\n（以上自定义指令在不违反前面的安全与流程约束时生效。）"
 }
 
-// ---------------------------------------------------------------- 生成与修复
-
-// Generate 由站点 URL 生成规则（generate_rule 工具与 /api/crawler/generate）。
+// Generate 由站点 URL 生成规则（generate_rule 工具与 /api/crawler/generate）
 func (a *RuleAgent) Generate(ctx context.Context, rawURL, keyword, notes, effortOverride string) (map[string]any, error) {
 	started := time.Now()
 	effort := a.config.GenerationEffort
@@ -407,7 +404,7 @@ func (a *RuleAgent) Generate(ctx context.Context, rawURL, keyword, notes, effort
 	}, nil
 }
 
-// Repair 修复一条执行失败的规则（SearchService 在搜索失败时回调）。
+// Repair 修复一条执行失败的规则（SearchService 在搜索失败时回调）
 func (a *RuleAgent) Repair(ctx context.Context, rule *Rule, keyword, errMsg, effortOverride string) (map[string]any, error) {
 	started := time.Now()
 	effort := a.config.ReasoningEffort
@@ -505,8 +502,6 @@ func (a *RuleAgent) Repair(ctx context.Context, rule *Rule, keyword, errMsg, eff
 	}, nil
 }
 
-// ---------------------------------------------------------------- 会话存取
-
 type chatSession struct {
 	ID              string           `json:"id"`
 	Title           string           `json:"title"`
@@ -562,7 +557,7 @@ func (a *RuleAgent) saveSession(session *chatSession) error {
 	return os.Rename(tmp, path)
 }
 
-// ListSessions 按修改时间倒序列出会话摘要。
+// ListSessions 按修改时间倒序列出会话摘要
 func (a *RuleAgent) ListSessions() []map[string]any {
 	entries, err := os.ReadDir(a.sessionsDir)
 	if err != nil {
@@ -617,7 +612,7 @@ func (a *RuleAgent) ListSessions() []map[string]any {
 	return out
 }
 
-// GetSession 读取一个会话的完整消息。
+// GetSession 读取一个会话的完整消息
 func (a *RuleAgent) GetSession(sessionID string) (map[string]any, error) {
 	session, err := a.loadSession(sessionID)
 	if err != nil {
@@ -653,7 +648,7 @@ func (a *RuleAgent) GetSession(sessionID string) (map[string]any, error) {
 	}, nil
 }
 
-// DeleteSession 删除一个会话。
+// DeleteSession 删除一个会话
 func (a *RuleAgent) DeleteSession(sessionID string) bool {
 	path, err := a.sessionPath(sessionID)
 	if err != nil {
@@ -666,7 +661,7 @@ func (a *RuleAgent) DeleteSession(sessionID string) bool {
 	return true
 }
 
-// NewSession 建一个空会话。
+// NewSession 建一个空会话
 func (a *RuleAgent) NewSession(title, effort, model string) (map[string]any, error) {
 	now := time.Now()
 	sessionID := fmt.Sprintf("chat-%s-%03d", now.Format("20060102-150405"), now.UnixMilli()%1000)
@@ -699,7 +694,7 @@ func (a *RuleAgent) NewSession(title, effort, model string) (map[string]any, err
 	}, nil
 }
 
-// UpdateSession 改会话的标题 / 推理力度 / 模型。
+// UpdateSession 改会话的标题 / 推理力度 / 模型
 func (a *RuleAgent) UpdateSession(sessionID, effort, title, model string) (map[string]any, error) {
 	session, err := a.loadSession(sessionID)
 	if err != nil {
@@ -720,7 +715,7 @@ func (a *RuleAgent) UpdateSession(sessionID, effort, title, model string) (map[s
 	return a.GetSession(sessionID)
 }
 
-// ChatRequest 是一轮对话的入参。
+// ChatRequest 是一轮对话的入参
 type ChatRequest struct {
 	Message         string
 	SessionID       string
@@ -728,13 +723,13 @@ type ChatRequest struct {
 	ReasoningEffort string
 	Model           string
 	Images          []string
-	// Autonomous 打开后注入 task_complete / rename_session / ask_user 并允许续跑。
+	// Autonomous 打开后注入 task_complete / rename_session / ask_user 并允许续跑
 	Autonomous bool
 	Emit       AgentEmit
 	Cancel     AgentCancel
 }
 
-// Chat 在会话里执行一轮自主任务。事件通过 req.Emit 实时推送。
+// Chat 在会话里执行一轮自主任务，事件通过 req.Emit 实时推送
 func (a *RuleAgent) Chat(ctx context.Context, req ChatRequest) (map[string]any, error) {
 	started := time.Now()
 	message := strings.TrimSpace(req.Message)
@@ -787,7 +782,7 @@ func (a *RuleAgent) Chat(ctx context.Context, req ChatRequest) (map[string]any, 
 		}
 	}
 
-	// 上下文行（房间 / 规则 / 角色 / 引用的规则列表）。
+	// 上下文行：房间、规则、角色、引用的规则列表
 	contextLines := make([]string, 0, 4)
 	if req.Context != nil {
 		if value := stringOf(req.Context["room_id"]); value != "" {
@@ -824,7 +819,7 @@ func (a *RuleAgent) Chat(ctx context.Context, req ChatRequest) (map[string]any, 
 		userText += "\n\n[上下文] " + strings.Join(contextLines, "；")
 	}
 
-	// 历史：最近 30 条 user/assistant。
+	// 历史：最近 30 条 user/assistant
 	history := make([]map[string]any, 0, 16)
 	count := len(session.Messages)
 	start := count - 30
@@ -850,7 +845,7 @@ func (a *RuleAgent) Chat(ctx context.Context, req ChatRequest) (map[string]any, 
 		userMessage["content"] = parts
 	}
 
-	// 先把用户消息落盘：生成可能跑几十秒，期间 GUI 打开会话至少能看到用户要求。
+	// 先把用户消息落盘：生成长跑期间 GUI 打开会话至少能看到用户要求
 	startedAt := NowISO()
 	session.Messages = append(session.Messages, map[string]any{"role": "user", "content": userText, "at": startedAt})
 	if session.Title == "" || session.Title == "新对话" {
@@ -1208,10 +1203,8 @@ func (a *RuleAgent) Chat(ctx context.Context, req ChatRequest) (map[string]any, 
 	}, nil
 }
 
-// ---------------------------------------------------------------- 内部helper
-
-// buildAssistantMessage 把模型回复转成 messages 里的 assistant 条目。
-// "tool_call_ids" 是 Go 侧私有的（为了把结果消息与调用对上），序列化时剔除。
+// buildAssistantMessage 把模型回复转成 messages 里的 assistant 条目
+// tool_call_ids 是 Go 侧私有的，用于把结果消息与调用对上，序列化时剔除
 func buildAssistantMessage(reply *ChatResult, steps int, prefix string) map[string]any {
 	calls := make([]map[string]any, 0, len(reply.ToolCalls))
 	ids := make([]string, 0, len(reply.ToolCalls))
@@ -1243,7 +1236,7 @@ func buildAssistantMessage(reply *ChatResult, steps int, prefix string) map[stri
 	}
 }
 
-// toolContent 把工具结果序列化成 tool 消息内容（截 8000 字）。
+// toolContent 把工具结果序列化成 tool 消息内容（截 8000 字）
 func toolContent(result map[string]any) string {
 	encoded, err := json.Marshal(result)
 	if err != nil {
@@ -1252,7 +1245,7 @@ func toolContent(result map[string]any) string {
 	return truncateRunes(string(encoded), 8000)
 }
 
-// summarizeResult 抽出关键字段，让 transcript / 事件不至于塞满整页 HTML。
+// summarizeResult 抽出关键字段，避免 transcript 与事件塞满整页 HTML
 func summarizeResult(result map[string]any) map[string]any {
 	summary := map[string]any{}
 	for _, key := range []string{"success", "ok", "count", "error", "code", "ruleId", "saved", "deleted"} {
@@ -1263,7 +1256,7 @@ func summarizeResult(result map[string]any) map[string]any {
 	return summary
 }
 
-// testView 归一化 test_rule 结果（只留 GUI 要展示的字段）。
+// testView 归一化 test_rule 结果，只留 GUI 要展示的字段
 func testView(test map[string]any) any {
 	if test == nil {
 		return nil
@@ -1284,7 +1277,7 @@ func testView(test map[string]any) any {
 	}
 }
 
-// extractRuleJSON 从模型回复里挖出规则 JSON（优先代码块，然后裸扫描）。
+// extractRuleJSON 从模型回复里挖出规则 JSON（优先代码块，然后裸扫描）
 func extractRuleJSON(content string) map[string]any {
 	if content == "" {
 		return nil
@@ -1320,7 +1313,7 @@ var fencedJSONRe = regexp.MustCompile("(?s)`{3}(?:json)?\\s*(\\{.*?\\})\\s*`{3}"
 
 func millisSince(started time.Time) int64 { return time.Since(started).Milliseconds() }
 
-// stringOf 把任意 JSON 值安全转成字符串。
+// stringOf 把任意 JSON 值安全转成字符串
 func stringOf(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -1341,7 +1334,7 @@ func stringOf(value any) string {
 	}
 }
 
-// firstNonEmptyIf 条件取值：cond 为真时取 values 里第一个非空，否则空串。
+// firstNonEmptyIf 条件取值：cond 为真时取 values 里第一个非空，否则空串
 func firstNonEmptyIf(cond bool, values ...string) string {
 	if !cond {
 		return ""

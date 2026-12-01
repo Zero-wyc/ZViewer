@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// CMS/TVBox 的真实形态：线路名与集数串各自用 $$$ 分组，组内用 # 分集、$ 分集名与链接。
+// CMS/TVBox 格式：线路名与集数串用 $$$ 分组，组内 # 分集、$ 分集名与链接
 const cmsPlayFrom = "ffm3u8$$$ldm3u8"
 const cmsPlayURL = "第01集$https://cdn.a/1.m3u8#第02集$https://cdn.a/2.m3u8$$$第01集$https://cdn.b/1.m3u8"
 
@@ -55,7 +55,7 @@ func TestBuildGroupsMissingField(t *testing.T) {
 	}
 }
 
-// 没有集名分隔符时整段当链接，集名按顺序补。
+// 无集名分隔符时整段当作链接，集名按顺序补
 func TestBuildGroupsNoNameSeparator(t *testing.T) {
 	spec := normalizeGroupSpec(&GroupSpec{Field: "play", EpisodeSep: "|"})
 	groups := BuildGroups(spec, map[string]string{"play": "https://a/1.mp4|https://a/2.mp4"})
@@ -120,7 +120,7 @@ func TestValidateRejectsUnknownGroupField(t *testing.T) {
 	}
 }
 
-// 端到端：JSON 规则跑一次搜索，结果条目带 groups。
+// JSON 规则端到端，搜索结果带 groups
 func TestSearchAttachesGroups(t *testing.T) {
 	wrapper, store, shutdown := newTestServiceWithURL(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -167,7 +167,7 @@ func TestSearchAttachesGroups(t *testing.T) {
 		t.Fatalf("groups = %+v", groups)
 	}
 
-	// JSON 序列化后前端拿到的是对象数组。
+	// 序列化后前端拿到对象数组
 	encoded, err := json.Marshal(items[0]["groups"])
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -181,7 +181,7 @@ func TestSearchAttachesGroups(t *testing.T) {
 	}
 }
 
-// XPath 规则：容器与字段都是 XPath（Kazumi 的形态）。
+// 容器与字段都用 XPath，Kazumi 的写法
 func TestExtractXPathRule(t *testing.T) {
 	rule := &Rule{
 		Parse: Parse{

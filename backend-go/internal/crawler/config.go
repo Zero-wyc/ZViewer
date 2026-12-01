@@ -7,22 +7,19 @@ import (
 	"strings"
 )
 
-// 引擎配置（crawler/config.json）的读取。
+// 引擎配置 crawler/config.json 的读取，只覆盖 llm、generation、agent 三段
 //
-// Python 版 config.py 管全量配置；Go 侧只需要与 agent 相关的三段：
-// llm（模型接入）、generation（生成循环）、agent（对话循环）。文件仍由
-// GUI / Python 引擎写入，Go 只读，保证两边用同一份 Key 与提示词配置。
-// 未知段落原样保留在 Raw 里，后续 localized config 接口可以直接透传。
+// 文件由 GUI 与 Python 引擎共同写入，Go 侧保存时必须保留未解析段落
 
-// EngineConfig 是 config.json 中 Go 引擎关心的部分。
+// EngineConfig 是 config.json 中 Go 引擎关心的部分
 type EngineConfig struct {
 	LLM   LLMConfig
 	Agent AgentConfig
-	// Raw 是整个 JSON 对象（含未解析的段），保存配置时可以原样写回。
+	// Raw 是整个 JSON 对象，含未解析的段，保存时原样写回
 	Raw map[string]any
 }
 
-// LoadEngineConfig 读取 root/config.json；文件不存在时返回默认值。
+// LoadEngineConfig 读取 root/config.json，文件不存在时返回默认值
 func LoadEngineConfig(root string) (*EngineConfig, error) {
 	config := &EngineConfig{Raw: map[string]any{}}
 	if root == "" {
@@ -47,7 +44,7 @@ func LoadEngineConfig(root string) (*EngineConfig, error) {
 	return config, nil
 }
 
-// Save 写回 config.json（保留未解析段落）。
+// Save 写回 config.json，保留未解析段落
 func (c *EngineConfig) Save(root string) error {
 	if root == "" {
 		return ConfigError("没有可用的爬虫根目录")
@@ -64,12 +61,12 @@ func (c *EngineConfig) Save(root string) error {
 	return os.WriteFile(filepath.Join(root, "config.json"), append(encoded, '\n'), 0o644)
 }
 
-// ApplyRaw 用一份完整配置重建结构体字段（PUT 合并后调用）。
+// ApplyRaw 用完整配置重建结构体字段，PUT 合并后调用
 func (c *EngineConfig) ApplyRaw(decoded map[string]any) {
 	c.apply(decoded)
 }
 
-// DeepMerge 递归合并两个 JSON 对象（patch 覆盖 base；数组整体替换）。
+// DeepMerge 递归合并两个 JSON 对象，patch 覆盖 base，数组整体替换
 func DeepMerge(base, patch map[string]any) map[string]any {
 	merged := make(map[string]any, len(base)+len(patch))
 	for key, value := range base {
@@ -87,7 +84,7 @@ func DeepMerge(base, patch map[string]any) map[string]any {
 	return merged
 }
 
-// normalizeModelName 过滤界面误存的占位值（undefined / null / 空）。
+// normalizeModelName 过滤界面误存的占位值：undefined、null、空
 func normalizeModelName(value string) string {
 	name := strings.TrimSpace(value)
 	switch strings.ToLower(name) {
@@ -102,7 +99,7 @@ func (c *EngineConfig) apply(decoded map[string]any) {
 		c.LLM.BaseURL = textOf(llm["base_url"], "https://api.deepseek.com/v1")
 		c.LLM.APIKey = textOf(llm["api_key"], "")
 		c.LLM.Model = normalizeModelName(textOf(llm["model"], "deepseek-chat"))
-		// 老版本界面在模型列表为空时把 "undefined" 写进了配置，这里顺手纠偏。
+		// 纠偏后的模型名写回 Raw，保存时不再带占位值
 		llm["model"] = c.LLM.Model
 		if value, ok := llm["temperature"].(float64); ok {
 			c.LLM.Temperature = value

@@ -10,16 +10,13 @@ import (
 	"golang.org/x/net/html"
 )
 
-// XPath 抽取。
+// XPath 抽取：部分站点规则只有 XPath 表达式（如 //div[@class="module-item"]），
+// CSS 选择器无法表达「取父节点」「取兄弟」
 //
-// 为什么要支持第二种选择器：Kazumi 与部分老站点规则只有 XPath 表达式
-// （`//div[@class="module-item"]`），CSS 选择器无法表达「取父节点」「取兄弟」。
-// 这里把 XPath 作为可选能力挂进来——规则不写 container_xpath 时仍然只走
-// goquery，行为一字不变。
-//
-// 只取节点的文本与属性：XPath 返回标量（count()、字符串函数）时按文本处理。
+// 规则不写 container_xpath 时只走 goquery；只取节点文本与属性，
+// XPath 返回标量（count()、字符串函数）时按文本处理
 
-// xpathCache 复用编译结果。规则对每条结果重复求值同一表达式，重编译是纯浪费。
+// xpathCache 复用编译结果，同一表达式会在每条结果上反复求值
 var xpathCache sync.Map // map[string]*xpath.Expr
 
 func compileXPath(expression string) *xpath.Expr {
@@ -33,7 +30,7 @@ func compileXPath(expression string) *xpath.Expr {
 	}
 	compiled, err := xpath.Compile(trimmed)
 	if err != nil {
-		// 表达式来自外站规则，非法只影响这一条，不抛给整次搜索。
+		// 非法表达式来自外站规则，只影响这一条，不中断整次搜索
 		xpathCache.Store(trimmed, (*xpath.Expr)(nil))
 		return nil
 	}
@@ -41,7 +38,7 @@ func compileXPath(expression string) *xpath.Expr {
 	return compiled
 }
 
-// xpathValue 是一次求值结果（节点或标量）。
+// xpathValue 是一次求值结果，节点或标量
 type xpathValue struct {
 	node   *html.Node
 	scalar string
@@ -66,10 +63,9 @@ func (v xpathValue) attrValue(name string) string {
 	return ""
 }
 
-// xpathSelect 在 scope 子树里求值；scope 为 nil 时从文档根算起。
+// xpathSelect 在 scope 子树里求值，scope 为 nil 时从文档根算起
 //
-// 绝对路径（单个 `/` 开头）一律回到文档根：XPath 的 `/` 本来就是从根算的，
-// 在上下文节点上求值会得到「意外能跑但语义不同」的结果。
+// 单个 / 开头的绝对路径一律回到文档根，挂在上下文节点上求值语义会变
 func xpathSelect(root, scope *html.Node, expression string) []xpathValue {
 	compiled := compileXPath(expression)
 	if compiled == nil {
@@ -92,7 +88,7 @@ func flattenXPath(value any) []xpathValue {
 		out := make([]xpathValue, 0, 8)
 		for typed.MoveNext() {
 			navigator := typed.Current()
-			// 属性轴拿不到 html.Node，按标量处理（与 textContent 等价）。
+			// 属性轴拿不到 html.Node，按标量处理，与 textContent 等价
 			if navigator.NodeType() == xpath.AttributeNode {
 				out = append(out, xpathValue{scalar: navigator.Value()})
 				continue
@@ -116,7 +112,7 @@ func flattenXPath(value any) []xpathValue {
 	}
 }
 
-// collapseXPathText 复刻 DOM 的 textContent（注释不算）。
+// collapseXPathText 等价于 DOM 的 textContent，不含注释节点
 func collapseXPathText(node *html.Node) string {
 	if node.Type == html.TextNode {
 		return node.Data

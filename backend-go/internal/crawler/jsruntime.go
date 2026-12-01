@@ -17,28 +17,26 @@ import (
 	"github.com/dop251/goja_nodejs/eventloop"
 )
 
-// goja 运行时：顶替 Python 版依赖的本机 Node.js（scripts.py + js_runner.js）。
+// goja 运行时，不依赖本机 Node.js
 //
-// 规则脚本是站点管理员写的、可信的，所以允许 fetch 与任意 JS，但跑在独立
-// 的 runtime 里，超时用 Interrupt 硬中断。沙箱全局按 js_runner.js 对齐：
-// input/ctx 是整份 payload，其它键（keyword/site/html/url/rule/account）平铺，
-// 外加 fetch / URL / URLSearchParams / TextEncoder / TextDecoder / atob / btoa /
-// setTimeout / clearTimeout / console。
+// 规则脚本由站点管理员编写，视为可信，允许 fetch 与任意 JS，但跑在独立的 runtime 里，
+// 超时用 Interrupt 硬中断。沙箱全局与 js_runner.js 对齐：input 与 ctx 是整份 payload，
+// 其它键（keyword/site/html/url/rule/account）平铺，外加 fetch、URL、URLSearchParams、
+// TextEncoder、TextDecoder、atob、btoa、setTimeout、clearTimeout、console
 //
-// 与 Node 的已知差异（都不影响现有规则写法）：
-//   - 没有 Buffer / process / require / crypto；
-//   - fetch 只实现 method/headers/body，response 只有 status/ok/url/headers/text()/json()；
-//   - 不是 V8：Intl、structuredClone、正则后行断言不可用。
+// 与 Node.js 的差异：没有 Buffer、process、require、crypto；fetch 只实现 method/headers/body，
+// response 只有 status/ok/url/headers/text()/json()；不是 V8，Intl、structuredClone、
+// 正则后行断言不可用
 
-// JSTimeoutError 表示脚本被中断（超时或主动取消）。
+// JSTimeoutError 表示脚本被中断，超时或主动取消
 var JSTimeoutError = errors.New("脚本执行超时")
 
-// gojaRunner 实现 JSRunner。
+// gojaRunner 实现 JSRunner
 type gojaRunner struct {
 	fetcher *Fetcher
 }
 
-// NewJSRunner 构造脚本运行时。fetcher 为 nil 时用默认抓取器。
+// NewJSRunner 构造脚本运行时，fetcher 为 nil 时用默认抓取器
 func NewJSRunner(fetcher *Fetcher) JSRunner {
 	if fetcher == nil {
 		fetcher = NewFetcher(FetcherOptions{Timeout: 20 * time.Second, Retries: 0})
@@ -46,10 +44,10 @@ func NewJSRunner(fetcher *Fetcher) JSRunner {
 	return &gojaRunner{fetcher: fetcher}
 }
 
-// Available 恒为 true：goja 随二进制编译，不需要外部解释器。
+// Available 恒为 true，goja 随二进制编译，不需要外部解释器
 func (r *gojaRunner) Available() bool { return true }
 
-// logCollector 收集 console 输出，按出现顺序返回。
+// logCollector 收集 console 输出，按出现顺序返回
 type logCollector struct {
 	mu   sync.Mutex
 	rows []string
@@ -73,7 +71,7 @@ func (l *logCollector) snapshot() []string {
 	return out
 }
 
-// jsStringify 等价 js_runner.js 里 console 的拼串规则：字符串原样，其它走 JSON。
+// jsStringify 与 console 的拼串规则一致：字符串原样，其它走 JSON
 func jsStringify(vm *goja.Runtime, value goja.Value) string {
 	if value == nil || goja.IsUndefined(value) || goja.IsNull(value) {
 		return ""
@@ -87,7 +85,7 @@ func jsStringify(vm *goja.Runtime, value goja.Value) string {
 	return fmt.Sprint(value.Export())
 }
 
-// Run 执行一段规则脚本，返回 {ok, result, logs} 或 {ok:false, error, logs}。
+// Run 执行一段规则脚本，返回 {ok, result, logs} 或 {ok: false, error, logs}
 func (r *gojaRunner) Run(source string, payload map[string]any, timeoutSec float64) (map[string]any, error) {
 	if strings.TrimSpace(source) == "" {
 		return map[string]any{"ok": false, "error": "脚本内容为空", "logs": []string{}}, nil
@@ -112,11 +110,9 @@ func (r *gojaRunner) Run(source string, payload map[string]any, timeoutSec float
 	loop.Start()
 	defer loop.Stop()
 
-	// 兜底超时：脚本可能卡在永不 settle 的 Promise 上，Interrupt 对这种情况无效。
-	// vmRef 保存运行时引用，供超时从中断它。
-	// 关键：Interrupt 必须**直接**调用，不能 loop.RunOnLoop 投递——loop 正卡在
-	// 用户脚本里（while(true)），投递的回调排在它后面永远轮不到，defer loop.Stop()
-	// 就会一直等，整个 Run 死锁。goja 的 Interrupt 本身是跨 goroutine 安全的。
+	// Interrupt 必须直接调用，不能经 loop.RunOnLoop 投递：loop 卡在用户脚本里时
+	// 投递的回调永远轮不到，defer loop.Stop() 会一直等，整个 Run 死锁
+	// vmRef 供超时中断使用，Interrupt 跨 goroutine 安全；永不 settle 的 Promise 由底部等待上限处理
 	var vmMu sync.Mutex
 	var vmRef *goja.Runtime
 
@@ -129,7 +125,7 @@ func (r *gojaRunner) Run(source string, payload map[string]any, timeoutSec float
 			target.Interrupt(JSTimeoutError.Error())
 			return
 		}
-		// 回调还没开始跑（极少见）：此时 loop 空闲，投递能让它立刻执行到中断。
+		// 回调还没开始跑时 loop 空闲，投递能让它立刻执行到中断
 		loop.RunOnLoop(func(vm *goja.Runtime) {
 			vm.Interrupt(JSTimeoutError.Error())
 		})
@@ -141,7 +137,7 @@ func (r *gojaRunner) Run(source string, payload map[string]any, timeoutSec float
 		vmRef = vm
 		vmMu.Unlock()
 		r.installGlobals(vm, loop, payload, logs)
-		// __done 由 Go 侧注入，脚本结束时调用；保证只结算一次。
+		// __done 由 Go 侧注入，脚本结束时调用，只结算一次
 		_ = vm.Set("__done", func(call goja.FunctionCall) goja.Value {
 			value := call.Argument(0)
 			if goja.IsUndefined(value) || goja.IsNull(value) {
@@ -171,10 +167,9 @@ func (r *gojaRunner) Run(source string, payload map[string]any, timeoutSec float
 	}
 }
 
-// buildWrappedScript 把用户脚本包成 async IIFE，统一走 __done 回报。
+// buildWrappedScript 把用户脚本包成 async IIFE，统一走 __done 回报
 //
-// 与 js_runner.js 的差别：那边是 `await script()` 后 emit 结果；这里把
-// 语法错误也变成 {ok:false}，让上层只处理一种形状。
+// 语法错误也转成 {ok: false}，上层只处理一种形状
 func buildWrappedScript(source string) string {
 	return "(async () => {\n" +
 		"try {\n" +
@@ -197,7 +192,7 @@ func jsErrorText(err error) string {
 	return err.Error()
 }
 
-// installGlobals 注册沙箱全局。与 js_runner.js 的 sandbox 一一对应。
+// installGlobals 注册沙箱全局，与 js_runner.js 的 sandbox 对应
 func (r *gojaRunner) installGlobals(vm *goja.Runtime, loop *eventloop.EventLoop, payload map[string]any, logs *logCollector) {
 	for key, value := range payload {
 		_ = vm.Set(key, value)
@@ -234,7 +229,7 @@ func (r *gojaRunner) installGlobals(vm *goja.Runtime, loop *eventloop.EventLoop,
 	installFetch(vm, loop, r.fetcher)
 }
 
-// installURL 用 net/url 实现 URL 与 URLSearchParams（goja 没有这两个全局）。
+// installURL 用 net/url 实现 URL 与 URLSearchParams，goja 没有这两个全局
 func installURL(vm *goja.Runtime) {
 	_ = vm.Set("URLSearchParams", func(call goja.ConstructorCall) *goja.Object {
 		values := url.Values{}
@@ -335,7 +330,7 @@ func withPrefix(value, prefix string) string {
 	return prefix + value
 }
 
-// installTextCodec 提供 TextEncoder / TextDecoder 的最小实现（UTF-8）。
+// installTextCodec 提供 TextEncoder 与 TextDecoder 的最小实现，仅 UTF-8
 func installTextCodec(vm *goja.Runtime) {
 	_ = vm.Set("TextEncoder", func(call goja.ConstructorCall) *goja.Object {
 		target := call.This
@@ -361,7 +356,7 @@ func installTextCodec(vm *goja.Runtime) {
 			case []byte:
 				return vm.ToValue(string(typed))
 			}
-			// 数组 / Uint8Array 都按数字序列处理。
+			// 数组与 Uint8Array 都按数字序列处理
 			items, ok := input.Export().([]any)
 			if !ok {
 				object := input.ToObject(vm)
@@ -384,7 +379,7 @@ func installTextCodec(vm *goja.Runtime) {
 	})
 }
 
-// installTimers 用 time.AfterFunc + RunOnLoop 模拟 setTimeout。
+// installTimers 用 time.AfterFunc 与 RunOnLoop 模拟 setTimeout
 func installTimers(vm *goja.Runtime, loop *eventloop.EventLoop) {
 	timers := map[int64]*time.Timer{}
 	var sequence int64
@@ -419,7 +414,7 @@ func installTimers(vm *goja.Runtime, loop *eventloop.EventLoop) {
 	})
 }
 
-// installFetch 把 fetch 映射到 Go 的 Fetcher，response 形状对齐 Node 的常见用法。
+// installFetch 把 fetch 映射到 Go 的 Fetcher，response 形状按前端常用法
 func installFetch(vm *goja.Runtime, loop *eventloop.EventLoop, fetcher *Fetcher) {
 	_ = vm.Set("fetch", func(call goja.FunctionCall) goja.Value {
 		target := call.Argument(0).String()
@@ -429,7 +424,7 @@ func installFetch(vm *goja.Runtime, loop *eventloop.EventLoop, fetcher *Fetcher)
 				options = exported
 			}
 		}
-		// method 可能没写，不能直接 fmt.Sprint(nil)（会得到 "<NIL>" 这个非法方法名）。
+		// method 缺失时 fmt.Sprint(nil) 会得到 "<NIL>"，不能直接用
 		method := ""
 		if raw, ok := options["method"]; ok && raw != nil {
 			method = fmt.Sprint(raw)
@@ -456,7 +451,7 @@ func installFetch(vm *goja.Runtime, loop *eventloop.EventLoop, fetcher *Fetcher)
 	})
 }
 
-// stringifyHeaders 接受对象或 Headers 形状，转成 map[string]string。
+// stringifyHeaders 接受普通对象或键值对，转成 map[string]string
 func stringifyHeaders(value any) map[string]string {
 	out := map[string]string{}
 	switch typed := value.(type) {
@@ -472,7 +467,7 @@ func stringifyHeaders(value any) map[string]string {
 	return out
 }
 
-// buildResponse 构造 fetch 的返回值：status/ok/url/headers/text()/json()。
+// buildResponse 构造 fetch 的返回值，含 status、ok、url、headers、text()、json()
 func buildResponse(vm *goja.Runtime, response *FetchResult) map[string]any {
 	headers := make(map[string]any, 2)
 	headers["get"] = func(name string) goja.Value {
