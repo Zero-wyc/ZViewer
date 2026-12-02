@@ -2,8 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Hydrogen 自定义字体注册（public/fonts；font-display swap 异步就绪，
- * 供歌词页音质角标（Bender-Bold）与评论面板等按字族名直接引用） */
+/* 自定义字体注册：font-display: swap，按字族名供歌词页角标等引用 */
 @font-face {
   font-family: 'Bender-Bold';
   src: url('/fonts/Bender-Bold.woff') format('woff');
@@ -26,8 +25,7 @@
   font-display: swap;
 }
 
-/* 歌单搜索过滤框（Hydrogen SongFilterInput compact 1:1）：
-   纯 CSS 放大镜（圆环 + 45° 柄），随 hover/focus-within 变亮 */
+/* 歌单搜索框：纯 CSS 放大镜，hover / focus-within 时变亮 */
 .song-search-box:hover .song-search-icon,
 .song-search-box:focus-within .song-search-icon {
   border-color: var(--md-sys-color-on-surface);
@@ -62,7 +60,7 @@
   transform-origin: center;
   transition: background-color 0.2s ease;
 }
-/* SEARCH placeholder 与输入文字同为黑色；聚焦后隐藏（组件内 focus:placeholder 处理） */
+/* placeholder 与输入同色，聚焦后由组件隐藏 */
 .song-search-box input::placeholder {
   color: var(--md-sys-color-on-surface);
   font-size: 12px;
@@ -70,8 +68,7 @@
   font-weight: bold;
 }
 
-/* 控制卡片内容区统一滚动条样式：细轨道、圆角 thumb、悬停增强 */
-/* overscroll-behavior: contain 防止滚动到边界时事件冒泡到父级滚动容器 */
+/* 统一滚动条：细轨道、圆角 thumb、悬停增强；contain 防止滚动冒泡到父容器 */
 .zen-scroll {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -116,11 +113,8 @@
   display: none; /* Chrome/Safari/Opera */
 }
 
-/* 影片列表滚动区：窄滚动条 + scrollbar-gutter 预留空间，
-   避免 B站解析设置展开后滚动条占用内容宽度导致视频卡片收缩。
-   注意：Chrome 121+ (Electron 39) 在 Windows 经典滚动条模式下
-   不支持 ::-webkit-scrollbar 自定义宽度，因此使用标准属性
-   scrollbar-width: thin 控制宽度，scrollbar-gutter: stable 预留空间。 */
+/* 影片列表：窄滚动条 + scrollbar-gutter 预留空间，避免设置展开后卡片收缩 */
+/* Chrome 121+ 在 Windows 经典滚动条下不支持 ::-webkit-scrollbar 宽度，改用标准属性 */
 .movie-list-scroll {
   overflow-y: auto;
   scrollbar-width: thin;
@@ -142,8 +136,7 @@
   --md-sys-radius-large: 28px;
   --glass-strength: 0.6;
   --glass-blur: 12px;
-  /* 静态兜底值：ThemeProvider 挂载前（或 JS 未就绪时）backdrop-filter 引用
-     --glass-blur-strong 也能立即生效，避免登录卡片首帧无模糊 */
+  /* ThemeProvider 挂载前的静态值，避免登录卡片首帧无模糊 */
   --glass-blur-strong: 16px;
 
   /* 动画曲线系统：统一管理，便于全局调整 */
@@ -252,14 +245,11 @@ video {
   background: color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent);
 }
 
-/* 玻璃拟态工具类：模糊度统一由 ThemeProvider 设置的 CSS 变量控制，
-   不再在组件中自行 calc，确保所有卡片的模糊度跟随主题设置自由调节 */
+/* 模糊度统一由 ThemeProvider 的 CSS 变量控制，组件不自行 calc */
 @layer components {
   .glass {
     background-color: var(--glass-bg);
-    /* 注意：-webkit- 前缀版必须放在标准属性之前。
-       lightningcss（rolldown-vite CSS 压缩）对相邻等价声明去重时保留最后一条，
-       若标准属性在前会被前缀版覆盖而丢失，导致 Chrome 中 backdrop-filter 为 none */
+    /* -webkit- 前缀必须在标准属性之前：lightningcss 去重保留最后一条 */
     -webkit-backdrop-filter: blur(var(--glass-blur));
     backdrop-filter: blur(var(--glass-blur));
     border: 1px solid var(--glass-border);
@@ -281,7 +271,7 @@ video {
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
   }
 
-  /* 玻璃背景色（无模糊）：用于需要与 glass 卡片视觉层次一致但不需要 backdrop-filter 的内部元素 */
+  /* 无模糊的玻璃背景色，用于层次一致但不需要 backdrop-filter 的元素 */
   .glass-bg {
     background-color: var(--glass-bg);
   }
@@ -296,15 +286,10 @@ video {
   }
 }
 
-/* 音乐侧边工具坞（MusicSideDock）内嵌面板：坞体本身已是毛玻璃
-   （55% 透明底 + backdrop 模糊），内嵌的 glass-card 再叠一层近白底
-   会变成死白板——此处去模糊/去投影，改为一层极浅的 on-surface 着色
-   （深浅色主题自适应）+ 更明确的分隔描边。仅作用于坞内（floating
-   模式的语音/流量/房间状态面板保持原样） */
+/* MusicSideDock 内嵌面板：坞体已是毛玻璃，内嵌 glass-card 再叠白底会变死白
+   这里去模糊去投影，改用浅 on-surface 着色 + 分隔描边，仅作用于坞内 */
 .side-dock-body {
-  /* 内部按钮/胶囊/行底适配：glass-bg 与 surface-container 三档在坞内
-     改为 on-surface 半透明着色——原令牌在浅色主题近纯白，与玻璃坞体
-     不搭；半透明深浅自适应且仍保留 hover 层级差 */
+  /* 坞内按钮/胶囊/行底改用 on-surface 半透明着色，深浅自适应且保留 hover 层级差 */
   --glass-bg: color-mix(
     in srgb,
     var(--md-sys-color-on-surface) 6%,
@@ -342,16 +327,11 @@ video {
   box-shadow: none;
 }
 
-/* 房间页（RoomLayout）玻璃面提白。
-   房间里的卡片站在「模糊后的壁纸」或纯黑舞台上，`--glass-bg` 只有一层
-   `rgba(surface-container, 玻璃透明度)`：透明度调到 30% 以下时卡片会把底层
-   颜色整个透出来——浅色壁纸下发灰、黑舞台上发黑，卡片边界和内部白底控件
-   全糊在一起。这里给作用域内的 .glass-card 再垫一层固定浓度的
-   surface-container，两层叠加后不透明度恒 ≥ 62%，玻璃调高仍照常更白。
-   只覆盖 .glass-card（卡片）：.glass / .glass-strong 是按钮与胶囊，
-   其中「WebRTC 共享 / OBS 推流」切换器就压在纯黑舞台上，提白会把它涂成
-   白块。子元素自己的 background-image 仍可覆盖这层衬底（见 WebrtcSharePage
-   的 STAGE_CARD_BASE_WASH）。 */
+/* 房间页（RoomLayout）玻璃面提白
+   卡片站在模糊壁纸或纯黑舞台上，--glass-bg 透明度低于 30% 时会透出底层色、与白底控件糊在一起
+   给作用域内 .glass-card 垫一层固定浓度 surface-container，两层叠加后不透明度恒 ≥ 62%
+   只覆盖 .glass-card：.glass/.glass-strong 是按钮胶囊，提白会把纯黑舞台上的切换器涂成白块
+   子元素自有 background-image 仍可覆盖这层衬底 */
 .room-glass-lift .glass-card {
   background-image: linear-gradient(
     rgba(var(--md-sys-color-surface-container-rgb), 0.62),
@@ -359,16 +339,12 @@ video {
   );
 }
 
-/* 哔哩哔哩页右下角悬浮工具组的液态玻璃按钮（Apple Liquid Glass 风格）：
-   半透明玻璃底 + 顶部受光渐变 + 边缘高光/底部厚度内阴影 + backdrop
-   saturate 折射感；颜色走主题玻璃变量，深浅色自适应。
-   交互态（上浮/按压/禁用）只挂在 button 上——同类的跳页输入框仅取材质。
-   注意 transition 会整体覆盖全局 * 的颜色过渡规则（本类优先级更高） */
+/* 哔哩哔哩页悬浮工具组的液态玻璃按钮（Apple Liquid Glass 风格）
+   玻璃底 + 受光渐变 + 边缘高光 + backdrop saturate 折射，颜色走主题玻璃变量
+   交互态只挂 button，跳页输入框仅取材质；transition 会覆盖全局 * 的颜色过渡规则 */
 .bili-liquid-btn {
-  /* 玻璃作用域文字色：按钮背板是主题玻璃面（--glass-bg），图标/文字用按
-     「含玻璃层背景」判定的 scheme 文字色（ThemeProvider 注入 --lt-glass-*），
-     不跟随壁纸级切换（音乐壳根引用 --lt-raw-*，深色模式亮壁纸下切深字
-     会让深色玻璃按钮上深图标不可见；玻璃判定下深色模式恒为白） */
+  /* 玻璃按钮的文字色走 --lt-glass-*（按含玻璃层背景判定），不跟随壁纸级 --lt-raw-*：
+     否则深色模式亮壁纸下深图标落在深玻璃按钮上会看不见 */
   --md-sys-color-on-surface: var(--lt-glass-on-surface);
   --md-sys-color-on-surface-variant: var(--lt-glass-on-surface-variant);
   --md-sys-color-outline: var(--lt-glass-outline);
@@ -451,16 +427,9 @@ button.bili-liquid-btn:active:not(:disabled) {
   pointer-events: none;
 }
 
-/* =====================================================
-   ZViewer 动画系统 v3 (精简版)
-   设计原则：
-   - 优先使用 opacity + 轻量 transform，避免 filter blur
-   - 不使用 3D perspective / rotateX / rotateY / rotate
-   - 持续时间控制在 200~400ms，节奏明快
-   - 支持 [data-reduced-motion="true"] 进一步压缩
-   ===================================================== */
+/* 动画系统：优先 opacity + 轻量 transform，不用 filter blur 和 3D 变换
+   时长 200~400ms，[data-reduced-motion="true"] 下进一步压缩 */
 
-/* ---------- 页面路由过渡 ---------- */
 /* 仅用 opacity 淡入，避免 transform 与子元素 stagger 动画叠加导致"偏移后回正" */
 @keyframes zen-page-enter {
   0% {
@@ -488,7 +457,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-page-exit 0.2s var(--ease-in-expo) forwards;
 }
 
-/* ---------- 通用容器/卡片交错入场 ---------- */
 @keyframes zen-stagger-fade-up {
   0% {
     opacity: 0;
@@ -501,16 +469,13 @@ button.bili-liquid-btn:active:not(:disabled) {
 }
 
 .zen-stagger-fade-up {
-  /* backwards：delay 期间应用 0% 帧（隐藏），动画结束后恢复自然状态
-     （opacity 1 / transform none）。不能用 both/forwards——fill 保持的
-     transform 动画值会让元素永久成为 Backdrop Root，导致后代玻璃元素的
-     backdrop-filter 采样不到元素外的背景而失效 */
+  /* 用 backwards 而非 both/forwards：fill 保持 transform 会让元素永久成为 Backdrop Root，
+     后代玻璃元素的 backdrop-filter 采样不到元素外背景 */
   animation: zen-stagger-fade-up 0.4s var(--ease-out-expo) backwards;
   animation-delay: var(--stagger-delay, 0ms);
 }
 
-/* ---------- 主题编辑器色板动效 ---------- */
-/* 色板圆点弹入：scale 0.4 → 1.12 → 1（弹簧感），逐个 stagger 依次入场。
+/* 色板圆点弹入：scale 0.4 → 1.12 → 1（弹簧感），逐个 stagger 依次入场
    同样必须 backwards（终帧与自然状态一致，见 zen-stagger-fade-up 注释） */
 @keyframes theme-swatch-pop {
   0% {
@@ -567,9 +532,8 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation-delay: var(--stagger-delay, 0ms);
 }
 
-/* 左上角提示条黑底玻璃卡（解析进度/审批/房主离线）：黑底高斯模糊 +
-   白字，深色画面/浅色 UI 上都清晰。背景 alpha 跟随歌词页 UI 透明度
-   （--lt-ui-alpha 由 ListenTogetherPanel 根容器注入，其他挂载点回退 1） */
+/* 左上角提示条黑底玻璃卡（解析进度/审批/房主离线）：黑底模糊 + 白字，深浅画面都清晰
+   背景 alpha 跟随 --lt-ui-alpha（ListenTogetherPanel 注入，其他挂载点回退 1） */
 .zen-notice-bar {
   background-color: rgba(8, 8, 8, calc(0.72 * var(--lt-ui-alpha, 1)));
   /* -webkit- 前缀版必须在标准属性之前（lightningcss 去重保留最后一条） */
@@ -595,7 +559,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-notice-slide-out 0.3s ease-in forwards;
 }
 
-/* ---------- 列表项进入/退出 ---------- */
 @keyframes zen-item-enter {
   0% {
     opacity: 0;
@@ -629,7 +592,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   will-change: transform, opacity;
 }
 
-/* ---------- 卡片删除动画 ---------- */
 @keyframes zen-card-delete {
   0% {
     opacity: 1;
@@ -646,7 +608,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   pointer-events: none;
 }
 
-/* ---------- 按钮微交互 ---------- */
 @keyframes zen-btn-glow-pulse {
   0%,
   100% {
@@ -736,7 +697,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-ripple 0.6s var(--ease-out-expo) forwards;
 }
 
-/* ---------- 卡片轻量 hover + spotlight ---------- */
 .zen-card {
   position: relative;
   transition:
@@ -774,7 +734,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   opacity: 1;
 }
 
-/* ---------- 流光边框（用于强调元素） ---------- */
 @keyframes zen-border-flow {
   0%,
   100% {
@@ -813,7 +772,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   z-index: 1;
 }
 
-/* ---------- Modal 进入/退出 ---------- */
 @keyframes zen-modal-backdrop-enter {
   0% {
     opacity: 0;
@@ -875,7 +833,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   backface-visibility: hidden;
 }
 
-/* ---------- Toast / Message 动画 ---------- */
 @keyframes zen-toast-enter {
   0% {
     opacity: 0;
@@ -917,7 +874,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation-duration: var(--toast-duration, 3000ms);
 }
 
-/* ---------- 下拉菜单 / Popover 动画 ---------- */
 @keyframes zen-dropdown-enter {
   0% {
     opacity: 0;
@@ -941,9 +897,8 @@ button.bili-liquid-btn:active:not(:disabled) {
 }
 
 .zen-dropdown-enter {
-  /* backwards 而非 both：主题面板等下拉容器内有 glass 面板，
-     fill 保持的 transform + will-change 会把容器变成 Backdrop Root，
-     内层面板的 backdrop-filter 采样不到容器外的背景图而失效 */
+  /* 用 backwards 而非 both：fill 保持 transform + will-change 会把容器变成 Backdrop Root，
+     内层玻璃面板采样不到容器外背景 */
   animation: zen-dropdown-enter 0.24s var(--ease-out-expo) backwards;
   transform-origin: top right;
 }
@@ -954,9 +909,8 @@ button.bili-liquid-btn:active:not(:disabled) {
   will-change: transform, opacity;
 }
 
-/* ---------- 覆盖层淡入（中央卡片，无全屏遮罩） ----------
-   用于 MSE reload / 解析等加载指示：避免 backdrop-blur 在主线程繁忙时
-   占用 GPU 合成线程导致 Spinner 丢帧。 */
+/* 覆盖层淡入（中央卡片，无全屏遮罩）：用于 MSE reload / 解析加载指示，
+   不用 backdrop-blur，避免主线程繁忙时 Spinner 丢帧 */
 @keyframes zen-overlay-fade-in {
   0% {
     opacity: 0;
@@ -1023,7 +977,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation-delay: var(--item-delay, 0ms);
 }
 
-/* ---------- 输入框 focus 光晕（流光边框） ---------- */
 @keyframes zen-input-flow {
   0% {
     background-position: 0% 50%;
@@ -1046,7 +999,6 @@ button.bili-liquid-btn:active:not(:disabled) {
     color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent);
 }
 
-/* ---------- Spinner ---------- */
 @keyframes zen-spinner-orbit {
   0% {
     transform: rotate(0deg);
@@ -1104,7 +1056,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-spinner-ring-expand 1.8s var(--ease-out-expo) infinite;
 }
 
-/* ---------- SegmentedToggle / Switch 滑动 ---------- */
 @keyframes zen-switch-knob-on {
   0% {
     transform: translateX(0) scale(1);
@@ -1131,7 +1082,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-switch-knob-off 0.26s var(--ease-out-expo) forwards;
 }
 
-/* ---------- 脉冲与呼吸效果 ---------- */
 @keyframes zen-pulse-ring {
   0% {
     transform: scale(0.85);
@@ -1153,7 +1103,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   opacity: 0;
 }
 
-/* ---------- 骨架屏 shimmer ---------- */
 @keyframes zen-skeleton-shimmer {
   0% {
     transform: translateX(-100%);
@@ -1187,7 +1136,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-skeleton-shimmer 1.6s infinite;
 }
 
-/* ---------- 文字高亮入场 ---------- */
 @keyframes zen-text-reveal {
   0% {
     opacity: 0;
@@ -1204,7 +1152,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation-delay: var(--text-delay, 0ms);
 }
 
-/* ---------- 文字流光（用于强调标题） ---------- */
 @keyframes zen-text-shimmer {
   0% {
     background-position: -200% center;
@@ -1228,7 +1175,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-text-shimmer 4s linear infinite;
 }
 
-/* ---------- 滚动触发通用类 ---------- */
 .zen-on-scroll {
   opacity: 0;
   transform: translateY(12px);
@@ -1242,7 +1188,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   transform: translateY(0);
 }
 
-/* ---------- 几何背景装饰动画 ---------- */
 @keyframes zen-geo-rotate {
   0% {
     transform: rotate(0deg);
@@ -1299,7 +1244,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-geo-float 10s ease-in-out infinite;
 }
 
-/* ---------- 评论项进入动画 ---------- */
 @keyframes zen-comment-enter {
   0% {
     opacity: 0;
@@ -1316,7 +1260,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation-delay: var(--item-delay, 0ms);
 }
 
-/* ---------- 数值变化高亮（用于在线人数等数字更新） ---------- */
 @keyframes zen-value-flash {
   0% {
     color: var(--md-sys-color-on-surface);
@@ -1337,7 +1280,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   display: inline-block;
 }
 
-/* ---------- 通知卡片滑入 ---------- */
 @keyframes zen-notification-enter {
   0% {
     opacity: 0;
@@ -1369,7 +1311,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   will-change: transform, opacity;
 }
 
-/* ---------- 标签 hover 微动画 ---------- */
 .zen-tag-hover {
   transition:
     transform 0.2s var(--ease-out-expo),
@@ -1380,7 +1321,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   transform: translateY(-1px);
 }
 
-/* ---------- Avatar hover 微动画 ---------- */
 .zen-avatar-hover {
   transition:
     transform 0.24s var(--ease-out-expo),
@@ -1393,7 +1333,6 @@ button.bili-liquid-btn:active:not(:disabled) {
     color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent);
 }
 
-/* ---------- 3D 倾斜工具类（配合 useTilt hook 使用） ---------- */
 .zen-tilt {
   transition: transform 0.2s var(--ease-out-expo);
   will-change: transform;
@@ -1403,14 +1342,8 @@ button.bili-liquid-btn:active:not(:disabled) {
   transition: transform 0.2s var(--ease-out-expo);
 }
 
-/* =====================================================
-   精简动画模式：[data-reduced-motion="true"] 时启用
-   - 去除 stagger 延时（--item-delay / --stagger-delay 归零）
-   - 压缩动画持续时间为 150ms
-   - 去除 hover scale / translateY
-   - 去除装饰层（::before / ::after）
-   - 仅保留基础 opacity 淡入
-   ===================================================== */
+/* 精简动画模式 [data-reduced-motion="true"]：stagger 延时归零、时长压到 150ms、
+   去掉 hover 位移与装饰层，仅保留基础 opacity 淡入 */
 [data-reduced-motion='true'] .zen-stagger-fade-up,
 [data-reduced-motion='true'] .zen-notice-drop-in,
 [data-reduced-motion='true'] .zen-notice-leave,
@@ -1475,9 +1408,8 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: none !important;
 }
 
-/* ---------- 一起听：歌曲行 EQ 均衡动画（Hydrogen playing-eq 范式） ----------
-   4 根竖条以不同周期/延迟交错 scaleY 跳动，模拟频谱；
-   .zen-eq-paused 时 animation-play-state: paused 冻结当前帧 */
+/* 一起听歌曲行 EQ 动画：4 根竖条交错 scaleY 跳动模拟频谱，
+   .zen-eq-paused 时冻结当前帧 */
 @keyframes zen-eq-bar {
   0% {
     transform: scaleY(0.28);
@@ -1533,7 +1465,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   }
 }
 
-/* ---------- 一起听：封面背景淡入（切歌时 backdrop 过渡） ---------- */
 @keyframes zen-cover-fade {
   0% {
     opacity: 0;
@@ -1562,7 +1493,6 @@ button.bili-liquid-btn:active:not(:disabled) {
   animation: zen-cover-fade-out 0.9s ease both;
 }
 
-/* ---------- 减少动效偏好支持 ---------- */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1573,14 +1503,8 @@ button.bili-liquid-btn:active:not(:disabled) {
   }
 }
 
-/* =====================================================
-   禁用全局 hover 位移：[data-no-hover-transform="true"] 时启用
-   - 属性挂在 document.body 上，portal（下拉/弹窗）元素同样是
-     body 的后代，因此全局生效
-   - 仅禁用 hover 时的 translate / scale 变换
-   - 不影响其他动画、玻璃效果、透明度等设置
-   - 与精简动画模式独立，可单独使用
-   ===================================================== */
+/* 禁用全局 hover 位移 [data-no-hover-transform="true"]：属性挂 body，portal 元素同为 body 后代故全局生效
+   仅禁 hover 的 translate/scale，不影响其他动画、玻璃、透明度；与精简动画模式独立 */
 /* Only reset axes with an explicit hover utility, preserving layout transforms. */
 body[data-no-hover-transform='true']
   :is([class*='hover:translate-x-'], [class*='hover:-translate-x-']):hover {
@@ -1605,9 +1529,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   transform: none !important;
 }
 
-/* =====================================================
-   一起听完整播放器（Hydrogen MusicPlayer/Player/Lyric 复刻动画）
-   ===================================================== */
+/* 一起听完整播放器动画 */
 
 /* 覆盖层整页滑入/滑出（App.vue .player 过渡：0.5s 从视口底滑入） */
 @keyframes player-slide-in {
@@ -1633,11 +1555,8 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   animation: player-slide-out 0.5s cubic-bezier(0.14, 0.91, 0.58, 1) both;
 }
 
-/* 播放卡入场（Player.vue .player-in）：先展开宽度（35% 处达到目标宽），
-   再纵向展开至满高并淡入；0.7s 延迟 0.2s。
-   目标宽用 --lt-card-w 变量（组件容器上定义 clamp(280px,42vh,480px)）：
-   桌面端 42vh 落在 clamp 区间内观感不变，横屏矮窗口（手机横屏 vh≈4px）
-   不会把卡片压成一条细线，超高桌面则封顶 480px */
+/* 播放卡入场：先横向展开（35% 处达目标宽）再纵向展开淡入，0.7s 延迟 0.2s
+   目标宽 --lt-card-w = clamp(280px,42vh,480px)：横屏矮窗口不会被压成细线，超高桌面封顶 480px */
 @keyframes player-card-in {
   0% {
     width: 0;
@@ -1655,18 +1574,13 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 .player-card-in {
-  /* backwards：delay 期间应用 0% 帧（卡片隐藏），动画结束后恢复自然状态。
-     不能用 both/forwards——手机竖屏的 player-card-in-mobile 关键帧含
-     transform（translateY），fill 保持的 transform 动画值会让卡片永久成为
-     Backdrop Root，内部冰霜层的 backdrop-filter 采样不到卡片外的封面/视频
-     背景 → 手机端封面页毛玻璃直接丢失（桌面关键帧仅宽高/透明度，无此问题，
-     但终态与自然状态一致，统一 backwards 无副作用） */
+  /* 用 backwards 而非 both/forwards：手机竖屏关键帧含 translateY，fill 保持 transform
+     会让卡片成为 Backdrop Root，内部冰霜层的 backdrop-filter 采样不到卡片外封面而丢失 */
   animation: player-card-in 0.7s 0.2s cubic-bezier(0.4, 0, 0.12, 1) backwards;
 }
 
-/* 封面四角括号贴合动画（Player.vue .c-border1/.c-border2/.c-border3/.c-border4
-   复刻：各角独立 keyframe，从 1vh 内缩位置回到贴合角，延迟 0.65s；
-   用 transform 而非 inset，避免 inset 覆盖定位导致角标被拉伸成长边框） */
+/* 封面四角括号贴合动画：各角独立 keyframe，从 1vh 内缩位回到贴合角，延迟 0.65s
+   用 transform 而非 inset，避免角标被拉伸成长边框 */
 @keyframes c-border-in-tl {
   from {
     transform: translate(1vh, 1vh);
@@ -1712,26 +1626,18 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   animation: c-border-in-bl 0.3s 0.65s cubic-bezier(0.4, 0, 0.12, 1) both;
 }
 
-/* =====================================================
-   一起听模块：移动端 / 触屏适配
-   ===================================================== */
+/* 一起听模块：移动端 / 触屏适配 */
 
-/* 触控滑条：进度条 / 音量条拖动时禁止触发页面滚动与文本选择
-   （pointer 拖拽监听在 window 上，touch-action 缺失会导致手机上
-   边拖边滚）；桌面端 touch-action: none 无副作用，统一常挂 */
+/* 触控滑条：拖动进度/音量条时禁页面滚动与文本选择（pointer 监听在 window 上），
+   touch-action: none 桌面端无副作用，统一常挂 */
 .touch-slider {
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-/* 滑条发丝描边（Hydrogen 0.5px）跨浏览器兜底：
-   Blink/WebKit 支持亚像素 box-shadow；Gecko(Firefox) 把 <1px 的描边
-   宽度按设备像素取整——GPU WebRender + 显示缩放 125% 时 0.5px spread
-   取整为 0，进度/音量条描边整条消失（只剩已播放填充块）。
-   Chrome 恒用 0.5px shadow 保持原观感；Firefox 用 @supports(-moz-
-   appearance) 定向切换为真实 1px border（整数像素在任何 DPR/页面
-   缩放下恒 ≥1 设备像素，必定渲染）。-moz-appearance 仅 Gecko 认识。 */
+/* 滑条发丝描边跨浏览器适配：Blink/WebKit 支持亚像素 box-shadow；Firefox 把 <1px 按设备像素取整，
+   125% 缩放下 0.5px spread 变 0、描边消失。Firefox 用 @supports(-moz-appearance) 切到真实 1px border */
 .lt-slider-hairline {
   box-shadow: 0 0 0 0.5px var(--md-sys-color-on-surface);
 }
@@ -1776,16 +1682,9 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* ===== 歌词面板两段式入场（2026-09-24）：面板先「张开」、歌词再「浮现」 =====
-   旧版问题：面板挂载即渲染（四角方块 + 空灰白底先出现），滚动区仅
-   visibility:hidden 等歌词，动画 0.45s 早已演完、面板就一直以「半展开
-   空壳」僵在原地，歌词到手后突然整块弹出，非常突兀。
-   现改为以 lyricRevealed 为闸门：整块面板 visibility 先隐藏，歌词就绪后
-   ①冰霜层 lt-lyric-panel-in 淡入（玻璃面张开）②内容层延迟 0.25s
-   lt-lyric-content-in 淡入（歌词浮现）。
-   注意：动画只做 opacity，且各层各自独立，**绝不能给面板容器加
-   opacity/transform**——那会让容器成为 Backdrop Root，后代冰霜层的
-   backdrop-filter 采样失效（本项目已踩三次的陷阱）。 */
+/* 歌词面板两段式入场：以 lyricRevealed 为闸门，歌词就绪后冰霜层先淡入、内容层延迟 0.25s 浮现
+   动画只做 opacity 且各层独立，绝不给面板容器加 opacity/transform——那会让容器成为
+   Backdrop Root，后代冰霜层的 backdrop-filter 采样失效 */
 @keyframes lt-lyric-panel-in {
   from {
     opacity: 0;
@@ -1817,14 +1716,10 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* ===== cloud-add-in 系弹窗遮罩渐进压暗（2026-09-24） =====
-   旧版问题：弹窗挂载时遮罩（黑半透明压暗层）瞬间出现，背景「啪」一下
-   变暗；关闭时整块卸载同样瞬消。改为打开时淡入（backwards，入场约定）、
-   关闭时淡出（forwards 保持终态消失，退出动画约定）。
-   安全性：遮罩是独立层级（无 backdrop-filter 后代），opacity 动画不会
-   制造 Backdrop Root；对「蒙层包裹面板」结构（AddToPlaylistModal /
-   NcmSearchModal）动画只挂独立背景子层，蒙层容器本身不做 opacity 动画，
-   避免容器成为 Backdrop Root 使面板玻璃模糊失效。 */
+/* cloud-add-in 系弹窗遮罩渐进压暗：打开淡入（backwards）、关闭淡出（forwards 保持终态）
+   遮罩是独立层级无 backdrop-filter 后代，opacity 动画不会制造 Backdrop Root
+   蒙层包裹面板结构（AddToPlaylistModal / NcmSearchModal）只给独立背景子层做动画，
+   蒙层容器不做 opacity 动画，否则面板玻璃模糊失效 */
 @keyframes lt-modal-dim-in {
   from {
     opacity: 0;
@@ -1847,7 +1742,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
 .lt-modal-dim-out {
   animation: lt-modal-dim-out 0.3s ease-in forwards;
 }
-/* 无动画偏好：遮罩立即显示/立即消失（退出卸载由 hook 的 450ms 兜底保证） */
+/* 无动画偏好：遮罩立即显示或消失，退出卸载由 hook 延迟保证 */
 @media (prefers-reduced-motion: reduce) {
   .lt-modal-dim-in,
   .lt-modal-dim-out {
@@ -1855,14 +1750,10 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* 歌词播放页工具图标浅阴影（一起听桌面 song-control 悬浮栏 + 手机竖屏
-   工具行）：轻柔暗影提升图标在封面/视频背景上的轮廓分离度。
-   阴影恒为半透明黑，亮/暗主题与任意背景亮度通用，无需随图标色反转。
-   关键：filter 必须**分发到子按钮**而不是写在容器上——filter 非 none
-   的元素会成为 Backdrop Root，其整个子树的 backdrop-filter 只能采样
-   该子树内部，播放队列弹窗（MusicQueuePopup，glass-card 毛玻璃）挂
-   在容器内，采样不到工具栏外的歌词面板/背景视频，模糊直接丢失。
-   按钮是弹窗的兄弟层级，filter 放在按钮上不再隔离弹窗的采样链 */
+/* 歌词播放页工具图标浅阴影：半透明黑，深浅主题通用无需随图标色反转
+   filter 必须分发到子按钮而非容器：filter 非 none 的元素成为 Backdrop Root，
+   子树内 backdrop-filter 只采样子树内部——挂在容器内的 MusicQueuePopup 会采样不到工具栏外背景
+   按钮与弹窗是兄弟层级，filter 放按钮上不隔离弹窗采样链 */
 .lt-icon-outline > button,
 .lt-icon-outline > div > button {
   filter:
@@ -1870,15 +1761,14 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
     drop-shadow(0 0 2px rgba(0, 0, 0, 0.16));
 }
 
-/* 云盘：上传框斜条纹滚动（Hydrogen .upload-animation，
-   -45deg 条纹周期 20px → 水平循环位移 20/√2 ≈ 28.28px） */
+/* 云盘上传框斜条纹：-45deg、周期 20px，水平循环位移 28.28px */
 @keyframes cloud-upload-stripes {
   to {
     background-position: 28.28px 0;
   }
 }
 
-/* 云盘：分类六宫格选中四角框显形（Hydrogen .type-selected） */
+/* 云盘分类六宫格选中时的四角框 */
 @keyframes cloud-corner-in {
   from {
     opacity: 0;
@@ -1890,12 +1780,8 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* 添加到歌单弹窗：宽→高依次展开（Hydrogen .add-fade；
-   容器 left:50% + translateX(-50%) 定位，动画需保留平移） */
-/* 「添加到我的歌单」面板展开（Hydrogen ContextMenu .playlist-container-in
-   1:1 复刻：0.3s 延迟后先横向展开（宽 0→面板宽，0.3s），再纵向展开
-   （高 0→面板高，0.3s）；面板宽/高经 --add-panel-w/--add-panel-h 注入
-   keyframes（默认 300×500，网易云搜索弹窗/收藏夹弹窗各自注入） */
+/* 添加歌单面板展开：0.3s 延迟后先横向再纵向，各 0.3s；容器有 translateX(-50%) 需保留平移
+   宽高经 --add-panel-w/--add-panel-h 注入 keyframes（默认 300×500） */
 @keyframes cloud-add-in {
   0% {
     width: 0;
@@ -1911,9 +1797,8 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* cloud-add-in 的镜像退出：先纵向收起（高 →0，0→50%）再横向收起
-   （宽 →0，50%→100%）；起点与展开终态相同（宽高全开）实现无缝衔接，
-   终态 0×0 由 forwards 保持至卸载（退出动画约定）。 */
+/* cloud-add-in 镜像退出：先纵向（高→0，0→50%）再横向（宽→0，50%→100%）
+   起点与展开终态相同实现无缝衔接，终态 0×0 由 forwards 保持至卸载 */
 @keyframes cloud-add-out {
   0% {
     width: var(--add-panel-w, 300px);
@@ -1929,8 +1814,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* 面板四角装饰块（Hydrogen .add-style-in 1:1：0.4s 内高频闪烁后常显，
-   一次性；与面板展开并行播放——展开前 0.3s 延迟期内即开始闪烁） */
+/* 面板四角装饰块：0.4s 内闪烁后常显，与面板展开并行播放 */
 @keyframes cloud-add-flash {
   0% {
     opacity: 0;
@@ -1967,7 +1851,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* 面板标题淡入（Hydrogen .add-title-in：0.5s 延迟——纵向展开后半程开始） */
+/* 面板标题淡入：纵向展开后半程开始 */
 @keyframes cloud-add-title-in {
   0% {
     opacity: 0;
@@ -1977,7 +1861,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* ADD 水印淡入（Hydrogen .add-style5-in：0.6s 延迟——完全展开后浮现） */
+/* ADD 水印淡入：面板完全展开后浮现 */
 @keyframes cloud-add-watermark-in {
   0% {
     opacity: 0;
@@ -1987,8 +1871,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   }
 }
 
-/* 添加到歌单弹窗：边缘白色装饰块闪烁（Hydrogen .add-style） */
-/* 悬浮工具栏「信号灯」显形（.song-control：0.3s 内快速闪三下后常显） */
+/* 悬浮工具栏信号灯：0.3s 内闪三下后常显 */
 @keyframes song-control-in {
   0%,
   10% {
@@ -2018,8 +1901,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   animation: song-control-in 0.3s both;
 }
 
-/* 无歌词占位（Lyric.vue .lyric-nodata）：对角线从中心展开至 38%
-   （缓动与 Hydrogen 一致 cubic-bezier(0.32,0.81,0.56,0.98)） */
+/* 无歌词占位：对角线从中心展开至 38%，缓动 cubic-bezier(0.32,0.81,0.56,0.98) */
 @keyframes lyric-nodata-grow {
   from {
     width: 0;
@@ -2034,8 +1916,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   animation: lyric-nodata-grow 0.8s 0.5s cubic-bezier(0.32, 0.81, 0.56, 0.98) both;
 }
 
-/* 无歌词占位文字（"Lyric-Area"）：0.1s 内闪烁三下后常显（Hydrogen
-   nodata-open2：10% 粒度的开关帧 + 1.3s 延迟入场） */
+/* 无歌词占位文字：1.3s 延迟后 0.1s 内闪烁三下常显 */
 @keyframes lyric-nodata-tip {
   0%,
   10% {
@@ -2065,8 +1946,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   animation: lyric-nodata-tip 0.1s 1.3s both;
 }
 
-/* 间奏等待块的旋转菱形装饰（Hydrogen diamond-rotate：45°→135° 转 90°，
-   1.6s 延迟 0.6s 循环，cubic-bezier(0.3,0,0.12,1)） */
+/* 间奏等待块菱形装饰：45°→135°，1.6s 延迟 0.6s 循环 */
 @keyframes interlude-diamond-rotate {
   0% {
     transform: rotate(45deg);
@@ -2083,19 +1963,19 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
     infinite;
 }
 
-/* 歌词行外层（Hydrogen .lyric-line）：间奏块高度变化时行高平滑过渡 */
+/* 歌词行外层：间奏块高度变化时平滑过渡行高 */
 .lyric-row-transition {
   transition: 0.58s cubic-bezier(0.4, 0, 0.12, 1);
 }
 
-/* 歌词内容层（Hydrogen .lyric-content）：WAAPI 补偿动画载体 */
+/* 歌词内容层：WAAPI 补偿动画载体 */
 .lyric-content {
   width: 100%;
   transform: translate3d(0, 0, 0);
   will-change: transform;
 }
 
-/* 歌词动态留白（Hydrogen .lyric-spacer）：随当前行高/容器尺寸自适应 */
+/* 歌词动态留白：随当前行高与容器尺寸自适应 */
 .lyric-spacer {
   width: 100%;
   flex: none;
@@ -2103,8 +1983,7 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   transition: height 0.3s;
 }
 
-/* 歌词行文本（Hydrogen .line 内 original/trans/roma）：
-   失焦过渡 0.5s，高亮过渡 0.4s（双时长，cubic-bezier(0.3,0,0.12,1)） */
+/* 歌词行文本：失焦过渡 0.5s，高亮 0.4s，缓动 cubic-bezier(0.3,0,0.12,1) */
 .lyric-text {
   transition: transform 0.5s cubic-bezier(0.3, 0, 0.12, 1),
     color 0.5s cubic-bezier(0.3, 0, 0.12, 1);
@@ -2113,14 +1992,13 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   transition-duration: 0.4s;
 }
 
-/* 歌词行按下交互（Hydrogen .line:active）：整行 scale(0.9) + 模糊清零 */
+/* 歌词行按下交互：整行缩至 0.9 并清除模糊 */
 .lyric-line-active:active {
   transform: scale(0.9);
   filter: blur(0) !important;
 }
 
-/* 间奏等待块（Hydrogen .music-interlude）：收起态（高度 0 + 缩放 0 +
-   透明 0，弹性收起曲线 cubic-bezier(1,-0.49,0.61,0.36)）；
+/* 间奏等待块：收起态高度/缩放/透明度为 0（弹性曲线 cubic-bezier(1,-0.49,0.61,0.36)），
    .open 展开态 80px（0.8s cubic-bezier(0.3,0,0.12,1)） */
 .lyric-interlude-block {
   width: 240px;

@@ -11,12 +11,10 @@ import './index.css'
 // 初始化浏览器控制台日志上报：拦截 console 与未捕获异常，批量发送到后端写入 log/frontend-console.log
 initClientLogger({ minLevel: 'debug' })
 
-// 媒体元素诊断探针（临时）：localStorage.zviewer-media-debug === '1' 时启用，
-// 抓取所有 play/pause/src=/new Audio 的调用堆栈，复现双声后 __mediaDump() 导出
+// 媒体诊断探针：localStorage.zviewer-media-debug === '1' 时抓取 play/pause/src 调用堆栈，__mediaDump() 导出
 installMediaDebugProbe()
 
-// 桌面端独立评论窗口：后端把登录票据放在 URL 里，必须在首帧渲染前写进本地存储，
-// 这样 AuthInitializer 的 /api/auth/me 才能带上身份（普通页面没有 desktopWindow 参数）。
+// 桌面端独立评论窗口：登录票据在 URL 里，必须首帧前写入本地存储，AuthInitializer 的 /api/auth/me 才带身份
 bootstrapDesktopWindowAuth()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

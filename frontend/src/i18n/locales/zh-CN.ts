@@ -1,16 +1,9 @@
 /**
  * 中文词条清单（默认语言，key 与 value 相同）。
- *
- * 这个文件由 `node scripts/i18n-extract.mjs --write` 从源码生成，**不要手改**：
- * 要改文案直接改代码里的中文，再跑一次脚本；`npm run i18n:check` 会校验它是否最新。
- *
- * 它的作用是「一眼看全所有界面文字」——交给翻译、审文案、查重复都只看这一份；
- * 运行时也加载它（key 与 value 相同，等于把中文原文显式登记一遍）。
- *
- * 当前共 3067 条。
+ * 由 `node scripts/i18n-extract.mjs --write` 从源码生成，不要手改；改文案请改源码中文。
  */
 const zhCN: Record<string, string> = {
-  // ===== components/ui（27 条） =====
+  // components/ui
   '[FontPicker] 枚举系统字体失败：': '[FontPicker] 枚举系统字体失败：',
   '衬线': '衬线',
   '等宽': '等宽',
@@ -39,7 +32,7 @@ const zhCN: Record<string, string> = {
   '最大值为 {{max}}': '最大值为 {{max}}',
   '最小值为 {{min}}': '最小值为 {{min}}',
 
-  // ===== components（254 条） =====
+  // components
   '· 强度 {{colorIntensity}}%': '· 强度 {{colorIntensity}}%',
   '(相对路径 /live)': '(相对路径 /live)',
   '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：',
@@ -295,7 +288,7 @@ const zhCN: Record<string, string> = {
   'WebRTC 屏幕共享': 'WebRTC 屏幕共享',
   'WebSocket / 信令地址（留空则跟随上方域名）': 'WebSocket / 信令地址（留空则跟随上方域名）',
 
-  // ===== hooks（23 条） =====
+  // hooks
   '[useSubtitles] 流式提取中断（保留已提取部分）：': '[useSubtitles] 流式提取中断（保留已提取部分）：',
   '[useSubtitles] 前端探测内嵌字幕失败，跳过（无后端回退）：': '[useSubtitles] 前端探测内嵌字幕失败，跳过（无后端回退）：',
   '[useSubtitles] 前端探测字幕轨失败（无后端回退）：': '[useSubtitles] 前端探测字幕轨失败（无后端回退）：',
@@ -320,7 +313,7 @@ const zhCN: Record<string, string> = {
   '字幕轨为空': '字幕轨为空',
   '字幕提取已取消': '字幕提取已取消',
 
-  // ===== lib（20 条） =====
+  // lib
   '{{hours}} 小时 {{minutes}} 分钟前': '{{hours}} 小时 {{minutes}} 分钟前',
   '{{hours}} 小时前': '{{hours}} 小时前',
   '{{minutes}} 分钟前': '{{minutes}} 分钟前',
@@ -342,7 +335,7 @@ const zhCN: Record<string, string> = {
   '暂不支持 {{format}} 容器（浏览器与浏览器转码引擎都无法解析），请先转换为 MP4 或 MKV': '暂不支持 {{format}} 容器（浏览器与浏览器转码引擎都无法解析），请先转换为 MP4 或 MKV',
   '紫': '紫',
 
-  // ===== store（8 条） =====
+  // store
   '大': '大',
   '更新影片失败': '更新影片失败',
   '获取点片权限失败': '获取点片权限失败',
@@ -352,7 +345,7 @@ const zhCN: Record<string, string> = {
   '中': '中',
   '重排序失败': '重排序失败',
 
-  // ===== pages（456 条） =====
+  // pages
   '{{count}} 个源': '{{count}} 个源',
   '{{count}} 条规则删除失败': '{{count}} 条规则删除失败',
   '{{length}} 个进行中': '{{length}} 个进行中',
@@ -810,10 +803,10 @@ const zhCN: Record<string, string> = {
   'qist/tvbox · drpy 混合': 'qist/tvbox · drpy 混合',
   'ZViewer 账号': 'ZViewer 账号',
 
-  // ===== common（1 条） =====
+  // common
   '简体中文': '简体中文',
 
-  // ===== modules/admin（15 条） =====
+  // modules/admin
   '从 GitHub 仓库导入订阅': '从 GitHub 仓库导入订阅',
   '打开': '打开',
   '当前目录没有 JSON 文件': '当前目录没有 JSON 文件',
@@ -830,7 +823,7 @@ const zhCN: Record<string, string> = {
   '已添加 {{length}} 个订阅地址': '已添加 {{length}} 个订阅地址',
   '已添加订阅地址': '已添加订阅地址',
 
-  // ===== modules/anime-browser（16 条） =====
+  // modules/anime-browser
   '第{{title}}集': '第{{title}}集',
   '多选': '多选',
   '获取集数失败': '获取集数失败',
@@ -848,7 +841,7 @@ const zhCN: Record<string, string> = {
   '已选 {{size}} 集': '已选 {{size}} 集',
   '暂无集数信息': '暂无集数信息',
 
-  // ===== modules/anisubs（16 条） =====
+  // modules/anisubs
   '2k动漫': '2k动漫',
   '嘀嗒影视': '嘀嗒影视',
   '嘀哩嘀哩': '嘀哩嘀哩',
@@ -866,7 +859,7 @@ const zhCN: Record<string, string> = {
   'ani-subs 番剧源': 'ani-subs 番剧源',
   'BT 资源检索，条目是 torrent / magnet，浏览器无法直接直播。': 'BT 资源检索，条目是 torrent / magnet，浏览器无法直接直播。',
 
-  // ===== modules/bilibili（48 条） =====
+  // modules/bilibili
   '[cliCandidates] 候选地址登记失败（不影响播放）:': '[cliCandidates] 候选地址登记失败（不影响播放）:',
   '[resolveBilibili] 读取响应体失败:': '[resolveBilibili] 读取响应体失败:',
   '[resolveBilibili] 解析进度行失败:': '[resolveBilibili] 解析进度行失败:',
@@ -916,7 +909,7 @@ const zhCN: Record<string, string> = {
   'CLI 解析 B站 视频失败（HTTP {{status}}）': 'CLI 解析 B站 视频失败（HTTP {{status}}）',
   'Cookie 登录失败': 'Cookie 登录失败',
 
-  // ===== modules/cms（6 条） =====
+  // modules/cms
   '获取采集源失败': '获取采集源失败',
   '获取影片详情失败': '获取影片详情失败',
   '输入关键词开始搜索影片': '输入关键词开始搜索影片',
@@ -924,13 +917,13 @@ const zhCN: Record<string, string> = {
   '未找到可用采集源，请管理员在后台「TVBox 采集源」添加配置接口': '未找到可用采集源，请管理员在后台「TVBox 采集源」添加配置接口',
   'TVBox 采集源': 'TVBox 采集源',
 
-  // ===== modules/crawler（4 条） =====
+  // modules/crawler
   '获取站点列表失败': '获取站点列表失败',
   '没有解析到可播放地址，请打开原站查看': '没有解析到可播放地址，请打开原站查看',
   '需要人工验证': '需要人工验证',
   '验证还没有完成': '验证还没有完成',
 
-  // ===== modules/danmaku（85 条） =====
+  // modules/danmaku
   '，超出上限截断 {{truncated}} 条': '，超出上限截断 {{truncated}} 条',
   '{{length}} 条': '{{length}} 条',
   '{{length}} 条轨道': '{{length}} 条轨道',
@@ -1017,10 +1010,10 @@ const zhCN: Record<string, string> = {
   'B站番剧': 'B站番剧',
   'B站视频': 'B站视频',
 
-  // ===== modules/direct-link（1 条） =====
+  // modules/direct-link
   '实时解析直链失败': '实时解析直链失败',
 
-  // ===== modules/emby（41 条） =====
+  // modules/emby
   '{{childCount}} 项': '{{childCount}} 项',
   '{{count}} 集': '{{count}} 集',
   '{{value}} 项': '{{value}} 项',
@@ -1063,7 +1056,7 @@ const zhCN: Record<string, string> = {
   '在右侧进入媒体库后即可查看上级': '在右侧进入媒体库后即可查看上级',
   '整部': '整部',
 
-  // ===== modules/ftp（8 条） =====
+  // modules/ftp
   '测试 FTP 连接失败': '测试 FTP 连接失败',
   '创建 FTP 挂载失败': '创建 FTP 挂载失败',
   '更新 FTP 挂载失败': '更新 FTP 挂载失败',
@@ -1073,7 +1066,7 @@ const zhCN: Record<string, string> = {
   '浏览 FTP 目录': '浏览 FTP 目录',
   '删除 FTP 挂载失败': '删除 FTP 挂载失败',
 
-  // ===== modules/hghub（60 条） =====
+  // modules/hghub
   '{{count}} 个插件导入失败：{{message}}': '{{count}} 个插件导入失败：{{message}}',
   '{{name}} · 设置': '{{name}} · 设置',
   '嗷呜动漫': '嗷呜动漫',
@@ -1135,13 +1128,13 @@ const zhCN: Record<string, string> = {
   '支持插件地址、插件列表地址、粘贴源码或选择 .js 文件；导入后立即启用。': '支持插件地址、插件列表地址、粘贴源码或选择 .js 文件；导入后立即启用。',
   'HGhub 插件源': 'HGhub 插件源',
 
-  // ===== modules/jellyfin（1 条） =====
+  // modules/jellyfin
   '浏览 Jellyfin 媒体库': '浏览 Jellyfin 媒体库',
 
-  // ===== modules/kazumi（1 条） =====
+  // modules/kazumi
   'Kazumi 番剧源': 'Kazumi 番剧源',
 
-  // ===== modules/live2d（148 条） =====
+  // modules/live2d
   '，下次开启动捕时生效': '，下次开启动捕时生效',
   '[live2d] 动捕配置切换失败（沿用原检测器）': '[live2d] 动捕配置切换失败（沿用原检测器）',
   '[live2d] 独立窗口打开失败：桌面壳窗口与浏览器弹窗都不可用': '[live2d] 独立窗口打开失败：桌面壳窗口与浏览器弹窗都不可用',
@@ -1291,7 +1284,7 @@ const zhCN: Record<string, string> = {
   'Live2D 引擎加载失败': 'Live2D 引擎加载失败',
   'Live2D 引擎加载失败：{{reason}}': 'Live2D 引擎加载失败：{{reason}}',
 
-  // ===== modules/mounts（60 条） =====
+  // modules/mounts
   '，用户：{{userName}}': '，用户：{{userName}}',
   '{{label}} 挂载更新成功': '{{label}} 挂载更新成功',
   '{{label}} 挂载添加成功': '{{label}} 挂载添加成功',
@@ -1353,7 +1346,7 @@ const zhCN: Record<string, string> = {
   'Jellyfin 挂载更新成功': 'Jellyfin 挂载更新成功',
   'Jellyfin 挂载添加成功': 'Jellyfin 挂载添加成功',
 
-  // ===== modules/movie-source（16 条） =====
+  // modules/movie-source
   '[movie-source-resolver] 实时直链解析失败，回退影片记录 URL:': '[movie-source-resolver] 实时直链解析失败，回退影片记录 URL:',
   '[movie-source-resolver] B站 解析命中缓存:': '[movie-source-resolver] B站 解析命中缓存:',
   '[movie-source-resolver] B站 recovery 路径中清除非 B站 headers:': '[movie-source-resolver] B站 recovery 路径中清除非 B站 headers:',
@@ -1371,7 +1364,7 @@ const zhCN: Record<string, string> = {
   '未取得影片播放地址': '未取得影片播放地址',
   '主播当前未开播，请开播后再播放': '主播当前未开播，请开播后再播放',
 
-  // ===== modules/music（724 条） =====
+  // modules/music
   ' · 共 {{totalPages}} 页': ' · 共 {{totalPages}} 页',
   ' / 共 {{totalPages}} 页': ' / 共 {{totalPages}} 页',
   ' 首分P歌曲…': ' 首分P歌曲…',
@@ -2097,10 +2090,10 @@ const zhCN: Record<string, string> = {
   'VIP 歌曲需登录后试听': 'VIP 歌曲需登录后试听',
   'ZViewer 暂不支持播放 MV': 'ZViewer 暂不支持播放 MV',
 
-  // ===== modules/openlist（1 条） =====
+  // modules/openlist
   '浏览 OpenList 目录': '浏览 OpenList 目录',
 
-  // ===== modules/piik-share（22 条） =====
+  // modules/piik-share
   '打洞成功：{{local}} ↔ {{remote}}': '打洞成功：{{local}} ↔ {{remote}}',
   '房间已关闭': '房间已关闭',
   '服务器转发失败': '服务器转发失败',
@@ -2124,12 +2117,12 @@ const zhCN: Record<string, string> = {
   'ICE 状态：{{state}}': 'ICE 状态：{{state}}',
   'STUN 服务器不可达：{{url}}': 'STUN 服务器不可达：{{url}}',
 
-  // ===== modules/piik-signal（3 条） =====
+  // modules/piik-signal
   '客户端发了一条服务端不认识的消息': '客户端发了一条服务端不认识的消息',
   '同账号在别处打开了同一个房间': '同账号在别处打开了同一个房间',
   '无法获取信令凭证': '无法获取信令凭证',
 
-  // ===== modules/piik-voice（11 条） =====
+  // modules/piik-voice
   '房主还没有进入语音': '房主还没有进入语音',
   '加入语音聊天失败': '加入语音聊天失败',
   '媒体通道未建立，请检查网络（可尝试关闭代理/VPN）': '媒体通道未建立，请检查网络（可尝试关闭代理/VPN）',
@@ -2142,7 +2135,7 @@ const zhCN: Record<string, string> = {
   '语音连接已断开，正在重连...': '语音连接已断开，正在重连...',
   'Piik 语音不支持由房主移出成员': 'Piik 语音不支持由房主移出成员',
 
-  // ===== modules/playback-memory（12 条） =====
+  // modules/playback-memory
   '[usePlaybackStateRequest] 缓冲下载失败:': '[usePlaybackStateRequest] 缓冲下载失败:',
   '[usePlaybackStateRequest] 缓冲下载已取消': '[usePlaybackStateRequest] 缓冲下载已取消',
   '[usePlaybackStateRequest] 恢复状态失败:': '[usePlaybackStateRequest] 恢复状态失败:',
@@ -2156,7 +2149,7 @@ const zhCN: Record<string, string> = {
   '状态恢复失败': '状态恢复失败',
   'B站 URL 已过期，请等待房主重新解析': 'B站 URL 已过期，请等待房主重新解析',
 
-  // ===== modules/player（103 条） =====
+  // modules/player
   '  缓冲范围: {{buffered}}\n': '  缓冲范围: {{buffered}}\n',
   '  dash.js 错误: {{value}}\n': '  dash.js 错误: {{value}}\n',
   '[bilibili-downloader] 总大小: video={{value}}MB, ': '[bilibili-downloader] 总大小: video={{value}}MB, ',
@@ -2261,7 +2254,7 @@ const zhCN: Record<string, string> = {
   'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁': 'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁',
   'seek 失败': 'seek 失败',
 
-  // ===== modules/room（508 条） =====
+  // modules/room
   ' 等 {{length}} 位观众': ' 等 {{length}} 位观众',
   '），是否允许？': '），是否允许？',
   '[RoomInfoPanel] 更新成员点片权限失败:': '[RoomInfoPanel] 更新成员点片权限失败:',
@@ -2771,7 +2764,7 @@ const zhCN: Record<string, string> = {
   'Socket 尚未连接': 'Socket 尚未连接',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）',
 
-  // ===== modules/screen-sharing（177 条） =====
+  // modules/screen-sharing
   '{{droppedFrames}} / {{value}} 帧': '{{droppedFrames}} / {{value}} 帧',
   '1080P · 30fps，默认档位': '1080P · 30fps，默认档位',
   '1080P · 60fps，画面有快速运动时选它': '1080P · 60fps，画面有快速运动时选它',
@@ -2950,7 +2943,7 @@ const zhCN: Record<string, string> = {
   'Socket 未连接': 'Socket 未连接',
   'WebRTC 共享': 'WebRTC 共享',
 
-  // ===== modules/server-files（90 条） =====
+  // modules/server-files
   ' 该文件夹内所有内容将被一并删除，且不可恢复。': ' 该文件夹内所有内容将被一并删除，且不可恢复。',
   '[downloadBilibiliVideo] 解析进度行失败:': '[downloadBilibiliVideo] 解析进度行失败:',
   '保存到': '保存到',
@@ -3042,7 +3035,7 @@ const zhCN: Record<string, string> = {
   '重新输入': '重新输入',
   'MP4 直链模式 · 最高 720P（高画质请使用 CLI 模式下载）': 'MP4 直链模式 · 最高 720P（高画质请使用 CLI 模式下载）',
 
-  // ===== modules/subtitles（46 条） =====
+  // modules/subtitles
   '[mkv-embedded] 锚点区间 #{{i}} 解析失败，跳过：': '[mkv-embedded] 锚点区间 #{{i}} 解析失败，跳过：',
   '[mkv-embedded] 稀疏提取不可用，回退全量扫描：': '[mkv-embedded] 稀疏提取不可用，回退全量扫描：',
   '[mkv-embedded] 字幕块使用 lacing（不支持），跳过 @{{dataStart}}': '[mkv-embedded] 字幕块使用 lacing（不支持），跳过 @{{dataStart}}',
@@ -3090,7 +3083,7 @@ const zhCN: Record<string, string> = {
   'PGS RLE 图像不完整': 'PGS RLE 图像不完整',
   'PGS RLE 行长度无效': 'PGS RLE 行长度无效',
 
-  // ===== modules/sync-playback（24 条） =====
+  // modules/sync-playback
   '[safePlay] 拒绝播放已脱离文档树的媒体元素（防游离声源/双声回声）:': '[safePlay] 拒绝播放已脱离文档树的媒体元素（防游离声源/双声回声）:',
   '[seek-service] forceReload 也失败:': '[seek-service] forceReload 也失败:',
   '[seek-service] MSE seek 不可恢复失败，调用 forceReload 重新加载:': '[seek-service] MSE seek 不可恢复失败，调用 forceReload 重新加载:',
@@ -3116,7 +3109,7 @@ const zhCN: Record<string, string> = {
   '直播流连接中断，点「重载」可重新连接': '直播流连接中断，点「重载」可重新连接',
   '直播已结束': '直播已结束',
 
-  // ===== modules/voice-chat（28 条） =====
+  // modules/voice-chat
   '{{memberCount}} 人在线': '{{memberCount}} 人在线',
   '成员': '成员',
   '单独音量': '单独音量',
@@ -3146,7 +3139,7 @@ const zhCN: Record<string, string> = {
   '语音媒体传输：TCP 直连（UDP 被拦截时的兜底线路）': '语音媒体传输：TCP 直连（UDP 被拦截时的兜底线路）',
   '语音媒体传输：UDP 直连（低延迟）': '语音媒体传输：UDP 直连（低延迟）',
 
-  // ===== modules/webdav（3 条） =====
+  // modules/webdav
   '获取 {{label}} 直链失败': '获取 {{label}} 直链失败',
   '解析 {{label}} 文件失败': '解析 {{label}} 文件失败',
   '浏览 WebDAV 目录': '浏览 WebDAV 目录',

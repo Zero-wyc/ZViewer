@@ -11,7 +11,7 @@ import { io, type Socket } from 'socket.io-client'
 import { buildSocketAuth } from '@/lib/authTransport'
 import { PiikShareSession } from '../modules/piik-share/session.ts'
 
-// 记录 /signal 上收发的每一帧：探针页的唯一价值就是看清协议往返。
+// 记录 /signal 上收发的每一帧：探针页的唯一价值就是看清协议往返
 const signalFrames: { dir: 'in' | 'out'; data: unknown }[] = []
 const RawWebSocket = window.WebSocket
 class TracedWebSocket extends RawWebSocket {
@@ -101,7 +101,7 @@ async function main(): Promise<void> {
   log(`房间 ${roomId}，角色 ${isHost ? '房主' : '观众'}`)
 
   // 先过房间准入：REST 那一步按 session 表的活跃角色签发凭证。
-  // socket 必须一直挂着——断线会把 session 行的 endedAt 写上，之后换凭证就是 403。
+  // socket 必须一直挂着——断线会把 session 行的 endedAt 写上，之后换凭证就是 403
   const socket = await joinRoom()
   if (!socket) return
 
@@ -156,7 +156,7 @@ async function main(): Promise<void> {
   if (isHost) {
     startButton.hidden = false
     startButton.addEventListener('click', () => void start())
-    // 暂停与换档：验证服务端 `set-sharing-paused` 与 `replaceTrack` 两条路。
+    // 暂停与换档：验证服务端 `set-sharing-paused` 与 `replaceTrack` 两条路
     let paused = false
     pauseButton.hidden = false
     pauseButton.addEventListener('click', () => {
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
         swapped = !swapped
         const stream = await navigator.mediaDevices.getDisplayMedia({
           video: {
-            // 换一个小尺寸，观众端的 videoWidth 会跟着变，能确认真的换了轨。
+            // 换一个小尺寸，观众端的 videoWidth 会跟着变，能确认真的换了轨
             width: { ideal: swapped ? 960 : 640 },
             height: { ideal: swapped ? 540 : 360 },
             frameRate: { ideal: 15 },
@@ -188,7 +188,7 @@ async function main(): Promise<void> {
     await start()
   }
 
-  // 统计：每秒拉一次，观众看入边、房主看出边。
+  // 统计：每秒拉一次，观众看入边、房主看出边
   setInterval(() => {
     void (async () => {
       const list = await session.stats()
@@ -223,7 +223,7 @@ function joinRoom(): Promise<Socket | null> {
     const socket = io({
       transports: ['websocket'],
       withCredentials: true,
-      // HTTP 环境下 cookie 不参与握手，业务 socket 与主应用一样走 auth.token。
+      // HTTP 环境下 cookie 不参与握手，业务 socket 与主应用一样走 auth.token
       auth: (cb: (data: Record<string, string>) => void) =>
         cb(buildSocketAuth()),
     })

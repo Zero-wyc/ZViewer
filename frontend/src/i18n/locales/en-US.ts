@@ -1,19 +1,9 @@
 /**
- * 英文词条。
- *
- * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3075 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
- *
- * 生成方式：`node scripts/i18n-translate.mjs --build`
- * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
- * 少数只对英文有效的条目在 `scripts/i18n-en/overrides.json`。
- * 不要直接改本文件：重新 build 会覆盖。
- *
- * 文案变更流程：改代码里的中文 → `npm run i18n:dict`（重建 zh-CN.ts）→
- * `node scripts/i18n-translate.mjs --plan --force` → 补新条目的译文 → `--build`。
+ * 英文词条：key 为中文原文，value 为英文；缺失条目回退显示 key。
+ * 由 `node scripts/i18n-translate.mjs --build` 生成，不要手改。
  */
 const enUS: Record<string, string> = {
-  // ===== components/ui（27 条） =====
+  // components/ui
   '[FontPicker] 枚举系统字体失败：': '[FontPicker] Failed to enumerate system fonts:',
   '衬线': 'Serif',
   '等宽': 'Monospace',
@@ -42,7 +32,7 @@ const enUS: Record<string, string> = {
   '最大值为 {{max}}': 'Maximum is {{max}}',
   '最小值为 {{min}}': 'Minimum is {{min}}',
 
-  // ===== components（254 条） =====
+  // components
   '· 强度 {{colorIntensity}}%': '· Intensity {{colorIntensity}}%',
   '(相对路径 /live)': '(relative path /live)',
   '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '), leave the other three blank to follow automatically. Make sure your server has a reverse proxy (Nginx / Caddy) forwarding the paths below to the backend:',
@@ -298,7 +288,7 @@ const enUS: Record<string, string> = {
   'WebRTC 屏幕共享': 'WebRTC screen sharing',
   'WebSocket / 信令地址（留空则跟随上方域名）': 'WebSocket / signalling address (leave blank to follow the domain above)',
 
-  // ===== hooks（23 条） =====
+  // hooks
   '[useSubtitles] 流式提取中断（保留已提取部分）：': '[useSubtitles] Streaming extraction interrupted (keeping what was extracted):',
   '[useSubtitles] 前端探测内嵌字幕失败，跳过（无后端回退）：': '[useSubtitles] Frontend probe of embedded subtitles failed, skipping (no backend fallback):',
   '[useSubtitles] 前端探测字幕轨失败（无后端回退）：': '[useSubtitles] Frontend probe of subtitle tracks failed (no backend fallback):',
@@ -323,7 +313,7 @@ const enUS: Record<string, string> = {
   '字幕轨为空': 'Subtitle track is empty',
   '字幕提取已取消': 'Subtitle extraction cancelled',
 
-  // ===== lib（20 条） =====
+  // lib
   '{{hours}} 小时 {{minutes}} 分钟前': '{{hours}} hr {{minutes}} min ago',
   '{{hours}} 小时前': '{{hours}} hr ago',
   '{{minutes}} 分钟前': '{{minutes}} min ago',
@@ -345,7 +335,7 @@ const enUS: Record<string, string> = {
   '暂不支持 {{format}} 容器（浏览器与浏览器转码引擎都无法解析），请先转换为 MP4 或 MKV': '{{format}} containers are not supported yet (neither the browser nor the browser transcoding engine can parse them), convert to MP4 or MKV first',
   '紫': 'Purple',
 
-  // ===== store（8 条） =====
+  // store
   '大': 'Large',
   '更新影片失败': 'Failed to update the movie',
   '获取点片权限失败': 'Failed to get movie request permission',
@@ -355,7 +345,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // ===== pages（456 条） =====
+  // pages
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -813,10 +803,10 @@ const enUS: Record<string, string> = {
   'qist/tvbox · drpy 混合': 'qist/tvbox · drpy mixed',
   'ZViewer 账号': 'ZViewer account',
 
-  // ===== common（1 条） =====
+  // common
   '简体中文': 'Simplified Chinese',
 
-  // ===== modules/admin（15 条） =====
+  // modules/admin
   '从 GitHub 仓库导入订阅': 'Import subscriptions from a GitHub repository',
   '打开': 'Open',
   '当前目录没有 JSON 文件': 'No JSON files in this directory',
@@ -833,7 +823,7 @@ const enUS: Record<string, string> = {
   '已添加 {{length}} 个订阅地址': 'Added {{length}} subscription URLs',
   '已添加订阅地址': 'Subscription URL added',
 
-  // ===== modules/anime-browser（16 条） =====
+  // modules/anime-browser
   '第{{title}}集': 'Episode {{title}}',
   '多选': 'Multi-select',
   '获取集数失败': 'Failed to load episodes',
@@ -851,7 +841,7 @@ const enUS: Record<string, string> = {
   '已选 {{size}} 集': '{{size}} episodes selected',
   '暂无集数信息': 'No episode info',
 
-  // ===== modules/anisubs（16 条） =====
+  // modules/anisubs
   '2k动漫': '2k Anime',
   '嘀嗒影视': 'Dida Anime',
   '嘀哩嘀哩': 'Dilidili',
@@ -869,7 +859,7 @@ const enUS: Record<string, string> = {
   'ani-subs 番剧源': 'ani-subs source',
   'BT 资源检索，条目是 torrent / magnet，浏览器无法直接直播。': 'BT resource search; entries are torrent/magnet links and cannot be played directly in the browser.',
 
-  // ===== modules/bilibili（48 条） =====
+  // modules/bilibili
   '[cliCandidates] 候选地址登记失败（不影响播放）:': '[cliCandidates] failed to register candidate URLs (playback unaffected):',
   '[resolveBilibili] 读取响应体失败:': '[resolveBilibili] Failed to read the response body:',
   '[resolveBilibili] 解析进度行失败:': '[resolveBilibili] Failed to parse a progress line:',
@@ -919,7 +909,7 @@ const enUS: Record<string, string> = {
   'CLI 解析 B站 视频失败（HTTP {{status}}）': 'The CLI failed to resolve the Bilibili video (HTTP {{status}})',
   'Cookie 登录失败': 'Cookie sign-in failed',
 
-  // ===== modules/cms（6 条） =====
+  // modules/cms
   '获取采集源失败': 'Failed to load sources',
   '获取影片详情失败': 'Failed to load the movie details',
   '输入关键词开始搜索影片': 'Type a keyword to search movies',
@@ -927,13 +917,13 @@ const enUS: Record<string, string> = {
   '未找到可用采集源，请管理员在后台「TVBox 采集源」添加配置接口': 'No source available, ask an admin to add a configuration endpoint under “TVBox sources” in the admin console',
   'TVBox 采集源': 'TVBox sources',
 
-  // ===== modules/crawler（4 条） =====
+  // modules/crawler
   '获取站点列表失败': 'Failed to load the site list',
   '没有解析到可播放地址，请打开原站查看': 'No playable URL was resolved; open the original site to check',
   '需要人工验证': 'Human verification required',
   '验证还没有完成': 'Verification is not complete yet',
 
-  // ===== modules/danmaku（85 条） =====
+  // modules/danmaku
   '，超出上限截断 {{truncated}} 条': ', truncated {{truncated}} beyond the limit',
   '{{length}} 条': '{{length}} items',
   '{{length}} 条轨道': '{{length}} tracks',
@@ -1020,10 +1010,10 @@ const enUS: Record<string, string> = {
   'B站番剧': 'Bilibili anime',
   'B站视频': 'Bilibili video',
 
-  // ===== modules/direct-link（1 条） =====
+  // modules/direct-link
   '实时解析直链失败': 'Failed to resolve the direct link in real time',
 
-  // ===== modules/emby（41 条） =====
+  // modules/emby
   '{{childCount}} 项': '{{childCount}} items',
   '{{count}} 集': '{{count}} episodes',
   '{{value}} 项': '{{value}} items',
@@ -1066,7 +1056,7 @@ const enUS: Record<string, string> = {
   '在右侧进入媒体库后即可查看上级': 'Enter a library on the right to see its parent',
   '整部': 'Whole',
 
-  // ===== modules/ftp（8 条） =====
+  // modules/ftp
   '测试 FTP 连接失败': 'Failed to test the FTP connection',
   '创建 FTP 挂载失败': 'Failed to create the FTP mount',
   '更新 FTP 挂载失败': 'Failed to update the FTP mount',
@@ -1076,7 +1066,7 @@ const enUS: Record<string, string> = {
   '浏览 FTP 目录': 'Browse the FTP directory',
   '删除 FTP 挂载失败': 'Failed to delete the FTP mount',
 
-  // ===== modules/hghub（60 条） =====
+  // modules/hghub
   '{{count}} 个插件导入失败：{{message}}': '{{count}} plugin(s) failed to import: {{message}}',
   '{{name}} · 设置': '{{name}} · Settings',
   '嗷呜动漫': 'Aowu Anime',
@@ -1138,13 +1128,13 @@ const enUS: Record<string, string> = {
   '支持插件地址、插件列表地址、粘贴源码或选择 .js 文件；导入后立即启用。': 'Accepts a plugin URL, a plugin list URL, pasted source, or a .js file. Imported plugins are enabled immediately.',
   'HGhub 插件源': 'HGhub plugin source',
 
-  // ===== modules/jellyfin（1 条） =====
+  // modules/jellyfin
   '浏览 Jellyfin 媒体库': 'Browse the Jellyfin library',
 
-  // ===== modules/kazumi（1 条） =====
+  // modules/kazumi
   'Kazumi 番剧源': 'Kazumi source',
 
-  // ===== modules/live2d（148 条） =====
+  // modules/live2d
   '，下次开启动捕时生效': ', takes effect the next time motion capture is enabled',
   '[live2d] 动捕配置切换失败（沿用原检测器）': '[live2d] Failed to switch motion-capture config (keeping the current detector)',
   '[live2d] 独立窗口打开失败：桌面壳窗口与浏览器弹窗都不可用': '[live2d] failed to open standalone window: neither the desktop shell window nor a browser popup is available',
@@ -1294,7 +1284,7 @@ const enUS: Record<string, string> = {
   'Live2D 引擎加载失败': 'Live2D engine failed to load',
   'Live2D 引擎加载失败：{{reason}}': 'Live2D engine failed to load: {{reason}}',
 
-  // ===== modules/mounts（60 条） =====
+  // modules/mounts
   '，用户：{{userName}}': ', user: {{userName}}',
   '{{label}} 挂载更新成功': '{{label}} mount updated',
   '{{label}} 挂载添加成功': '{{label}} mount added',
@@ -1356,7 +1346,7 @@ const enUS: Record<string, string> = {
   'Jellyfin 挂载更新成功': 'Jellyfin mount updated',
   'Jellyfin 挂载添加成功': 'Jellyfin mount added',
 
-  // ===== modules/movie-source（16 条） =====
+  // modules/movie-source
   '[movie-source-resolver] 实时直链解析失败，回退影片记录 URL:': '[movie-source-resolver] Live direct-link resolution failed, falling back to the movie\'s recorded URL:',
   '[movie-source-resolver] B站 解析命中缓存:': '[movie-source-resolver] Bilibili resolution hit the cache:',
   '[movie-source-resolver] B站 recovery 路径中清除非 B站 headers:': '[movie-source-resolver] Removing non-Bilibili headers on the Bilibili recovery path:',
@@ -1374,7 +1364,7 @@ const enUS: Record<string, string> = {
   '未取得影片播放地址': 'No playback URL for the movie',
   '主播当前未开播，请开播后再播放': 'The streamer is offline, try again once the stream starts',
 
-  // ===== modules/music（724 条） =====
+  // modules/music
   ' · 共 {{totalPages}} 页': ' · {{totalPages}} pages',
   ' / 共 {{totalPages}} 页': ' / {{totalPages}} pages',
   ' 首分P歌曲…': ' first-part tracks…',
@@ -2100,10 +2090,10 @@ const enUS: Record<string, string> = {
   'VIP 歌曲需登录后试听': 'Sign in to preview VIP tracks',
   'ZViewer 暂不支持播放 MV': 'ZViewer cannot play MVs yet',
 
-  // ===== modules/openlist（1 条） =====
+  // modules/openlist
   '浏览 OpenList 目录': 'Browse the OpenList directory',
 
-  // ===== modules/piik-share（22 条） =====
+  // modules/piik-share
   '打洞成功：{{local}} ↔ {{remote}}': 'Hole punching succeeded: {{local}} ↔ {{remote}}',
   '房间已关闭': 'The room is closed',
   '服务器转发失败': 'Server relay failed',
@@ -2127,12 +2117,12 @@ const enUS: Record<string, string> = {
   'ICE 状态：{{state}}': 'ICE state: {{state}}',
   'STUN 服务器不可达：{{url}}': 'STUN server unreachable: {{url}}',
 
-  // ===== modules/piik-signal（3 条） =====
+  // modules/piik-signal
   '客户端发了一条服务端不认识的消息': 'The client sent a message the server does not recognize',
   '同账号在别处打开了同一个房间': 'The same account opened this room elsewhere',
   '无法获取信令凭证': 'Could not obtain signaling credentials',
 
-  // ===== modules/piik-voice（11 条） =====
+  // modules/piik-voice
   '房主还没有进入语音': 'The host has not joined voice yet',
   '加入语音聊天失败': 'Failed to join voice chat',
   '媒体通道未建立，请检查网络（可尝试关闭代理/VPN）': 'The media channel is not established; check your network (try disabling a proxy or VPN)',
@@ -2145,7 +2135,7 @@ const enUS: Record<string, string> = {
   '语音连接已断开，正在重连...': 'Voice connection lost, reconnecting...',
   'Piik 语音不支持由房主移出成员': 'Piik voice does not support removing members as the host',
 
-  // ===== modules/playback-memory（12 条） =====
+  // modules/playback-memory
   '[usePlaybackStateRequest] 缓冲下载失败:': '[usePlaybackStateRequest] Buffered download failed:',
   '[usePlaybackStateRequest] 缓冲下载已取消': '[usePlaybackStateRequest] Buffered download cancelled',
   '[usePlaybackStateRequest] 恢复状态失败:': '[usePlaybackStateRequest] Failed to restore state:',
@@ -2159,7 +2149,7 @@ const enUS: Record<string, string> = {
   '状态恢复失败': 'Failed to restore the state',
   'B站 URL 已过期，请等待房主重新解析': 'The Bilibili URL expired, wait for the host to resolve it again',
 
-  // ===== modules/player（103 条） =====
+  // modules/player
   '  缓冲范围: {{buffered}}\n': '  Buffered: {{buffered}}\n',
   '  dash.js 错误: {{value}}\n': '  dash.js error: {{value}}\n',
   '[bilibili-downloader] 总大小: video={{value}}MB, ': '[bilibili-downloader] Total size: video={{value}}MB, ',
@@ -2264,7 +2254,7 @@ const enUS: Record<string, string> = {
   'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁': 'PLAYSVIDEO_ATTACH_CANCELLED: the engine was destroyed by a new load',
   'seek 失败': 'Seek failed',
 
-  // ===== modules/room（508 条） =====
+  // modules/room
   ' 等 {{length}} 位观众': ' and {{length}} other viewers',
   '），是否允许？': '), allow it?',
   '[RoomInfoPanel] 更新成员点片权限失败:': '[RoomInfoPanel] failed to update member movie permission:',
@@ -2774,7 +2764,7 @@ const enUS: Record<string, string> = {
   'Socket 尚未连接': 'Socket not connected',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV server address, e.g. https://example.com/dav (required for direct-link mode)',
 
-  // ===== modules/screen-sharing（177 条） =====
+  // modules/screen-sharing
   '{{droppedFrames}} / {{value}} 帧': '{{droppedFrames}} / {{value}} frames',
   '1080P · 30fps，默认档位': '1080P · 30fps — the default',
   '1080P · 60fps，画面有快速运动时选它': '1080P · 60fps — pick this when the picture moves fast',
@@ -2953,7 +2943,7 @@ const enUS: Record<string, string> = {
   'Socket 未连接': 'Socket not connected',
   'WebRTC 共享': 'WebRTC sharing',
 
-  // ===== modules/server-files（90 条） =====
+  // modules/server-files
   ' 该文件夹内所有内容将被一并删除，且不可恢复。': ' Everything inside this folder will be deleted permanently.',
   '[downloadBilibiliVideo] 解析进度行失败:': '[downloadBilibiliVideo] Failed to parse a progress line:',
   '保存到': 'Save to',
@@ -3045,7 +3035,7 @@ const enUS: Record<string, string> = {
   '重新输入': 'Re-enter',
   'MP4 直链模式 · 最高 720P（高画质请使用 CLI 模式下载）': 'MP4 direct link · up to 720P (use CLI mode for high quality)',
 
-  // ===== modules/subtitles（46 条） =====
+  // modules/subtitles
   '[mkv-embedded] 锚点区间 #{{i}} 解析失败，跳过：': '[mkv-embedded] Failed to parse anchor range #{{i}}, skipping:',
   '[mkv-embedded] 稀疏提取不可用，回退全量扫描：': '[mkv-embedded] Sparse extraction unavailable, falling back to a full scan:',
   '[mkv-embedded] 字幕块使用 lacing（不支持），跳过 @{{dataStart}}': '[mkv-embedded] Subtitle block uses lacing (unsupported), skipping @{{dataStart}}',
@@ -3093,7 +3083,7 @@ const enUS: Record<string, string> = {
   'PGS RLE 图像不完整': 'Incomplete PGS RLE image',
   'PGS RLE 行长度无效': 'Invalid PGS RLE row length',
 
-  // ===== modules/sync-playback（24 条） =====
+  // modules/sync-playback
   '[safePlay] 拒绝播放已脱离文档树的媒体元素（防游离声源/双声回声）:': '[safePlay] Refusing to play a media element detached from the document (prevents orphan audio or doubled sound):',
   '[seek-service] forceReload 也失败:': '[seek-service] forceReload failed too:',
   '[seek-service] MSE seek 不可恢复失败，调用 forceReload 重新加载:': '[seek-service] MSE seek failed unrecoverably, calling forceReload:',
@@ -3119,7 +3109,7 @@ const enUS: Record<string, string> = {
   '直播流连接中断，点「重载」可重新连接': 'Live stream disconnected, click “Reload” to reconnect',
   '直播已结束': 'The live stream ended',
 
-  // ===== modules/voice-chat（28 条） =====
+  // modules/voice-chat
   '{{memberCount}} 人在线': '{{memberCount}} online',
   '成员': 'Members',
   '单独音量': 'Per-user volume',
@@ -3149,12 +3139,12 @@ const enUS: Record<string, string> = {
   '语音媒体传输：TCP 直连（UDP 被拦截时的兜底线路）': 'Voice media: TCP direct (fallback when UDP is blocked)',
   '语音媒体传输：UDP 直连（低延迟）': 'Voice media: UDP direct (low latency)',
 
-  // ===== modules/webdav（3 条） =====
+  // modules/webdav
   '获取 {{label}} 直链失败': 'Failed to get the {{label}} direct link',
   '解析 {{label}} 文件失败': 'Failed to resolve {{label}} files',
   '浏览 WebDAV 目录': 'Browse the WebDAV directory',
 
-  // ===== extra（8 条，见 overrides.json） =====
+  // extra
   '」': '”',
   '{{count}} 集_one': '{{count}} episode',
   '找到 {{count}} 条字幕_one': 'Found {{count}} subtitle track',

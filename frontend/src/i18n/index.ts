@@ -1,15 +1,7 @@
 /**
- * 前端多语言入口。
- *
- * 设计约定（2026-10-31）：
- * 1. **key 就是中文原文**，例如 `t('加入语音')`。好处是代码里直接能读出文案，
- *    不用回项目录查 key；缺译文时 i18next 找不到就原样返回 key（中文），
- *    所以任何漏翻的地方只会显示中文，不会露出 `room.voice.join` 这种占位符。
- * 2. 词条统一放在 `./locales/zh-CN.ts`（中文清单）与 `./locales/en-US.ts`（译文），
- *    中文那份由 `node scripts/i18n-extract.mjs --write` 生成，不要手改。
- * 3. 取词统一用这里导出的 `t()`：组件、hook、工具函数都能直接调用，不需要
- *    `useTranslation()`。语言切换时由 `App` 顶层的订阅触发整棵树重渲染，
- *    因此不要在模块顶层把 `t()` 的结果存成常量（那份值会停在初始语言）。
+ * 前端多语言入口：key 就是中文原文，缺译文时原样显示中文，不露占位符。
+ * 词条在 ./locales/{zh-CN,en-US}.ts，中文清单由 i18n-extract.mjs --write 生成，勿手改。
+ * 统一用 t() 取词；语言切换订阅在 App 顶层，勿在模块顶层缓存 t() 结果
  */
 import i18next from 'i18next'
 import { initReactI18next } from 'react-i18next'
@@ -33,7 +25,7 @@ export function isLanguage(value: unknown): value is Language {
   return value === 'zh-CN' || value === 'en-US'
 }
 
-/** 读取上次选择的语言；没有或非法时返回 null（交给 detectLanguage 兜底） */
+/** 读取上次选择的语言；没有或非法时返回 null */
 export function readStoredLanguage(): Language | null {
   try {
     const value = localStorage.getItem(STORAGE_KEY)
@@ -52,12 +44,7 @@ export function storeLanguage(language: Language): void {
   }
 }
 
-/**
- * 决定首次进入的语言：上次选择 → 浏览器语言 → 简体中文。
- *
- * 浏览器是英文环境时给 en-US，其余一律中文——目前只有这两套词条，
- * 其他语种回落到中文比回落到英文更贴近原产品。
- */
+/** 首次语言：上次选择 → 浏览器语言（仅英文）→ 简体中文 */
 export function detectLanguage(): Language {
   const stored = readStoredLanguage()
   if (stored) return stored
@@ -69,13 +56,8 @@ export function detectLanguage(): Language {
 }
 
 /**
- * 给含 `{{count}}` 的词条补上复数形式。
- *
- * i18next 一看到插值参数里有 `count` 就走复数查找（`<key>_one` / `<key>_other`），
- * 找不到就整条回退成 key（中文原文），英文界面会突然冒出中文。我们的词条是
- * 「中文原文 → 译文」的扁平表，没有分复数，这里按语言规则把三种形式都指到同一条。
- * 英文单复数默认不完美（"1 items"）：需要区分的条目可以在 `en-US.ts` 里
- * 单独写一条 `<key>_one`，这里不会覆盖已有的形式。
+ * 给含 {{count}} 的词条补复数形式：i18next 找不到会整条回退成中文 key。
+ * 三种形式都指到同一条；已单独写的 _one 不覆盖
  */
 function withPlurals(dict: Record<string, string>): Record<string, string> {
   const filled = { ...dict }
@@ -108,11 +90,7 @@ void i18next.use(initReactI18next).init({
   returnNull: false,
 })
 
-/**
- * 取词。key 是中文原文，vars 用于插值（`t('已复制 {{count}} 项', { count })`）。
- *
- * 没找到译文时返回 key 本身，也就是中文原文。
- */
+/** 取词；key 是中文原文，vars 用于插值，没译文时返回 key 本身 */
 export function t(key: string, vars?: Record<string, unknown>): string {
   return i18next.t(key, vars) as unknown as string
 }

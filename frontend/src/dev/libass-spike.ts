@@ -1,12 +1,6 @@
 /**
- * libass（JASSUB）P0 验证页逻辑。
- *
- * 只服务于 `frontend/libass-spike.html`（dev server 手动打开，默认不进构建产物）。
- * 验证四件事：
- *  1. 黑边定位：canvas 是否贴合「画面矩形」而不是 video 元素盒
- *  2. 时间同步：play / pause / seek / 倍速 / timeOffset
- *  3. 字体：woff2 能否被 freetype 吃下、CJK 是否出字（而不是豆腐块）
- *  4. 层级与性能：canvas 是否在 video 之上、帧率、ready 耗时
+ * libass（JASSUB）验证页：检查黑边定位、时间同步、CJK 字体、层级与性能
+ * 仅供 libass-spike.html 手动打开，不进构建产物
  */
 import JASSUB from 'jassub'
 import workerUrl from 'jassub/dist/worker/worker.js?worker&url'
@@ -17,8 +11,6 @@ import legacyWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url'
 
 const FONT_URL = '/fonts/NotoSansSC-Regular.subset.woff2'
 const FONT_FAMILY = 'Source Han Sans CN'
-
-// ── ASS 样本 ─────────────────────────────────────────────
 
 const ASS_HEADER = `[Script Info]
 ScriptType: v4.00+
@@ -59,8 +51,6 @@ Dialogue: 0,0:00:04.00,0:00:08.00,Kara,,0,0,0,,{\\an5\\pos(640,420)\\alpha&H80&}
 `,
 }
 
-// ── DOM ─────────────────────────────────────────────────
-
 const stage = document.getElementById('stage') as HTMLDivElement
 const video = document.getElementById('video') as HTMLVideoElement
 const pictureBox = document.getElementById('picture-box') as HTMLDivElement
@@ -96,8 +86,6 @@ window.addEventListener('unhandledrejection', (e) =>
   log(`unhandledrejection: ${String(e.reason)}`, true)
 )
 
-// ── 合成测试视频（无需外部素材）────────────────────────
-
 let generatedUrl: string | null = null
 let generating = false
 
@@ -128,7 +116,7 @@ async function generateTestVideo(): Promise<void> {
     await new Promise<void>((resolve) => {
       const draw = () => {
         const t = (performance.now() - start) / 1000
-        // 背景：网格 + 渐变，便于观察缩放与黑边
+        // 网格与渐变便于观察缩放和黑边
         const g = ctx.createLinearGradient(0, 0, 1280, 720)
         g.addColorStop(0, '#101820')
         g.addColorStop(1, '#1b2735')
@@ -148,11 +136,10 @@ async function generateTestVideo(): Promise<void> {
           ctx.lineTo(1280, y)
           ctx.stroke()
         }
-        // 画面边界红框：用于核对字幕/画布是否对齐到画面而不是元素盒
+        // 红框标出画面边界，用于核对字幕对齐
         ctx.strokeStyle = '#f85149'
         ctx.lineWidth = 6
         ctx.strokeRect(3, 3, 1274, 714)
-        // 移动竖条 + 时间码
         const barX = (t / 8) * 1180 + 20
         ctx.fillStyle = 'rgba(88,166,255,0.85)'
         ctx.fillRect(barX, 60, 40, 600)
@@ -192,20 +179,14 @@ async function generateTestVideo(): Promise<void> {
   }
 }
 
-// ── JASSUB 实例 ──────────────────────────────────────────
-
 let instance: JASSUB | null = null
 let canvasEl: HTMLCanvasElement | null = null
 /** 实例换代令牌：resize/重绘异步，切实例后旧调用会打进已销毁的 remote */
 let instanceToken = 0
 
 /**
- * 等 renderer 就绪。
- *
- * 坑：JASSUB 的 `ready` 和 `this.renderer` 的赋值是两条异步链，
- * `await instance.ready` 之后 renderer 仍可能是 undefined，
- * 此时调用 resize/setTrack 会抛 "Cannot read properties of undefined (reading '_resizeCanvas')"。
- * 必须先轮询到 renderer 可用。
+ * 等 renderer 就绪：ready 与 renderer 赋值是两条异步链，
+ * await ready 后 renderer 仍可能未赋值，resize/setTrack 会抛错，需轮询
  */
 async function waitForRenderer(
   target: JASSUB,
@@ -222,10 +203,8 @@ async function waitForRenderer(
 }
 
 /**
- * 强制重绘。
- *
- * JASSUB 的渲染循环挂在 video 的 requestVideoFrameCallback 上：暂停时不出新帧，
- * 切轨道 / 改尺寸后必须主动 resize(true) 触发重绘，否则画面停在旧字幕或空白。
+ * 强制重绘：rVFC 挂在视频帧上，暂停时不出帧
+ * 切轨道或改尺寸后要主动 resize(true) 触发重绘
  */
 async function forceRepaint(): Promise<void> {
   const current = instance
@@ -271,7 +250,7 @@ async function createInstance(): Promise<void> {
     modernWasmWorkerUrl,
     ...(fonts ? { fonts } : {}),
     defaultFont: fontSel.value === 'none' ? 'Arial' : FONT_FAMILY,
-    // 不弹本地字体授权（桌面端会弹系统面板，验证页不需要）
+    // 不弹本地字体授权面板
     queryFonts: false,
     maxRenderHeight: 1080,
     prescaleFactor: 1,
@@ -291,7 +270,7 @@ async function createInstance(): Promise<void> {
     return
   }
 
-  // 字体是否真的进到 libass（woff2 支持的关键验证）
+  // 验证 woff2 字体能否注入 libass
   if (fontSel.value === 'han') {
     try {
       const ok = await created.renderer.addFonts([FONT_URL])
@@ -334,9 +313,7 @@ async function rebuild(): Promise<void> {
   await createInstance()
 }
 
-// ── 布局 / 度量 ──────────────────────────────────────────
-
-/** 与产品里 SubtitleOverlay 相同的 contain 画面矩形推算 */
+/** 按 contain 推算画面矩形，与 SubtitleOverlay 一致 */
 function computePictureRect(): { x: number; y: number; w: number; h: number } {
   const rect = video.getBoundingClientRect()
   const vw = video.videoWidth || rect.width
@@ -410,8 +387,6 @@ function renderMetrics(): void {
   ].join('\n')
 }
 
-// ── 事件绑定 ─────────────────────────────────────────────
-
 aspectSel.addEventListener('change', () => setAspect(aspectSel.value))
 showBox.addEventListener('change', () => {
   stage.classList.toggle('show-box', showBox.checked)
@@ -470,8 +445,6 @@ video.addEventListener('timeupdate', () => renderMetrics())
 window.addEventListener('beforeunload', () => {
   void instance?.destroy()
 })
-
-// ── 自动化钩子（Playwright 用）──────────────────────────
 
 interface SpikeApi {
   ready: Promise<void>

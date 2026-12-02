@@ -1,18 +1,6 @@
 /**
- * SubtitleLayer 挂载探针（dev server 手动打开）。
- *
- * 目的：在没有后端/房间的环境下跑**真实组件**，覆盖 P2 分派与 P4 回归矩阵：
- *
- *  P2 分派：libass ↔ 兼容层切换、sourceComplete=false 回退、失败降级。
- *  P4 尺寸：容器比例切换（16:9 / 4:3 / 9:16 / 360×640 竖屏）与全屏后，
- *           canvas 必须贴合「画面矩形」（contain 扣黑边），不是贴合容器。
- *  P4 层级：模拟 ArtPlayer 的 `.art-layers`(z40) 与自定义控制栏(z70)，
- *           确认字幕不会盖住弹幕与控制栏。
- *  P4 格式：SRT（无 source）与 PGS（bitmap）必须恒走兼容层。
- *  P4 性能：高密度 ASS（20 条同屏 + blur/move）播放时的帧间隔与长任务。
- *
- * 打开：`npm run dev -w frontend` → http://localhost:5174/subtitle-layer-probe.html
- * 自动化：`node scripts/probe-libass.mjs`（仓库根，需先起 dev server 或传 URL）。
+ * SubtitleLayer 挂载探针（dev server 手动打开）：用真实组件检查分派、尺寸、层级与格式
+ * npm run dev -w frontend 后打开 /subtitle-layer-probe.html；自动化跑 scripts/probe-libass.mjs
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -25,9 +13,7 @@ import type { SubtitleTrack } from '@/hooks/useSubtitles'
 const VIDEO_W = 1280
 const VIDEO_H = 720
 
-// 两条样式刻意用不同 Fontname：
-//   Default →「微软雅黑」（国内 ASS 最常见，我们不带这个字体）验证 libass 回退到自己注册的字体；
-//   Sign    →「Noto Sans SC」验证精确命中。
+// Default 用未注册的微软雅黑验证回退，Sign 用 Noto Sans SC 验证精确命中
 const ASS = `[Script Info]
 ScriptType: v4.00+
 PlayResX: 1280
@@ -77,10 +63,7 @@ const PGS_CUES: ParsedCue[] = [
   },
 ]
 
-/**
- * 高密度 ASS：每 0.1s 一条、持续 2s ⇒ 稳态 20 条同屏，
- * 每条都带 \pos + \move + \blur + \bord + \t，接近排版复杂 OP 的负载。
- */
+/** 高密度 ASS：每 0.1s 一条、持续 2s，稳态 20 条同屏 */
 function buildDenseAss(): string {
   const head = `[Script Info]
 ScriptType: v4.00+
@@ -121,11 +104,7 @@ const DENSE_ASS = buildDenseAss()
 type TrackKind = 'ass' | 'srt' | 'pgs'
 type AspectName = '16:9' | '4:3' | '9:16' | '360x640'
 
-/**
- * 每个比例给明确像素尺寸，而不是只写 aspect-ratio：
- * 容器高度一旦被 max-height 夹住，aspect-ratio 就失效，切换比例等于没切
- * （第一版探针就是这样「全绿」但什么都没测到）。
- */
+/** 每个比例给明确像素尺寸：容器被 max-height 夹住时 aspect-ratio 会失效 */
 const STAGE_SIZE: Record<AspectName, { width: number; height: number }> = {
   '16:9': { width: 854, height: 480 },
   '4:3': { width: 720, height: 540 },
@@ -444,9 +423,7 @@ export function App() {
           maxWidth: '100%',
         }}
       >
-        {/* 刻意复刻 ArtPlayer：video 是 position:absolute + z-index:10。
-            画布若写死 z-index:1 就会被视频盖住——真实房间踩过这个坑，
-            探针不加这行就会「全绿但线上看不到字幕」。 */}
+        {/* 复刻 ArtPlayer 的 video z-index:10；画布层级低于它就会被盖住 */}
         <video
           ref={(el) => {
             videoRef.current = el

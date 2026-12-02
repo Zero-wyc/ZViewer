@@ -1,10 +1,6 @@
 /**
- * 连接日志的视觉预览页（只在本地调试时用，不参与构建）。
- *
- * 真实链路要两台设备协商才会产出日志，改版式时没法靠它验收。这里用一份
- * 抓下来的真实序列喂给状态面板，看的是排版、滚动区高度和颜色对比。
- *
- * 用法：`npm run dev` 后打开 `/preview-log.html`。
+ * 连接日志的视觉预览页（只在本地调试，不参与构建）
+ * 用固定日志序列验收排版、滚动高度与颜色对比；npm run dev 后打开 /preview-log.html
  */
 import { createRoot } from 'react-dom/client'
 import { ThemeProvider } from '@/components/ThemeProvider'
@@ -15,15 +11,14 @@ import { emptyShareStats } from '@/modules/screen-sharing/core/stats'
 import type { ConnectionLogEntry } from '@/modules/piik-share/connection-log'
 import '@/index.css'
 
-// `?dark=1` 切到深色：日志用的是 on-surface-variant + 语义色点，
-// 深色基底上要确认对比度够。
+// ?dark=1 切深色基底，用来确认语义色点的对比度
 if (new URLSearchParams(location.search).has('dark')) {
   useThemeStore.setState({ mode: 'dark', isDark: true })
 }
 
 const base = Date.now() - 9_000
 
-/** 观众侧走中转时的一段完整日志：候选 → STUN 失败 → 打洞 → 中继建立。 */
+/** 观众侧走中转时的一段完整日志：候选 → STUN 失败 → 打洞 → 中继建立 */
 const logs: ConnectionLogEntry[] = [
   {
     id: 1,

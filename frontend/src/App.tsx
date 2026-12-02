@@ -20,12 +20,7 @@ import ProfilePage from '@/pages/ProfilePage'
 import RoomsListPage from '@/pages/RoomsListPage'
 import JoinByRoomIdPage from '@/pages/JoinByRoomIdPage'
 
-/**
- * 角色独立窗口页。
- *
- * 必须按需加载：它会把 pixi + Cubism 引擎一起拉进来（约 1MB），静态导入会
- * 让主包和首页都跟着变重；房间页本来就是 lazy 加载宿主的。
- */
+/** Live2D 窗口页含 pixi 与 Cubism 引擎，按需加载以免拖重主包 */
 const Live2DWindowPage = lazy(() => import('@/pages/Live2DWindowPage'))
 
 function AuthInitializer() {
@@ -37,7 +32,7 @@ function AuthInitializer() {
   useEffect(() => {
     const MAX_RETRIES = 8
     let attempts = 0
-    // 记录挂载时的用户 ID，用于区分"持久化的过期会话"和"验证期间的手动登录"
+    // 记录挂载时用户 ID，用于识别验证期间的手动登录
     const userIdAtMount = useAuthStore.getState().user?.id
 
     const clearRetryTimer = () => {
@@ -47,16 +42,9 @@ function AuthInitializer() {
       }
     }
 
-    /**
-     * 拉取匿名 guest token 并设置 user。
-     * 无论用户之前是否登出，guest 是默认降级身份，始终可用。
-     *
-     * 网络错误 / 5xx / 429 时自动重试（最多 3 次尝试）：首访用户点开房间
-     * 链接时常撞上后端恰好重启/短暂不可达，若一次失败就放弃，RequireAuth
-     * 会拿到终态并把用户弹去 /login——表现为「房间链接要输两次地址才能进」。
-     */
+    /** 获取 guest 身份；网络错误、5xx、429 时最多重试 3 次，手动登录后不覆盖 */
     const fetchGuestToken = async () => {
-      // 竞态条件保护：如果用户在此期间已手动登录，不要用 guest 覆盖
+      // 已手动登录时不用 guest 覆盖
       const { isAuthenticated } = useAuthStore.getState()
       if (isAuthenticated) {
         setAutoLoginStatus('done')
@@ -66,11 +54,10 @@ function AuthInitializer() {
 
       const MAX_GUEST_ATTEMPTS = 3
       for (let attempt = 1; attempt <= MAX_GUEST_ATTEMPTS; attempt++) {
-        // 共用的游客申请入口：并发去重、保存 refresh token、失败冷却都在里面。
-        // force 跳过冷却——首屏引导必须试一次，用户可能正好是首次打开页面。
+        // force 跳过冷却，首屏必须尝试一次
         const guest = await ensureGuestSession(true)
 
-        // 再次检查：网络请求期间用户可能已手动登录
+        // 请求期间可能已手动登录
         const { isAuthenticated: nowAuthed } = useAuthStore.getState()
         if (nowAuthed) {
           setAutoLoginStatus('done')
@@ -87,26 +74,21 @@ function AuthInitializer() {
             status: guest.user.status,
             avatar: guest.user.avatar,
           })
-          // guest token 是新凭据，socket 需要断开重连以重新握手
+          // 新凭据需要 socket 重连重新握手
           reconnectSocket()
           break
         }
 
-        // 失败（后端不可达 / 429 / 5xx）→ 等一拍再试，最多 3 次
         if (attempt >= MAX_GUEST_ATTEMPTS) break
         await new Promise((r) => setTimeout(r, 1500 * attempt))
       }
 
-      // 无论成功失败都标记为 done，避免 UI 永久卡在"正在校验登录状态"
+      // 终态标记 done，避免 UI 卡在校验中
       setAutoLoginStatus('done')
       markAuthResolved()
     }
 
-    /**
-     * 调用 /api/auth/me 验证当前会话。
-     * apiFetch 内部会在 401 时自动调 /api/auth/refresh，refresh 成功后自动重试原请求。
-     * 所以这里只要 res.ok 即可视为会话有效。
-     */
+    /** 验证 /api/auth/me；apiFetch 会自动 refresh 并重试 401，res.ok 即为会话有效 */
     const validate = async () => {
       clearRetryTimer()
       attempts += 1
@@ -136,27 +118,24 @@ function AuthInitializer() {
           return
         }
 
-        // 会话验证失败（401/403/500 等）
-        // 检查是否为"验证期间手动登录"的竞态条件
+        // 验证失败时先确认没有手动登录
         const userIdNow = useAuthStore.getState().user?.id
         if (userIdNow !== userIdAtMount) {
-          // 用户 ID 已变化 → 手动登录发生，不要覆盖
+
           setAutoLoginStatus('done')
           markAuthResolved()
           return
         }
-        // 用户 ID 未变 → 持久化的会话已过期，清除过期状态后降级为 guest
-        // （guest 降级由 fetchGuestToken 在终态处 markAuthResolved）
+        // 会话已过期，清除状态后降级为 guest
         useAuthStore.getState().expireSession()
         void fetchGuestToken()
         return
       } catch (err) {
         console.warn('[AuthInitializer] validate network error:', err)
-        // 网络错误（服务器重启中）→ 重试，重试耗尽后降级为 guest
+        // 网络错误重试，耗尽后降级为 guest
         if (attempts < MAX_RETRIES) {
           retryTimerRef.current = setTimeout(validate, 2000)
         } else {
-          // 重试耗尽：同样检查竞态条件
           const userIdNow = useAuthStore.getState().user?.id
           if (userIdNow !== userIdAtMount) {
             setAutoLoginStatus('done')
@@ -170,11 +149,7 @@ function AuthInitializer() {
       }
     }
 
-    // 应用启动时：始终尝试 /auth/me（cookie 自动带上）。
-    // 有 access_token cookie 且未过期 → 恢复登录
-    // access_token 过期但 refresh_token 有效 → apiFetch 自动 refresh 后重试
-    // 都没有 → 降级为 guest
-    // 注意：不再检查 hasLoggedOut —— guest 是默认匿名身份，即使登出后也应自动降级
+    // 启动始终尝试 /auth/me；apiFetch 处理 refresh，失败则降级为 guest
     void validate()
 
     return () => {
@@ -187,33 +162,29 @@ function AuthInitializer() {
 }
 
 function ShareRedirect() {
-  // 旧链接 /share/:roomId 兼容：直接跳转到 /room/:roomId（不带任何参数）
-  // 房主身份由 sessionStorage 标记判断，URL 保持干净
+  // 旧链接 /share/:roomId 重定向到 /room/:roomId
   const { roomId } = useParams<{ roomId?: string }>()
   return <Navigate to={`/room/${roomId ?? ''}`} replace />
 }
 
 function WatchRedirect() {
-  // 旧链接 /watch/:roomId 兼容：直接跳转到 /room/:roomId
+  // 旧链接 /watch/:roomId 重定向到 /room/:roomId
   const { roomId } = useParams<{ roomId?: string }>()
   return <Navigate to={`/room/${roomId ?? ''}`} replace />
 }
 
 function App() {
-  // 监听后端自动重启：socket 重连后对比 /health.startedAt，变化时在网页内提示
+  // 对比 /health.startedAt 检测后端重启并提示
   useBackendHealth()
 
-  // 语言：这里订阅一次就够了——`t()` 是普通函数，不做 hook 订阅，
-  // 由 App 重渲染带动整棵树，组件里不用写 useTranslation()。
-  // 同时把 <html lang> 与实际语言对齐（读屏与浏览器翻译提示依赖它）。
+  // t() 不订阅 store，由 App 重渲染带动整棵树；同时同步 <html lang>
   const language = useLanguageStore((s) => s.language)
   useEffect(() => {
     if (i18next.language !== language) void i18next.changeLanguage(language)
     document.documentElement.lang = language
   }, [language])
 
-  // 启动时拉取公开系统设置（registrationMode / roomCreationMode / betaFeaturesEnabled）。
-  // 此接口无需鉴权，guest 也可访问；用于 HomePage 决定是否显示「开始共享」按钮。
+  // 公开设置无需鉴权，用于 HomePage 决定是否显示「开始共享」
   const fetchSettings = useSystemSettingsStore((s) => s.fetchSettings)
   useEffect(() => {
     void fetchSettings()
