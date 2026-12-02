@@ -55,14 +55,6 @@ function getSongOffsets(offsetStore: LyricLineOffsetStore, songKey: string) {
   return songOffsets && typeof songOffsets === 'object' ? songOffsets : {}
 }
 
-/** 当前行已展示的偏移 = 原时间 − 当前时间 */
-export function getDisplayedLyricLineOffset(row: LyricLine): number {
-  const originalTime = Number(row.lyricLineOriginalTime ?? row.time)
-  const currentTime = Number(row.time)
-  if (!Number.isFinite(originalTime) || !Number.isFinite(currentTime)) return 0
-  return normalizeLyricLineOffset(originalTime - currentTime)
-}
-
 /** 菜单当前偏移文案 */
 export function formatLyricLineOffset(offsetSec: number): string {
   const offset = normalizeLyricLineOffset(offsetSec)

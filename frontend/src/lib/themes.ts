@@ -1,11 +1,3 @@
-/** 预设种子颜色：用于生成 Material You 动态主题 */
-export const PRESET_SEEDS = [
-  { id: 'ocean', name: 'Ocean', color: '#0066cc' },
-  { id: 'coral', name: 'Coral', color: '#f76f53' },
-  { id: 'forest', name: 'Forest', color: '#2e7d32' },
-  { id: 'amethyst', name: 'Amethyst', color: '#7b4eff' },
-] as const
-
 /** Zen 主题编辑器预设色板（10 色） */
 export const EDITOR_PRESET_COLORS = [
   { color: '#ffffff', name: '白' },

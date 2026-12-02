@@ -1,7 +1,7 @@
 /**
- * MKV 内嵌字幕提取：用 MatroskaDemuxer 流式解复用，避免整文件载入 WASM 堆
- * 小文件全量扫描；大文件走 Cues 锚点的稀疏 Range 提取，只读块头、负载按字节跳过
- * 按播放位置优先提取附近锚点；支持 S_TEXT/UTF8、SSA/ASS、WEBVTT 与 S_HDMV/PGS
+ * MKV 内嵌字幕：只做轨道探测与边提取边交付（stream），避免整文件载入 WASM 堆
+ * 小文件顺序解复用；大文件走 Cues 锚点的稀疏 Range 读取，按播放位置优先取附近锚点
+ * 支持 S_TEXT/UTF8、SSA/ASS、WEBVTT 与 S_HDMV/PGS 位图轨
  */
 import {
   MatroskaDemuxer,
@@ -14,9 +14,6 @@ import { PgsDecoder } from './pgs-decoder'
 import { assDialogueLine, assScriptPrologue } from './ass-source'
 import { t as translate } from '@/i18n'
 import type {
-  ExtractOptions,
-  ExtractedSubtitle,
-  MkvMediaInfo,
   MkvSubtitleTrack,
   RawSubtitleFrame,
   StreamOptions,
@@ -28,22 +25,13 @@ import {
   SPARSE_MAX_FAIL_RATIO,
   SPARSE_WINDOW,
   createAnchorScheduler,
-  extractSparse,
   parseCuesAnchors,
   walkAnchorSegment,
 } from './mkv-sparse'
-import {
-  assembleAss,
-  assembleSrt,
-  assTrackHeader,
-  srtEntry,
-  utf8,
-} from './mkv-text'
+import { assTrackHeader, srtEntry, utf8 } from './mkv-text'
 
 export type {
   ExtractOptions,
-  ExtractedSubtitle,
-  MkvMediaInfo,
   MkvSubtitleTrack,
   StreamOptions,
   SubtitleStreamChunk,
@@ -51,7 +39,7 @@ export type {
 
 /** 探测时最多预取的头部字节数（Tracks 元素必须在其中收齐） */
 const PROBE_HEAD_BYTES = 4 * 1024 * 1024
-/** 该大小以下走全量流式提取 */
+/** 该大小以下一次性顺序解复用（超过则走稀疏 Range） */
 const FULL_STREAM_LIMIT = 512 * 1024 * 1024
 
 /** 字幕轨编码 → 是否前端可提取（文本类） */
@@ -89,31 +77,6 @@ export async function probeMkvSubtitleTracks(
       label: trackLabel(t),
       supported: isTextSubtitleCodec(t.codecId) || t.codecId === 'S_HDMV/PGS',
     }))
-}
-
-/** Matroska 音轨 CodecID → 通用小写编码名（与 ffprobe 一致） */
-function matroskaAudioCodecName(codecId: string): string {
-  const raw = codecId.startsWith('A_') ? codecId.slice(2) : codecId
-  if (raw === 'MPEG/L3' || raw === 'MPEG/L2') return 'mp3'
-  if (raw === 'AC3') return 'ac3'
-  if (raw === 'EAC3') return 'eac3'
-  return raw.toLowerCase()
-}
-
-/** 探测音轨编码与文本字幕轨数，用于判断是否需要 WASM 引擎 */
-export async function probeMkvMediaInfo(
-  url: string,
-  headers?: Record<string, string>,
-  signal?: AbortSignal
-): Promise<MkvMediaInfo> {
-  const { tracks } = await probeHead(url, headers, signal, undefined, false)
-  const audioCodecs = tracks
-    .filter((t) => t.trackType === TRACK_TYPE.AUDIO && t.codecId)
-    .map((t) => matroskaAudioCodecName(t.codecId))
-  const textSubtitleTracks = tracks.filter(
-    (t) => t.trackType === TRACK_TYPE.SUBTITLE && isTextSubtitleCodec(t.codecId)
-  ).length
-  return { audioCodecs, textSubtitleTracks }
 }
 
 interface HeadInfo {
@@ -217,146 +180,6 @@ async function probeHead(
   // Segment 数据区起点：EBML 头 + Segment ID + Segment Size
   const segmentDataStart = parseSegmentDataStart(firstChunk)
   return { tracks, tsScaleMs, size, segmentDataStart, durationSec }
-}
-
-/** 提取单轨字幕的便捷封装 */
-export async function extractMkvSubtitleTrack(
-  url: string,
-  trackNumber: number,
-  opts: ExtractOptions = {}
-): Promise<ExtractedSubtitle> {
-  const result = await extractMkvSubtitleTracks(url, [trackNumber], opts)
-  const sub = result.get(trackNumber)
-  if (!sub)
-    throw new Error(translate('未找到字幕轨 #{{trackNumber}}', { trackNumber }))
-  return sub
-}
-
-/**
- * 提取多条字幕轨，一次遍历完成：≤512MB 全量顺序扫描，更大文件走稀疏 Range
- * 稀疏模式只读块头、跳过音视频负载
- * @returns Map<trackNumber, ExtractedSubtitle>
- */
-export async function extractMkvSubtitleTracks(
-  url: string,
-  trackNumbers: number[],
-  opts: ExtractOptions = {}
-): Promise<Map<number, ExtractedSubtitle>> {
-  const { tracks, tsScaleMs, size, segmentDataStart } = await probeHead(
-    url,
-    opts.headers,
-    opts.signal,
-    opts.knownSize
-  )
-  const trackMap = new Map<number, DemuxedTrack>()
-  for (const n of trackNumbers) {
-    const t = tracks.find((x) => x.trackNumber === n)
-    if (
-      t &&
-      t.trackType === TRACK_TYPE.SUBTITLE &&
-      isTextSubtitleCodec(t.codecId)
-    ) {
-      trackMap.set(n, t)
-    }
-  }
-  if (trackMap.size === 0) {
-    throw new Error(translate('指定的轨道不含可提取的文本字幕轨'))
-  }
-
-  let framesByTrack: Map<number, RawSubtitleFrame[]>
-  let usedSparse = false
-  if (size != null && size > FULL_STREAM_LIMIT) {
-    try {
-      framesByTrack = await extractSparse(
-        url,
-        trackMap,
-        size,
-        segmentDataStart,
-        tsScaleMs,
-        opts
-      )
-      usedSparse = true
-    } catch (err) {
-      console.info(
-        '[mkv-embedded] 稀疏提取不可用，回退全量扫描：',
-        err instanceof Error ? err.message : err
-      )
-      framesByTrack = await extractFullStream(url, trackMap, opts)
-    }
-  } else {
-    framesByTrack = await extractFullStream(url, trackMap, opts)
-  }
-  void usedSparse
-
-  // 文本轨常见 ContentCompAlgo=1，两条路径统一解压
-  await inflateTrackFrames(trackMap, framesByTrack)
-
-  const out = new Map<number, ExtractedSubtitle>()
-  for (const [n, track] of trackMap) {
-    const frames = framesByTrack.get(n) ?? []
-    if (frames.length === 0) continue
-    if (track.codecId === 'S_TEXT/ASS' || track.codecId === 'S_TEXT/SSA') {
-      out.set(n, { content: assembleAss(track, frames), format: 'ass' })
-    } else {
-      out.set(n, { content: assembleSrt(frames), format: 'srt' })
-    }
-  }
-  if (out.size === 0) throw new Error(translate('字幕轨为空'))
-  return out
-}
-
-async function extractFullStream(
-  url: string,
-  trackMap: Map<number, DemuxedTrack>,
-  opts: ExtractOptions
-): Promise<Map<number, RawSubtitleFrame[]>> {
-  const res = await fetch(url, { headers: opts.headers, signal: opts.signal })
-  if (!res.ok)
-    throw new Error(
-      translate('提取失败：HTTP {{status}}', { status: res.status })
-    )
-  const reader = res.body?.getReader()
-  if (!reader) throw new Error(translate('响应无数据流'))
-
-  const framesByTrack = new Map<number, RawSubtitleFrame[]>()
-  for (const n of trackMap.keys()) framesByTrack.set(n, [])
-
-  const demuxer = new MatroskaDemuxer({
-    onFrame: (f: DemuxedFrame) => {
-      const list = framesByTrack.get(f.trackNumber)
-      if (list) {
-        list.push({
-          timestampMs: f.timestampMs,
-          durationMs: f.durationMs,
-          data: f.data,
-        })
-      }
-    },
-  })
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      demuxer.append(value)
-    }
-  } finally {
-    reader.cancel().catch(() => undefined)
-  }
-
-  // zlib 解压由上层 extractMkvSubtitleTracks 统一处理
-  return framesByTrack
-}
-
-/** 对启用 zlib 压缩的轨道批量解压帧数据 */
-async function inflateTrackFrames(
-  trackMap: Map<number, DemuxedTrack>,
-  framesByTrack: Map<number, RawSubtitleFrame[]>
-): Promise<void> {
-  for (const [n, track] of trackMap) {
-    for (const f of framesByTrack.get(n) ?? [])
-      f.data = await restoreSubtitleData(track, f.data)
-  }
 }
 
 async function restoreSubtitleData(

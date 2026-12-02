@@ -15,11 +15,6 @@ export interface MkvSubtitleTrack {
   supported: boolean
 }
 
-export interface ExtractedSubtitle {
-  content: string
-  format: 'srt' | 'ass'
-}
-
 export interface ExtractOptions {
   headers?: Record<string, string>
   signal?: AbortSignal
@@ -28,13 +23,6 @@ export interface ExtractOptions {
   onProgress?: (pct: number) => void
   /** 当前播放时间（秒）：稀疏提取优先取附近锚点，保证跳转后字幕先到位 */
   getPriorityTime?: () => number | null
-}
-
-export interface MkvMediaInfo {
-  /** 音轨编码列表（通用小写名，如 dts / ac3 / aac） */
-  audioCodecs: string[]
-  /** 可前端提取的文本字幕轨数量 */
-  textSubtitleTracks: number
 }
 
 export interface RawSubtitleFrame {

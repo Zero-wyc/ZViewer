@@ -163,50 +163,6 @@ export async function searchBilibiliVideos(
   return { items: data.items ?? [], total: data.total ?? null }
 }
 
-/** 相关推荐视频（自动连播用）：后端 view → archive/related，条目含 cid 可直接插播 */
-export async function getBilibiliRelated(
-  bvid: string
-): Promise<BilibiliVideoItem[]> {
-  const res = await apiFetch(
-    `/api/stream/bilibili/related?bvid=${encodeURIComponent(bvid)}`
-  )
-  const data = (await res.json()) as {
-    success: boolean
-    message?: string
-    items?: BilibiliVideoItem[]
-  }
-  if (!res.ok || !data.success) {
-    throw new Error(data.message || t('获取相关推荐失败'))
-  }
-  return data.items ?? []
-}
-
-/** B站 AI 字幕行（from/to 秒） */
-export interface BilibiliAiSubtitleLine {
-  from: number
-  to: number
-  content: string
-}
-
-/** 视频 AI 字幕（WBI 签名 conclusion/get）；无字幕/未登录返回空数组 */
-export async function getBilibiliAiSubtitle(
-  bvid: string,
-  cid: number
-): Promise<BilibiliAiSubtitleLine[]> {
-  const res = await apiFetch(
-    `/api/stream/bilibili/ai-subtitle?bvid=${encodeURIComponent(bvid)}&cid=${cid}`
-  )
-  const data = (await res.json()) as {
-    success: boolean
-    message?: string
-    lines?: BilibiliAiSubtitleLine[]
-  }
-  if (!res.ok || !data.success) {
-    throw new Error(data.message || t('获取 AI 字幕失败'))
-  }
-  return data.lines ?? []
-}
-
 /** 把 B站 图片地址补全为 HTTPS（含协议相对地址） */
 function normalizeBilibiliImageUrl(url: string): string {
   if (!url) return ''
