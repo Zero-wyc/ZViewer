@@ -8,6 +8,7 @@ import { Activity, ArrowDown, ArrowUp, ChevronDown, Server } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
 import { apiFetch } from '@/lib/api'
 import { SectionHeader } from '@/components/ui/SectionHeader'
+import { IconButton } from '@/components/ui/IconButton'
 import {
   getLocalTraffic,
   installTrafficCounter,
@@ -149,12 +150,15 @@ export function TrafficPanel({
         className="mb-2"
         extra={
           !embedded && (
-            <button
+            <IconButton
+              size="sm"
+              variant="ghost"
+              shape="circle"
+              tone="muted"
               onClick={() => setExpanded(false)}
-              className="rounded-full p-1 text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-            >
-              <ChevronDown className="h-4 w-4" />
-            </button>
+              icon={<ChevronDown />}
+              label={t('收起流量统计')}
+            />
           )
         }
       />

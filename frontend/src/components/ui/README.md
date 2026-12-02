@@ -111,6 +111,6 @@
 
 ## 7. 现状与后续
 
-已统一（本轮）：播放页侧边工具条（`PlayerSongControl`）、移动端工具栏（`PlayerMobileToolbarRow`）、播放卡三键与歌手行（`PlayerCardFace`）、房间悬浮入口与收起（`RoomInfoFab`）、弹窗关闭/全屏（`Modal`、`FullscreenOverlay`）、管理页页面级 tab 与列表/平铺分段（`AdminPage`）、审批浮层胶囊（`MusicAppShell`、`PlayerNoticeOverlay`）、推送面板与播放设置开关（`MoviePushPanel`、`PlayerSettingsModal`）。
+已统一（本轮，图标按钮 389→332、`IconButton` 67 处、手写开关 5→0）：播放页侧边工具条整条（`PlayerSongControl`，17 个按钮）、移动端工具栏（`PlayerMobileToolbarRow`）、播放卡三键与歌手行（`PlayerCardFace`）、房间悬浮入口与收起（`RoomInfoFab`、`TrafficPanel`）、弹窗关闭/全屏（`Modal`、`FullscreenOverlay`、`CommentListSheet`）、顶栏语言（`Header`）、管理页页面级 tab 与列表/平铺分段（`AdminPage`）、审批浮层胶囊（`MusicAppShell`、`PlayerNoticeOverlay`）、推送面板与播放设置开关（`MoviePushPanel`、`PlayerSettingsModal`）。
 
 待跟进（巡检脚本会持续列出）：`MusicBilibiliPage`、`MusicTopNav`、`MusicWidgetBar`、`MusicQueuePopup`、`RoomInfoPanel`、`Live2D*` 里仍有手写图标按钮。迁移方式就是上面的正例：换成 `IconButton`，尺寸从刻度选，删掉图标上的 `h-4 w-4`。

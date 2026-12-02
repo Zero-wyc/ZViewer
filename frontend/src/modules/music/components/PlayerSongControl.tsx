@@ -341,82 +341,57 @@ export function PlayerSongControl({
       )}
       {/* 添加视频 */}
       {songId != null && songId > 0 && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={onAddMusicVideo}
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-          title={t('添加视频')}
-          aria-label={t('添加视频')}
-        >
-          <Film className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        </button>
+          icon={<Film />}
+          label={t('添加视频')}
+        />
       )}
       {/* B站 原视频：新标签页打开并带 ?t= 续看进度 */}
       {getBiliSourceUrl() && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={() =>
             window.open(getBiliSourceUrl(), '_blank', 'noopener,noreferrer')
           }
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-          title={t('在哔哩哔哩打开原视频')}
-          aria-label={t('在哔哩哔哩打开原视频')}
-        >
-          <ExternalLink className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        </button>
+          icon={<ExternalLink />}
+          label={t('在哔哩哔哩打开原视频')}
+        />
       )}
       {/* 弹幕开关：与设置弹窗共用状态，样式仍在设置里调整 */}
       {isBiliSong && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={onToggleDanmaku}
-          className={cn(
-            'flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center transition-opacity hover:opacity-70 active:scale-90',
-            !biliDanmakuEnabled && 'opacity-50'
-          )}
-          style={{
-            color: biliDanmakuEnabled
-              ? 'var(--md-sys-color-on-surface)'
-              : 'var(--md-sys-color-on-surface-variant)',
-          }}
-          title={biliDanmakuEnabled ? t('关闭弹幕') : t('开启弹幕')}
-          aria-label={t('切换弹幕显示')}
-          aria-pressed={biliDanmakuEnabled}
-        >
-          <DanmakuTvIcon
-            checked={biliDanmakuEnabled}
-            className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]"
-          />
-        </button>
+          icon={<DanmakuTvIcon checked={biliDanmakuEnabled} />}
+          label={t('切换弹幕显示')}
+          tooltip={biliDanmakuEnabled ? t('关闭弹幕') : t('开启弹幕')}
+          tone={biliDanmakuEnabled ? 'default' : 'muted'}
+          active={biliDanmakuEnabled}
+          className={!biliDanmakuEnabled ? 'opacity-50' : undefined}
+        />
       )}
       {/* 在网易云搜索这首歌 */}
       {isBiliSong && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={onOpenNcmSearch}
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-          title={t('在网易云搜索这首歌')}
-          aria-label={t('在网易云搜索这首歌')}
-        >
-          <Search className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        </button>
+          icon={<Search />}
+          label={t('在网易云搜索这首歌')}
+        />
       )}
       {/* 一键收藏到红心收藏夹；实心表示本会话已收藏 */}
       {biliBvid != null && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={() => void onBiliCollect()}
           disabled={biliCollecting}
-          className={cn(
-            'flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center transition-opacity hover:opacity-70 active:scale-90',
-            biliCollecting && 'animate-pulse'
-          )}
-          style={{
-            color: biliCollected
-              ? 'var(--md-sys-color-error)'
-              : 'var(--md-sys-color-on-surface)',
-          }}
-          title={
+          icon={<Heart fill={biliCollected ? 'currentColor' : 'none'} />}
+          label={t('收藏到收藏夹')}
+          tone={biliCollected ? 'danger' : 'default'}
+          className={biliCollecting ? 'animate-pulse' : undefined}
+          tooltip={
             biliCollected
               ? t('已收藏到「{{value}}」收藏夹；点击取消收藏', {
                   value: biliCollectedMark?.folder ?? biliLikeFavTitle,
@@ -425,44 +400,29 @@ export function PlayerSongControl({
                   biliLikeFavTitle,
                 })
           }
-          aria-label={t('收藏到收藏夹')}
-        >
-          <Heart
-            className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]"
-            fill={biliCollected ? 'currentColor' : 'none'}
-          />
-        </button>
+        />
       )}
       {/* 打开收藏夹选择弹窗 */}
       {biliBvid != null && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onPointerEnter={() => void prefetchBiliFavFolders()}
           onClick={onOpenBiliFavModal}
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-          title={t('添加到收藏夹')}
-          aria-label={t('添加到收藏夹')}
-        >
-          <FolderPlus className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        </button>
+          icon={<FolderPlus />}
+          label={t('添加到收藏夹')}
+        />
       )}
       {/* 播放队列 */}
       <div className="relative">
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={onToggleQueuePopup}
-          className={cn(
-            'flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center transition-opacity hover:opacity-70 active:scale-90',
-            queuePopupOpen
-              ? 'text-[var(--md-sys-color-primary)]'
-              : 'text-[var(--md-sys-color-on-surface)]'
-          )}
-          title={queuePopupOpen ? t('收起播放队列') : t('播放队列')}
-          aria-label={t('切换播放队列')}
+          icon={<ListMusic />}
+          label={t('切换播放队列')}
+          tooltip={queuePopupOpen ? t('收起播放队列') : t('播放队列')}
+          tone={queuePopupOpen ? 'primary' : 'default'}
           aria-expanded={queuePopupOpen}
-        >
-          <ListMusic className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        </button>
+        />
         {!isPortraitMobile && queuePopupOpen && (
           <MusicQueuePopup
             socket={socket}
@@ -475,52 +435,39 @@ export function PlayerSongControl({
         )}
       </div>
       {/* 快捷设置 */}
-      <button
-        type="button"
+      <IconButton
+        size="fluid"
         onClick={onOpenSettings}
-        className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-        title={t('设置')}
-        aria-label={t('打开设置')}
-      >
-        <Settings className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-      </button>
+        icon={<Settings />}
+        label={t('打开设置')}
+        tooltip={t('设置')}
+      />
       {/* 播放卡/歌词面板深浅色切换；工具栏随主题翻转，不走 uiTone */}
-      <button
-        type="button"
+      <IconButton
+        size="fluid"
         onClick={onToggleUiTone}
-        className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-        title={
+        icon={<Contrast />}
+        label={t('切换播放页 UI 深浅色')}
+        tooltip={
           uiTone === 'light'
             ? t('播放卡/歌词面板：浅色（点击切换为深色）')
             : t('播放卡/歌词面板：深色（点击切换为浅色）')
         }
-        aria-label={t('切换播放页 UI 深浅色')}
-      >
-        <Contrast className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-      </button>
+      />
       {/* 全屏切换 */}
-      <button
-        type="button"
+      <IconButton
+        size="fluid"
         onClick={onToggleFullscreen}
-        className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-        title={isFullscreen ? t('退出全屏') : t('全屏')}
-        aria-label={isFullscreen ? t('退出全屏') : t('进入全屏')}
-      >
-        {isFullscreen ? (
-          <Minimize className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        ) : (
-          <Maximize className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        )}
-      </button>
-      <button
-        type="button"
+        icon={isFullscreen ? <Minimize /> : <Maximize />}
+        label={isFullscreen ? t('退出全屏') : t('进入全屏')}
+        tooltip={isFullscreen ? t('退出全屏') : t('全屏')}
+      />
+      <IconButton
+        size="fluid"
         onClick={onClose}
-        className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-        title={t('收起播放器')}
-        aria-label={t('收起播放器')}
-      >
-        <ChevronDown className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-      </button>
+        icon={<ChevronDown />}
+        label={t('收起播放器')}
+      />
     </div>
   )
 }
