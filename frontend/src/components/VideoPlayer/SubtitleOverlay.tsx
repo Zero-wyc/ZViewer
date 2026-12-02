@@ -1,17 +1,9 @@
 /**
- * 自定义字幕渲染层
+ * 兼容字幕层：直接用 HTML/CSS 渲染 ParsedCue[]，替代原生 <track> + ::cue
  *
- * 替代浏览器原生 <track> + ::cue 渲染方式，
- * 直接用 HTML/CSS 渲染 ParsedCue[]，完整保留各字幕格式的位置/对齐/样式信息。
- *
- * 设计要点：
- * - 监听 video 的 timeupdate / seeked 事件，根据当前时间查找激活的 cue
- * - 根据 cue.line / cue.position / cue.align 精确定位字幕
- * - 字号是「画面高度百分比」，按实际画面高度（扣黑边）换算成 px，
- *   各端占画面比例一致（换算见 modules/subtitles/render-metrics）
- * - 支持 HTML 格式文本（<b>/<i>/<u>/<s>/<br>/<span style="color:...">）
- * - pointer-events: none，不阻挡视频交互
- * - 仅当激活 cue 集合变化时更新 state，避免不必要重渲染
+ * 监听 timeupdate、seeked 按当前时间取激活 cue，按 line、position、align 定位
+ * 字号是画面高度百分比，按扣掉黑边后的实际画面换算 px
+ * pointer-events: none，只在实际激活集合变化时更新 state
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -49,14 +41,11 @@ const LINE_SLOT_THRESHOLD = 7
 const LINE_SLOT_STEP = 9
 
 /**
- * 计算激活 cue 的最终垂直位置（防重叠布局）。
+ * 计算激活 cue 的垂直位置，避免重叠
  *
- * 同一时刻可能存在多条激活 cue（双语字幕、ASS 多层、ffmpeg 提取的时间轴
- * 部分重叠等）。若它们声明了相同/相近的 line 位置，直接按各自 line 渲染
- * 会导致文字完全重叠不可读。
- *
- * 策略：按 line 升序遍历，每条 cue 分配到不低于前一条（+ 步进）的槽位，
- * 使重叠的 cue 垂直依次排列；无重叠的 cue 保持原始位置不变。
+ * 同一时刻可能有多条激活 cue（双语、ASS 多层、ffmpeg 提取时间轴重叠），
+ * line 相同或相近时直接渲染会叠字
+ * 按 line 升序分配槽位，每条不低于前一条加步进，无重叠的保持原位
  */
 function layoutCues(
   cues: ParsedCue[]
@@ -129,9 +118,8 @@ export function SubtitleOverlay({
   useEffect(() => {
     lastKeyRef.current = ''
     if (!video || !enabled || cues.length === 0) {
-      // 不在这里同步 setState（react-hooks/set-state-in-effect）；
-      // 关闭/无轨道时的显示由渲染期的 guard 兜住，重新启用时 update()
-      // 会因 lastKey 已复位而重新算出激活 cue。
+      // 不在这里同步 setState（react-hooks/set-state-in-effect），
+      // 关闭时的显示由渲染期 guard 兜住，重新启用后 lastKey 已复位会重算
       lastKeyRef.current = ''
       return
     }
@@ -164,14 +152,13 @@ export function SubtitleOverlay({
     }
   }, [video, cues, enabled, offset])
 
-  // 防重叠布局：重叠 cue 垂直堆叠而非叠字（useMemo 须在 early return 之前调用）
+  // 防重叠布局：重叠 cue 垂直堆叠，useMemo 须在 early return 之前
   const laidOut = useMemo(
     () => layoutCues(activeCues.filter((c) => !c.bitmap)),
     [activeCues]
   )
 
-  // 视口相对字号：字号是画面高度百分比，按实际画面高度（扣黑边）换算成 px，
-  // 同一份字幕在手机/平板/桌面上占画面比例一致；描边/阴影同步等比缩放。
+  // 字号按实际画面高度换算 px，描边与阴影同步等比缩放
   const metrics = useMemo(
     () =>
       resolveSubtitleRenderMetrics({
@@ -183,8 +170,7 @@ export function SubtitleOverlay({
     [fontScale, pictureRect.height, strokeWidth, shadowBlur]
   )
 
-  // 轨道被清空/关闭时不再渲染旧 cue（原来靠 effect 里 setActiveCues([])，
-  // 会多一帧残影且触发 set-state-in-effect）
+  // 轨道清空或关闭时不渲染旧 cue，避免残留一帧
   if (!enabled || cues.length === 0 || activeCues.length === 0) return null
 
   return (
@@ -239,7 +225,7 @@ export function SubtitleOverlay({
               lineHeight: '1.4',
               color: '#ffffff',
               backgroundColor: 'transparent',
-              // 描边：paint-order 让描边画在填充之下，不侵蚀字形
+              // 描边：paint-order 让描边在填充之下，不侵蚀字形
               ...(metrics.strokeWidthPx > 0
                 ? {
                     WebkitTextStroke: `${metrics.strokeWidthPx}px rgba(0, 0, 0, 0.9)`,

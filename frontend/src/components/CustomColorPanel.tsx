@@ -1,50 +1,7 @@
 /**
- * 主题色编辑左栏（主题菜单的一级栏位，打开菜单即展开）。
- *
- * ============================ 逻辑模型 ============================
- * 单向数据流：所有 UI 动作 → 唯一的显式 store action，无隐式副作用。
- *
- * Store 状态（三个正交维度，互不纠缠）：
- * - sourceColor    当前主题种子色（纯色，#rrggbb）
- * - customColors   收藏色板（纯存储：只有 add/remove/update 三种显式
- *                  操作，绝不会被其他动作隐式改写）
- * - colorIntensity 颜色强度 0-100（种子与深浅基底的 color-mix 比例，
- *                  独立于颜色选择的视觉参数；100 = 纯色）
- *
- * 派生值：
- * - currentHex     sourceColor 的规范化形式
- * - effectiveHex   resolveEffectiveSeed(currentHex, isDark, intensity)
- *                  实际生效色——预览区展示的就是它，与全局主题一致
- * - currentIsCustom 当前色 ∈ customColors，仅用于 🗑 可用态与圆点选中
- *
- * 动作映射（每个控件恰好一个语义）：
- * - 色板圆点 / 预设色   → setSourceColor(hex)（纯切换，零副作用）
- * - [🎲] 随机          → setSourceColor(随机色)
- * - [🎨] / 提示行      → 进入取色页（进入时当前色来自收藏板则记录为
- *                        「可更新条目」，供「更新收藏」按钮使用）
- * - 取色页拖动          → setSourceColor（实时预览，所见即所得）
- * - 取色页「收藏」      → addCustomColor(当前色)（存为新颜色）
- * - 取色页「更新收藏」  → updateCustomColor(进入色, 当前色)（原位更新，
- *                        位置不变；仅编辑场景出现）
- * - 取色页「取消」      → setSourceColor(进入前颜色) + 回编辑器页
- * - [🗑] 移除          → 仅当前色已被收藏时可用：removeCustomColor
- *                        (当前色)；只移出收藏板，不改变正在使用的主题色
- * - 强度滑块 / [±5]    → setColorIntensity
- *
- * 取色页草稿的恢复点（restoreHexRef）在「进入取色页」时记录一次；
- * open 由 Header 派生（主题菜单打开且背景面板未展开），从 false → true
- * 时经渲染期 prevOpen 检查复位页面状态。
- * ==================================================================
- *
- * 视觉布局（对齐 Zen theme editor 五段式 + 动效升级）：
- * ① 模式切换三圆钮（✨/☀/🌙，aria-pressed；auto 由 ThemeProvider 物化）
- * ② 「点击添加颜色」提示 + 操作行（[+][-] 强度微调 / 🎨 / 🎲 / 🗑）
- *    + 强度滑块（连续 0-100）
- * ③ 预设色板：Zen 官方 10 色 5×2 大圆点网格（漆面高光质感）+ 我的收藏
- *    网格；圆点弹入 stagger 动效（theme-swatch-pop），选中勾选弹跳
- *    （theme-check-pop）
- * ④ 实时预览：波浪线 SVG + 圆形预览框 + hex 标签（均显示实际生效色）
- * 取色页：SV 二维区 + 色相条 + Hex 输入 + 取消/收藏/更新收藏。
+ * 主题色编辑左栏（主题菜单一级栏位，打开即展开）
+ * 数据流单一：UI 动作只调用显式 store action，sourceColor 是唯一写入口
+ * 取色页实时写 store 预览，取消时恢复进入前颜色；存为新色与更新收藏分开
  */
 import { useCallback, useRef, useState } from 'react'
 import {
@@ -85,7 +42,7 @@ const INTENSITY_STEP = 5
 /** 预览波浪线 SVG（Zen 编辑器同款 path，viewBox 0 0 100 20） */
 const WAVE_PATH = 'M0,10 Q25,0 50,10 T100,10'
 
-/** 深浅模式圆钮定义（✨ = 跟随系统，与 Zen 主题编辑器同构） */
+/** 深浅模式圆钮，✨ 表示跟随系统 */
 const MODE_BUTTONS = [
   { value: 'auto', icon: Sparkles, label: '跟随系统' },
   { value: 'light', icon: Sun, label: '浅色' },
@@ -100,7 +57,6 @@ function onColorFor(hex: string): string {
 }
 
 export function CustomColorPanel({ open }: { open: boolean }) {
-  // ===== store 状态（组件内只读派生，所有写入都走显式 action） =====
   const sourceColor = useThemeStore((s) => s.sourceColor)
   const setSourceColor = useThemeStore((s) => s.setSourceColor)
   const mode = useThemeStore((s) => s.mode)
@@ -113,14 +69,14 @@ export function CustomColorPanel({ open }: { open: boolean }) {
   const removeCustomColor = useThemeStore((s) => s.removeCustomColor)
   const updateCustomColor = useThemeStore((s) => s.updateCustomColor)
 
-  /** 当前主题种子色（规范化；非法持久化值兜底默认种子） */
+  /** 当前主题种子色，非法持久化值退回默认种子 */
   const currentHex = normalizeHexColor(sourceColor) ?? DEFAULT_SEED
-  /** 实际生效色（强度混合后）——预览区与全局主题同源同值 */
+  /** 实际生效色，强度混合后与全局主题同值 */
   const effectiveHex = resolveEffectiveSeed(currentHex, isDark, colorIntensity)
-  /** 当前色是否已被收藏（仅控制 🗑 可用态与收藏圆点选中态） */
+  /** 当前色是否已被收藏，控制删除按钮与选中态 */
   const currentIsCustom = customColors.includes(currentHex)
 
-  // ===== 页面状态（本地；open 重新展开时复位到编辑器页） =====
+  // 本地页面状态，open 重新展开时复位到编辑器页
   const [page, setPage] = useState<'editor' | 'picker'>('editor')
   /** 取色页草稿（HSV），拖动时同步写 store 实现实时预览 */
   const [draft, setDraft] = useState<HsvColor>(FALLBACK_HSV)
@@ -128,14 +84,10 @@ export function CustomColorPanel({ open }: { open: boolean }) {
   const [hexText, setHexText] = useState(DEFAULT_SEED)
   /** 进入取色页时的颜色（「取消」恢复点） */
   const restoreHexRef = useRef(DEFAULT_SEED)
-  /**
-   * 取色页的「可更新条目」：进入取色页时当前色来自收藏板则记录该色，
-   * 「更新收藏」按钮据此原位更新；null = 无可更新条目（新增场景）。
-   * 注意它只是显式更新的候选依据，选择收藏色本身不触发任何改写。
-   */
+  /** 进入取色页时的收藏条目，null 表示不处于编辑收藏场景 */
   const [editingHex, setEditingHex] = useState<string | null>(null)
 
-  // 渲染期状态调整（官方 prop-change 模式）：左栏重新展开瞬间复位
+  // 渲染期状态调整：左栏重新展开瞬间复位
   const [prevOpen, setPrevOpen] = useState(open)
   if (prevOpen !== open) {
     setPrevOpen(open)
@@ -145,7 +97,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
     }
   }
 
-  // ===== 动作：切换颜色（色板圆点 / 随机色共用的唯一写路径） =====
+  // 色板圆点与随机色共用的唯一写路径
   const applyColor = useCallback(
     (hex: string) => {
       const normalized = normalizeHexColor(hex)
@@ -166,14 +118,12 @@ export function CustomColorPanel({ open }: { open: boolean }) {
     )
   }, [applyColor])
 
-  // ===== 动作：移除当前色（仅当已被收藏时可用，语义唯一） =====
-  /** 只把当前色移出收藏板——「移除收藏」不改变正在使用的主题色 */
+  /** 只把当前色移出收藏板，不改变正在使用的主题色 */
   const removeCurrent = useCallback(() => {
     if (!currentIsCustom) return
     removeCustomColor(currentHex)
   }, [currentHex, currentIsCustom, removeCustomColor])
 
-  // ===== 动作：取色页 =====
   /** 进入取色页：记录恢复点与可更新条目（当前色是收藏色时） */
   const openPicker = useCallback(() => {
     restoreHexRef.current = currentHex
@@ -199,13 +149,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
     [setSourceColor]
   )
 
-  /**
-   * 保存动作（显式二选一，不再按进入模式自动分流——此前「点选收藏色 →
-   * 微调 → 保存」会被误判为编辑该收藏而静默覆盖用户刚选择的颜色）：
-   * - 「存为新颜色」：总是新增收藏（重复时由 addCustomColor 去重）
-   * - 「更新此收藏」：仅编辑模式（进入时当前色来自收藏板）出现，
-   *   原位更新该条目（位置不变）
-   */
+  /** 保存为新增收藏；重复色由 addCustomColor 去重 */
   const saveAsNew = useCallback(() => {
     addCustomColor(draftHex)
     setPage('editor')
@@ -217,12 +161,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
     setPage('editor')
   }, [draftHex, editingHex, updateCustomColor])
 
-  /**
-   * 两个保存按钮的统一禁用条件：当前色已在收藏板中——
-   * - 「存为新颜色」：已收藏再存是重复操作（应用本身在拖动时已实时生效）
-   * - 「更新此收藏」：新色等于被编辑色（无修改）或等于其他收藏条目
-   *   （store 会拒绝更新），禁用并提供原因提示，杜绝静默失败
-   */
+  /** 颜色已在收藏板中时禁用保存，避免重复或静默失败 */
   const draftAlreadySaved = customColors.includes(draftHex)
 
   /** 「取消」：恢复进入前颜色 + 回编辑器页 */
@@ -231,7 +170,6 @@ export function CustomColorPanel({ open }: { open: boolean }) {
     setPage('editor')
   }, [applyColor])
 
-  // ===== 动作：强度（滑块连续调节 + [±] 微调） =====
   const adjustIntensity = useCallback(
     (delta: number) => {
       setColorIntensity(colorIntensity + delta)
@@ -244,7 +182,6 @@ export function CustomColorPanel({ open }: { open: boolean }) {
     (c) => !EDITOR_PRESET_COLORS.some((p) => p.color === c.toLowerCase())
   )
 
-  // ===== 取色页拖动 =====
   const svRef = useRef<HTMLDivElement>(null)
   const applySvPointer = useCallback(
     (clientX: number, clientY: number) => {
@@ -276,12 +213,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
   }
 
   return (
-    /* 绝对定位层：与自定义背景面板叠加在 Header 侧面板位槽的同一位置
-       （位槽统一做宽度动画与裁剪）。面板自身用 translateX 滑动：
-       收起时右移 300px 藏到主面板后方（被位槽裁剪不可见），展开时从
-       主面板一侧向左滑入；切换时新旧面板同步反向滑动、在位槽内无缝
-       推挤，无淡入淡出。内容静态无回流；面板内无 backdrop-filter
-       后代，transform 不会破坏玻璃采样。 */
+    /* 绝对定位层，与自定义背景面板共用 Header 侧面板位槽；open 时滑入，收起时右移藏到主面板后方 */
     <div
       className="absolute inset-y-0 right-0 overflow-hidden"
       style={{
@@ -293,7 +225,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
       <div className="flex h-full w-[300px] flex-col overflow-y-auto border-r border-[var(--glass-border)] p-4">
         {page === 'editor' ? (
           <>
-            {/* ===== ① 模式切换区：✨ / ☀ / 🌙 三圆钮（aria-pressed） ===== */}
+            {/* 模式切换：跟随系统 / 浅色 / 深色 */}
             <div
               className="zen-stagger-fade-up flex shrink-0 items-center justify-center gap-3"
               style={{ '--stagger-delay': '0ms' } as React.CSSProperties}
@@ -334,7 +266,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
               })}
             </div>
 
-            {/* ===== ② 自定义颜色区：提示行 + 操作行 + 强度滑块 ===== */}
+            {/* 自定义颜色：操作行与强度滑块 */}
             <button
               type="button"
               onClick={openPicker}
@@ -404,7 +336,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
               />
             </div>
 
-            {/* ===== ③ 预设色板：Zen 10 色 5×2 网格（圆点弹入 stagger） ===== */}
+            {/* 预设色板 */}
             <div className="mt-4 grid shrink-0 grid-cols-5 gap-2.5">
               {EDITOR_PRESET_COLORS.map((preset, i) => (
                 <SwatchDot
@@ -418,7 +350,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
               ))}
             </div>
 
-            {/* ===== 我的收藏：网格 + 数量徽标 ===== */}
+            {/* 我的收藏 */}
             {savedSwatches.length > 0 && (
               <div className="mt-4 shrink-0">
                 <div
@@ -467,7 +399,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
               </div>
             )}
 
-            {/* ===== ④ 实时预览：波浪线 + 圆形预览框 + hex（实际生效色） ===== */}
+            {/* 实时预览，显示实际生效色 */}
             <div
               className="zen-stagger-fade-up mt-6 flex shrink-0 flex-col items-center"
               style={
@@ -514,7 +446,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
             </div>
           </>
         ) : (
-          /* ===== 取色页：SV 二维区 + 色相条 + Hex + 取消/收藏/更新 ===== */
+          /* 取色页：SV 区、色相条、Hex 输入与保存 */
           <>
             <div
               ref={svRef}
@@ -589,7 +521,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
               />
             </div>
 
-            {/* 当前色预览 + Hex 输入 */}
+            {/* 当前色预览与 Hex 输入 */}
             <div className="mt-3 flex items-center gap-2">
               <span
                 className="h-8 w-8 shrink-0 rounded-full border transition-colors"
@@ -614,7 +546,7 @@ export function CustomColorPanel({ open }: { open: boolean }) {
               />
             </div>
 
-            {/* 取消（恢复进入前颜色）/ 保存动作（显式二选一） */}
+            {/* 取消时恢复进入前颜色；保存分存为新色与更新收藏 */}
             <div className="mt-4 flex shrink-0 items-center gap-2">
               <button
                 type="button"
@@ -709,10 +641,7 @@ function ActionIconButton({
   )
 }
 
-/**
- * 色板圆点（预设/收藏通用）：漆面质感（内高光 + 色底）、弹入 stagger
- * 动效、hover 放大、选中态 primary 光环 + 勾选弹跳。
- */
+/** 色板圆点：漆面高光、入场 stagger、选中光环与勾选 */
 function SwatchDot({
   color,
   name,

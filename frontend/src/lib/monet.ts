@@ -5,17 +5,13 @@ import {
 } from '@material/material-color-utilities'
 import { DEFAULT_SEED } from './themes'
 
-/**
- * 校验字符串是否为合法的 hex 颜色（支持 3/6/8 位，可带 # 前缀）。
- */
+/** 校验 hex 颜色（3/6/8 位，可带 #） */
 function isValidHexColor(color: string): boolean {
   if (typeof color !== 'string') return false
   return /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color.trim())
 }
 
-/**
- * 将 ARGB 数值拆分为 R、G、B 三个十进制分量，用于生成 rgb(...) 字符串。
- */
+/** ARGB 拆成 RGB 分量，用于 rgb(...) 字符串 */
 function rgbComponents(argb: number): { r: number; g: number; b: number } {
   const hex = hexFromArgb(argb).replace('#', '')
   return {
@@ -26,17 +22,16 @@ function rgbComponents(argb: number): { r: number; g: number; b: number } {
 }
 
 /**
- * 基于 Google Material You（Monet）从种子颜色生成 Material Design 3 色彩系统 CSS 变量。
- *
- * @param sourceColor 十六进制种子色，例如 '#f76f53'
- * @param isDark 是否生成深色模式配色
+ * 用 Material You（Monet）从种子色生成 MD3 CSS 变量
+ * @param sourceColor 十六进制种子色
+ * @param isDark 是否深色模式
  * @returns CSS 变量名到色值的映射
  */
 export function generateMonetTheme(
   sourceColor: string,
   isDark: boolean
 ): Record<string, string> {
-  // 对 sourceColor 做前置校验，避免 Material 库内部因非法 hex 抛出难以定位的错误
+  // 先校验 hex，避免 Material 库抛出难定位的错误
   if (!isValidHexColor(sourceColor)) {
     throw new Error(`invalid source color: ${String(sourceColor)}`)
   }
@@ -44,7 +39,7 @@ export function generateMonetTheme(
   const sourceArgb = argbFromHex(sourceColor)
   const theme = themeFromSourceColor(sourceArgb)
 
-  // 防御 themeFromSourceColor 返回不完整对象或 undefined 的情况
+  // 库可能返回不完整对象
   if (
     !theme ||
     !theme.schemes ||
@@ -66,7 +61,6 @@ export function generateMonetTheme(
 
   const vars: Record<string, string> = {}
 
-  // 核心颜色角色映射
   const colorRoles: Array<[keyof typeof scheme, string]> = [
     ['primary', '--md-sys-color-primary'],
     ['onPrimary', '--md-sys-color-on-primary'],
@@ -101,13 +95,12 @@ export function generateMonetTheme(
     const argb = scheme[role]
     if (typeof argb !== 'number') return
     vars[varName] = hexFromArgb(argb)
-    // 同时输出 rgb 分量形式，供 rgba(var(--md-sys-color-*-rgb), alpha) 使用
+    // 额外输出 RGB 分量，供 rgba(..., alpha) 使用
     const rgb = rgbComponents(argb)
     vars[`${varName}-rgb`] = `${rgb.r}, ${rgb.g}, ${rgb.b}`
   })
 
-  // surfaceContainer 系列在 0.4.0 的 Scheme 类中未直接提供，
-  // 使用 neutral 色阶的固定色调映射，符合 Material Design 3 规范。
+  // surfaceContainer 系列由 neutral 色阶的固定色调映射生成
   const neutral = theme.palettes.neutral
   const containerTones = isDark
     ? {
@@ -128,7 +121,7 @@ export function generateMonetTheme(
     vars[`${varName}-rgb`] = `${rgb.r}, ${rgb.g}, ${rgb.b}`
   })
 
-  // 主色、次色、第三色的色调阶（0/10/20/30/40/50/60/70/80/90/95/99/100）
+  // 主/次/第三色的色调阶（0-100）
   const tones = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99, 100]
   const paletteNames: Array<[keyof typeof theme.palettes, string]> = [
     ['primary', 'primary'],
@@ -163,11 +156,10 @@ function getDefaultThemeColors(): Record<string, string> {
 }
 
 /**
- * 安全地获取主题颜色，避免外部/宿主环境返回 undefined 时解构报错。
- *
+ * 获取主题颜色，失败时回退默认色
  * @param sourceColor 十六进制种子色
  * @param isDark 是否深色模式
- * @returns 包含 exportedColors 的对象，始终可安全解构
+ * @returns 始终可安全解构的 exportedColors
  */
 export function getThemeColors(
   sourceColor: string = DEFAULT_SEED,

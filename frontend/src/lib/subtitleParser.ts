@@ -1,18 +1,7 @@
 /**
- * 多格式字幕解析器（原生渲染版）
- *
- * 支持 SRT、ASS/SSA、VTT、SMI、SUB(MicroDVD) 格式，
- * 统一解析为 ParsedCue[] 供自定义 HTML/CSS 渲染层直接显示。
- *
- * 设计要点：
- * - 纯前端解析，无需后端参与
- * - 不再转换为 WebVTT，保留各格式的位置/对齐/样式信息
- * - ASS/SSA：保留 \pos 坐标定位、\an 对齐、\c 颜色、\b/\i/\u/\s 样式
- * - VTT：解析 cue settings (line/position/align)
- * - 文本输出为 HTML，支持 <b>/<i>/<u>/<s>/<br>/<span style="color:...">
+ * 多格式字幕解析：SRT、ASS/SSA、VTT、SMI、SUB 统一为 ParsedCue[]。
+ * 保留位置、对齐与样式信息，输出 HTML 文本供自定义渲染层显示
  */
-
-// ── 公共类型 ──────────────────────────────────────────────
 
 /** 字幕格式类型 */
 export type SubtitleFormat = 'vtt' | 'srt' | 'ass' | 'smi' | 'sub' | 'unknown'
@@ -28,8 +17,7 @@ export interface ParsedCue {
   position?: number
   /** 文本对齐方式 */
   align?: 'left' | 'center' | 'right'
-  /** PGS bitmap, positioned in the original presentation canvas. PNG data is
-   * serializable so the same cue can be sent to room viewers. */
+  /** PGS bitmap in the original presentation canvas; PNG data is serializable for room viewers */
   bitmap?: {
     src: string
     x: number
@@ -40,8 +28,6 @@ export interface ParsedCue {
     canvasHeight: number
   }
 }
-
-// ── 格式检测 ──────────────────────────────────────────────
 
 /** 从文件扩展名推断格式 */
 export function detectFormatFromExtension(filename: string): SubtitleFormat {
@@ -71,9 +57,9 @@ export function detectFormatFromContent(content: string): SubtitleFormat {
   if (/^\[Script Info\]/i.test(trimmed) || /^\[Events\]/i.test(trimmed))
     return 'ass'
   if (/<SAMI>/i.test(trimmed) || /<SYNC/i.test(trimmed)) return 'smi'
-  // SRT: 以数字序号开头，后跟时间码行
+  // SRT：数字序号 + 时间码行
   if (/^\d+\s*\n\d{2}:\d{2}:\d{2},\d{3}\s*-->/m.test(trimmed)) return 'srt'
-  // MicroDVD: {帧号}{帧号}文本
+  // MicroDVD：{起始帧}{结束帧}文本
   if (/^\{\d+\}\{\d+\}/m.test(trimmed)) return 'sub'
   return 'unknown'
 }
@@ -87,8 +73,6 @@ export function detectFormat(
   if (byExt !== 'unknown') return byExt
   return detectFormatFromContent(content)
 }
-
-// ── 时间码工具 ─────────────────────────────────────────────
 
 /** 解析 SRT/VTT 时间码 HH:MM:SS,mmm 或 HH:MM:SS.mmm → 秒 */
 function parseTime(timeStr: string): number {
@@ -115,8 +99,6 @@ function parseAssTime(timeStr: string): number {
     parseInt(cs.padEnd(2, '0')) / 100
   )
 }
-
-// ── SRT 解析 ──────────────────────────────────────────────
 
 function parseSrt(content: string): ParsedCue[] {
   const cues: ParsedCue[] = []
@@ -152,14 +134,7 @@ function parseSrt(content: string): ParsedCue[] {
   return cues
 }
 
-// ── VTT 解析 ──────────────────────────────────────────────
-
-/**
- * 解析 VTT cue settings 为位置和对齐信息。
- *
- * 支持的 settings：line, position, align
- * 示例：line:50% position:50% align:center
- */
+/** 解析 VTT cue settings（line / position / align 百分比） */
 function parseVttCueSettings(
   settingsStr: string
 ): Pick<ParsedCue, 'line' | 'position' | 'align'> {
@@ -185,18 +160,15 @@ function parseVttCueSettings(
 function parseVtt(content: string): ParsedCue[] {
   const cues: ParsedCue[] = []
   const normalized = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
-  // 移除 WEBVTT 头部和元数据
   const blocks = normalized.split(/\n\s*\n/)
 
   for (const block of blocks) {
     const lines = block.trim().split('\n')
     if (lines.length < 2) continue
 
-    // 跳过 WEBVTT 头部和 NOTE 块
     const firstLine = lines[0].trim()
     if (firstLine.startsWith('WEBVTT') || firstLine.startsWith('NOTE')) continue
 
-    // 找到包含 --> 的时间码行
     const timeLineIndex = lines.findIndex((l) => l.includes('-->'))
     if (timeLineIndex < 0) continue
 
@@ -209,7 +181,6 @@ function parseVtt(content: string): ParsedCue[] {
     const start = parseTime(timeMatch[1])
     const end = parseTime(timeMatch[2])
 
-    // 提取 cue settings（时间码之后的部分）
     const settingsStr = timeLine.slice(timeMatch[0].length)
     const settings = parseVttCueSettings(settingsStr)
 
@@ -226,15 +197,7 @@ function parseVtt(content: string): ParsedCue[] {
   return cues
 }
 
-// ── ASS/SSA 解析 ──────────────────────────────────────────
-
-/**
- * 从 ASS 文本行中提取位置和对齐信息。
- *
- * 支持的 ASS 标签：
- *   {\pos(x,y)}  — 绝对坐标定位（基于 PlayResX/PlayResY 换算为百分比）
- *   {\anN}       — 数字小键盘对齐（1-9），决定水平 align 和垂直 line
- */
+/** ASS 标签提取位置：\pos(x,y) 按 PlayRes 换算百分比，\anN 决定对齐与垂直位置 */
 function extractAssPosition(
   rawText: string,
   playResX: number,
@@ -245,7 +208,6 @@ function extractAssPosition(
   let position: number | undefined
   let align: 'left' | 'center' | 'right' | undefined
 
-  // 提取 \pos(x,y) — 绝对坐标
   const posMatch = rawText.match(/\\pos\(([\d.]+),\s*([\d.]+)\)/)
   if (posMatch) {
     const x = parseFloat(posMatch[1])
@@ -254,40 +216,34 @@ function extractAssPosition(
     if (playResY > 0) line = (y / playResY) * 100
   }
 
-  // 提取 \anN — 数字小键盘对齐（优先于样式默认值）
+  // \anN 优先于样式默认值
   const anMatch = rawText.match(/\\an(\d)/)
   const an = anMatch ? parseInt(anMatch[1]) : defaultAlign
 
   if (an >= 1 && an <= 9) {
-    // 水平对齐：1/4/7=左, 2/5/8=中, 3/6/9=右
+    // 水平对齐：1/4/7=左，2/5/8=中，3/6/9=右
     if (an === 1 || an === 4 || an === 7) align = 'left'
     else if (an === 3 || an === 6 || an === 9) align = 'right'
     else align = 'center'
 
-    // 若无 \pos，按 \an 垂直分量设置 line
+    // 无 \pos 时按 \an 垂直分量设 line
     if (line === undefined) {
       if (an <= 3)
-        line = 100 // 底部
+        line = 100
       else if (an <= 6)
-        line = 50 // 中部
-      else line = 0 // 顶部
+        line = 50
+      else line = 0
     }
   }
 
   return { line, position, align }
 }
 
-/**
- * 将 ASS 颜色 &HBBGGRR& 或 &HAABBGGRR& 转换为 CSS #RRGGBB。
- *
- * ASS 使用 BGR 顺序，CSS 使用 RGB 顺序，需要反转。
- */
+/** ASS 颜色 &HBBGGRR& / &HAABBGGRR& → CSS #RRGGBB（BGR 转 RGB） */
 function assColorToCss(assColor: string): string | null {
-  // 匹配 &HAABBGGRR& 或 &HBBGGRR&
   const match = assColor.match(/&H([0-9A-Fa-f]{6,8})&?/)
   if (!match) return null
   let hex = match[1]
-  // 如果是 8 位（含 alpha），取后 6 位
   if (hex.length === 8) hex = hex.slice(2)
   if (hex.length !== 6) return null
   const bb = hex.slice(0, 2)
@@ -296,16 +252,7 @@ function assColorToCss(assColor: string): string | null {
   return `#${rr}${gg}${bb}`.toUpperCase()
 }
 
-/**
- * 清理 ASS 文本中的样式覆盖标签，保留基础 HTML 标签和颜色。
- *
- * {\b1}粗体{\b0} → <b>粗体</b>
- * {\i1}斜体{\i0} → <i>斜体</i>
- * {\c&HFFFFFF&}颜色 → <span style="color:#FFFFFF">颜色</span>（到下一个颜色标签或文本结束）
- * {\N} / {\n} → <br>
- * {\h} → 不间断空格
- * {其他标签} → 剥离
- */
+/** ASS 覆盖标签转 HTML：\b/\i/\u/\s、\c 颜色、\N 换行、\h 空格，其余剥离 */
 function cleanAssText(text: string): string {
   let result = ''
   let i = 0
@@ -325,7 +272,6 @@ function cleanAssText(text: string): string {
       const tagContent = text.slice(i + 1, end)
       const tags = tagContent.split('\\').filter(Boolean)
       for (const tag of tags) {
-        // 粗体/斜体/下划线/删除线
         const styleMatch = tag.match(/^([bis])(\d+)$/i)
         if (styleMatch) {
           const [, name, val] = styleMatch
@@ -341,14 +287,12 @@ function cleanAssText(text: string): string {
           }
           continue
         }
-        // 下划线 \u
         const uMatch = tag.match(/^u(\d+)$/i)
         if (uMatch) {
           closeColorSpan()
           result += uMatch[1] !== '0' ? '<u>' : '</u>'
           continue
         }
-        // 颜色 \c 或 \1c
         const cMatch = tag.match(/^1?c(&H[0-9A-Fa-f]{6,8}&?)/i)
         if (cMatch) {
           const cssColor = assColorToCss(cMatch[1])
@@ -359,7 +303,7 @@ function cleanAssText(text: string): string {
           }
           continue
         }
-        // 恢复默认颜色 \c 带空值 — 关闭颜色 span
+        // 空 \c 关闭颜色 span
         if (/^1?c$/i.test(tag)) {
           closeColorSpan()
           continue
@@ -370,11 +314,9 @@ function cleanAssText(text: string): string {
       text[i] === '\\' &&
       (text[i + 1] === 'N' || text[i + 1] === 'n')
     ) {
-      // ASS 换行 \N 或 \n
       result += '<br>'
       i += 2
     } else if (text[i] === '\\' && text[i + 1] === 'h') {
-      // ASS 硬空格 \h
       result += '\u00A0'
       i += 2
     } else {
@@ -390,10 +332,8 @@ function parseAss(content: string): ParsedCue[] {
   const cues: ParsedCue[] = []
   const lines = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
 
-  // 解析 [Script Info] 中的 PlayResX / PlayResY
   let playResX = 0
   let playResY = 0
-  // 解析 [V4+ Styles] 中 Default 样式的 Alignment
   let defaultAlign = 2 // ASS 默认底部居中
 
   let currentSection = ''
@@ -408,7 +348,6 @@ function parseAss(content: string): ParsedCue[] {
   for (const line of lines) {
     const trimmed = line.trim()
 
-    // 检测 section
     if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
       currentSection = trimmed.toLowerCase()
       inEvents = currentSection === '[events]'
@@ -416,7 +355,6 @@ function parseAss(content: string): ParsedCue[] {
       continue
     }
 
-    // [Script Info] 解析分辨率
     if (currentSection === '[script info]') {
       const resXMatch = trimmed.match(/^PlayResX:\s*(\d+)/i)
       if (resXMatch) playResX = parseInt(resXMatch[1])
@@ -425,7 +363,6 @@ function parseAss(content: string): ParsedCue[] {
       continue
     }
 
-    // [V4+ Styles] 解析默认对齐方式
     if (currentSection === '[v4+ styles]') {
       if (trimmed.toLowerCase().startsWith('format:')) {
         styleFormatFields = trimmed
@@ -454,7 +391,6 @@ function parseAss(content: string): ParsedCue[] {
 
     if (!inEvents) continue
 
-    // 解析 Format 行
     if (trimmed.toLowerCase().startsWith('format:')) {
       formatFields = trimmed
         .slice(7)
@@ -466,7 +402,6 @@ function parseAss(content: string): ParsedCue[] {
       continue
     }
 
-    // 解析 Dialogue 行
     if (
       trimmed.toLowerCase().startsWith('dialogue:') &&
       formatFields.length > 0
@@ -504,8 +439,6 @@ function parseAss(content: string): ParsedCue[] {
 
   return cues
 }
-
-// ── SAMI (SMI) 解析 ───────────────────────────────────────
 
 function parseSmi(content: string): ParsedCue[] {
   const cues: ParsedCue[] = []
@@ -545,8 +478,6 @@ function parseSmi(content: string): ParsedCue[] {
   return cues
 }
 
-// ── MicroDVD (SUB) 解析 ───────────────────────────────────
-
 function parseSub(content: string): ParsedCue[] {
   const cues: ParsedCue[] = []
   const lines = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
@@ -585,14 +516,8 @@ function cleanSubText(text: string): string {
   return result.trim()
 }
 
-// ── 统一解析入口 ───────────────────────────────────────────
-
 /**
- * 解析字幕内容为 ParsedCue[]。
- *
- * 不再转换为 WebVTT，直接输出统一的内部数据结构，
- * 保留各格式的位置/对齐/样式信息供自定义渲染层使用。
- *
+ * 解析字幕为 ParsedCue[]，保留位置、对齐与样式信息
  * @param content 字幕文件原始文本
  * @param format 字幕格式
  * @returns 解析后的字幕条目数组
@@ -601,7 +526,6 @@ export function parseSubtitle(
   content: string,
   format: SubtitleFormat
 ): ParsedCue[] {
-  // VTT 格式直接解析（保留 cue settings）
   if (format === 'vtt' || content.trimStart().startsWith('WEBVTT')) {
     return parseVtt(content)
   }
@@ -616,14 +540,12 @@ export function parseSubtitle(
     case 'sub':
       return parseSub(content)
     default:
-      // 未知格式尝试按 SRT 解析（最常见的兜底）
+      // 未知格式按 SRT 解析
       return parseSrt(content)
   }
 }
 
-/**
- * 从文件名生成字幕标签（去掉扩展名）。
- */
+/** 字幕标签，即去掉扩展名的文件名 */
 export function getSubtitleLabel(filename: string): string {
   return filename.replace(/\.(vtt|srt|ass|ssa|smi|sami|sub)$/i, '')
 }

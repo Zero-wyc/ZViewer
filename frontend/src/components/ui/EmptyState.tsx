@@ -7,16 +7,14 @@ export interface EmptyStateProps {
   /** 空状态文案 */
   text: React.ReactNode
   /**
-   * inline：简单内联占位（py-6 居中文本，适合列表/表格内）
-   * centered：垂直水平撑满居中（适合面板/容器内），需 icon 搭配更佳
+   * inline：列表/表格内的内联占位
+   * centered：面板/容器内撑满居中，搭配 icon 更佳
    */
   variant?: 'inline' | 'centered'
   className?: string
 }
 
-/**
- * 统一空状态占位。替代各页面手写的「暂无数据」块。
- */
+/** 空状态占位 */
 export function EmptyState({
   icon,
   text,

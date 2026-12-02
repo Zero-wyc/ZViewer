@@ -1,7 +1,4 @@
-/**
- * 平台 Cookie 登录弹窗（网易云/B站 共用骨架，仅标题/说明/占位文案不同）。
- * 抽取自 ProfilePage 的两个平行 Modal 实现。
- */
+/** 平台 Cookie 登录弹窗，网易云与 B 站共用，仅文案不同 */
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { Paragraph } from '@/components/ui/Typography'
@@ -11,7 +8,7 @@ interface CookieLoginModalProps {
   open: boolean
   onClose: () => void
   title: string
-  /** 操作说明（按行渲染） */
+  /** 按行渲染的说明文案 */
   instructions: string[]
   placeholder: string
   input: string

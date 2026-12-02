@@ -17,7 +17,7 @@ export async function queryLocalFonts(): Promise<LocalFont[]> {
 export async function getGrantedLocalFonts(): Promise<LocalFont[]> {
   if (!canQueryLocalFonts()) return []
   try {
-    // Only the explicit picker action may ask the browser for permission.
+    // The browser only grants this permission via an explicit picker action.
     const permission = await navigator.permissions.query({
       name: 'local-fonts' as PermissionName,
     })

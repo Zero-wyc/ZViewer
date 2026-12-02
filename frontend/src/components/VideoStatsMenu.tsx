@@ -21,30 +21,24 @@ import { t } from '@/i18n'
 export interface VideoStatsMenuProps {
   videoElement: HTMLVideoElement | null
   /**
-   * 共享链路的每条连接统计。
-   * Piik 链路一位观众一条边，没有「唯一一条 PC」，所以传边、由面板自己汇总。
+   * 共享链路的每条连接统计；Piik 一位观众一条边，由面板自己汇总
    */
   edges?: ShareEdgeStats[]
   sourceType: 'bilibili' | 'custom' | 'webrtc'
-  /** MSE 路径下由调用方提供的真实视频编码（如 avc/hevc/av1），避免依赖非标准 API */
+  /** MSE 路径的真实视频编码，避免依赖非标准 API */
   videoCodec?: string
-  /** MSE 路径下的真实播放地址（避免显示 blob: URL） */
+  /** MSE 路径的真实播放地址，避免显示 blob: URL */
   sourceUrl?: string
   /** 当前清晰度 qn（B站） */
   currentQuality?: number | null
   /** 可用清晰度列表（B站） */
   availableQualities?: { id: number; label: string; resolution?: string }[]
   /**
-   * B站 媒体容器格式：
-   * - 'dash'：分离 m4s 流，支持多清晰度切换，统计信息显示清晰度行
-   * - 'mp4'：单流直链，清晰度由 B站 决定无法切换，统计信息隐藏清晰度行
-   * 非 B站 源不需要传入。
+   * B站 容器格式：dash 支持多清晰度切换，mp4 单流不可切换；非 B站 源不传
    */
   format?: 'dash' | 'mp4'
   /**
-   * 访问模式：true=直链（浏览器直接请求源服务器），false/undefined=服务器中转
-   * 对 custom 源（webdav/openlist/ftp/mp4 直链等）有意义；bilibili/webrtc 不传入。
-   * mp4 直链视频实际走浏览器直连源服务器，此处为 true。
+   * true 表示浏览器直连源服务器，false 为服务器中转，仅 custom 源有意义
    */
   directLink?: boolean
 }
@@ -62,9 +56,9 @@ interface VideoStats {
   packetLossRate: string
   rtt: string
   jitter: string
-  /** 抖动缓冲平均驻留（WebRTC 接收侧）。 */
+  /** 抖动缓冲平均驻留（WebRTC 接收侧） */
   jitterBuffer: string
-  /** 累计冻结次数 / 时长（WebRTC 接收侧）。 */
+  /** 累计冻结次数与时长（WebRTC 接收侧） */
   freeze: string
   bufferHealth: string
   url: string
@@ -83,7 +77,7 @@ const SOURCE_LABELS: Record<VideoStatsMenuProps['sourceType'], string> = {
   webrtc: 'WebRTC 屏幕共享',
 }
 
-/** 引擎类型 → 面板显示名（videojs10 系为试点引擎，标注以便识别） */
+/** 引擎类型 → 面板显示名，videojs10 系为试点引擎 */
 const ENGINE_LABELS: Record<EngineType, string> = {
   hls: 'hls.js (HLS)',
   flv: 'flv.js (FLV)',
@@ -115,16 +109,7 @@ const LOADING_STATS: VideoStats = {
   engine: '-',
 }
 
-/**
- * 从 B站 DASH 流 URL 中识别 CDN 提供商。
- *
- * B站 playurl 返回的 DASH 轨道 baseUrl 形如：
- *   https://upos-sz-mirrorcosbilibili.bilivideo.com/...  → 腾讯云
- *   https://upos-sz-mirroralibilibili.bilivideo.com/...  → 阿里云
- *   https://upos-sz-mirrorhwbilibili.bilivideo.com/...   → 华为云
- *   https://xxxxx.mcdn.bilivideo.cn:8082/...             → P2P CDN
- *   https://upos-sz-mirror*.bilivideo.com/...            → 主站 CDN
- */
+/** 按 URL 主机名识别 B站 CDN 提供商 */
 function detectBilibiliCdnProvider(url: string): string {
   if (!url) return '-'
   const lower = url.toLowerCase()
@@ -142,13 +127,7 @@ function detectBilibiliCdnProvider(url: string): string {
   return t('未知')
 }
 
-/**
- * 推断当前播放模式。
- * - CLI 代理 DASH：sourceUrl 包含 127.0.0.1 CLI 代理地址且 format 为 dash
- * - 服务器 DASH：format 为 dash 但非 CLI 代理
- * - MP4：format 为 mp4
- * - 自定义源/其他：不显示
- */
+/** 推断播放模式：B站 下区分 CLI 代理 DASH、服务器 DASH 与 MP4 */
 function detectPlayMode(
   sourceType: VideoStatsMenuProps['sourceType'],
   format: VideoStatsMenuProps['format'],
@@ -168,12 +147,7 @@ function formatMs(value: number | null): string {
   return `${value.toFixed(1)} ms`
 }
 
-/**
- * 冻结次数与累计时长。
- *
- * 冻结是「画面卡住但连接正常」的唯一硬证据：帧率、码率都可能看不出异常，
- * 而 freezeCount 会实实在在往上走。
- */
+/** 冻结次数与累计时长，冻结是画面卡住但连接正常的硬证据 */
 function formatFreeze(count: number | null, totalMs: number | null): string {
   if (count === null) return '-'
   if (totalMs === null) return `${count} ${t('次')}`
@@ -190,7 +164,7 @@ function getBufferedEnd(video: HTMLVideoElement): number {
   return video.buffered.end(video.buffered.length - 1)
 }
 
-// 尝试从 videoTracks[0].codec 读取编码（非标准 API，部分浏览器可用）
+// videoTracks 非标准 API，部分浏览器可用
 function getVideoCodec(video: HTMLVideoElement): string {
   try {
     const withTracks = video as HTMLVideoElement & {
@@ -228,7 +202,7 @@ export function VideoStatsMenu({
   // 实时监听 video 固有分辨率（videoWidth / videoHeight）
   const intrinsicSize = useVideoIntrinsicSize(videoElement)
 
-  // 多连接先汇总成一份，再按单 PC 的口径展示。
+  // 多连接先汇总成一份，再按单 PC 口径展示
   const connStats = useMemo(() => aggregateEdgeStats(edges ?? []), [edges])
 
   // MSE 帧率采样
@@ -237,15 +211,8 @@ export function VideoStatsMenu({
   const mseBytesRef = useRef<{ bytes: number; time: number } | null>(null)
 
   /**
-   * 解析最终展示的分辨率。
-   *
-   * 优先级：
-   * 1. video 元素实时固有尺寸（videoWidth / videoHeight），最准确
-   * 2. B站 当前清晰度对应的 resolution 字段（从 availableQualities 取）
-   * 3. 当前清晰度 qn 数字本身
-   * 4. 未就绪时返回 '-'
-   *
-   * 不使用任何硬编码 qn→分辨率映射表。
+   * 分辨率优先级：video 固有尺寸 → 清晰度对应 resolution → label → '-'
+   * 不维护硬编码的 qn→分辨率映射
    */
   const resolveResolution = useCallback((): string => {
     if (intrinsicSize && intrinsicSize.width > 0 && intrinsicSize.height > 0) {
@@ -271,9 +238,7 @@ export function VideoStatsMenu({
     const video = videoElement
     if (!video) return null
 
-    /**
-     * 将 B站 qn 映射为人类可读清晰度标签。
-     */
+    /** 将 B站 qn 映射为可读的清晰度标签 */
     const resolveQualityLabel = (): string => {
       if (currentQuality == null) return '-'
       const match = availableQualities?.find((q) => q.id === currentQuality)
@@ -345,7 +310,6 @@ export function VideoStatsMenu({
     }
 
     // 码率：通过 webkitVideoDecodedByteCount 增量 × 8 / dt 估算（Chrome 系支持）
-    // 旧实现用 bufferedEnd（秒）当字节，结果完全错误。
     let bitrateStr = '-'
     const decodedBytes = (
       video as HTMLVideoElement & {
@@ -416,7 +380,7 @@ export function VideoStatsMenu({
 
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault()
-      // 同步展示初始 stats（MSE 路径同步返回；WebRTC 等异步完成后再刷新）
+      // 先展示初始 stats，WebRTC 异步完成后再刷新
       const initial = computeStatsRef.current()
       void initial.then((s) => {
         if (s) setStats(s)
@@ -554,7 +518,7 @@ export function VideoStatsMenu({
           webkitAudioDecodedByteCount?: number
         }
       ).webkitAudioDecodedByteCount,
-      // 多连接拓扑：没有「一条 PC 的状态」，逐条列出即可。
+      // 多连接拓扑逐条列出，没有单条 PC 的状态可言
       edges: (edges ?? []).map((edge) => ({
         connectionId: edge.connectionId,
         direction: edge.direction,

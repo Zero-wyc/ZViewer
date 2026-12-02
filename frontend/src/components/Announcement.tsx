@@ -1,14 +1,7 @@
 /**
- * 顶栏公告按钮 + 公告二级窗口。
- *
- * - 公告内容拉取 GitHub 仓库根目录 announce.md（raw 直连，失败回退
- *   master 分支与 CDN 代理前缀）。
- * - 点击图标打开公告窗口（Modal 居中二级窗口，非顶栏下拉面板）。
- * - 自动弹出（仅 root 用户）：
- *   1. 首次启动（本地无已读版本记录）→ 强制弹出一次；
- *   2. 版本更新（public-settings 下发的 appVersion 与本地记录不同）→
- *      弹出，受管理员基础设置 announceAutoPopupOnUpdate 开关控制。
- *   关闭窗口时写入当前版本号作为已读记录（localStorage）。
+ * 顶栏公告按钮与公告窗口
+ * 公告从 GitHub 根目录 announce.md 拉取，main → master → CDN 代理，全失败返回 null
+ * root 用户首次启动强制弹出，版本更新按 announceAutoPopupOnUpdate 弹出；关闭时写入已读版本
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Megaphone, ExternalLink, Loader2 } from 'lucide-react'
@@ -18,13 +11,10 @@ import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
 import { t as translate } from '@/i18n'
 
-/** 已读记录 localStorage key（值为上次已读的 appVersion） */
+/** 已读版本记录，值为上次已读的 appVersion */
 const SEEN_VERSION_KEY = 'zviewer-announce-seen-version'
 
-/**
- * 拉取公告 markdown：raw(main) → raw(master) → CDN 代理（开启加速时）。
- * 全部失败返回 null。
- */
+/** 依次尝试 raw(main)、raw(master)、CDN 代理，全部失败返回 null */
 async function fetchAnnouncement(
   cdnAccelerate: boolean,
   cdnProxyUrl: string
@@ -293,7 +283,7 @@ export function AnnouncementButton({ onOpenChange }: AnnouncementButtonProps) {
         title={translate('公告')}
         className="max-w-lg"
         footer={
-          // 关闭走 Modal 右上角 X 与遮罩点击（footer 里不再放重复的关闭按钮）
+          // 关闭走右上角 X 与遮罩点击，footer 不放关闭按钮
           <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-1">
             <a
               href="https://github.com/Zero-wyc/ZViewer"

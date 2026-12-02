@@ -1,15 +1,7 @@
 /**
- * 页面级 HTTP 流量计数器（fetch + XHR 全局打点，单例安装）
- *
- * 统计口径：
- * - 下载：优先响应 content-length；缺失（分块传输等）时用
- *   PerformanceObserver 的 ResourceTiming 补记（同源/带 TAO 头时可取到）
- * - 上传：请求体的可测量大小（字符串/ArrayBuffer/Blob/URLSearchParams）；
- *   XHR 额外用 upload.progress 累加（覆盖 FormData 等）
- * - WebSocket（socket.io 控制消息、弹幕）不计入
- *
- * installTrafficCounter() 幂等，在房间页流量面板首次挂载时调用。
- * 计数从安装时刻起算，即「本次会话」的流量。
+ * 页面级 HTTP 流量计数（fetch + XHR 打点，幂等安装）。
+ * 下载优先 content-length，缺失时用 ResourceTiming 补记；上传按请求体大小与 XHR progress 累加。
+ * WebSocket 不计入，计数从安装时刻起算
  */
 
 export interface LocalTraffic {
@@ -21,7 +13,7 @@ const counters: LocalTraffic = { downTotal: 0, upTotal: 0 }
 
 let installed = false
 
-/** 无 content-length 的在途响应：url → 发起时刻列表（ResourceTiming 匹配用） */
+/** 无 content-length 的在途响应：url → 发起时刻列表 */
 const pendingNoLength = new Map<string, number[]>()
 
 export function installTrafficCounter(): void {
@@ -38,7 +30,7 @@ export function installTrafficCounter(): void {
         const starts = pendingNoLength.get(e.name)
         if (!starts || starts.length === 0) continue
         const start = starts[0]!
-        // 资源条目的发起时间必须晚于我们的请求发起（留 50ms 时钟容差）
+        // 资源发起时间须晚于请求发起，留 50ms 容差
         if (e.startTime < start - 50) continue
         starts.shift()
         if (starts.length === 0) pendingNoLength.delete(e.name)
@@ -49,7 +41,6 @@ export function installTrafficCounter(): void {
     })
     observer.observe({ type: 'resource', buffered: false })
   } catch {
-    // 浏览器不支持 ResourceTiming 则跳过兜底
   }
 }
 
@@ -70,7 +61,6 @@ function estimateBodySize(body: unknown): number {
     if (body instanceof ArrayBuffer) return body.byteLength
     if (ArrayBuffer.isView(body)) return body.byteLength
   } catch {
-    // 计量失败不影响请求本身
   }
   return 0
 }
@@ -84,11 +74,11 @@ function noteResponse(url: string, res: Response): void {
       const arr = pendingNoLength.get(url) ?? []
       arr.push(performance.now())
       pendingNoLength.set(url, arr)
-      // 防泄漏：同 URL 积压过多说明匹配不上，直接丢弃
+      // 同 URL 积压超过 50 条说明匹配不上，丢弃旧的
       if (arr.length > 50) pendingNoLength.set(url, arr.slice(-50))
     }
   } catch {
-    // 跨域无 TAO 头时读 headers 可能抛错，忽略
+    // 跨域无 TAO 头时读 headers 会抛错
   }
 }
 
@@ -99,7 +89,6 @@ function patchFetch(): void {
       const size = estimateBodySize(init?.body)
       if (size > 0) counters.upTotal += size
     } catch {
-      // 忽略计量错误
     }
     const response = await originalFetch(input, init)
     try {
@@ -111,7 +100,6 @@ function patchFetch(): void {
             : input.url
       if (url) noteResponse(url, response)
     } catch {
-      // 忽略计量错误
     }
     return response
   }
@@ -142,7 +130,6 @@ function patchXHR(): void {
       xhr.addEventListener('progress', onProgress)
       xhr.addEventListener('load', onProgress)
     } catch {
-      // 忽略计量错误
     }
     return originalSend.call(this, body)
   }

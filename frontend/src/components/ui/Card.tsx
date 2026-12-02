@@ -13,7 +13,7 @@ export function Card({
   disableAnimation = false,
   ...props
 }: CardProps & { disableAnimation?: boolean }) {
-  // spotlight：仅对启用动画的卡片启用鼠标位置感知光晕
+  // 仅动画卡片启用鼠标位置光晕
   const spotlightRef = useSpotlight<HTMLDivElement>()
 
   const shadows = {

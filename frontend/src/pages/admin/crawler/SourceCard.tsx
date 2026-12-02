@@ -5,7 +5,7 @@ import { t } from '@/i18n'
 import { AvailabilityTag } from './availabilityTag'
 import type { AvailabilityItem } from './types'
 
-/** 内置库来源的卡片形态。 */
+/** 内置库来源的卡片形态 */
 export function SourceCard({
   sourceName,
   libraryName,

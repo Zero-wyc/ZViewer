@@ -31,8 +31,7 @@ export function SegmentedToggle({
     width: 0,
   })
 
-  // 选项内容签名：调用方几乎都直接写数组字面量，引用每次都变；用内容做
-  // 依赖，只有真的换了选项才重新测量。
+  // 用选项内容签名做依赖：调用方常传数组字面量，引用每次都变
   const signature = options
     .map((o) => `${o.value}\u0000${o.label}`)
     .join('\u0001')
@@ -49,11 +48,8 @@ export function SegmentedToggle({
     const measure = () => {
       const left = activeBtn.offsetLeft
       const width = activeBtn.offsetWidth
-      // 只在位置真的变了才 setState。
-      //
-      // 调用方通常直接写 `options={MODE_ORDER.map(...)}`，每次渲染都是新数组，
-      // 这个 effect 就会每渲染必跑一次；不比较值的话每次 setState 又触发下一轮
-      // 渲染，直接把自己送进 "Maximum update depth exceeded"。
+      // 只在位置真变了才 setState
+      // 调用方常传字面量数组，effect 每渲染必跑，不比较值会触发无限渲染
       setIndicatorStyle((prev) =>
         prev.left === left && prev.width === width ? prev : { left, width }
       )
@@ -61,10 +57,7 @@ export function SegmentedToggle({
 
     measure()
 
-    // 按钮宽度会因为「与依赖无关」的原因变化：切界面语言后 label 从中文 key
-    // 换成译文（`value` 与 `signature` 都没变，effect 不会重跑）、字体异步加载、
-    // 容器被压缩。不重新量的话滑块会停在旧宽度上，首次切语言就能看到错位。
-    // 所以直接盯住每个分段的实际尺寸，任何一个变了就重量一次。
+    // 监听每个分段的实际尺寸：切语言、字体加载、容器压缩都会改宽度，但依赖不变
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     buttons.forEach((btn) => observer.observe(btn))

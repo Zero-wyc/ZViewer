@@ -10,11 +10,7 @@ export interface LoadingLineProps {
   spinnerClassName?: string
 }
 
-/**
- * 行内轻量加载占位（Loader2 旋转 + 文案）。
- * 替代各页面手写的 `<Loader2 className="animate-spin" /> 加载中…` 块。
- * 视觉更重的场景请使用 ui/Spinner。
- */
+/** 行内加载占位：旋转图标 + 文案；更重的场景用 ui/Spinner */
 export function LoadingLine({
   text = t('加载中…'),
   className,

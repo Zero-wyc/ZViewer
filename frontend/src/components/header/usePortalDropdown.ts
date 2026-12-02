@@ -8,16 +8,16 @@ export interface DropdownPosition {
 }
 
 interface UsePortalDropdownOptions {
-  /** 菜单与按钮的垂直间距（px），默认 8 */
+  /** 菜单与按钮的垂直间距，px，默认 8 */
   offset?: number
-  /** 关闭动画时长（ms），默认 200 —— 与 zen-dropdown-exit 的时长一致 */
+  /** 关闭动画时长，ms，默认 200，与 zen-dropdown-exit 一致 */
   closeDelayMs?: number
 }
 
 export interface PortalDropdown {
   /** 触发按钮 ref（外部点击判定 + 定位基准） */
   buttonRef: RefObject<HTMLButtonElement>
-  /** 菜单容器 ref（portal 到 body，脱离 DOM 祖先关系，需单独判定） */
+  /** 菜单容器 ref，portal 到 body，脱离 DOM 祖先关系，需单独判定 */
   menuRef: RefObject<HTMLDivElement>
   open: boolean
   /** 正在播放关闭动画（open 仍为 true，菜单尚未卸载） */
@@ -33,15 +33,12 @@ export interface PortalDropdown {
 }
 
 /**
- * 顶栏下拉菜单（主题菜单 / 账户菜单）的公共行为。
+ * 顶栏下拉菜单（主题菜单、账户菜单）的公共行为
  *
- * 抽出前两份实现逐字相同：按钮 rect 算 fixed 坐标、resize/scroll 重算、
- * mousedown 外部点击收起（按钮与 portal 菜单都算内部）、200ms 关闭动画后
- * 才卸载。差异只有菜单内容本身，因此统一到本 hook，菜单内容各自成组件。
- *
- * 动画约定：`hide()` 只置 `closing=true`，`open` 保持 true 让菜单继续挂载，
- * 200ms 后一并复位 `open`/`closing`/`position`；渲染侧用
- * `closing ? 'zen-dropdown-exit' : 'zen-dropdown-enter'` 选动画类。
+ * 按钮 rect 算 fixed 坐标、resize 与 scroll 重算、mousedown 外部点击收起
+ * （按钮与 portal 菜单都算内部）、200ms 动画后才卸载。
+ * hide() 只置 closing=true，open 保持 true 让菜单继续挂载，动画结束后一并复位；
+ * 渲染侧用 closing ? 'zen-dropdown-exit' : 'zen-dropdown-enter' 选类。
  */
 export function usePortalDropdown({
   offset = 8,
@@ -93,7 +90,7 @@ export function usePortalDropdown({
     setPosition(null)
   }, [clearCloseTimer])
 
-  // 打开时计算位置，并跟随 resize / scroll 保持与按钮对齐
+  // 打开时计算位置，并跟随 resize 与 scroll 保持对齐
   useEffect(() => {
     if (!open) return
     computePosition()
@@ -105,7 +102,7 @@ export function usePortalDropdown({
     }
   }, [open, computePosition])
 
-  // 外部点击收起：按钮与菜单（portal 渲染，脱离 DOM 祖先关系）都不算外部
+  // 外部点击收起：按钮与 portal 菜单都不算外部
   useEffect(() => {
     if (!open) return
     const handleMouseDown = (e: MouseEvent) => {

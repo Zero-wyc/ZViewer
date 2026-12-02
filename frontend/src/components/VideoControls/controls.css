@@ -1,13 +1,10 @@
-/* 视频控制栏通用缩放与原子样式
- * 通过 CSS 容器查询单位（cqw）实现「自由缩放、自动匹配宽度」：
- * 控制栏根节点加上 .vc-container 后，内部元素尺寸随容器宽度等比变化，
- * 在嵌入小窗 / 大屏之间都能自动适配，无需 JS 计算。 */
+/* 视频控制栏缩放样式：.vc-container 建立容器查询上下文，内部元素按 cqw 随宽度等比缩放 */
 
 .vc-container {
   container-type: inline-size;
 }
 
-/* 方形图标按钮：尺寸随容器宽度在 28~40px 之间自由缩放 */
+/* 方形图标按钮：尺寸随容器宽度在 28~38px 之间缩放 */
 .vc-icon-btn {
   height: clamp(28px, 6.5cqw, 38px);
   min-width: clamp(28px, 6.5cqw, 38px);

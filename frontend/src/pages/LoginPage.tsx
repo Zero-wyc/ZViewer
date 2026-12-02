@@ -54,11 +54,7 @@ export default function LoginPage() {
 
   const isLogin = mode === 'login'
 
-  // 首访兜底：从受保护页面（房间链接等）被 RequireAuth 重定向而来时
-  // location.state.from 记录了原目标。若认证在停留在本页期间完成——
-  // 典型是 AuthInitializer 的游客自动登录——则自动返回原地址，
-  // 避免「房间链接要输两次地址才能进」。直接访问 /login（无 from）
-  // 的用户不受影响，可安心手动登录/注册。
+  // 停留本页期间若已完成认证（如游客自动登录），带回 location.state.from 的原目标
   useEffect(() => {
     if (from && isAuthenticated) {
       navigate(from, { replace: true })
@@ -122,9 +118,8 @@ export default function LoginPage() {
           setMode('login')
           return
         }
-        // 保存返回的 token（跨站 HTTP / 直连场景 cookie 不可用时 fallback 到 Bearer 头）
+        // token 用于 cookie 不可用时的 Bearer 认证
         saveAuthTokens(data.accessToken, data.refreshToken)
-        // 登录成功 → 重置 session 过期标志，允许后续 401 时再次尝试 refresh
         resetSessionExpired()
         login({
           id: data.user.id,
@@ -132,8 +127,7 @@ export default function LoginPage() {
           role: data.user.role as import('@/store/authStore').UserRole,
           status: data.user.status,
         })
-        // 登录后 Socket 需要断开重连，以新的认证凭据重新握手，
-        // 否则后端 socket.data.role 仍为旧角色（如 guest），导致创建房间等操作被拒绝。
+        // 重连 socket 让后端用新凭据更新 socket.data.role，否则仍是旧角色
         reconnectSocket()
         message.success(isLogin ? t('登录成功') : t('注册成功'))
         navigate(from || '/', { replace: true })
@@ -153,7 +147,6 @@ export default function LoginPage() {
       <Card
         className="w-full max-w-sm"
         style={{
-          // 登录卡片使用更强的背景模糊，突出主体层次
           backdropFilter: 'blur(var(--glass-blur-strong))',
           WebkitBackdropFilter: 'blur(var(--glass-blur-strong))',
         }}

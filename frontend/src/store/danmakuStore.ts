@@ -10,7 +10,7 @@ export interface DanmakuTrack {
   source: DanmakuSource
   items: DanmakuItem[]
   offset: number
-  /** 是否暂时隐藏该轨道的弹幕 */
+  /** 暂时隐藏该轨道的弹幕 */
   hidden?: boolean
 }
 
@@ -45,8 +45,7 @@ export const DEFAULT_DANMAKU_STYLE: DanmakuStyleState = {
     color: true,
     advanced: true,
   },
-  // 默认不随屏幕缩放：弹幕字号固定为用户设置的 fontSize，
-  // 不根据视频容器尺寸自动放大，避免不同分辨率下字号不可预测
+  // 默认不随屏幕缩放，避免不同分辨率下字号不可预测
   scaleWithScreen: false,
   displayArea: 0.75,
   opacity: 1,
@@ -72,7 +71,7 @@ export interface RealtimeDanmakuEntry {
   self?: boolean
 }
 
-/** 实时弹幕记录本地缓冲上限（超出后丢弃最旧的，后端同样限 500 条） */
+/** 实时弹幕本地缓冲上限，超出丢最旧；后端同样限 500 条 */
 const REALTIME_LOG_LIMIT = 500
 /** 已删除弹幕记录上限 */
 const DELETED_LOG_LIMIT = 200
@@ -107,7 +106,6 @@ interface DanmakuState {
   /** 弹幕层刷新信号（侧栏屏蔽/删除后通知播放器弹幕层清屏重载） */
   refreshSignal: number
   triggerDanmakuRefresh: () => void
-  /** 设置当前房间 ID */
   setRoomId: (roomId: string | null) => void
   /** 从后端加载当前房间的弹幕轨道 */
   loadTracks: (roomId: string) => Promise<void>
@@ -133,9 +131,10 @@ interface DanmakuState {
   setAdvancedStyle: (updates: Partial<DanmakuAdvancedStyle>) => void
   resetStyle: () => void
   /**
-   * 本地立即追加实时弹幕记录（发送者视角）。
-   * 后端通过 send-danmaku 持久化并广播 danmaku-meta-updated，会覆盖此条目
-   * （self 字段不持久化，仅用于发送者本地立即看到自己的弹幕）。
+   * 发送者本地立即追加实时弹幕
+   *
+   * 后端经 send-danmaku 持久化并广播 danmaku-meta-updated 后会覆盖此条目，
+   * self 不持久化
    */
   addRealtime: (entry: RealtimeDanmakuEntry) => void
   clearRealtime: () => void
@@ -186,8 +185,7 @@ export const useDanmakuStore = create<DanmakuState>()(
             message?: string
           }>(res, { success: false })
           if (data.success && Array.isArray(data.tracks)) {
-            // 按 trackId 去重：后端历史可能因重复 setDefaultTrack 调用
-            // 累积多条相同 trackId 的记录，保留最后一条（最新的）
+            // 后端历史可能因重复 setDefaultTrack 累积同 trackId 记录，保留最后一条
             const byId = new Map<string, DanmakuTrack>()
             for (const t of data.tracks) {
               const items = Array.isArray(t.items)
@@ -207,7 +205,7 @@ export const useDanmakuStore = create<DanmakuState>()(
       },
 
       setTracks: (tracks) => {
-        // 按 trackId 去重，保留最后一条（与 loadTracks 保持一致）
+        // 与 loadTracks 一致：按 trackId 去重，保留最后一条
         const byId = new Map<string, DanmakuTrack>()
         for (const t of tracks) {
           const items = Array.isArray(t.items)
@@ -229,7 +227,7 @@ export const useDanmakuStore = create<DanmakuState>()(
             message?: string
           }>(res, { success: false })
           if (data.success && data.meta) {
-            // 保留本地 self 标记：用本地 realtimeLog 中的 self 标记覆盖后端推送的
+            // 用本地 self 标记覆盖后端推送值
             const localSelfIds = new Set(
               get()
                 .realtimeLog.filter((e) => e.self)
@@ -294,7 +292,7 @@ export const useDanmakuStore = create<DanmakuState>()(
 
       addTrack: async (trackId, label, source, items, offset = 0) => {
         const roomId = get().roomId
-        // 先乐观更新本地状态，让观众/房主立即看到效果
+        // 先乐观更新本地，房主与观众立即看到效果
         const next: DanmakuTrack = {
           trackId,
           label,
@@ -346,8 +344,7 @@ export const useDanmakuStore = create<DanmakuState>()(
         const roomId = get().roomId
         set((state) => ({
           tracks: state.tracks.filter((t) => t.trackId !== trackId),
-          // 删除整条轨道后同步触发刷新信号，让播放器立即清屏并按当前时间
-          // 重发剩余轨道的弹幕，避免已飞出的弹幕继续残留在画面上。
+          // 删轨道后触发刷新，已飞出的弹幕清屏，剩余轨道按当前时间重发
           refreshSignal: state.refreshSignal + 1,
         }))
         if (!roomId) return
@@ -430,8 +427,7 @@ export const useDanmakuStore = create<DanmakuState>()(
       },
 
       setDefaultTrack: async (items) => {
-        // items 为空时删除 default 轨道，避免空房间显示空轨道。
-        // 非空时走 upsert（后端按 trackId 去重）。
+        // items 为空时删除 default 轨道，避免显示空轨道；非空时 upsert
         if (items.length === 0) {
           await get().removeTrack('default')
           return
@@ -523,7 +519,7 @@ export const useDanmakuStore = create<DanmakuState>()(
               ? { ...t, items: t.items.filter((item) => item.id !== itemId) }
               : t
           ),
-          // 同步触发刷新信号，确保播放器弹幕层在删除后立即清屏重载
+          // 删除后触发刷新，弹幕层立即清屏重载
           refreshSignal: state.refreshSignal + 1,
         }))
       },
@@ -537,7 +533,7 @@ export const useDanmakuStore = create<DanmakuState>()(
             next.sort((a, b) => a.time - b.time)
             return { ...t, items: next }
           }),
-          // 同步触发刷新信号，确保恢复的弹幕立即生效
+          // 恢复后触发刷新，弹幕立即生效
           refreshSignal: state.refreshSignal + 1,
         }))
       },
@@ -583,8 +579,7 @@ export const useDanmakuStore = create<DanmakuState>()(
       migrate: (persisted: unknown): Partial<DanmakuState> => {
         const data = (persisted ?? {}) as Partial<DanmakuState>
         const style = { ...(data.style ?? {}) } as Record<string, unknown>
-        // v0 -> v1: 清除已删除的 avoidSubtitle 字段，
-        // 并重置 scaleWithScreen 让其回退到新默认值 false
+        // v0 -> v1：删除已移除的 avoidSubtitle，重置 scaleWithScreen 回新默认 false
         delete style.avoidSubtitle
         delete style.scaleWithScreen
         return { ...data, style: style as unknown as DanmakuStyleState }

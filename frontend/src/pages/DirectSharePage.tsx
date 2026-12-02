@@ -69,7 +69,6 @@ function parseSignal(text: string): DirectSignalData | null {
       return parsed as DirectSignalData
     }
   } catch {
-    // ignore parse error
   }
   return null
 }
@@ -83,7 +82,7 @@ function DirectSharePage() {
     useState<RTCPeerConnection | null>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
-  // LiveArtPlayer 通过 onVideoReady 暴露 video 元素
+  // onVideoReady 暴露 video 元素
   const [localVideoEl, setLocalVideoEl] = useState<HTMLVideoElement | null>(
     null
   )
@@ -119,9 +118,7 @@ function DirectSharePage() {
     }
   }, [cleanup])
 
-  // LiveArtPlayer 挂载完成后绑定本地预览流（修复旧实现中
-  // setIsSharing 后同步读取 ref 为 null 导致预览不显示的问题）
-  // React Compiler 误报：localVideoEl 为 video 元素实例，设置 srcObject 是必要 DOM 操作。
+  // 播放器挂载完成后绑定预览流
   /* eslint-disable react-hooks/immutability */
   useEffect(() => {
     if (localVideoEl && localStreamRef.current) {
@@ -159,9 +156,7 @@ function DirectSharePage() {
         pc.addTrack(track, stream)
       })
 
-      // 编码端参数：与 WebrtcSharePage 保持一致，防止 Firefox 在带宽/编码
-      // 压力下按 libwebrtc 1.5× 步进降分辨率（1080p 一步降到 720p 并长期
-      // 保持）。屏幕共享以清晰度优先，受限时降帧率而非降分辨率。
+      // Firefox 带宽压力下会按 1.5× 步进降分辨率，这里锁定缩放并优先保分辨率
       const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video')
       if (videoSender) {
         try {
@@ -297,8 +292,7 @@ function DirectSharePage() {
             </Button>
           ) : (
             <>
-              {/* 不加 rounded：圆角裁剪会让 <video> 离开独立视频层，
-                  NVIDIA RTX VSR / HDR 会直接跳过这块画面。 */}
+              {/* 不加圆角：裁剪会让视频离开独立层，NVIDIA VSR / HDR 跳过该画面 */}
               <div
                 className="w-full overflow-hidden bg-black"
                 style={{ maxHeight: 320 }}

@@ -1,9 +1,4 @@
-/**
- * 访问地址分类。
- *
- * 分享房间链接时，若当前页面是通过本机 / 局域网地址打开的，
- * 复制出的链接对其他用户不可达，需要先提示用户改用公网地址或内网穿透。
- */
+/** 访问地址可达范围分类；本机 / 局域网地址分享出去他人不可达 */
 
 export type AddressScope = 'loopback' | 'lan' | 'public'
 
@@ -33,7 +28,7 @@ function classifyIpv4(host: string): AddressScope | null {
   if (a === 192 && b === 168) return 'lan'
   if (a === 172 && b >= 16 && b <= 31) return 'lan'
   if (a === 169 && b === 254) return 'lan' // link-local
-  if (a === 100 && b >= 64 && b <= 127) return 'lan' // CGNAT（运营商级 NAT）
+  if (a === 100 && b >= 64 && b <= 127) return 'lan' // CGNAT
   return 'public'
 }
 
@@ -56,19 +51,13 @@ function classifyIpv6(host: string): AddressScope | null {
   return 'public'
 }
 
-/**
- * 判断主机名的可达范围。
- * - `loopback`：本机地址（localhost / 127.0.0.0/8 / ::1）
- * - `lan`：局域网地址（10/8、172.16/12、192.168/16、169.254/16、
- *   100.64/10、fc00::/7、fe80::/10、单标签机器名、.local 等）
- * - `public`：公网可达
- */
+/** 主机可达范围：loopback（本机）、lan（局域网）、public（公网） */
 export function getAddressScope(hostname: string): AddressScope {
   let host = hostname.trim().toLowerCase()
   if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1)
   host = host.replace(/\.$/, '')
 
-  // 空主机名（file:// 等）按不可对外访问处理
+  // 空主机名（file:// 等）按 loopback 处理
   if (!host) return 'loopback'
   if (host === 'localhost' || host.endsWith('.localhost')) return 'loopback'
 
@@ -78,7 +67,7 @@ export function getAddressScope(hostname: string): AddressScope {
   if (v6) return v6
 
   if (LAN_SUFFIXES.some((suffix) => host.endsWith(suffix))) return 'lan'
-  // 不含点的主机名＝局域网机器名，如 http://nas:3000
+  // 单标签主机名视为局域网机器名，如 http://nas:3000
   if (!host.includes('.')) return 'lan'
   return 'public'
 }

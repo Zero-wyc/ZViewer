@@ -29,21 +29,21 @@ interface ThemeMenuProps {
   buttonRef: RefObject<HTMLButtonElement>
   menuRef: RefObject<HTMLDivElement>
   onToggle: () => void
-  /** 自定义主题色侧栏（与自定义背景互斥） */
+  /** 自定义主题色侧栏，与自定义背景互斥 */
   customColorOpen: boolean
   setCustomColorOpen: (open: boolean) => void
-  /** 自定义背景侧栏（展开时需锁定顶栏显隐，故由 Header 持有） */
+  /** 自定义背景侧栏，展开时需锁定顶栏显隐，故由 Header 持有 */
   backgroundOpen: boolean
   setBackgroundOpen: (open: boolean) => void
 }
 
 /**
- * 顶栏「主题设置」下拉：深浅色、圆角预设、玻璃透明度/模糊度、动画开关，
- * 以及「自定义主题 / 自定义背景」两个侧栏。
+ * 顶栏主题设置下拉：深浅色、圆角预设、玻璃透明度与模糊度、动画开关，
+ * 以及自定义主题与自定义背景两个侧栏
  *
- * 菜单通过 createPortal 渲染到 body，脱离 Header（fixed + backdrop-filter）
- * 的合成层，使二级菜单的 backdrop-filter 能看到真实页面内容；定位与开合
- * 动画由 usePortalDropdown 统一处理。
+ * 经 createPortal 渲染到 body，脱离 Header（fixed + backdrop-filter）的合成层，
+ * 二级菜单的 backdrop-filter 才能看到真实页面内容；定位与开合动画由
+ * usePortalDropdown 处理。
  */
 export function ThemeMenu({
   open,
@@ -105,19 +105,15 @@ export function ThemeMenu({
               right: `${position.right}px`,
               zIndex: 50,
               height: 'min(590px, calc(100vh - 32px))',
-              // 容器宽度由子元素决定，不单独动画 width，避免与侧面板的 width 动画不同步导致抖动
+              // 宽度由子元素决定，不单独动画 width，避免与侧面板的 width 动画不同步抖动
               backdropFilter: 'blur(var(--glass-blur-strong))',
               WebkitBackdropFilter: 'blur(var(--glass-blur-strong))',
               boxShadow:
                 '0 8px 24px -8px color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent)',
             }}
           >
-            {/* 侧面板位槽：宽度承载「自定义背景/自定义主题」任一展开
-                （二者互斥），0↔300px 动画并裁剪内部。两个面板绝对
-                定位叠加于槽内右缘，各自 translateX 滑动（收起右移藏
-                到主面板后方）——切换时新旧面板同步左移、在槽内无缝
-                推挤：新面板从主面板一侧向左滑入，旧面板向左滑出被
-                裁剪，无淡入淡出 */}
+            {/* 侧面板位槽：宽 0↔300px 并裁剪内部，两个面板绝对定位叠加在右缘，
+                各自 translateX 滑动，切换时新旧面板同步推挤，无淡入淡出 */}
             <div
               className="relative h-full flex-shrink-0 overflow-hidden"
               style={{
@@ -133,7 +129,7 @@ export function ThemeMenu({
               <CustomColorPanel open={customColorOpen} />
             </div>
             <div className="h-full w-72 flex-shrink-0 overflow-y-auto px-4 pt-4 pb-2">
-              {/* 深浅色切换 */}
+              {/* 深浅色 */}
               <button
                 onClick={() => setDark(!isDark)}
                 className="zen-dropdown-item w-full flex items-center justify-between p-3 rounded-[var(--md-sys-shape-corner)] text-left transition-all hover:bg-[var(--md-sys-color-surface-container-highest)] hover:translate-x-0.5"
@@ -196,7 +192,7 @@ export function ThemeMenu({
                 }}
               />
 
-              {/* 圆角预设 */}
+              {/* 圆角 */}
               <div
                 className="zen-dropdown-item space-y-2"
                 style={{ '--item-delay': '120ms' } as CSSProperties}
@@ -229,7 +225,7 @@ export function ThemeMenu({
                 </div>
               </div>
 
-              {/* 玻璃透明度 + 模糊度滑块 */}
+              {/* 玻璃透明度与模糊度 */}
               <div
                 className="zen-dropdown-item space-y-2 mt-3"
                 style={{ '--item-delay': '180ms' } as CSSProperties}
@@ -256,7 +252,7 @@ export function ThemeMenu({
                 />
               </div>
 
-              {/* 精简动画开关 */}
+              {/* 精简动画 */}
               <div
                 className="zen-dropdown-item mt-3 flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--md-sys-shape-corner)]"
                 style={
@@ -283,7 +279,7 @@ export function ThemeMenu({
                 />
               </div>
 
-              {/* 禁用全局 hover 位移开关 */}
+              {/* 禁用 hover 位移 */}
               <div
                 className="zen-dropdown-item mt-3 flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--md-sys-shape-corner)]"
                 style={
@@ -310,12 +306,12 @@ export function ThemeMenu({
                 />
               </div>
 
-              {/* 自定义主题入口：展开/收起左侧主题色编辑栏 */}
+              {/* 自定义主题 */}
               <button
                 onClick={() => {
                   const next = !customColorOpen
                   setCustomColorOpen(next)
-                  // 显式互斥：展开主题色栏时收起自定义背景面板
+                  // 与自定义背景互斥
                   if (next) setBackgroundOpen(false)
                 }}
                 className={cn(
@@ -335,12 +331,12 @@ export function ThemeMenu({
                 <span className="flex-1 text-left">{t('自定义主题')}</span>
               </button>
 
-              {/* 自定义背景入口 */}
+              {/* 自定义背景 */}
               <button
                 onClick={() => {
                   const next = !backgroundOpen
                   setBackgroundOpen(next)
-                  // 显式互斥：展开背景面板时收起主题色栏
+                  // 与自定义主题互斥
                   if (next) setCustomColorOpen(false)
                 }}
                 className={cn(

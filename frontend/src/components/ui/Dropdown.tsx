@@ -50,7 +50,7 @@ export function Dropdown({
   } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  // 记录上次测量到的菜单高度，用于判断是否需要重新定位（避免无限循环）
+  // 上次实测菜单高度，用于抑制重复定位
   const lastMeasuredHeightRef = useRef<number | null>(null)
 
   const selectedLabel = useMemo(() => {
@@ -58,8 +58,8 @@ export function Dropdown({
     return found ? t(found.label) : placeholder
   }, [options, value, placeholder])
 
-  // 计算菜单位置：根据触发按钮位置和上下方可用空间，自动选择展开方向并限制最大高度
-  // actualMenuHeight 用于在菜单渲染后用实测高度修正（首次为 null 走估算）
+  // 按触发按钮位置和上下空间选展开方向并限制最大高度
+  // 菜单渲染前 actualMenuHeight 为 null，按估算高度计算
   const computePosition = useCallback(
     (actualMenuHeight?: number) => {
       if (!triggerRef.current) return
@@ -69,7 +69,7 @@ export function Dropdown({
       const spaceBelow = viewportHeight - rect.bottom - margin
       const spaceAbove = rect.top - margin
 
-      // 估算菜单自然高度：每项约 40px（py-2 + text-sm）+ 容器 padding 12px，上限 288px(max-h-72)
+      // 估算高度：每项 40px + 容器 12px，上限 288px
       const naturalHeight = Math.min(options.length * 40 + 12, 288)
       const menuHeight = actualMenuHeight ?? naturalHeight
 
@@ -78,23 +78,19 @@ export function Dropdown({
       let maxHeight: number
 
       if (spaceBelow >= menuHeight) {
-        // 下方空间充足，向下展开
         top = rect.bottom + margin
         placement = 'bottom'
         maxHeight = 288
       } else if (spaceAbove >= menuHeight) {
-        // 上方空间充足，向上展开（菜单底部贴触发按钮顶部）
         top = rect.top - menuHeight - margin
         placement = 'top'
         maxHeight = 288
       } else {
-        // 上下都不够，选空间更大的一侧并限制 maxHeight
         if (spaceBelow >= spaceAbove) {
           top = rect.bottom + margin
           placement = 'bottom'
           maxHeight = Math.max(spaceBelow, 120)
         } else {
-          // 向上展开，顶部贴近视口顶部
           top = Math.max(margin, rect.top - spaceAbove)
           placement = 'top'
           maxHeight = Math.max(spaceAbove, 120)
@@ -138,14 +134,12 @@ export function Dropdown({
     }
   }, [open, computePosition])
 
-  // 菜单渲染后用实测高度修正位置（绘制前同步执行，避免闪烁）
-  // 仅当实测高度与上次差异较大时重新计算，防止无限循环
+  // 渲染后用实测高度修正位置，绘制前同步执行避免闪烁
+  // 仅实测高度变化超过 4px 才重算，避免循环
   useLayoutEffect(() => {
     if (!open || !menuRef.current || !position) return
-    // 必须取 offsetHeight（布局高度，受 max-height 约束），不能用 scrollHeight：
-    // 菜单被 max-height 截断时 scrollHeight 仍是完整内容高度，向上展开会把菜单
-    // 多抬「内容高 - 可见高」的距离，表现为弹层悬在按钮上方几十像素处。
-    // 也不能用 getBoundingClientRect().height：入场动画带 scale，量到的是缩放后的高度。
+    // 取 offsetHeight：max-height 截断时 scrollHeight 仍是完整内容高度，向上展开会多抬一截
+    // getBoundingClientRect().height 含入场动画 scale，量到的是缩放后高度
     const actualHeight = menuRef.current.offsetHeight
     if (
       lastMeasuredHeightRef.current === null ||

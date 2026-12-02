@@ -46,7 +46,7 @@ import { CookieLoginModal } from './profile/CookieLoginModal'
 import { useCookieBinding } from './profile/useCookieBinding'
 import { t } from '@/i18n'
 
-/** 构建头像完整 URL（后端返回相对路径，前端拼接 API_URL） */
+/** 构建头像 URL：后端返回相对路径，由前端服务器代理到后端 */
 function buildAvatarUrl(
   avatar: string | null | undefined,
   role?: string
@@ -60,8 +60,7 @@ function buildAvatarUrl(
   }
   if (avatar.startsWith('http://') || avatar.startsWith('https://'))
     return avatar
-  // 上传的头像存储在后端，通过 /uploads 路径访问
-  // 使用相对路径，由前端服务器（Vite/Nginx/frontend-server）代理到后端
+  // 上传头像走相对 /uploads 路径，由前端服务器代理到后端
   return avatar
 }
 
@@ -81,21 +80,20 @@ export default function ProfilePage() {
   )
   const [bilibiliLoading, setBilibiliLoading] = useState(true)
 
-  // B站视频下载 Popup（root 限定，位于「刷新绑定状态」旁）
+  // B站视频下载入口，root 限定
   const [biliDownloadOpen, setBiliDownloadOpen] = useState(false)
 
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
 
-  // ===== 账号绑定（网易云 / B站 平台切换） =====
   const [bindPlatform, setBindPlatform] = useState<'ncm' | 'bilibili'>(
     'bilibili'
   )
   /** 网易云登录状态查询进行中（避免「未绑定」闪现） */
   const [ncmChecking, setNcmChecking] = useState(true)
   const [ncmQrModalOpen, setNcmQrModalOpen] = useState(false)
-  // 网易云扫码登录（与一起听模块共享 useMusicStore 登录态，后端凭据同一份）
+  // 与一起听模块共享登录态与后端凭据
   const {
     qrImg: ncmQrImg,
     status: ncmQrStatus,
@@ -119,7 +117,7 @@ export default function ProfilePage() {
     error: t('生成二维码失败，请重试'),
   }
 
-  // 进入页面时主动查询网易云登录状态（useMusicStore 是内存态，刷新即丢）
+  // 登录态是内存态，刷新即丢，进页面主动查询
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -131,7 +129,7 @@ export default function ProfilePage() {
     }
   }, [ncmFetchLoginStatus])
 
-  // 扫码成功：提示并延迟关闭登录弹窗（留出成功反馈的阅读时间）
+  // 扫码成功后延迟关闭弹窗，留出成功反馈时间
   useEffect(() => {
     if (ncmQrStatus !== 'success') return
     message.success(t('网易云音乐登录成功'))
@@ -157,7 +155,7 @@ export default function ProfilePage() {
     message.success(t('已退出网易云音乐登录'))
   }, [ncmLogout])
 
-  // 网易云 Cookie 复制/登录（平台差异经回调注入，交互骨架见 useCookieBinding）
+  // Cookie 交互骨架由 useCookieBinding 提供
   const ncmCookieBinding = useCookieBinding({
     fetchCookie: async () => {
       const res = await apiFetch('/api/music/ncm-cookie')
@@ -190,7 +188,6 @@ export default function ProfilePage() {
   const [usernameLoading, setUsernameLoading] = useState(false)
   const [editInfoModalOpen, setEditInfoModalOpen] = useState(false)
 
-  // 头像上传
   const [avatarLoading, setAvatarLoading] = useState(false)
   const [avatarDeleteTarget, setAvatarDeleteTarget] = useState(false)
   const avatarInputRef = useRef<HTMLInputElement>(null)
@@ -229,7 +226,7 @@ export default function ProfilePage() {
     }
   }, [])
 
-  // B站 Cookie 复制/登录（与网易云共用 useCookieBinding 交互骨架）
+  // 与网易云共用 useCookieBinding
   const biliCookieBinding = useCookieBinding({
     fetchCookie: () => getBilibiliCookie(),
     cookieUnavailableMessage: t('未获取到 Cookie，请重新登录 B站'),
@@ -326,7 +323,6 @@ export default function ProfilePage() {
     }
   }, [newUsername, setUser])
 
-  // 头像上传
   const handleAvatarUpload = useCallback(
     async (file: File) => {
       if (user?.role === 'guest') {
@@ -375,7 +371,6 @@ export default function ProfilePage() {
     [user, setUser]
   )
 
-  // 头像删除
   const handleAvatarDelete = useCallback(async () => {
     setAvatarDeleteTarget(false)
     setAvatarLoading(true)
@@ -482,7 +477,7 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* 账号绑定（网易云 / B站，平台切换展示） */}
+          {/* 账号绑定 */}
           <div className="glass-card p-4">
             <div className="mb-3 flex items-center gap-4">
               <SectionHeader
@@ -491,7 +486,7 @@ export default function ProfilePage() {
                 tone="tertiary"
               />
 
-              {/* 平台切换按钮（M3 segmented 胶囊）：紧贴标题右侧，展示已绑定的 B站 / 网易云账号 */}
+              {/* 平台切换按钮 */}
               <div
                 className="flex items-center rounded-full p-0.5"
                 style={{
@@ -538,7 +533,7 @@ export default function ProfilePage() {
             </div>
 
             {bindPlatform === 'ncm' ? (
-              /* ===== 网易云面板 ===== */
+              /* 网易云面板 */
               ncmChecking ? (
                 <div className="py-4">
                   <Spinner tip={t('加载中...')} size={28} />
@@ -559,7 +554,7 @@ export default function ProfilePage() {
                         <p className="min-w-0 truncate text-base font-medium text-[var(--md-sys-color-on-surface)]">
                           {ncmLoginInfo.nickname ?? t('网易云音乐用户')}
                         </p>
-                        {/* 会员类型标签（两档：VIP / 普通账号） */}
+                        {/* 会员类型标签 */}
                         {ncmVipText === 'VIP' ? (
                           <Tag
                             color="warning"
@@ -671,7 +666,7 @@ export default function ProfilePage() {
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {/* 图标按钮：窄卡片下避免与用户名区争抢宽度导致文字竖排 */}
+                    {/* 图标按钮：避免窄卡片下用户名竖排 */}
                     <Button
                       variant="secondary"
                       size="sm"
@@ -764,7 +759,7 @@ export default function ProfilePage() {
         )}
       </Card>
 
-      {/* B站视频下载 Popup（root 限定，Beta 功能） */}
+      {/* B站视频下载弹窗 */}
       {user?.role === 'root' && betaFeaturesEnabled && (
         <BilibiliDownloadModal
           open={biliDownloadOpen}
@@ -824,7 +819,7 @@ export default function ProfilePage() {
         </div>
       </Modal>
 
-      {/* Cookie 登录 Modal */}
+      {/* Cookie 登录弹窗 */}
       <CookieLoginModal
         open={biliCookieBinding.modalOpen}
         onClose={biliCookieBinding.closeModal}
@@ -843,7 +838,7 @@ export default function ProfilePage() {
         onSubmit={biliCookieBinding.loginWithCookieInput}
       />
 
-      {/* 网易云扫码登录 Modal（与一起听模块共用 useNcmLogin 与后端凭据） */}
+      {/* 网易云扫码登录弹窗：与一起听共用凭据 */}
       <Modal
         open={ncmQrModalOpen}
         onClose={handleCloseNcmQr}
@@ -900,7 +895,7 @@ export default function ProfilePage() {
         </div>
       </Modal>
 
-      {/* 网易云 Cookie 登录 Modal */}
+      {/* 网易云 Cookie 登录弹窗 */}
       <CookieLoginModal
         open={ncmCookieBinding.modalOpen}
         onClose={ncmCookieBinding.closeModal}

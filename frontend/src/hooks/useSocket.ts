@@ -11,14 +11,8 @@ let refCount = 0
 let disconnectTimer: ReturnType<typeof setTimeout> | null = null
 
 /**
- * 创建 Socket.IO 连接。
- *
- * 关键点：
- * 1. `withCredentials: true`：让浏览器携带 httpOnly cookie（access_token）
- *    socket.io 中间件会从 handshake.headers.cookie 读取 access_token 进行认证
- * 2. `auth.token`：跨站 HTTP / 直连场景 cookie 不可用时，携带本地 Bearer token
- *    （后端 socket.io 中间件兼容 auth.token 字段）
- * 3. autoConnect: false，由调用方控制连接时机
+ * 创建 Socket.IO 连接：withCredentials 携带 httpOnly cookie 供后端中间件认证，
+ * auth.token 用于 cookie 不可用的跨站与直连场景；autoConnect 由调用方控制
  */
 function getSocket(): Socket {
   if (globalSocket) return globalSocket
@@ -28,16 +22,16 @@ function getSocket(): Socket {
     transports: ['websocket', 'polling'],
     autoConnect: false,
     withCredentials: true,
-    // 分离式鉴权：HTTPS 走 cookie（自动携带），HTTP 走 auth.token（每次握手取最新）
-    // socket.io v4 的 auth 函数使用回调风格：cb(payload) 而非 return payload
+    // HTTPS 走 cookie，HTTP 走 auth.token，每次握手取最新值
+    // socket.io v4 的 auth 是回调风格：cb(payload)
     auth: (cb: (data: Record<string, string>) => void) => {
       cb(buildSocketAuth())
     },
   })
   globalSocket = socket
 
-  // Only natural JWT expiry may recover a server DISCONNECT; kicks must stay final.
-  // Install once on the shared socket so each useSocket subscriber shares recovery.
+  // 只有自然过期的 JWT 能恢复 server disconnect，被踢则保持断开
+  // 装在共享 socket 上，各 useSocket 订阅者共用这次恢复
   let authExpired = false
   let recoveringServerDisconnect = false
   let recoveryGeneration = 0
@@ -108,11 +102,8 @@ function getSocket(): Socket {
 }
 
 /**
- * 获取/创建语音媒体专用连接。
- *
- * 与主连接同一认证、同一地址，但仅用 WebSocket 传输（无轮询降级），
- * 只承载语音帧——大消息（字幕同步/弹幕/成员列表）的 TCP 队头阻塞
- * 不再波及 20ms 的音频帧。生命周期由语音会话（join/leave）驱动
+ * 语音媒体专用连接：同地址同认证，只走 WebSocket，只承载语音帧
+ * 与主连接隔离，避免字幕、弹幕等大消息的队头阻塞波及音频帧
  */
 export function getVoiceMediaSocket(): Socket {
   if (globalMediaSocket) return globalMediaSocket
@@ -135,22 +126,19 @@ export function resetVoiceMediaSocket(): void {
     try {
       globalMediaSocket.disconnect()
     } catch {
-      // ignore
     }
     globalMediaSocket = null
   }
 }
 
 /**
- * 触发 socket 重连。
- * access token 刷新后，旧连接的握手 token 已失效，需要断开重连让 socket.io 重新走握手流程
- * （重新发送 cookie）。socket.io 4.x 的 disconnect+connect 不会重建底层实例，
- * 但会重新发起握手，所以可以复用同一个 Socket 实例。
+ * 断开重连：刷新 token 后重新走握手，auth 回调会取最新凭据
+ * disconnect + connect 复用同一 Socket 实例
  */
 export function reconnectSocket() {
   if (!globalSocket) return
   globalSocket.disconnect()
-  // 微任务延迟避免 disconnect/connect 在同一事件循环中冲突
+  // 延迟避免 disconnect/connect 落在同一事件循环
   setTimeout(() => {
     if (globalSocket && !globalSocket.connected) {
       globalSocket.connect()
@@ -159,15 +147,13 @@ export function reconnectSocket() {
 }
 
 /**
- * 强制销毁全局 socket 实例。
- * 当自定义后端地址变化时，旧实例仍指向原 SOCKET_URL，需要重建才能使用新地址。
+ * 销毁全局 socket 实例：后端地址变化后旧实例仍指向原地址，必须重建
  */
 export function resetSocket(): void {
   if (globalSocket) {
     try {
       globalSocket.disconnect()
     } catch {
-      // ignore
     }
     globalSocket = null
   }
@@ -183,8 +169,8 @@ export function useSocket() {
   // 防止 connect_error 触发多次并发 refresh
   const isRefreshingRef = useRef(false)
 
-  // 已认证或游客身份均需要建立 socket（游客也有 accessToken cookie）
-  // 这里只判断是否已通过 AuthInitializer 完成 autoLogin，避免过早创建 socket
+  // 游客也有 accessToken cookie，同样要建连接
+  // 只等 AuthInitializer 完成 autoLogin，避免过早创建 socket
   const autoLoginStatus = useAuthStore((s) => s.autoLoginStatus)
   const shouldCreateSocket = autoLoginStatus === 'done'
 
@@ -218,7 +204,7 @@ export function useSocket() {
     }
     const onConnectError = async (err: Error) => {
       console.warn('[useSocket] connect_error:', err.message)
-      // 认证类错误（access token 过期）：尝试 refresh → guest token → logout 三级降级
+      // 认证类错误（access token 过期）：refresh → guest token → 保持断开
       const msg = err.message || ''
       const isAuthError =
         msg.includes('未提供认证令牌') ||
@@ -235,15 +221,14 @@ export function useSocket() {
 
       isRefreshingRef.current = true
       try {
-        // Step 1: 尝试 refresh access token
+        // 刷新 token 后重连
         if (await refreshAccessToken()) {
           reconnectSocket()
           return
         }
 
-        // Step 2: refresh 失败 → 获取 guest token 作为降级身份。
-        // ensureGuestSession 自带并发去重与失败冷却：connect_error 在多个连接
-        // 实例上会同时触发，直接打 /api/auth/guest 会变成每秒几十次的风暴。
+        // refresh 失败则取游客身份。ensureGuestSession 自带并发去重与失败冷却：
+        // connect_error 会在多个连接实例上同时触发，直接打 guest 接口会形成请求风暴
         const guest = await ensureGuestSession()
         if (guest) {
           useAuthStore.getState().setUser({
@@ -253,18 +238,17 @@ export function useSocket() {
             status: guest.user.status,
             avatar: guest.user.avatar,
           })
-          // 不主动 disconnect/connect：socket.io 正在按自己的退避间隔重连，
-          // 每次重连都会重新调用 auth 回调取最新 token（见 socket.js#onopen）。
-          // 强行立刻重连只会把退避打穿，正是之前那个死循环的放大器。
+          // 不主动 disconnect/connect：socket.io 正按退避间隔重连，
+          // 每次重连都会重新取 auth，强行立刻重连会打穿退避
           return
         }
 
-        // Step 3: 拿不到游客身份（冷却中 / 后端拒绝）→ 保持断开，
-        // 由 socket.io 的重连退避继续尝试，不做登出（登出会清掉可用凭据）
+        // 拿不到游客身份（冷却中或后端拒绝）则保持断开，交给 socket.io 退避；
+        // 不登出，登出会清掉可用凭据
         setConnected(false)
         return
       } catch {
-        // 网络错误 → 不登出，等待 socket.io 自动重试
+        // 网络错误不登出，等 socket.io 自动重试
       } finally {
         isRefreshingRef.current = false
       }

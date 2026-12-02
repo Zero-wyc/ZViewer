@@ -21,7 +21,7 @@ export interface SelectProps {
   placeholder?: string
   /** 是否禁用 */
   disabled?: boolean
-  /** 尺寸：md 默认，sm 紧凑（用于视频控制栏等空间受限场景） */
+  /** 尺寸：md 默认，sm 紧凑（控制栏等窄空间） */
   size?: 'sm' | 'md'
   className?: string
   /** 透传到 trigger 按钮上的 ARIA 属性 */
@@ -29,17 +29,9 @@ export interface SelectProps {
 }
 
 /**
- * 自定义下拉选择器（圆角玻璃态 + Check 图标），替代原生 <select>。
- * 保持与旧版 Select 兼容的 API（label/options/value/onChange/disabled/className）。
- *
- * 定位说明：
- * - menu 通过 createPortal 渲染到 document.body，使用 position: fixed
- * - 使用 getBoundingClientRect() 获取触发按钮相对视口的坐标
- * - 菜单打开后会持续通过 requestAnimationFrame 跟踪触发按钮位置，
- *   修正卡片 hover 动画、列表滚动、页面滚动等造成的错位
- * - 检测到触发按钮完全离开视口时自动关闭菜单，避免菜单悬空
- * - 关闭时立即 setOpen(false)，但保留 closing 状态让 menu 播放退出动画
- *   这样能避免多个 Select 同时打开导致的状态混乱
+ * 自定义下拉选择器，替代原生 <select>；API 含 label、options、value、onChange、disabled、className。
+ * 菜单挂到 document.body 用 fixed 定位，按视口坐标跟踪触发按钮，rAF 每 3 帧校正错位。
+ * 触发按钮离开视口即关闭；关闭时保留 closing 状态播放退出动画。
  */
 export const Select = forwardRef<HTMLButtonElement, SelectProps>(
   (
@@ -75,11 +67,8 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
     }, [options, value, placeholder])
 
     /**
-     * 计算下拉菜单位置。
-     * - 基于触发按钮的 getBoundingClientRect()（视口坐标）
-     * - 测量实际 menu 高度，而不是硬编码 288px
-     * - 向下空间不足时优先向上展开
-     * - 触发器完全离开视口时返回 null，外部可据此关闭菜单
+     * 计算菜单位置：按触发按钮视口坐标与实测 menu 高度，向下空间不足时向上展开。
+     * 触发器完全离开视口时返回 null。
      */
     const computePosition = useCallback((): {
       top: number
@@ -91,7 +80,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       const rect = triggerRef.current.getBoundingClientRect()
       lastRectRef.current = rect
 
-      // 触发器完全离开视口：视为不可见，建议关闭菜单
+      // 触发器离开视口，交由调用方关闭菜单
       if (
         rect.bottom < 0 ||
         rect.top > window.innerHeight ||
@@ -102,7 +91,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       }
 
       const menuEl = menuRef.current
-      // menu 尚未渲染时先按最大高度估算，渲染后再用实际高度
+      // menu 未渲染时按最大高度估算
       const menuHeight = menuEl
         ? Math.min(menuEl.scrollHeight, 288)
         : Math.min(options.length * 36 + 12, 288)
@@ -127,8 +116,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
 
     const closeMenu = useCallback(() => {
       if (!open && !closing) return
-      // 立即 setOpen(false)，避免与其他 Select 的 open 状态冲突
-      // 保留 closing 状态让 menu 播放退出动画
+      // 立即关闭以避免多个 Select 同时 open；保留 closing 播放退出动画
       setOpen(false)
       setClosing(true)
       if (rafRef.current) {
@@ -142,14 +130,14 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       }, 160)
     }, [open, closing])
 
-    // 打开菜单后持续跟踪触发按钮位置，修正 hover/滚动导致的错位
+    // 打开期间跟踪触发按钮，修正 hover/滚动造成的错位
     useEffect(() => {
       if (!open) return
 
       let frameCount = 0
       const track = () => {
         frameCount++
-        // 每 3 帧（约 50ms@60fps）更新一次，避免过度重排
+        // 每 3 帧（约 50ms@60fps）更新一次
         if (frameCount % 3 === 0) {
           const next = computePosition()
           if (next?.outOfView) {
@@ -177,7 +165,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
         rafRef.current = requestAnimationFrame(track)
       }
 
-      // 首次打开时延迟一帧计算，等待 hover/进入动画稳定
+      // 首次打开延迟一帧，等待进入动画稳定
       rafRef.current = requestAnimationFrame(() => {
         const first = computePosition()
         if (first?.outOfView) {
@@ -253,7 +241,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
         'border-[var(--md-sys-color-error)] focus:border-[var(--md-sys-color-error)] focus:ring-[var(--md-sys-color-error)]'
     )
 
-    // menu 渲染条件：open 或 closing 期间都渲染，让退出动画能播放
+    // open 或 closing 期间都渲染，以便播放退出动画
     const showMenu = (open || closing) && position
 
     return (

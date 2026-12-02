@@ -1,7 +1,7 @@
 /**
- * AdminPage 拆分出的共享类型与工具（纯搬迁，无行为变更）。
- * 由 AdminPage 与 UsersTab/RoomsTab/SettingsTab 共同引用，
- * 避免子组件之间互相依赖形成循环。
+ * AdminPage 拆分出的共享类型与工具
+ *
+ * 由 AdminPage 与 UsersTab/RoomsTab/SettingsTab 共同引用，避免子组件互相依赖成环。
  */
 
 export interface AdminUser {
@@ -22,11 +22,11 @@ export interface AdminRoom {
   hasPassword: boolean
   viewerCount: number
   sharerOnline: boolean
-  /** 房主账号 id（null = 未绑定账号的房间），房管弹窗据此把房主排除在候选人之外 */
+  /** 房主账号 id，null 表示未绑定账号；房管弹窗据此把房主排除在候选人之外 */
   ownerUserId?: number | null
-  /** 当前房管人数（管理端列表直接显示，不必为每张卡再开一次请求） */
+  /** 当前房管人数，列表直接显示，不必每张卡再发一次请求 */
   moderatorCount?: number
-  /** 当前登录者能否管理该房间（root 任意 / admin 仅自己创建），false 时禁用房管按钮 */
+  /** 当前登录者能否管理该房间：root 任意，admin 仅自己创建；false 时禁用房管按钮 */
   canManage?: boolean
   createdAt: string
   lastAccessedAt: string
@@ -104,12 +104,12 @@ export interface AdminSettings {
   roomCreationMode: RoomCreationMode
   roomPermissionMatrix: PermissionMatrix | null
   betaFeaturesEnabled: boolean
-  /** 房间里是否显示 Live2D 悬浮角色（config/ui-prefs.json，默认开启） */
+  /** 房间里显示 Live2D 悬浮角色（config/ui-prefs.json，默认开启） */
   live2dEnabled: boolean
   dashDisabled: boolean
-  /** 添加 B站影片时的默认解析模式（普通视频，未显式配置影片的运行时兜底） */
+  /** 添加 B站影片时的默认解析模式，未单独配置时使用 */
   bilibiliDefaultParseMode: 'mp4' | 'dash'
-  /** 番剧/影视（PGC）添加影片时的默认模式：cliOnly=物化 Movie.cliOnly 强制成员本机 CLI */
+  /** PGC 影片的默认模式；cliOnly=物化 Movie.cliOnly 强制成员本机 CLI */
   bilibiliPgcDefaultMode: 'mp4' | 'dash' | 'cliOnly'
   playsvideoEnabled: boolean
   cdnAccelerate: boolean
@@ -120,11 +120,11 @@ export interface AdminSettings {
   roomMultiInstanceLogin: boolean
   /** 版本更新后是否自动弹出公告（首次启动强制弹出不受此开关限制） */
   announceAutoPopupOnUpdate: boolean
-  /** 房间右下角是否显示语音聊天入口（config/ui-prefs.json） */
+  /** 房间右下角显示语音聊天入口（config/ui-prefs.json） */
   showVoiceChatButton: boolean
-  /** 房间左下角是否显示流量统计入口（config/ui-prefs.json） */
+  /** 房间左下角显示流量统计入口（config/ui-prefs.json） */
   showTrafficPanel: boolean
-  /** 允许 CLI 使用房主 B站 身份解析直链（config/cli-prefs.json，默认开启） */
+  /** 允许 CLI 用房主 B站 身份解析直链（config/cli-prefs.json，默认开启） */
   allowCliHostResolve: boolean
   dataSourceConfig?: {
     aniSubsSubscriptions?: string[]
@@ -155,8 +155,9 @@ export function formatDate(iso: string): string {
 }
 
 /**
- * 常用 TVBox 配置接口快捷填充项（点击仅填入输入框，仍需「检测并添加」
- * 确认拉取与入列）。仅为管理端录入便利，不在运行时默认启用任何源。
+ * 常用 TVBox 配置接口快捷填充项
+ *
+ * 点击只填入输入框，仍需「检测并添加」确认拉取；不在运行时默认启用任何源。
  */
 export const CMS_SOURCE_PRESETS: { label: string; url: string }[] = [
   {

@@ -11,17 +11,14 @@ export interface UseFullscreenOverlayHostOptions {
   /** 控制栏是否可见：浮层与之同步显隐 */
   controlBarVisible: boolean
   /**
-   * 全屏控制栏的容器元素：用来实测控制栏高度并写进浮层 store。
-   * 浮层需要抬到控制栏上方，而控制栏在窄屏下会因按钮换行变高（80px → ~110px），
-   * 静态偏移挡不住，必须按实测值定位。
+   * 全屏控制栏容器：实测高度写入浮层 store
+   * 窄屏下按钮换行会让控制栏变高，静态偏移挡不住
    */
   barRef?: React.RefObject<HTMLElement | null>
 }
 
 /**
- * 把播放器舞台注册为全屏浮层宿主。
- *
- * 退出全屏（或卸载）时自动注销，浮层回到 document.body 上的常规位置。
+ * 把播放器舞台注册为全屏浮层宿主，退出全屏或卸载时注销
  */
 export function useFullscreenOverlayHost({
   owner,
@@ -52,9 +49,8 @@ export function useFullscreenOverlayHost({
     if (active) setControlBarVisible(controlBarVisible)
   }, [active, controlBarVisible, setControlBarVisible])
 
-  // 实测控制栏高度：控制栏只在有视频源时才渲染，且高度随视口宽度变化
-  // （窄屏按钮换行），所以既要用 ResizeObserver 跟随时时变化，也要轮询等待
-  // 控制栏元素出现（源加载完成才挂载）。退出全屏时归零，浮层恢复常规定位。
+  // 实测控制栏高度：控制栏高度随视口宽度变化，用 ResizeObserver 跟随，
+  // 并用轮询等待元素挂载（有视频源后才渲染）
   useEffect(() => {
     if (!active) {
       setControlBarHeight(0)

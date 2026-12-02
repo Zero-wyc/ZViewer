@@ -15,11 +15,8 @@ export function RequireAuth({
   const { isAuthenticated, user, authResolved } = useAuthStore()
   const location = useLocation()
 
-  // 引导校验（AuthInitializer 首轮 /auth/me → 失败降级 guest）没有终态前，
-  // 一律原地等待渲染 null，绝不重定向。
-  // 注意：这里不能再用持久化的 autoLoginStatus 判断——它是「上一次页面
-  // 生命周期」的状态（如登出后的残留 'done'），信任它会把未认证的首访
-  // 立刻弹去 /login，导致「房间链接要输两次地址才能进」（1679ea4 同根因）。
+  // 引导校验没有终态前渲染 null，绝不重定向
+  // 不能用持久化的 autoLoginStatus：它可能是上次生命周期的残留状态，会把首访弹去 /login
   if (!isAuthenticated && !authResolved) {
     return null
   }

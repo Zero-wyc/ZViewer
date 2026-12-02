@@ -1,11 +1,6 @@
 /**
- * 字幕渲染器偏好（本机设置，不进房间协议）。
- *
- * 渲染发生在各端本地：房主用 libass、观众用兼容模式是完全合法的组合，
- * 所以这个偏好只存 localStorage，不参与 `subtitle-update` 广播。
- *
- * 默认 libass；环境不支持时由 `resolveSubtitleRenderer` 自动降级，
- * 设置页据此提示原因。
+ * 字幕渲染器偏好：仅存 localStorage，不参与 subtitle-update 广播
+ * 环境不支持 libass 时由 resolveSubtitleRenderer 降级
  */
 import { useCallback, useState } from 'react'
 import {
@@ -16,13 +11,13 @@ import {
 
 export const SUBTITLE_RENDERER_STORAGE_KEY = 'zviewer.subtitle.renderer'
 
-/** 读取偏好（隐私模式下 localStorage 不可用时退回默认值） */
+/** 读取偏好，localStorage 不可用时返回默认值 */
 export function readSubtitleRendererPreference(): SubtitleRendererPreference {
   try {
     const raw = window.localStorage.getItem(SUBTITLE_RENDERER_STORAGE_KEY)
     if (raw === 'libass' || raw === 'compat') return raw
   } catch {
-    // localStorage 被禁用：只影响记忆，不影响本次使用
+    // localStorage 被禁用时仅影响记忆
   }
   return 'libass'
 }

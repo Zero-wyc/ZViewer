@@ -61,7 +61,7 @@ export function Button({
     onClick?.(e)
   }
 
-  // 鼠标位置感知：更新 --mx / --my 供 ::before 高光层使用
+  // 更新高光层使用的 --mx / --my
   const handleMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
     const btn = buttonRef.current
     if (btn) {

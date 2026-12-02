@@ -236,7 +236,7 @@ function ValueBinder({
             ? (childType as { displayName?: string }).displayName
             : undefined
 
-        // 原生 input/select/textarea：注入 value + 事件 onChange
+        // 原生表单元素：注入 value + onChange
         if (
           typeof childType === 'string' &&
           ['input', 'select', 'textarea'].includes(childType)
@@ -261,7 +261,7 @@ function ValueBinder({
           )
         }
 
-        // Switch：使用 checked + 事件 onChange
+        // Switch：注入 checked + onChange
         if (displayName === 'Switch') {
           return React.cloneElement(
             child as React.ReactElement<
@@ -279,7 +279,7 @@ function ValueBinder({
           )
         }
 
-        // Input / InputPassword：事件 onChange，由组件透传给原生 input
+        // Input / InputPassword：onChange 由组件透传
         if (displayName === 'Input' || displayName === 'InputPassword') {
           return React.cloneElement(
             child as React.ReactElement<
@@ -297,7 +297,7 @@ function ValueBinder({
           )
         }
 
-        // 自定义组件（InputNumber / Select 等）：注入 value + value onChange
+        // 自定义组件：注入 value + onChange
         return React.cloneElement(child, {
           value: value ?? '',
           onChange: (newValue: unknown) => {

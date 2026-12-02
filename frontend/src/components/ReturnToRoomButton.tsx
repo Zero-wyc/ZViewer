@@ -7,18 +7,8 @@ import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
 /**
- * "回到房间"浮动入口。
- *
- * 当用户进入过房间后不在房间页面时（无论是不离开房间导航到其他页面，
- * 还是主动离开房间），在右上角显示一个浮动按钮，点击即可快速回到房间。
- *
- * 工作原理：
- * - RoomPage 挂载时设置 roomStore.activeRoomId
- * - 「主动离开房间」与「导航到其他页面」都保留 activeRoomId
- * - 此组件检测到 activeRoomId 存在且当前不在房间路由，显示浮动入口
- * - 用户点击"回到房间"导航回 /room/:activeRoomId
- * - 用户点击关闭按钮才真正退出：房主 emit host-leave（进入宽限期）+
- *   exitRoom() 清除本地状态；进入/创建新房间时也会自动释放旧房间
+ * 回到房间浮动入口：有活跃房间且不在房间路由时显示，点击返回 /room/:activeRoomId
+ * 关闭按钮才真正退出：房主 emit host-leave 进入宽限期，再 exitRoom() 清本地状态
  */
 export function ReturnToRoomButton() {
   const location = useLocation()
@@ -28,16 +18,13 @@ export function ReturnToRoomButton() {
   const roomName = useRoomStore((state) => state.roomName)
   const exitRoom = useRoomStore((state) => state.exitRoom)
 
-  // 当前路由是否为房间页面。
-  // 注意：不能用 startsWith('/room')，否则 /rooms（房间列表）会被误判。
-  // 房间路由只有两种形式：/room（无 roomId）和 /room/:roomId
+  // 不能用 startsWith('/room')，否则 /rooms 会被误判
   const isInRoomRoute =
     location.pathname === '/room' || location.pathname.startsWith('/room/')
 
-  // 是否应该显示：有活跃房间且不在房间页面
   const shouldShow = !!activeRoomId && !isInRoomRoute
 
-  // 渲染状态：配合退场动画，shouldShow=false 时延迟卸载
+  // 配合退场动画，shouldShow=false 时延迟卸载
   const [render, setRender] = useState(false)
   const [exiting, setExiting] = useState(false)
 
@@ -48,7 +35,6 @@ export function ReturnToRoomButton() {
       setRender(true)
       setExiting(false)
     } else if (render) {
-      // 播放退场动画后卸载
       setExiting(true)
       const timer = setTimeout(() => {
         setRender(false)
@@ -67,8 +53,7 @@ export function ReturnToRoomButton() {
 
   const handleExit = (e: React.MouseEvent) => {
     e.stopPropagation()
-    // 真正退出：房主此时才 emit host-leave（房间进入 10 分钟宽限期后关闭，
-    // 期间可通过房间链接重新进入恢复房主身份），并清除本地房间状态。
+    // 房主 emit host-leave 进入 10 分钟宽限期，期间可通过房间链接恢复房主身份
     try {
       if (
         activeRoomId &&
@@ -106,7 +91,7 @@ export function ReturnToRoomButton() {
         }}
         title={t('回到房间')}
       >
-        {/* 图标容器：Material 3 container 纯色背景 */}
+        {/* 图标容器 */}
         <span
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
           style={{
@@ -132,7 +117,7 @@ export function ReturnToRoomButton() {
           )}
         </div>
 
-        {/* 关闭按钮：点击退出房间（清除活跃房间标记） */}
+        {/* 点击退出房间 */}
         <span
           onClick={handleExit}
           role="button"

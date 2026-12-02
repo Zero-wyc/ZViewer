@@ -22,7 +22,7 @@ export function usePosterRefresh(roomId?: string | null): void {
     if (current.roomId !== roomId || current.movies !== before.movies) return
     const covers = new Map(data.movies.map(dto => [dto.id, mapDtoToMovie(dto).cover]))
     useRoomStore.setState({ movies: current.movies.map(movie => covers.has(movie.id) ? { ...movie, cover: covers.get(movie.id) } : movie) })
-   } catch { /* Keep the last confirmed artwork and login state on network failure. */ }
+   } catch { /* Keep the last confirmed artwork on network failure. */ }
    finally { busy = false }
   }
   const interval = window.setInterval(() => void refresh(), 40 * 60 * 1000)

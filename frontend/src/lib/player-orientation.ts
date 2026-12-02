@@ -1,26 +1,12 @@
 /**
- * player-orientation —— 手机端播放器全屏后的横屏 / 竖屏切换。
- *
- * 两条实现路径：
- * 1) Screen Orientation API（Android Chrome / 支持 lock 的浏览器）：进入全屏后真正锁定屏幕方向。
- * 2) CSS 兜底（iOS Safari 与“网页全屏”）：网页全屏是 CSS 模拟的全屏，此时调用 lock 会失败，
- *    因此给舞台追加 {@link FORCE_LANDSCAPE_CLASS}，由样式在竖屏视口下把舞台旋转 90°。
- *
- * 语义约定：
- * - 每次进入全屏都自动从横屏开始；退出全屏恢复系统方向（解锁）。
- * - 竖屏态在锁定可用时锁 portrait；CSS 兜底时直接还原（跟随设备物理方向）。
- * - {@link FORCE_LANDSCAPE_CLASS} 只在竖屏视口（@media (orientation: portrait)）内生效，
- *   设备物理旋转后样式自动失效，不会出现“双重旋转”。
+ * 手机端播放器全屏后的横竖屏切换：支持 lock 时锁定方向，否则给舞台加类名由 CSS 旋转。
+ * 每次进入全屏从横屏开始，退出时解锁；类名只在对应视口方向生效
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-/** 强制横屏时加在播放舞台上的类名（样式见 art-overrides.css） */
+/** 强制横屏类名（样式见 art-overrides.css） */
 export const FORCE_LANDSCAPE_CLASS = 'zviewer-force-landscape'
-/**
- * 强制竖屏时加在播放舞台上的类名：设备物理横屏（或系统方向锁定失败）时，
- * 把舞台反向旋转 90° 呈现竖屏画面。用户报「全屏状态下无法切换竖屏」——
- * 原来只实现了「强制横屏」，竖屏按钮在网页全屏/锁定不可用的路径上等于没反应。
- */
+/** 强制竖屏类名：物理横屏或锁定失败时反向旋转舞台 */
 export const FORCE_PORTRAIT_CLASS = 'zviewer-force-portrait'
 
 export type PlayerOrientation = 'landscape' | 'portrait'
@@ -35,12 +21,12 @@ function getScreenOrientation(): ScreenOrientationWithLock | undefined {
   return screen.orientation as ScreenOrientationWithLock | undefined
 }
 
-/** 当前浏览器是否支持锁定屏幕方向 */
+/** 浏览器是否支持锁定屏幕方向 */
 export function supportsOrientationLock(): boolean {
   return typeof getScreenOrientation()?.lock === 'function'
 }
 
-/** 是否为触屏设备（旋转功能只在触屏设备上出现） */
+/** 是否触屏设备 */
 export function isTouchDevice(): boolean {
   if (typeof window === 'undefined') return false
   if (navigator.maxTouchPoints > 0) return true
@@ -60,7 +46,7 @@ async function lockOrientation(
     await lock.call(screenOrientation, orientation)
     return true
   } catch {
-    // 非全屏状态、桌面浏览器、iOS 等都会走到这里，交由调用方降级处理
+    // 锁定失败交由调用方降级
     return false
   }
 }
@@ -71,27 +57,26 @@ function unlockOrientation(): void {
   try {
     screenOrientation.unlock()
   } catch {
-    // 部分实现要求处于全屏才能 unlock，失败可忽略
+    // 部分实现要求全屏才能 unlock，失败可忽略
   }
 }
 
 export interface UsePlayerRotationOptions {
-  /** 播放舞台容器（旋转 / 加类名的目标元素） */
+  /** 旋转目标元素 */
   stageRef: React.RefObject<HTMLElement | null>
-  /** 是否处于全屏（原生全屏或网页全屏） */
+  /** 是否全屏（原生或网页） */
   active: boolean
-  /** 当前是否走 CSS 兜底（网页全屏时无法真正锁定方向） */
+  /** 是否走 CSS 兜底（网页全屏无法锁定方向） */
   cssFallbackActive?: boolean
 }
 
 export interface PlayerRotation {
   /** 当前方向 */
   orientation: PlayerOrientation
-  /** 是否处于强制横屏（用于按钮图标与高亮） */
+  /** 是否强制横屏（按钮图标与高亮用） */
   forcedLandscape: boolean
-  /** 是否显示旋转按钮：触屏设备 + 已全屏 + 有可用实现 */
+  /** 是否显示旋转按钮 */
   canRotate: boolean
-  /** 横屏 / 竖屏切换 */
   toggle: () => void
 }
 
@@ -104,7 +89,6 @@ export function usePlayerRotation({
   const [lockUsable, setLockUsable] = useState(() => supportsOrientationLock())
   const [orientation, setOrientation] = useState<PlayerOrientation>('landscape')
 
-  // 网页全屏（CSS 模拟）与不支持锁定方向的浏览器都走 CSS 兜底
   const useCssFallback = cssFallbackActive || !lockUsable
 
   // 每次进入全屏都从横屏开始
@@ -114,7 +98,7 @@ export function usePlayerRotation({
     setOrientation('landscape')
   }, [active])
 
-  // 应用旋转：CSS 兜底时只切类名（横屏 / 竖屏各一个），其余场景真正锁定屏幕方向
+  // CSS 兜底只切类名，否则锁定屏幕方向
   useEffect(() => {
     const stage = stageRef.current
     if (!stage) return undefined
@@ -136,7 +120,7 @@ export function usePlayerRotation({
     let cancelled = false
     void lockOrientation(orientation).then((ok) => {
       if (cancelled || ok) return
-      // 设备拒绝锁定（如桌面浏览器模拟触屏）：降级为不显示旋转按钮
+      // 锁定被拒绝时不显示旋转按钮
       setLockUsable(false)
     })
     return () => {
@@ -144,9 +128,8 @@ export function usePlayerRotation({
     }
   }, [stageRef, touchDevice, active, useCssFallback, orientation])
 
-  // 卸载时清理类名与方向锁定
   useEffect(() => {
-    // 捕获当时的元素：清理函数执行时 ref.current 可能已经指向别的节点
+    // 捕获当时的元素，清理时 ref.current 可能已指向别的节点
     const stage = stageRef.current
     return () => {
       stage?.classList.remove(FORCE_LANDSCAPE_CLASS)

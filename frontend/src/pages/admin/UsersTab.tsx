@@ -18,7 +18,7 @@ interface UsersTabProps {
   onRegistrationModeChange: (mode: RegistrationMode) => void
   onSaveSettings: () => void
   savingSettings: boolean
-  /** 音乐音量行内编辑进行中时禁用「保存」按钮（保持原有联动） */
+  /** 音乐音量行内编辑时禁用保存按钮 */
   editingMusicVolume: boolean
   isSelf: (targetUser: AdminUser) => boolean
   onChangeRole: (targetUser: AdminUser, nextRole: AdminUser['role']) => void
@@ -28,7 +28,7 @@ interface UsersTabProps {
   onRequestDelete: (user: AdminUser) => void
 }
 
-/** 用户管理 Tab（纯搬迁自 AdminPage，无行为变更） */
+/** 用户管理 Tab */
 export function UsersTab({
   users,
   registrationMode,

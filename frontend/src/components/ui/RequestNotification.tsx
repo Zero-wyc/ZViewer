@@ -21,39 +21,29 @@ export interface RequestNotificationItem {
   onOk?: () => void
   /** 拒绝回调 */
   onCancel?: () => void
-  /**
-   * 自动关闭延时（毫秒），0 表示不自动关闭。
-   * 默认 8000ms 后自动按拒绝处理（避免长时间堆积）。
-   */
+  /** 自动关闭延时（毫秒），0 表示不自动；超时按拒绝处理 */
   autoCloseMs?: number
 }
 
 export interface RequestNotificationProps {
-  /** 当前展示的通知列表（通常同时只展示 1-3 条） */
+  /** 当前通知列表 */
   items: RequestNotificationItem[]
-  /** 通知被关闭（手动 X 或自动超时）时的统一回调，参数为对应 item.id */
+  /** 通知关闭回调（手动或超时），参数为 item.id */
   onClose: (id: string) => void
 }
 
 /**
- * 房主端顶部居中申请通知组件。
- *
- * 替代原 ConfirmModal 居中弹窗：观众申请（加入/跳转/暂停）从屏幕顶部居中
- * 滑入显示，不遮挡正在观看的内容。多条通知垂直堆叠，最新一条在底部。
- *
- * - 自动超时：默认 8s 后自动按「拒绝」处理（避免遗漏堆积）
- * - 手动关闭：右上角 X 按钮等同于「拒绝」
- * - ESC 关闭最新一条
- * - 同意/拒绝后通知立即消失
+ * 房主端顶部居中的申请通知：观众申请滑入显示，不遮挡观看内容，最新一条在底部。
+ * 默认 8s 后按拒绝处理；X 与 ESC 关闭最新一条。
  */
 export function RequestNotification({
   items,
   onClose,
 }: RequestNotificationProps) {
-  // 观众申请（加入/跳转/暂停）通知：全屏观看时也要能看见
+  // 申请通知在全屏观看时也需可见
   const portalHost = usePortalHost()
 
-  // ESC 关闭最新一条（仅当有通知时）
+  // ESC 关闭最新一条
   useEffect(() => {
     if (items.length === 0) return
     const onKeyDown = (e: KeyboardEvent) => {
@@ -94,7 +84,7 @@ function NotificationCard({ item, onClose }: NotificationCardProps) {
   const [leaving, setLeaving] = useState(false)
   const { autoCloseMs = 8000 } = item
 
-  // 统一处理同意/拒绝/关闭：先播放淡出动画，再触发 onClose
+  // 先播放淡出动画，再触发 onClose
   const handleAction = useCallback(
     (accepted: boolean) => {
       if (leaving) return
@@ -104,7 +94,6 @@ function NotificationCard({ item, onClose }: NotificationCardProps) {
       } else {
         item.onCancel?.()
       }
-      // 等待动画结束后再从列表中移除
       setTimeout(() => onClose(item.id), 380)
     },
     [leaving, item, onClose]

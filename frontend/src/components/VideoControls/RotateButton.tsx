@@ -13,10 +13,7 @@ export interface RotateButtonProps {
   stopPropagation?: boolean
 }
 
-/**
- * 播放器全屏后的横屏 / 竖屏切换按钮。
- * 仅在触屏设备且已进入全屏时由调用方渲染（见 usePlayerRotation）。
- */
+/** 全屏后的横屏/竖屏切换按钮，由调用方在触屏设备全屏时渲染 */
 export function RotateButton({
   forcedLandscape,
   onToggle,

@@ -59,7 +59,6 @@ const Fade = ({
 )
 
 function HomePage() {
-  // 隐藏浏览器最右侧滚动条（复用房间列表/管理后台的视觉隐藏方案）
   useHideBodyScrollbar()
   const navigate = useNavigate()
   const { user, autoLoginStatus } = useAuthStore()
@@ -69,31 +68,19 @@ function HomePage() {
   const isRoot = user?.role === 'root'
   const isAdmin = user?.role === 'admin' || isRoot
   const isGuest = user?.role === 'guest'
-  // 创建房间权限由系统设置 roomCreationMode 决定，禁止在此处硬编码角色判断。
-  // - guest 始终禁止
-  // - admin-only：仅 root / admin
-  // - all-users：root / admin / user
+  // 创建权限由 roomCreationMode 决定：guest 禁止，admin-only 仅管理员，all-users 所有用户
   const canCreateRoom =
     !isGuest && (isAdmin || roomCreationMode === 'all-users')
 
-  // 连接状态区分三种情况：
-  // 1. autoLogin 未完成 / socket 刚创建还未建立连接 → "连接中…"
-  //    （避免在认证完成瞬间、socket.connect() 发起到 connect 事件触发之间
-  //     误显示"连接断开"）
-  // 2. socket 已连接 → "已连接"
-  // 3. autoLogin 完成 + socket 已存在 + 连接建立后断开 → "连接断开"
-  //
-  // 实现方式：autoLogin done 后延迟 1.5s 才允许显示"断开"，
-  // 给 socket.io 足够的握手时间（含 websocket 升级 + 后端认证中间件）。
+  // autoLogin 未完成或 socket 尚未连接时显示「连接中…」；断开后延迟 1.5s 再显示「连接断开」
+  // 留出 websocket 升级与后端认证的握手时间
   const [allowDisconnected, setAllowDisconnected] = useState(false)
-  // React Compiler 严格规则误报：根据 autoLogin 状态同步显示标记。
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (autoLoginStatus !== 'done') {
       setAllowDisconnected(false)
       return
     }
-    // autoLogin 完成后延迟 1.5s 启用"断开"显示
     const timer = setTimeout(() => setAllowDisconnected(true), 1500)
     return () => clearTimeout(timer)
   }, [autoLoginStatus])
@@ -102,8 +89,7 @@ function HomePage() {
   const isConnecting =
     autoLoginStatus !== 'done' || (!connected && !allowDisconnected)
 
-  // ===== 快捷房间面板：主卡右侧延伸面板，展示当前存在的房间 =====
-  // 展开状态持久化到 localStorage，刷新后保持上次的开合状态
+  // 展开状态持久化到 localStorage
   const [roomsPanelOpen, setRoomsPanelOpen] = useState(() => {
     try {
       return localStorage.getItem('home-rooms-panel-open') === '1'
@@ -123,7 +109,6 @@ function HomePage() {
         rooms?: QuickRoomItem[]
       }
       if (data.success && data.rooms) {
-        // 只展示进行中的房间
         setQuickRooms(data.rooms.filter((r) => r.status === 'active'))
       }
     } catch (err) {
@@ -133,7 +118,7 @@ function HomePage() {
     }
   }
 
-  // 上次展开进入页面时自动拉取一次房间列表
+  // 展开状态下进入页面时拉取一次房间列表
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (roomsPanelOpen) void fetchQuickRooms()
@@ -142,7 +127,7 @@ function HomePage() {
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const toggleRoomsPanel = () => {
-    // 移动端（<md）无右侧延伸空间：直接跳转房间列表页
+    // 移动端无延伸空间，直接跳转房间列表页
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       navigate('/rooms')
       return
@@ -152,12 +137,11 @@ function HomePage() {
     try {
       localStorage.setItem('home-rooms-panel-open', next ? '1' : '0')
     } catch {
-      /* 忽略存储异常 */
     }
     if (next) void fetchQuickRooms()
   }
 
-  /** 面板条目点击直接进房（与房间列表页「加入房间」按钮同一跳转语义） */
+  /** 面板条目点击进房，跳转参数与房间列表页一致 */
   const joinRoomDirectly = (room: QuickRoomItem) => {
     if (room.status !== 'active') return
     navigate(`/room/${room.roomId}`, {
@@ -171,13 +155,11 @@ function HomePage() {
 
   return (
     <div className="flex-1 flex items-center justify-center p-6">
-      {/* 单一 Card 容器：主内容与右侧房间面板同处一张卡，
-          面板在卡内以宽度 0↔300px 展开，天然无缝、圆角一致 */}
+      {/* 主内容与房间面板同卡，面板宽度 0↔300px 展开 */}
       <Card className="relative flex items-stretch overflow-hidden !p-0">
-        {/* 主内容区：固定 28rem 宽，不随面板收展变化 */}
+        {/* 主内容宽度固定，不随面板收展变化 */}
         <div className="relative w-[28rem] max-w-[calc(100vw-3rem)] p-4 text-center md:p-6">
-          {/* 快捷房间面板触发按钮：卡片右上角，无边框纯图标（与影片列表面板按钮同款），
-            桌面端向右延伸面板，移动端无延伸空间直接跳转房间列表页 */}
+          {/* 桌面端延伸面板，移动端直接跳转房间列表页 */}
           <button
             type="button"
             onClick={toggleRoomsPanel}
@@ -382,7 +364,7 @@ function HomePage() {
           </Fade>
         </div>
 
-        {/* 卡内右侧房间面板：与主内容同一 Card、同宽（28rem），仅以左分隔线区隔 */}
+        
         <div
           className="relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:block"
           style={{

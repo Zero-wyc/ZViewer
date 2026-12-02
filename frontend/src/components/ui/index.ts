@@ -1,14 +1,5 @@
-/**
- * ZViewer 统一 UI 组件库出口。
- *
- * 一键引入所有基础组件：
- *   import { Button, Modal, Tag, SectionHeader, EmptyState } from '@/components/ui'
- *
- * 约定：新页面 / 新功能一律从组件库取用基础 UI 元素，
- * 避免再手写散落的按钮、徽章、区块头、空状态、加载占位等重复实现。
- */
+/** ZViewer UI 组件库出口：基础控件、消息反馈与通用模式组件 */
 
-// 基础控件
 export { Avatar } from './Avatar'
 export { Button } from './Button'
 export type { ButtonProps } from './Button'
@@ -52,11 +43,9 @@ export type { TagProps, TagColor } from './Tag'
 export { Title, Text, Paragraph } from './Typography'
 export type { TitleProps, TextProps, ParagraphProps } from './Typography'
 
-// 消息反馈
 export { message } from './message'
 export type { MessageAction } from './message'
 
-// 统合后的通用模式组件
 export { SectionHeader } from './SectionHeader'
 export type { SectionHeaderProps, SectionHeaderTone } from './SectionHeader'
 export { EmptyState } from './EmptyState'

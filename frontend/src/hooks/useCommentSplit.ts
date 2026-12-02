@@ -1,8 +1,6 @@
 /**
- * 全屏分屏评论区：开关状态、比例持久化与视口方向。
- *
- * 与 `components/CommentSplit.tsx`（纯布局组件）分开，是为了让组件文件只导出
- * 组件——`react-refresh/only-export-components` 要求如此，否则热更新会整块刷新。
+ * 全屏分屏评论区的开关、比例持久化与视口方向
+ * 与纯布局组件分开，满足 react-refresh/only-export-components
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
@@ -10,11 +8,11 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 export const COMMENT_SPLIT_RATIO_STORAGE_KEY = 'zviewer.comment-split.ratio'
 /** 默认比例：评论区占 50% */
 export const COMMENT_SPLIT_DEFAULT_RATIO = 0.5
-/** 拖拽下限：画面至少保留 10% */
+/** 拖拽下限：评论区至少占 10% */
 export const COMMENT_SPLIT_MIN_RATIO = 0.1
 /** 拖拽上限：评论区最多占 90% */
 export const COMMENT_SPLIT_MAX_RATIO = 0.9
-/** 开合动画时长（ms，与布局组件的 transition 保持一致） */
+/** 开合动画时长（ms），与布局组件的 transition 一致 */
 export const COMMENT_SPLIT_ANIMATION_MS = 220
 
 export type CommentSplitOrientation = 'side' | 'stacked'
@@ -51,8 +49,7 @@ function readOrientation(): CommentSplitOrientation {
 }
 
 /**
- * 视口方向：竖屏竖排（上下分屏）、横屏横排（左右分屏）。
- * 用 useSyncExternalStore 读取，避免 effect 里 setState 触发额外渲染。
+ * 视口方向：竖屏 stacked（上下）、横屏 side（左右）
  */
 export function useCommentSplitOrientation(): CommentSplitOrientation {
   return useSyncExternalStore<CommentSplitOrientation>(
@@ -76,12 +73,11 @@ export function useCommentSplit(active: boolean) {
         clamped.toFixed(4)
       )
     } catch {
-      // localStorage 不可用（隐私模式等）时只影响记忆，不影响本次使用
+      // localStorage 不可用（隐私模式等）时仅失去记忆
     }
   }, [])
 
-  // 退出全屏后收起分屏：下次进全屏是「没开评论区」的干净状态。
-  // 全屏状态由外部（Fullscreen API / 网页全屏 prop）驱动，此处属于响应外部系统状态变化。
+  // 退出全屏后收起分屏，全屏状态由外部驱动
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 全屏状态由外部驱动
     if (!active) setOpen(false)

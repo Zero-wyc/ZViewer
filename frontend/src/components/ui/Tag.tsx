@@ -7,10 +7,7 @@ export interface TagProps extends React.HTMLAttributes<HTMLSpanElement> {
   color?: TagColor
   /** 前置图标（lucide 等，建议 w-3.5 h-3.5） */
   icon?: React.ReactNode
-  /**
-   * 半透明染色风格：12% 底色 + 25% 边框 + 实色文字（color-mix）。
-   * 适合连接状态等状态徽章；默认 false 使用 container 实色底。
-   */
+  /** 半透明染色风格：12% 底色 + 25% 边框 + 实色文字，适合状态徽章 */
   tinted?: boolean
   children: React.ReactNode
 }
@@ -62,7 +59,7 @@ export function Tag({
 
   if (tinted) {
     if (color === 'default') {
-      // default 保持玻璃底，但允许 tinted 语义（无染色）
+      // default 保持玻璃底，tinted 不染色
       extraStyle.backgroundColor = 'var(--glass-bg)'
       extraStyle.color = 'var(--md-sys-color-on-surface)'
       extraStyle.borderColor = 'var(--md-sys-color-outline)'

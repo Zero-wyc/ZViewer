@@ -23,12 +23,8 @@ import {
 import { CMS_SOURCE_PRESETS } from './shared'
 
 /**
- * 来源库卡片：本地规则与 ani-subs / Kazumi / TVBox 三个内置库的入口。
- *
- * 卡片只放状态与条目数，自定义地址收进「设置」弹窗——地址列表可以很长，
- * 摊在页面上会把整块撑得比规则列表还高。
- * 数据和写入都走后端 `/api/crawler/libraries*`（与桌面控制台同一套接口），
- * 配置最终落在 system_settings.dataSourceConfig，不另建存储。
+ * 来源库卡片：本地规则与 ani-subs、Kazumi、TVBox 三个内置库的入口；
+ * 配置走后端 /api/crawler/libraries*，最终落在 system_settings.dataSourceConfig
  */
 export interface CrawlerLibrary {
   id: string
@@ -42,12 +38,12 @@ export interface CrawlerLibrary {
   editable: boolean
   urls?: string[]
   sources?: { id: string; name: string }[]
-  /** 可用性检测后从列表移除的源（仍留在配置里，可恢复）。 */
+  /** 检测后移除的源，仍留在配置里可恢复 */
   disabledSources?: string[]
   note?: string
 }
 
-/** 导入结果：每条源要么编译成一条规则，要么给出跳过原因。 */
+/** 每条源编译成规则或给出跳过原因 */
 interface ImportItem {
   name: string
   ruleId?: string
@@ -69,7 +65,7 @@ interface LibraryListResponse {
   message?: string
 }
 
-/** 每个库的配置区提示：留空语义各不相同。 */
+/** 配置区提示，各库留空语义不同 */
 function configHint(library: CrawlerLibrary): string {
   if (library.id === 'anisubs') return t('每行一个订阅地址；留空则没有可用源')
   if (library.id === 'kazumi') return t('每行一个规则、索引或仓库地址')
@@ -77,7 +73,7 @@ function configHint(library: CrawlerLibrary): string {
   return library.note ?? ''
 }
 
-/** 地址框共用的样式：两个弹窗和卡片保持一致。 */
+/** 地址框共用样式 */
 const textareaClass =
   'w-full rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] ' +
   'bg-[var(--md-sys-color-surface-container-high)] px-3 py-2 text-sm ' +
@@ -85,9 +81,9 @@ const textareaClass =
   'focus:border-[var(--md-sys-color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--md-sys-color-primary)]'
 
 interface CrawlerLibrariesCardProps {
-  /** 外部（例如单条导入）改了来源后，靠它触发重新读取。 */
+  /** 变化时重新读取来源库 */
   refreshToken?: number
-  /** 卡片内导入成功后通知外部刷新规则列表。 */
+  /** 导入成功后通知外部刷新规则列表 */
   onChanged?: () => void
 }
 
@@ -102,15 +98,15 @@ export function CrawlerLibrariesCard({
   const [savingId, setSavingId] = useState('')
   const [inspectUrl, setInspectUrl] = useState('')
   const [inspecting, setInspecting] = useState(false)
-  // 地址编辑在二级弹窗里：同一时刻只开一个库。
+  // 同一时刻只编辑一个库
   const [editingId, setEditingId] = useState('')
-  // 导入是两段式：先编译一份预告（弹窗里看），确认后才落库。
+  // 导入两段式：先预览，确认后落库
   const [importingId, setImportingId] = useState('')
   const [previews, setPreviews] = useState<
     Record<string, ImportResponse | undefined>
   >({})
   const [previewId, setPreviewId] = useState('')
-  // hghub 的管理入口不是「配地址」而是「管插件」，单独一个弹窗。
+  // hghub 入口是插件管理，不是配地址
   const [hghubOpen, setHghubOpen] = useState(false)
 
   const load = useCallback(async () => {
@@ -137,7 +133,7 @@ export function CrawlerLibrariesCard({
   }, [])
 
   useEffect(() => {
-    // 进页面即拉一次；refreshToken 变了说明外面导入过，也要重拉。
+    // refreshToken 变化说明外部导入过，需重拉
     /* eslint-disable-next-line react-hooks/set-state-in-effect -- 首屏加载 */
     void load()
   }, [load, refreshToken])
@@ -189,12 +185,7 @@ export function CrawlerLibrariesCard({
     [drafts, load, saveUrls]
   )
 
-  /**
-   * 拉一次 TVBox 配置，识别到采集站就把地址填进输入框。
-   *
-   * 只改草稿不直接落库：设置弹窗里应以「保存」为准，否则关掉弹窗不保存
-   * 也会留下一条地址。
-   */
+  /** 拉一次 TVBox 配置，识别到采集站就填入草稿；不直接落库 */
   const handleInspect = useCallback(async () => {
     const url = inspectUrl.trim()
     if (!url) {
@@ -245,11 +236,8 @@ export function CrawlerLibrariesCard({
   }, [inspectUrl])
 
   /**
-   * 把推荐地址追加进某个库的地址列表（Kazumi 规则 / ani-subs 单源）。
-   *
-   * 只改草稿、不直接落库：这个弹窗的一切改动都以「保存」为准，否则关掉
-   * 弹窗也会留下一条地址。追加而不是插到前面——后端（两个库都如此）按
-   * 展开后的下标给 provider 起 id，顺序变了老影片会指到别的源上。
+   * 把推荐地址追加到地址列表末尾；只改草稿，不直接落库
+   * 后端按展开后的下标给 provider 起 id，改顺序会让老影片指到别的源
    */
   const addUrlsToDraft = useCallback(
     (libraryId: string, urls: string[]) => {
@@ -273,7 +261,7 @@ export function CrawlerLibrariesCard({
     [drafts]
   )
 
-  /** 当前 Kazumi 草稿里的规则地址（判断推荐项是否已添加）。 */
+  /** Kazumi 草稿地址，用于判断推荐项是否已添加 */
   const kazumiDraftUrls = useMemo(
     () =>
       (drafts.kazumi ?? '')
@@ -283,7 +271,7 @@ export function CrawlerLibrariesCard({
     [drafts.kazumi]
   )
 
-  /** 当前 ani-subs 草稿里的订阅地址。 */
+  /** ani-subs 草稿订阅地址 */
   const anisubsDraftUrls = useMemo(
     () =>
       (drafts.anisubs ?? '')
@@ -312,7 +300,7 @@ export function CrawlerLibrariesCard({
           return
         }
         if (dryRun) {
-          // 一条都编译不出来时不必弹空白预览，直接说明原因。
+          // 无规则可编译时直接提示，不弹空预览
           if ((data.saved ?? 0) === 0 && (data.items ?? []).length === 0) {
             message.info(t('没有可编译的源'))
             return
@@ -369,7 +357,7 @@ export function CrawlerLibrariesCard({
               {library.available ? t('可用') : t('未启用')}
             </Tag>
           </div>
-          {/* 只报条目数，不铺源清单：清单要看就去「内置库来源」或设置弹窗 */}
+          {/* 只报条目数，源清单看「内置库来源」 */}
           <Text type="secondary" className="mt-0.5 block text-xs">
             {t('{{count}} 个源', { count: library.count })}
           </Text>
@@ -479,7 +467,7 @@ export function CrawlerLibrariesCard({
         }}
       />
 
-      {/* 二级弹窗：编辑一个库的自定义地址 */}
+      {/* 地址编辑弹窗 */}
       <Modal
         open={Boolean(editing)}
         onClose={() => setEditingId('')}
@@ -760,7 +748,7 @@ export function CrawlerLibrariesCard({
         ) : null}
       </Modal>
 
-      {/* 导入预告：卡片保持紧凑，预览放弹窗里 */}
+      {/* 导入预览 */}
       <Modal
         open={Boolean(preview)}
         onClose={() => setPreviewId('')}

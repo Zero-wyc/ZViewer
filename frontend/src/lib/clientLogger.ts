@@ -1,14 +1,6 @@
 /**
- * 浏览器控制台日志上报模块。
- *
- * 拦截页面内 console.log / info / warn / error / debug，并捕获未处理异常与 Promise 拒绝，
- * 批量发送到后端 /api/client-logs，统一写入 log/frontend-console.log。
- *
- * 设计原则：
- * - 日志系统自身故障不影响业务代码（所有发送/序列化操作 try-catch）。
- * - 批量上报 + 防抖，避免高频日志导致网络拥塞。
- * - 保留原始 console 输出，确保浏览器开发者工具仍能看到日志。
- * - 可配置最低级别，生产环境默认收集 warn / error，开发环境收集全部。
+ * 拦截 console 与未捕获异常，批量上报到 /api/client-logs。
+ * 日志模块故障不影响业务，保留原始 console 输出；生产默认只收 warn / error
  */
 
 import { getApiUrl } from './api'
@@ -25,15 +17,15 @@ interface ClientLogEntry {
 }
 
 interface ClientLoggerOptions {
-  /** 最低收集级别，低于此级别的日志不上报 */
+  /** 最低收集级别 */
   minLevel?: LogLevel
   /** 批量发送间隔（毫秒） */
   flushIntervalMs?: number
-  /** 单条日志消息最大长度，超出截断 */
+  /** 单条消息最大长度 */
   maxMessageLength?: number
   /** 单次批量最大条数 */
   maxBatchSize?: number
-  /** 是否同时保留原始 console 输出 */
+  /** 是否保留原始 console 输出 */
   preserveConsole?: boolean
 }
 
@@ -67,22 +59,22 @@ class ClientLogger {
     this.options = { ...DEFAULT_OPTIONS, ...options }
   }
 
-  /** 初始化：拦截 console 与全局异常。 */
+  /** 拦截 console 与全局异常 */
   init(): void {
-    if (this.originalConsole) return // 防止重复初始化
+    if (this.originalConsole) return
     this.hijackConsole()
     this.hijackGlobalErrors()
     this.startPeriodicFlush()
   }
 
-  /** 手动设置当前房间 ID，后续日志会附加该字段。 */
+  /** 设置后续日志附加的房间 ID */
   setRoomId(roomId: string | null | undefined): void {
     this.roomId = roomId || undefined
   }
 
   private roomId: string | undefined
 
-  /** 立即强制刷新缓冲区。 */
+  /** 立即发送缓冲区日志 */
   flush(): void {
     if (this.buffer.length === 0 || this.isSending) return
     const batch = this.buffer.splice(0, this.options.maxBatchSize)
@@ -100,11 +92,9 @@ class ClientLogger {
       ] = original
 
       console[level] = (...args: unknown[]) => {
-        // 始终保留原始控制台输出
         try {
           original(...args)
         } catch {
-          // 忽略原始输出异常
         }
 
         if (this.shouldCollect(level)) {
@@ -152,7 +142,6 @@ class ClientLogger {
       this.buffer.push(entry)
       this.scheduleFlush()
     } catch {
-      // 序列化失败时静默丢弃，避免业务代码抛错
     }
   }
 
@@ -200,7 +189,7 @@ class ClientLogger {
   }
 
   private startPeriodicFlush(): void {
-    // 页面可见性变化或卸载前尽量把剩余日志发出去
+    // 页面隐藏或卸载前发出剩余日志
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.flush()
@@ -215,21 +204,20 @@ class ClientLogger {
     if (entries.length === 0) return
     this.isSending = true
     try {
-      // 使用 getApiUrl() 避免开发模式下相对路径请求发到 Vite dev server（5174）
-      // 而非后端（3333），导致 /api/client-logs 404 或被 Vite proxy 中断。
+      // 用 getApiUrl() 避免相对路径请求发到 Vite dev server 而非后端
       await fetch(`${getApiUrl()}/api/client-logs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ entries }),
-        // 日志上报使用 keepalive，确保页面关闭时仍能发送
+        // keepalive 保证页面关闭时仍能发送
         keepalive: true,
       })
     } catch {
-      // 网络失败时不重试，避免无限循环
+      // 网络失败不重试
     } finally {
       this.isSending = false
-      // 如果缓冲区还有剩余（可能期间又产生了日志），继续调度
+      // 期间产生的新日志继续调度发送
       if (this.buffer.length > 0) {
         this.scheduleFlush()
       }
@@ -237,7 +225,6 @@ class ClientLogger {
   }
 }
 
-/** 单例 */
 let loggerInstance: ClientLogger | null = null
 
 export function initClientLogger(options?: ClientLoggerOptions): ClientLogger {

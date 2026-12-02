@@ -6,10 +6,7 @@ export const PRESET_SEEDS = [
   { id: 'amethyst', name: 'Amethyst', color: '#7b4eff' },
 ] as const
 
-/**
- * Zen 主题编辑器官方预设色板（10 色，横向滚动圆点）。
- * 来源：Zen Browser theme editor 的 PRESET_COLORS（白/粉/亮粉/红/橙/金/绿/蓝/紫/黑）。
- */
+/** Zen 主题编辑器预设色板（10 色） */
 export const EDITOR_PRESET_COLORS = [
   { color: '#ffffff', name: '白' },
   { color: '#ffc0cb', name: '粉' },
@@ -23,21 +20,13 @@ export const EDITOR_PRESET_COLORS = [
   { color: '#000000', name: '黑' },
 ] as const
 
-/**
- * 强度混合基底（intensity 0% 时的中性背景色）：与 Zen「主色 × 背景
- * color-mix(in srgb)」同语义——深浅模式各自与对应基底混合，保证低强度
- * 下 Monet 派生色仍与背景协调。
- */
+/** 强度混合基底（intensity 0% 时的中性背景色），深浅模式各用对应基底 */
 export const SEED_MIX_BASE = {
   light: '#f3f1f7',
   dark: '#17161b',
 } as const
 
-/**
- * sRGB 通道线性插值混合（color-mix(in srgb, a ratio, b rest) 同义）。
- * ratio 为 a 的占比（0-1，越界夹取）；任一输入非法时返回另一输入的
- * 规范化形式（再非法返回 null）。
- */
+/** sRGB 线性插值混合：ratio 为 a 的占比（0-1）；非法输入返回另一色或 null */
 export function mixHexColors(
   a: string,
   b: string,
@@ -61,11 +50,7 @@ export function mixHexColors(
   )}${mix(hexA.slice(5, 7), hexB.slice(5, 7))}`
 }
 
-/**
- * 强度合成种子：把用户选择的种子色与当前深浅模式的基底中性色按
- * colorIntensity（0-100，100 = 纯色不混合）混合，作为 Monet 派生色板的
- * 实际输入。非法种子回退 DEFAULT_SEED。
- */
+/** 按 colorIntensity（0-100）把种子色与模式基底混合，作为 Monet 派生输入 */
 export function resolveEffectiveSeed(
   seed: string,
   isDark: boolean,
@@ -83,23 +68,19 @@ export function resolveEffectiveSeed(
   )
 }
 
-/** 默认种子颜色：Material 蓝色 */
+/** 默认种子色 */
 export const DEFAULT_SEED = '#0066cc'
 
 /** 预设种子颜色项类型 */
 export type PresetSeed = (typeof PRESET_SEEDS)[number]
 
-/**
- * 校验字符串是否为合法 hex 颜色（支持 3/6/8 位，可带 # 前缀）。
- */
+/** 校验 hex 颜色（3/6/8 位，可带 #） */
 export function isValidSeedColor(color: unknown): color is string {
   if (typeof color !== 'string') return false
   return /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color.trim())
 }
 
-/**
- * 规范化 hex 颜色为 `#rrggbb` 小写形式（3 位扩位；8 位/非法输入返回 null）。
- */
+/** hex 规范化为 #rrggbb 小写（3 位扩位；8 位/非法返回 null） */
 export function normalizeHexColor(color: unknown): string | null {
   if (!isValidSeedColor(color)) return null
   let hex = color.trim().replace(/^#/, '').toLowerCase()
@@ -127,14 +108,14 @@ function hueSectorRgb(
   return [c, 0, x]
 }
 
-/** HSV 颜色（h: 0-360，s/v: 0-100，v=明度）——自研取色面板的色型 */
+/** HSV 颜色（h: 0-360，s/v: 0-100，v 为明度） */
 export interface HsvColor {
   h: number
   s: number
   v: number
 }
 
-/** hex → HSV（非法输入返回 null） */
+/** hex → HSV，非法返回 null */
 export function hexToHsv(color: unknown): HsvColor | null {
   const hex = normalizeHexColor(color)
   if (!hex) return null

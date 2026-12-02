@@ -15,9 +15,7 @@ import {
   type RgbColor,
 } from '@/lib/bgContrast'
 
-/**
- * 玻璃拟态相关变量名集合，用于在卸载时统一清理。
- */
+/** 玻璃拟态变量，卸载时统一清理 */
 const GLASS_VARS = [
   '--glass-strength',
   '--glass-strong-strength',
@@ -29,9 +27,7 @@ const GLASS_VARS = [
   '--glass-border',
 ]
 
-/**
- * 圆角相关变量名集合，用于在卸载时统一清理。
- */
+/** 圆角变量，卸载时统一清理 */
 const RADIUS_VARS = [
   '--md-sys-shape-corner',
   '--md-sys-radius-small',
@@ -40,10 +36,7 @@ const RADIUS_VARS = [
   '--md-sys-radius-none',
 ]
 
-/**
- * 文字对比度自适应覆盖的变量（文字系中性色）：背景被黑遮罩压暗时切换为
- * 深色 scheme 的近白值，反之（暗色主题 + 高白遮罩）切换回浅色 scheme 的近黑值。
- */
+/** 文字系中性色：背景被遮罩压暗或提亮时切换到对侧 scheme 的值 */
 const ADAPTIVE_TEXT_VARS = [
   '--md-sys-color-on-surface',
   '--md-sys-color-on-surface-variant',
@@ -51,47 +44,29 @@ const ADAPTIVE_TEXT_VARS = [
   '--md-sys-color-outline-variant',
 ]
 
-/**
- * 玻璃面板作用域文字变量（--lt-glass-*）：按「含玻璃层的有效背景」判定
- * 的 scheme 文字色，供播放页/迷你条等「主题驱动面」组件根节点局部引用
- * （见 effect 内玻璃层判定）。
- */
+/** --lt-glass-*：按含玻璃层的有效背景判定的文字色，供播放页等主题驱动面局部引用 */
 const GLASS_TEXT_VARS = ADAPTIVE_TEXT_VARS.map(
   (v) => `--lt-glass${v.slice('--md-sys-color'.length)}`
 )
 
-/**
- * 壁纸作用域文字变量（--lt-raw-*）：按「原始背景（不含玻璃）」判定的
- * scheme 文字色，供音乐壳/顶栏等「文字直接坐在壁纸上」的页面根节点局部
- * 引用（见 effect 内原始背景判定）。
- */
+/** --lt-raw-*：按原始背景（不含玻璃）判定的文字色，供音乐壳、顶栏等局部引用 */
 const RAW_TEXT_VARS = ADAPTIVE_TEXT_VARS.map(
   (v) => `--lt-raw${v.slice('--md-sys-color'.length)}`
 )
 
-/**
- * Layout.tsx 的默认壁纸路径（未自定义背景时），与背景层 fallback 保持一致。
- */
+/** 默认壁纸路径，与 Layout 背景层的 fallback 一致 */
 const DEFAULT_WALLPAPER = '/Nacho3.jpg'
 
-/**
- * 自适应切换阈值：对侧文字色的对比度需比当前侧高出该幅度才切换。
- * 中灰背景下黑/白文字对比度都不达标，两侧差距小，加幅度阈值可避免
- * 滑块在临界值附近拖动时文字颜色反复跳变。
- */
+/** 对侧文字色对比度需高出该值才切换，避免临界值附近来回跳变 */
 const ADAPTIVE_SWITCH_MARGIN = 1
 
-/**
- * 校验字符串是否为合法 hex 颜色（支持 3/6/8 位，可带 # 前缀）。
- */
+/** 是否为合法 hex 颜色，支持 3/6/8 位与 # 前缀 */
 function isValidHexColor(color: string): boolean {
   if (typeof color !== 'string') return false
   return /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color.trim())
 }
 
-/**
- * 安全生成 Monet scheme（失败返回空映射，自适应判定随之跳过）。
- */
+/** 生成 Monet scheme，失败返回空映射 */
 function safeGenerateMonet(
   sourceColor: string,
   isDark: boolean
@@ -103,9 +78,7 @@ function safeGenerateMonet(
   }
 }
 
-/**
- * 由玻璃强度计算边框不透明度，确保边框始终可见但不过于突兀。
- */
+/** 由玻璃强度计算边框不透明度，保证边框可见 */
 function glassBorderAlpha(strength: number): number {
   return Math.min(1, strength + 0.15)
 }
@@ -129,9 +102,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     ? sourceColor
     : DEFAULT_SEED
 
-  // ===== auto 模式：跟随系统深浅偏好。系统切换时直接物化 isDark——
-  // 全部消费方（本组件与各处 useThemeStore 读 isDark）无感知地跟随，
-  // 无需各自订阅 matchMedia；离开 auto 由 setMode 负责恢复显式值 =====
+  // auto 模式跟随系统深浅偏好，系统切换时直接改 isDark，各消费方无感
   useEffect(() => {
     if (mode !== 'auto') return
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
@@ -146,9 +117,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', apply)
   }, [mode])
 
-  /** 浅/深两套 scheme（种子与强度不变时缓存，供文字对比度自适应判定取值）。
-   *  颜色强度（Zen color-intensity 语义）先与深浅各自基底按比例混合成
-   *  实际种子，强度 100 时与历史行为完全一致 */
+  /** 浅/深两套 scheme，颜色强度先与各基底混合成实际种子 */
   const schemes = useMemo(
     () => ({
       light: safeGenerateMonet(
@@ -163,10 +132,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     [safeSourceColor, colorIntensity]
   )
 
-  /** 壁纸平均色采样结果（null = 跨域/加载失败，自适应按「壁纸不改变底色」降级） */
+  /** 壁纸平均色，null 表示跨域或加载失败，自适应按壁纸不改变底色处理 */
   const [wallpaperRgb, setWallpaperRgb] = useState<RgbColor | null>(null)
 
-  // 壁纸平均色采样（异步一次，结果缓存于 bgContrast；URL 变化时重新采样）
+  // 壁纸平均色采样，URL 变化时重新采样
   useEffect(() => {
     let cancelled = false
     const url = backgroundImage ?? DEFAULT_WALLPAPER
@@ -190,7 +159,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [backgroundImage])
 
-  // 根据当前种子色（经强度合成）与深浅模式生成并应用 Material You CSS 变量
+  // 应用 Material You CSS 变量
   useEffect(() => {
     const root = document.documentElement
     const result = getThemeColors(
@@ -203,16 +172,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       root.style.setProperty(key, value)
     })
 
-    // ===== 文字对比度自适应（全作用域化，根节点不再全局切换）=====
-    // 根节点的文字系变量永远是当前 scheme 原生值——玻璃面板/弹窗/卡片等
-    // 「主题驱动面」天然与自己 scheme 的文字色配对，全局切换会让深色玻璃
-    // 面板配上深字（主题菜单不可读事故）。需要自适应的两类场景改为各自
-    // 引用判定结果：
-    // 【--lt-raw-*】文字直接坐在壁纸/遮罩上的页面（音乐分区等，无玻璃
-    //   背板）：按「原始背景（底色→壁纸→遮罩）」判定文字 scheme，音乐壳
-    //   与顶栏根节点局部引用
-    // 【--lt-glass-*】文字坐在冰霜面板上的播放页/迷你条：按「含玻璃层的
-    //   有效背景」判定，组件根节点局部引用
+    // 根节点保留 scheme 原生文字色；需要自适应的场景各自引用判定结果：
+    // --lt-raw-* 供文字直接坐在壁纸上的页面，--lt-glass-* 供坐在冰霜面板上的播放页
     const currentScheme = isDark ? schemes.dark : schemes.light
     const oppositeScheme = isDark ? schemes.light : schemes.dark
     const currentTextHex = currentScheme['--md-sys-color-on-surface']
@@ -293,7 +254,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       String(Math.min(0.95, glassStrength + 0.25))
     )
 
-    // 玻璃模糊统一由主题设置驱动，所有卡片/遮罩直接使用对应变量，避免各组件自行 calc 缩放
+    // 玻璃模糊统一由主题设置驱动，避免各组件自行 calc 缩放
     root.style.setProperty('--glass-blur', `${glassBlur}px`)
     root.style.setProperty(
       '--glass-blur-strong',
@@ -308,7 +269,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       `${Math.max(0, Math.round(glassBlur * 0.2))}px`
     )
 
-    // 玻璃背景色跟随主题透明度与 surface 色，供所有 glass 工具类统一使用
+    // 玻璃背景色跟随主题透明度与 surface 色
     const rgb = colors['--md-sys-color-surface-container-rgb']
     root.style.setProperty('--glass-bg', `rgba(${rgb}, ${glassStrength})`)
     root.style.setProperty(

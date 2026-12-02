@@ -1,13 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 
 /**
- * 鼠标位置感知光效 Hook
- *
- * 为目标元素设置 --mx / --my CSS 变量（百分比 0-100），
- * 配合 .zen-card::after / .zen-btn::before 等使用 radial-gradient 的伪元素，
- * 实现 spotlight 跟随鼠标的华丽光晕效果。
- *
- * 仅在 hover 时更新，鼠标离开自动复位。
+ * 设置 --mx / --my（百分比 0-100），供 radial-gradient 伪元素跟随鼠标
+ * 鼠标离开时复位到中心
  */
 export function useSpotlight<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null)
@@ -44,13 +39,9 @@ export function useSpotlight<T extends HTMLElement = HTMLDivElement>() {
 }
 
 /**
- * 3D 倾斜响应 Hook
+ * 按鼠标相对位置计算 rotateX / rotateY，实现卡片 3D 倾斜
  *
- * 鼠标在元素上移动时，根据相对位置计算 rotateX / rotateY，
- * 实现 3D 卡片倾斜效果（perspective 由 CSS 控制）。
- * 鼠标离开时平滑回正。
- *
- * @param maxAngle 最大倾斜角度（默认 6 度）
+ * @param maxAngle 最大倾斜角度，默认 6 度
  */
 export function useTilt<T extends HTMLElement = HTMLDivElement>(maxAngle = 6) {
   const ref = useRef<T>(null)
@@ -90,10 +81,7 @@ export function useTilt<T extends HTMLElement = HTMLDivElement>(maxAngle = 6) {
 }
 
 /**
- * 滚动触发揭示 Hook
- *
- * 配合 .zen-on-scroll 类使用：元素进入视口时添加 is-visible 类，
- * 触发 opacity / transform / filter 过渡动画。
+ * 元素进入视口后置 visible，配合 .zen-on-scroll 触发过渡动画
  *
  * @param options IntersectionObserver 选项
  */
@@ -126,10 +114,7 @@ export function useScrollReveal<T extends HTMLElement = HTMLDivElement>(
 }
 
 /**
- * 数值变化高亮 Hook
- *
- * 当目标值变化时，返回一个 key，用作 React 元素的 key 触发重渲染，
- * 配合 .zen-value-flash 类实现数字跳动闪光动画。
+ * 值变化时递增 key，用作元素 key 触发重挂载以播放闪光动画
  */
 export function useValueFlash<T>(value: T): { key: number; className: string } {
   const [key, setKey] = useState(0)

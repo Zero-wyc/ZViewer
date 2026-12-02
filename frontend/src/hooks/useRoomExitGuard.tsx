@@ -1,19 +1,5 @@
 /**
- * 离开房间确认守卫。
- *
- * 当用户在房间内（activeRoomId 存在且当前路由为 /room/:roomId）时，
- * 拦截导航操作并弹出确认对话框，防止误触离开房间。
- *
- * 用法：
- * ```tsx
- * const { guardNavigate, confirmModal } = useRoomExitGuard()
- *
- * // 拦截导航
- * <button onClick={() => guardNavigate('/profile')}>个人中心</button>
- *
- * // 渲染确认对话框（放在组件树中）
- * return <>{confirmModal}{children}</>
- * ```
+ * 房间内导航守卫：拦截离开并弹出确认框，调用方需渲染返回的 confirmModal
  */
 import { useState, useCallback } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -56,13 +42,10 @@ export function useRoomExitGuard() {
   )
 
   /**
-   * 确认离开：仅导航到目标路径，**不销毁房间状态**。
+   * 确认离开：只做导航，不销毁房间状态
    *
-   * - 房间保持运行：房主 socket 保持注册（观众不受影响，播放继续由
-   *   房主驱动）；观众端的加入状态同样保留。
-   * - activeRoomId 保留 → 右上角显示「回到房间」浮动按钮，点击即返回。
-   * - 只有进入/创建另一个房间时，才会真正释放当前房间（见 RoomPage
-   *   的挂载逻辑：旧房间房主此时才 emit host-leave 进入宽限期）。
+   * 房主 socket 与观众加入状态都保留，activeRoomId 保留以便「回到房间」；
+   * 进入或创建另一个房间时才真正释放当前房间
    */
   const confirmExit = useCallback(() => {
     setConfirmOpen(false)
@@ -71,7 +54,6 @@ export function useRoomExitGuard() {
     navigate(target)
   }, [pendingPath, navigate])
 
-  /** 取消离开 */
   const cancelExit = useCallback(() => {
     setConfirmOpen(false)
     setPendingPath(null)

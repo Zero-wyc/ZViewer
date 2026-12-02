@@ -1,12 +1,6 @@
 /**
- * 媒体查询订阅 hooks（一起听模块移动端响应式的统一入口）。
- *
- * - useMediaQuery：底层 matchMedia 订阅（SSR 安全：无 window 时恒 false）；
- *   变更监听用现代 addEventListener API，旧浏览器回退 addListener。
- * - useIsMobile：窄屏（手机竖屏 / 小窗）判定，阈值与 Tailwind max-md 一致
- *   （767.98px），用于需要条件渲染（而非纯 CSS）的布局分支。
- * - useIsTouch：粗指针（触屏）判定，用于 hover 依赖交互的触屏兜底。
- * - useIsPortraitMobile：手机竖屏组合判定（完整播放器单列布局的开关）。
+ * 媒体查询订阅 hooks
+ * 阈值与 Tailwind max-md 一致（767.98px）
  */
 import { useEffect, useState } from 'react'
 
@@ -22,7 +16,7 @@ export function useMediaQuery(query: string): boolean {
     const mql = window.matchMedia(query)
     const update = () => setMatches(mql.matches)
     update()
-    // 现代 API 优先（旧 Safari/Edge 回退 addListener/removeListener）
+    // 旧 Safari/Edge 只有 addListener
     if (mql.addEventListener) {
       mql.addEventListener('change', update)
       return () => mql.removeEventListener('change', update)
@@ -57,11 +51,8 @@ export function useIsPortraitMobile(): boolean {
 }
 
 /**
- * 横屏矮窗口（含手机横屏）：宽屏方向但视口高度不足（<520px）。
- * 手机横屏全屏歌词页时命中——桌面布局的固定大 padding（pt-95px/pb-60px）
- * 会吃掉近 40% 高度，内容被压小；命中时主容器切换为紧凑 padding。
- * 桌面矮窗口同样受益。阈值取 520px：常见手机横屏 CSS 高度 360-450px，
- * 桌面正常窗口 ≥600px，避免误伤。
+ * 横屏矮窗口：宽度是横向但高度不足 520px（手机横屏全屏歌词页）
+ * 命中时主容器改用紧凑 padding，避免固定 padding 吃掉近 40% 高度
  */
 export const LANDSCAPE_SHORT_QUERY =
   '(orientation: landscape) and (max-height: 519.98px)'

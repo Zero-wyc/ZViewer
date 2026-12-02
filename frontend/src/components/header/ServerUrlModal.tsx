@@ -26,10 +26,10 @@ interface ServerUrlModalProps {
 }
 
 /**
- * 自定义后端地址弹窗（打开时才挂载）。
+ * 自定义后端地址弹窗，打开时才挂载
  *
- * 挂载即从 localStorage 读取草稿值，避免同一页面会话中保存后再次
- * 打开仍显示旧值；保存后写入配置、重置 socket 并刷新页面。
+ * 挂载即读 localStorage 草稿，避免同一会话里保存后再打开仍显示旧值；
+ * 保存后写入配置、重置 socket 并刷新页面。
  */
 export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
   const [customApiUrl, setCustomApiUrlState] = useState(getCustomApiUrl())
@@ -40,7 +40,7 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
   )
   const [customRtmpPort, setCustomRtmpPortState] = useState(getCustomRtmpPort())
 
-  // 混合内容检测：HTTPS 页面 → HTTP 后端（浏览器会阻止此类请求）
+  // 混合内容检测：HTTPS 页面请求 HTTP 后端会被浏览器阻止
   const isApiHttp = customApiUrl.startsWith('http://')
   const isSocketHttp = customSocketUrl.startsWith('http://')
   const isHttpsPage =
@@ -52,7 +52,7 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
     setCustomSocketUrl(customSocketUrl)
     setCustomFlvBaseUrl(customFlvBaseUrl)
     setCustomRtmpPort(customRtmpPort)
-    // 地址变化后，旧的 socket 实例仍指向原 SOCKET_URL，强制重建。
+    // 地址变了，旧 socket 实例仍指向原 SOCKET_URL，强制重建
     resetSocket()
     if (hasMixedContent) {
       message.warning(
@@ -64,7 +64,7 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
       message.success(t('后端地址已保存，即将刷新页面生效'))
     }
     onClose()
-    // 刷新页面确保所有模块级 API_URL 缓存重新计算
+    // 刷新页面让模块级 API_URL 缓存重新计算
     setTimeout(() => window.location.reload(), 600)
   }
 

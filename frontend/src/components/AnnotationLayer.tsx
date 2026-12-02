@@ -103,11 +103,8 @@ export const AnnotationLayer = forwardRef<
     value: '',
   })
 
-  // ---- 核心绘制 ----
-
   /**
-   * 在当前 canvas 上绘制单条笔画。
-   * 使用归一化坐标 (0~1) × canvas CSS 尺寸，DPR 缩放由 ctx.scale 处理。
+   * 绘制单条笔画，坐标是 0~1 归一化值 × canvas CSS 尺寸，DPR 缩放由 ctx.scale 处理
    */
   const renderStroke = useCallback((stroke: AnnotationStroke) => {
     const canvas = canvasRef.current
@@ -146,7 +143,7 @@ export const AnnotationLayer = forwardRef<
       })
       ctx.stroke()
     } else if (stroke.points && stroke.points.length === 1) {
-      // 单点：画一个小圆点
+      // 单点画成小圆点
       const p = stroke.points[0]
       ctx.beginPath()
       ctx.arc(p.x * w, p.y * h, ctx.lineWidth / 2, 0, Math.PI * 2)
@@ -156,10 +153,7 @@ export const AnnotationLayer = forwardRef<
     ctx.restore()
   }, [])
 
-  /**
-   * 全量重绘：清空 canvas → 按 strokesRef 顺序逐条绘制。
-   * erase 笔画依赖 destination-out，必须保持绘制顺序。
-   */
+  /** 全量重绘；erase 依赖 destination-out，必须保持绘制顺序 */
   const redrawAll = useCallback(() => {
     const canvas = canvasRef.current
     const ctx = ctxRef.current
@@ -168,9 +162,7 @@ export const AnnotationLayer = forwardRef<
     strokesRef.current.forEach((s) => renderStroke(s))
   }, [renderStroke])
 
-  /**
-   * 添加笔画到本地存储并绘制。
-   */
+  /** 添加笔画到本地存储并绘制 */
   const addStroke = useCallback(
     (stroke: AnnotationStroke) => {
       strokesRef.current.push(stroke)
@@ -184,8 +176,6 @@ export const AnnotationLayer = forwardRef<
   useEffect(() => {
     addStrokeRef.current = addStroke
   }, [addStroke])
-
-  // ---- Canvas 尺寸管理 ----
 
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current
@@ -229,8 +219,6 @@ export const AnnotationLayer = forwardRef<
     }
   }, [resizeCanvas])
 
-  // ---- Socket 同步 ----
-
   useEffect(() => {
     if (!socket) return
 
@@ -260,8 +248,6 @@ export const AnnotationLayer = forwardRef<
     }
   }, [socket])
 
-  // ---- 对外暴露 clear ----
-
   useImperativeHandle(ref, () => ({
     clear: () => {
       strokesRef.current = []
@@ -271,8 +257,6 @@ export const AnnotationLayer = forwardRef<
       ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight)
     },
   }))
-
-  // ---- 指针事件 ----
 
   const getNormalizedPoint = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current
@@ -374,7 +358,7 @@ export const AnnotationLayer = forwardRef<
       width: widthRef.current,
     }
 
-    // 关键：本地存储 + 发送给其他客户端
+    // 本地存储后广播给其他客户端
     addStroke(stroke)
     emitStroke(stroke)
   }
@@ -473,10 +457,7 @@ interface AnnotationToolbarProps {
   onWidthChange: (width: number) => void
   onClear?: () => void
   canClear?: boolean
-  /**
-   * 横屏矮窗（手机横屏 / 网页全屏横屏）：竖向面板会从控制栏往上顶到画面上沿，
-   * 在 360~450px 高的视口里只剩一条缝。改成横排工具条，高度 ~40px。
-   */
+  /** 横屏矮窗改用横排工具条，高度约 40px */
   compact?: boolean
 }
 

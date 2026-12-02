@@ -6,14 +6,8 @@ export interface VideoIntrinsicSize {
 }
 
 /**
- * 实时监听 video 元素固有分辨率（intrinsic size）。
- *
- * HTMLVideoElement.videoWidth / videoHeight 反映的是当前解码视频的真实像素尺寸，
- * 比从 qn / 清晰度标签推断更可靠。当视频切换清晰度或 MSE 轨道变化时，
- * 浏览器会触发 `resize` 事件，本 Hook 据此实时更新。
- *
- * 注意：videoWidth / videoHeight 在元数据就绪前为 0，调用方可结合
- * `readyState` 或传入选项判断是否显示回退值。
+ * 监听 video 的 videoWidth / videoHeight，切清晰度或轨道变化时同步
+ * 元数据就绪前两者为 0，此时返回 null
  */
 export function useVideoIntrinsicSize(
   video: HTMLVideoElement | null
@@ -25,7 +19,7 @@ export function useVideoIntrinsicSize(
     return w > 0 && h > 0 ? { width: w, height: h } : null
   })
 
-  // React Compiler 严格规则误报：size 是 video  intrinsic size 的同步映射。
+  // size 是 video 固有尺寸的同步映射，该规则误报
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!video) {
@@ -45,13 +39,13 @@ export function useVideoIntrinsicSize(
       })
     }
 
-    // 初始同步一次，防止事件触发前尺寸已就绪
+    // 初始同步一次，事件触发前尺寸可能已就绪
     update()
 
-    // 关键事件：loadedmetadata 初次拿到尺寸；resize 清晰度/轨道切换后更新
+    // loadedmetadata 首次拿到尺寸，resize 在清晰度或轨道切换后触发
     video.addEventListener('loadedmetadata', update)
     video.addEventListener('resize', update)
-    // canplay 作为兜底：某些浏览器在 buffer 切换后不触发 resize
+    // 部分浏览器在 buffer 切换后不触发 resize
     video.addEventListener('canplay', update)
 
     return () => {

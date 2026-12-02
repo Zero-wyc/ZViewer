@@ -2,7 +2,7 @@ import { Tag } from '@/components/ui/Tag'
 import { t } from '@/i18n'
 import type { AvailabilityItem } from './types'
 
-/** 可用性徽标；失败项把原因放在 title 上，鼠标悬停就能看原因。 */
+/** 可用性徽标；失败原因放在 title 上，悬停可见 */
 export function AvailabilityTag({ item }: { item?: AvailabilityItem }) {
   if (!item) return null
   if (item.ok) {

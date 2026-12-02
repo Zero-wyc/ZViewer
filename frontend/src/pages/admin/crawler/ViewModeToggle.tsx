@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 import type { ViewMode } from './types'
 
-/** 列表 / 卡片视图切换。外观共用，两个区块各自记状态。 */
+/** 列表与卡片视图切换，两个区块各自记状态 */
 export function ViewModeToggle({
   value,
   onChange,

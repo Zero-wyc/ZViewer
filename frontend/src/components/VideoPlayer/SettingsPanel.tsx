@@ -93,26 +93,25 @@ interface SettingsPanelProps {
   onAutoSearchSubtitles?: () => Promise<number>
   canAutoSearchSubtitles?: boolean
   canLoadEmbeddedSubtitles?: boolean
-  /** 列出视频文件的内嵌字幕轨道（仅探测，不提取）。 */
+  /** 列出视频文件的内嵌字幕轨道，仅探测不提取 */
   onListEmbeddedTracks?: () => Promise<EmbeddedTrackInfo[]>
-  /** 提取指定一条内嵌字幕轨道并加入播放。 */
+  /** 提取指定一条内嵌字幕轨道并加入播放 */
   onExtractEmbeddedTrack?: (track: EmbeddedTrackInfo) => Promise<number>
   onDanmakuStyleChange?: (updates: Partial<DanmakuStyleState>) => void
   onDanmakuFilterChange?: (updates: Partial<DanmakuTypeFilters>) => void
   onDanmakuAdvancedChange?: (updates: Partial<DanmakuAdvancedStyle>) => void
   onResetDanmakuStyle?: () => void
-  /** 双击控制键打开全屏评论区侧边栏(提供时才显示该设置项) */
+  /** 双击控制键打开全屏评论区侧边栏，提供时才显示该设置项 */
   commentDockHotkey?: CommentDockHotkey
   onCommentDockHotkeyChange?: (key: CommentDockHotkey) => void
-  /** 鼠标移到屏幕右缘自动唤出评论区侧边栏(提供时才显示该开关) */
+  /** 鼠标移到屏幕右缘自动唤出评论区侧边栏，提供时才显示该开关 */
   commentDockEdgeHover?: boolean
   onCommentDockEdgeHoverChange?: (enabled: boolean) => void
 }
 
 /**
- * 设置面板（精简版）：字幕（启用 / 轨道 / 加载 URL·文件 / 字号）与弹幕样式两个 Tab。
- * 仅房主可编辑字幕；观众端展示「字幕由房主控制」。
- * 高级设置展开时向左延伸出独立面板，主面板高度保持不变。
+ * 设置面板：字幕 Tab（启用、轨道、加载 URL 或文件、字号）与弹幕样式 Tab
+ * 仅房主可编辑字幕；高级设置展开时向左延伸出独立面板，主面板高度不变
  */
 export function SettingsPanel(props: SettingsPanelProps) {
   const {
@@ -187,8 +186,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const isSubtitleView = settingsTab === 'subtitle' || !danmakuStyle
   // 高级设置侧面板：弹幕与字幕各自的内容，复用同一个展开状态
   const showAdvancedPanel = advancedOpen && (isDanmakuView || isSubtitleView)
-  // 字体面板与高级设置面板互斥（同为向右侧滑出的延伸面板）；
-  // 字幕/弹幕 Tab 各自渲染对应的字体选择内容（Tab 切换时已关闭）
+  // 字体面板与高级设置面板同为向右滑出的延伸面板，互斥
+  // 字幕与弹幕 Tab 各自渲染对应的字体内容，切 Tab 时已关闭
   const showFontPanel = fontPanelOpen
   const showBrowserPanel =
     browserOpen && isSubtitleView && browseMovieId != null
@@ -264,9 +263,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
 
   return (
     <div className="absolute bottom-full right-2 z-[200] mb-1">
-      {/* 延伸面板：高级设置（独立动画组件，absolute 定位不影响主面板）
-          弹幕与字幕各有独立的高级内容，复用同一个展开状态；
-          stretchHeight:面板高度与主面板对齐,内容超出时内部滚动浏览全部功能 */}
+      {/* 延伸面板：高级设置，absolute 定位不影响主面板
+          弹幕与字幕各自的内容复用同一个展开状态，stretchHeight 时内部滚动 */}
       <AnimatedSidePanel
         open={showAdvancedPanel}
         width={SIDE_PANEL_WIDTH}
@@ -286,7 +284,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 setFontPanelOpen((v) => !v)
               }}
             />
-            {/* 全屏右缘唤出开关 + 双击控制键键位(开关在上,键位在下) */}
+            {/* 全屏右缘唤出开关与双击控制键键位，开关在上、键位在下 */}
             {onCommentDockHotkeyChange && (
               <div className="mt-2 border-t border-[var(--md-sys-color-outline-variant)] pt-2">
                 {onCommentDockEdgeHoverChange && (
@@ -324,7 +322,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
             >
               {translate('高级设置')}
             </div>
-            {/* 渲染器开关：默认 libass，关掉即回退到原来的 HTML 实现 */}
+            {/* 渲染器开关：默认 libass，关掉回退 HTML 兼容层 */}
             <div className="flex items-center justify-between gap-3">
               <div
                 className="text-xs"
@@ -349,8 +347,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 {translate('当前环境不支持 libass，已回退到兼容模式')}
               </div>
             )}
-            {/* 字号按画面高度百分比存：同一份字幕在手机/平板/桌面上
-                占画面比例一致，不再因播放器尺寸不同而一大一小 */}
+            {/* 字号按画面高度百分比存，各端占画面比例一致 */}
             <Slider
               label={translate('字号')}
               size="sm"
@@ -472,7 +469,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         )}
       </AnimatedSidePanel>
 
-      {/* 延伸面板：字体选择（字幕/弹幕 Tab 各自的内容） */}
+      {/* 延伸面板：字体选择，字幕与弹幕 Tab 各自的内容 */}
       <AnimatedSidePanel
         open={showFontPanel}
         width={FONT_PANEL_WIDTH}
@@ -519,7 +516,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         )}
       </AnimatedSidePanel>
 
-      {/* 主面板（位置固定，不受副面板展开/收起影响） */}
+      {/* 主面板位置固定，不受副面板展开收起影响 */}
       <div
         className="glass-strong relative overflow-y-auto rounded-xl border border-[var(--glass-border)] p-2.5 shadow-lg"
         style={{
@@ -529,7 +526,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
             '0 8px 24px -8px color-mix(in srgb, var(--md-sys-color-shadow) 40%, transparent)',
         }}
       >
-        {/* Tab 切换（房主与观众均显示；观众同样有字幕设置 Tab） */}
+        {/* 字幕与弹幕 Tab，房主与观众都显示 */}
         {danmakuStyle ? (
           <div
             className="mb-1.5 grid grid-cols-2 gap-1.5 rounded-lg border p-1"
@@ -571,7 +568,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
           </div>
         )}
 
-        {/* 内容：房主与观众均显示字幕设置（观众少加载类功能） */}
+        {/* 字幕设置，房主与观众都显示，观众少加载类功能 */}
         {settingsTab === 'subtitle' || !danmakuStyle ? (
           <>
             <div className="flex items-center justify-between py-0.5">
@@ -619,9 +616,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
             )}
             {subtitleEnabled && (
               <>
-                {/* 加载字幕（URL / 文件 / 自动识别 / 内嵌提取 / 目录浏览）：
-                    仅房主可见。观众的字幕数据来自房主广播，无需也无权加载，
-                    其中「浏览目录」明确不向观众开放 */}
+                {/* 加载字幕：URL、文件、自动识别、内嵌提取、目录浏览，仅房主可见
+                    观众的字幕数据来自房主广播，无需也无权加载 */}
                 {isHost && (
                   <div
                     className="mt-1 border-t pt-1"
@@ -847,7 +843,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                     )}
                   </div>
                 )}
-                {/* 高级设置入口（字号 / 时间偏移 / 水平位移 / 字体在延伸面板中） */}
+                {/* 高级设置入口，字号、偏移、位移与字体都在延伸面板中 */}
                 {(onChangeSubtitleFontScale ||
                   onChangeSubtitleOffset ||
                   onChangeSubtitleShiftX ||
@@ -899,7 +895,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
   )
 }
 
-/** 双击控制键热键选项(关闭 + 三个修饰键) */
+/** 双击控制键热键选项：关闭与三个修饰键 */
 const COMMENT_DOCK_HOTKEY_OPTIONS: {
   key: CommentDockHotkey
   label: string
@@ -911,8 +907,7 @@ const COMMENT_DOCK_HOTKEY_OPTIONS: {
 ]
 
 /**
- * 「双击打开评论区」设置项(渲染在弹幕 Tab 高级设置延伸面板底部):
- * 选择一个控制键后,全屏播放时快速双击该键即可展开/收起右侧评论区侧边栏。
+ * 「双击打开评论区」设置项，选中控制键后全屏播放时双击该键展开或收起右侧评论区
  */
 function CommentDockHotkeySetting({
   value,

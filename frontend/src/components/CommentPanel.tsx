@@ -43,25 +43,13 @@ export interface CommentItem {
 interface CommentPanelProps {
   socket: Socket | null
   roomId: string
-  /**
-   * 仅显示评论区（隐藏弹幕轨道 / 实时弹幕 Tab）。
-   * 投屏模式下弹幕轨道与实时弹幕无意义，仅 watch-together 模式启用。
-   */
+  /** 仅显示评论区，隐藏弹幕轨道与实时弹幕 Tab */
   commentsOnly?: boolean
-  /**
-   * 是否显示「以弹幕形式发送」开关（默认 true，保持投屏场景行为）。
-   * 一起听等无视频画面的场景传 false——弹幕没有渲染层，发了也无人可见。
-   */
+  /** 是否显示「以弹幕形式发送」开关；一起听等无画面场景传 false */
   allowDanmaku?: boolean
-  /**
-   * 悬浮窗内使用：去掉 glass-card 外框（背景由悬浮窗统一控制透明度），
-   * 让面板直接透出窗口背景。
-   */
+  /** 悬浮窗内使用，去掉 glass-card 外框，背景由悬浮窗控制 */
   floating?: boolean
-  /**
-   * 隐藏发送区（输入框 + 自动滚动开关）。
-   * 桌面歌词式评论窗口里，鼠标移开后只留评论内容，移回来再展开发送区。
-   */
+  /** 隐藏发送区，桌面歌词式评论窗口鼠标移开时用 */
   composerHidden?: boolean
 }
 
@@ -98,17 +86,11 @@ export function CommentPanel({
 }: CommentPanelProps) {
   const currentUser = useAuthStore((state) => state.user)
   const openFloatingWindow = useCommentFloatingStore((state) => state.open)
-  /**
-   * 手机 / 平板（窄屏或触屏）：浏览器 window.open 会被吞成新标签页甚至被拦掉，
-   * 统一走应用内悬浮窗；电脑端（含桌面壳）一律开真正的独立窗口。
-   */
+  /** 手机/平板用应用内悬浮窗，电脑端（含桌面壳）开独立窗口 */
   const isMobileLayout = useIsMobile()
   const isTouchDevice = useIsTouch()
   const preferInAppWindow = isMobileLayout || isTouchDevice
-  /**
-   * 桌面端独立窗口能力：由后端判定（桌面端托管 + 壳程序存在 + 浏览器与桌面端同机），
-   * 结果在 lib/desktopWindow 内缓存。普通浏览器只会得到 false，一次请求后不再重复。
-   */
+  /** 桌面独立窗口能力，由后端判定并在 lib/desktopWindow 缓存 */
   const [desktopCommentsAvailable, setDesktopCommentsAvailable] =
     useState(false)
   useEffect(() => {
@@ -124,12 +106,8 @@ export function CommentPanel({
   }, [roomId, floating, preferInAppWindow])
 
   /**
-   * 独立窗口按钮，按端分流：
-   * 1. 手机 / 平板 → 应用内悬浮窗（可拖动、可调透明度，不打断播放）；
-   * 2. 桌面壳能开窗 → 走壳的真实独立窗口（可置顶、无边框、可脱离标签页）；
-   * 3. 电脑浏览器 → window.open 独立小窗（与最早版本一致，必须同步调用，
-   *    先 await 别的请求再开会被弹窗拦截器当成非用户行为）；
-   * 4. 都不行（壳开不出窗口、弹窗被拦）→ 退回应用内悬浮窗，至少评论还能看。
+   * 独立窗口按钮按端分流：手机/平板用应用内悬浮窗，桌面壳用真实窗口，
+   * 电脑浏览器 window.open（必须同步调用，先 await 会被弹窗拦截器判为非用户行为）
    */
   const handleOpenCommentsWindow = async () => {
     if (!roomId) return
@@ -142,8 +120,7 @@ export function CommentPanel({
       openFloatingWindow(roomId)
       return
     }
-    // 桌面壳里但壳窗口开不出来（找不到壳程序 / 非回环地址）：WebView2 的
-    // window.open 不可靠，直接走悬浮窗
+    // 壳窗口开不出来时 WebView2 的 window.open 不可靠，直接走悬浮窗
     if (isWebView2Host()) {
       openFloatingWindow(roomId)
       return
@@ -155,8 +132,7 @@ export function CommentPanel({
   const openWindowTitle = preferInAppWindow
     ? t('在悬浮窗打开评论区')
     : t('在新窗口打开')
-  // 读取 watch-together 模式下的当前播放进度，用于 send-danmaku 持久化实时弹幕记录
-  // screen-share 模式下 currentTime 始终为 0，无影响
+  // watch-together 模式的播放进度，screen-share 下恒为 0
   const videoCurrentTime = useRoomStore(
     (state) => state.watchTogether.currentTime
   )
@@ -186,8 +162,7 @@ export function CommentPanel({
 
     socket.on('new-comment', handleNewComment)
 
-    // 请求评论历史，带重试机制。
-    // socket 连接后可能还没 join room（isInRoom 校验失败），延迟重试直到成功。
+    // socket 连接后可能还没 join room（isInRoom 校验失败），延迟重试直到成功
     let retryCount = 0
     let retryTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -240,9 +215,7 @@ export function CommentPanel({
   }
 
   /**
-   * 安排「手动滚动结束后自动恢复」：每次滚动事件都会重置计时，
-   * 只有连续 5 秒没有新的滚动才恢复自动滚动。只对「因手动滚动被动关闭」
-   * 生效——用户自己点开关关掉的不恢复。
+   * 每次滚动重置计时，连续 5 秒无滚动才恢复；用户手动关掉的不恢复
    */
   const scheduleAutoScrollResume = () => {
     clearResumeTimer()
@@ -269,7 +242,7 @@ export function CommentPanel({
     const list = listRef.current
     if (!list) return
     if (isScrolledToBottom(list)) {
-      // 滚回底部：恢复（如果这次是手动滚动触发的暂停）
+      // 滚回底部时恢复自动滚动
       clearResumeTimer()
       if (autoPausedRef.current) {
         autoPausedRef.current = false
@@ -278,7 +251,7 @@ export function CommentPanel({
       return
     }
     if (autoPausedRef.current) {
-      // 手动滚动仍在进行中：不断顺延恢复时间
+      // 滚动仍在进行，顺延恢复时间
       scheduleAutoScrollResume()
       return
     }

@@ -126,7 +126,7 @@ export default function RoomsListPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated])
 
-  /** 创建时间：<24h 显示相对时间，≥24h 显示准确时间（公共 formatRecentTime） */
+  /** 创建时间格式化：<24h 相对时间，≥24h 准确时间 */
   const formatDate = formatRecentTime
 
   const getModeLabel = (mode: RoomItem['mode']) => {

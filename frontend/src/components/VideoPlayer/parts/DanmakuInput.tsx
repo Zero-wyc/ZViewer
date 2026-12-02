@@ -1,8 +1,5 @@
 /**
- * 弹幕输入框（桌面控制行与移动端溢出菜单复用）。
- *
- * 内部管理输入文本状态，Enter（非 Shift）或点击发送按钮提交，
- * 提交后清空输入。父组件通过 onSend 接收纯文本。
+ * 弹幕输入框，桌面控制行与移动端溢出菜单复用；Enter（非 Shift）或点发送提交后清空
  */
 import { useState } from 'react'
 import { Send } from 'lucide-react'

@@ -15,11 +15,7 @@ interface CommentListSheetProps {
 }
 
 /**
- * 手机竖屏大评论列表。
- *
- * 投屏页在窄屏下评论卡片只有一小块，看不全历史评论。这里给出「像点歌列表
- * 一样」的大面板：半屏悬浮卡片，内含完整评论面板（列表 + 发送 + 自动滚动
- * 开关），点击遮罩或右上角关闭。
+ * 手机竖屏大评论列表：半屏悬浮卡片，内含完整评论面板，点击遮罩或关闭按钮关闭
  */
 export function CommentListSheet({
   open,
@@ -30,8 +26,7 @@ export function CommentListSheet({
   // 播放器原生全屏时 body 级 portal 不可见，挂进 fullscreen 元素
   const portalHost = usePortalHost()
   const panelRef = useRef<HTMLDivElement | null>(null)
-  // 双状态做进/退场动画：mounted 控制 DOM 是否存在，visible 控制过渡目标值。
-  // 关闭时先播退场动画再卸载，避免面板「啪」一下消失。
+  // mounted 控制 DOM 去留，visible 控制过渡目标值；关闭时先播完退场再卸载
   const [mounted, setMounted] = useState(open)
   const [visible, setVisible] = useState(false)
 
@@ -47,15 +42,14 @@ export function CommentListSheet({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [open, onClose])
 
-  // 打开：立刻挂载（此时仍是初始样式）
+  // 打开：立刻挂载，此时仍是初始样式
   useEffect(() => {
     if (!open || mounted) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 面板显隐由外部按钮状态驱动
     setMounted(true)
   }, [open, mounted])
 
-  // 挂载提交后再切过渡目标值；切换前强制读一次布局，保证「初始样式」已被计算，
-  // 过渡才会触发。原先用双层 rAF 等一帧绘制，手机上帧被合并时动画会偶发不播。
+  // 切过渡目标值前强制读一次布局，确保初始样式已计算，过渡才会触发
   useEffect(() => {
     if (!open || !mounted || visible) return
     void panelRef.current?.offsetHeight
@@ -63,7 +57,7 @@ export function CommentListSheet({
     setVisible(true)
   }, [open, mounted, visible])
 
-  // 关闭：先退回初始样式，等过渡结束（200ms + 余量）再卸载
+  // 关闭：先退回初始样式，等过渡结束再卸载
   useEffect(() => {
     if (open) return undefined
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 关闭动画需要在 open 变化后同步退回初始样式再卸载

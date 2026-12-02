@@ -1,19 +1,8 @@
 /**
- * 横向滑动守卫。
+ * 横向滑动守卫：阻止移动端浏览器与手势扩展把左右滑动当成快进/快退
  *
- * 背景：部分移动端浏览器（自带「网页视频手势」的浏览器）以及装了手势类扩展的
- * 桌面浏览器，会把页面上的左右滑动当成「快进 / 快退」。全屏分屏的评论区要靠
- * 上下滑动翻评论，手指只要有点左右偏移就会触发播放器手势，评论列表因此滑不动。
- *
- * 做法：在评论容器上以捕获阶段监听触摸手势——
- * 1. 记录手势起点；
- * 2. 移动超过阈值后判定方向：纵向优先放行（评论区照常滚动）；
- *    横向则 preventDefault + stopPropagation，把这次手势留在评论区里，
- *    浏览器 / 扩展的「滑动快进」拿不到默认行为与冒泡事件；
- * 3. touchend / touchcancel 复位。
- *
- * 与容器上的 `touch-action: pan-y` 配合：合成器阶段也会把横向滑动当成
- * 「页面不处理」，进一步降低误判为播放器手势的概率。
+ * 在容器上捕获阶段监听触摸：纵向手势放行，横向手势 preventDefault 并
+ * stopPropagation，手势留在评论区里。配合容器上的 touch-action: pan-y
  */
 import { useEffect, type RefObject } from 'react'
 
@@ -79,7 +68,7 @@ export function useHorizontalSwipeGuard<T extends HTMLElement>(
     }
 
     // touchstart 用 passive 监听：起点只需要读坐标，不拦。
-    // touchmove 必须 passive: false，否则 preventDefault 会被浏览器忽略。
+    // touchmove 必须 passive: false，否则 preventDefault 会被浏览器忽略
     element.addEventListener('touchstart', handleTouchStart, {
       capture: true,
       passive: true,

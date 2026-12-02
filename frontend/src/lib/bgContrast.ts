@@ -1,12 +1,6 @@
 /**
- * 背景合成亮度与文字对比度自适应工具。
- *
- * 背景的视觉呈现链路（Layout.tsx，自底向上）：
- * body surface 底色 → 壁纸层（opacity 混合） → 白遮罩（rgba 白） → 黑遮罩（rgba 黑），
- * 文字与内容层悬浮其上。本模块按同样的顺序在 sRGB 空间逐通道合成出「有效背景色」，
- * 再用 WCAG 相对亮度对比度判定当前主题的文字色是否仍可读，由 ThemeProvider
- * 据此把文字系中性变量（onSurface / onSurfaceVariant / outline 系）覆盖为对侧
- * scheme 的值，实现背景深浅驱动的文字颜色自动适配。
+ * 按 UI 渲染顺序合成有效背景色（底色 → 壁纸 → 白遮罩 → 黑遮罩 → 玻璃面板），
+ * 用 WCAG 对比度判断文字是否可读，由 ThemeProvider 切换中性色 scheme
  */
 
 export interface RgbColor {
@@ -63,27 +57,21 @@ function mixOver(base: RgbColor, overlay: RgbColor, alpha: number): RgbColor {
 export interface EffectiveBackgroundParams {
   /** body 底色（--md-sys-color-surface），hex */
   surfaceHex: string
-  /** 壁纸平均色；null 表示不可采样（跨域/加载失败），按「壁纸不改变底色」降级 */
+  /** 壁纸平均色；null 表示不可采样，按壁纸不改变底色处理 */
   wallpaperRgb: RgbColor | null
-  /** 背景层 opacity（Layout：自定义壁纸用 backgroundOpacity，默认壁纸 min(op, 0.85)） */
+  /** 壁纸层 opacity（默认壁纸上限 0.85） */
   wallpaperOpacity: number
   /** 白遮罩强度 0-1 */
   whiteAlpha: number
   /** 黑遮罩强度 0-1 */
   blackAlpha: number
-  /** 玻璃面板色（--md-sys-color-surface-container 的 RGB），文字实际所在层；
-   *  缺省/null 表示不计入玻璃层 */
+  /** 玻璃面板 RGB，文字直接所在层；null 表示不计入 */
   glassRgb?: RgbColor | null
   /** 玻璃面板透明度（--glass-strength，0-1） */
   glassAlpha?: number
 }
 
-/**
- * 按 UI 渲染顺序合成「有效背景色」：底色 → 壁纸 → 白遮罩 → 黑遮罩 →
- * **玻璃面板层**。玻璃层是文字/内容的直接底面（深色模式下面板为深色玻璃，
- * 会显著压暗文字底色），不计入会导致深色模式下自适应误判——模型以为背景
- * 仍亮而把文字换成深色，实际面板已偏暗，深字配深面板不可读。
- */
+/** 按渲染顺序合成有效背景色，玻璃面板层直接影响文字底色 */
 export function computeEffectiveBackgroundRgb(
   params: EffectiveBackgroundParams
 ): RgbColor {
@@ -104,13 +92,13 @@ export function computeEffectiveBackgroundRgb(
 }
 
 const SAMPLE_SIZE = 32
-/** 采样缓存：同 URL 只加载与采样一次（壁纸不变则结果不变，失败结果同样缓存） */
+/** 同 URL 只采样一次，失败结果也缓存 */
 const sampleCache = new Map<string, Promise<RgbColor | null>>()
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
-    // 网络图尝试 CORS：服务器无 CORS 头时走 onerror → 采样降级（不影响 Layout 实际显示）
+    // 网络图带 CORS：无 CORS 头时 onerror 降级，不影响实际显示
     if (!url.startsWith('data:')) img.crossOrigin = 'anonymous'
     img.onload = () => resolve(img)
     img.onerror = () => reject(new Error('image load failed'))
@@ -118,11 +106,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   })
 }
 
-/**
- * 壁纸降采样平均色（32×32 canvas，sRGB 空间平均；背景高斯模糊不改变全局平均亮度，
- * 故无需按模糊重采样）。跨域无 CORS / 加载失败 / canvas 不可用时返回 null，
- * 调用方降级为「仅底色 + 遮罩」合成，避免误判。
- */
+/** 32×32 降采样平均色；跨域无 CORS、加载失败或 canvas 不可用时返回 null */
 export function sampleImageAverageColor(url: string): Promise<RgbColor | null> {
   const cached = sampleCache.get(url)
   if (cached) return cached

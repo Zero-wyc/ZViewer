@@ -10,9 +10,8 @@ export interface CopyOptions {
 }
 
 /**
- * 将文本写入剪贴板。优先 navigator.clipboard，
- * 非 HTTPS 环境自动回退 document.execCommand('copy')。
- * 返回是否成功。
+ * 写入剪贴板：优先 navigator.clipboard，非 HTTPS 环境回退 execCommand('copy')
+ * 返回是否成功
  */
 export async function writeTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -39,8 +38,7 @@ export async function writeTextToClipboard(text: string): Promise<boolean> {
 }
 
 /**
- * 统一剪贴板复制 hook：收敛散落各处的复制逻辑
- * （此前 10+ 处各自实现，错误处理不一致，部分静默失败）。
+ * 复制文本并提示结果
  *
  * @example
  * const copy = useCopyToClipboard()

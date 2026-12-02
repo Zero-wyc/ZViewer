@@ -12,9 +12,9 @@ export interface ModalProps {
   children?: React.ReactNode
   footer?: React.ReactNode
   className?: string
-  /** 在关闭按钮旁显示「网页全屏」按钮(添加影片二级浏览弹窗等大面板使用) */
+  /** 在关闭按钮旁显示网页全屏按钮 */
   fullscreenable?: boolean
-  /** 自定义挂载容器(默认 document.body);原生全屏时需指到全屏子树里 */
+  /** 挂载容器，默认 document.body；原生全屏时需指向全屏子树 */
   container?: HTMLElement | null
 }
 
@@ -30,7 +30,7 @@ export function Modal({
 }: ModalProps) {
   const [webFullscreen, setWebFullscreen] = useState(false)
 
-  // 关闭即复位全屏态,避免下次打开残留(替代原先监听 open 的 effect)
+  // 关闭时复位全屏态
   const handleClose = () => {
     setWebFullscreen(false)
     onClose()
@@ -45,7 +45,7 @@ export function Modal({
       outerClassName={webFullscreen ? 'p-0' : undefined}
       className={cn(
         'flex flex-col p-6',
-        // 网页全屏:铺满视口,忽略业务传入的宽度/高度类
+        // 网页全屏铺满视口，忽略传入的宽高类
         webFullscreen
           ? 'h-full max-h-full w-full max-w-none rounded-none'
           : cn('w-full max-w-md', className)
@@ -83,7 +83,7 @@ export function Modal({
           </button>
         </div>
       </div>
-      {/* 内容超出可用高度（小屏）时出滚动条，而不是被裁掉 */}
+      {/* 内容超高时滚动，不裁切 */}
       <div className="mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto text-sm text-[var(--md-sys-color-on-surface-variant)]">
         {children}
       </div>

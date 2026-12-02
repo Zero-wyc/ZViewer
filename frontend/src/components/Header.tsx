@@ -21,12 +21,12 @@ export function Header() {
     needsGuard,
   } = useRoomExitGuard()
   const roomMode = useRoomStore((s) => s.mode)
-  /** 一起听模式（沉浸）：全局顶栏默认隐藏，顶部中间横条触发显示 */
+  /** 一起听沉浸模式：顶栏默认隐藏，顶部横条触发显示 */
   const immersive = roomMode === 'listen-together'
   /** 鼠标悬停触发的显示状态 */
   const [hoverVisible, setHoverVisible] = useState(false)
   const { user, isAuthenticated } = useAuthStore()
-  // 界面语言切换（本机设置，存 localStorage）：顶栏一个按钮在中 / 英之间来回切
+  // 界面语言存 localStorage，顶栏按钮在中/英之间切换
   const language = useLanguageStore((s) => s.language)
   const setLanguage = useLanguageStore((s) => s.setLanguage)
   const englishUI = language === 'en-US'
@@ -52,16 +52,14 @@ export function Header() {
     hide: hideUserMenu,
     hideNow: closeUserMenuNow,
   } = usePortalDropdown()
-  /** 自定义主题色编辑栏：默认收起，点主面板「自定义主题」按钮展开，
-      仅当自定义背景面板展开时暂时收起（二者互斥防宽度溢出） */
+  /** 自定义主题色编辑栏：默认收起，与自定义背景面板互斥 */
   const [customColorOpen, setCustomColorOpen] = useState(false)
   const [backgroundModalOpen, setBackgroundModalOpen] = useState(false)
   const [serverModalOpen, setServerModalOpen] = useState(false)
-  /** 公告面板开闭（AnnouncementButton 回传）：沉浸模式下锁定顶栏显隐 */
+  /** 公告面板开闭，沉浸模式下锁定顶栏显隐 */
   const [announceOpen, setAnnounceOpen] = useState(false)
 
-  // 任一菜单/弹窗打开时锁定顶栏（鼠标移动到 portal 内容会触发根元素
-  // mouseleave，不锁定会把还开着的菜单连顶栏一起收走）
+  // 任一菜单或弹窗打开时锁定顶栏，避免 portal 内容触发 mouseleave 把顶栏一起收走
   const menuLocked =
     themeOpen ||
     themeClosing ||
@@ -72,10 +70,7 @@ export function Header() {
     announceOpen
   const headerShown = !immersive || hoverVisible || menuLocked
 
-  // 菜单/弹窗全部关闭后复位悬停显隐：菜单开启期间根元素 mouseleave 被抑制，
-  // 用户在屏幕中部用外部点击关闭菜单（或菜单内向 portal 区域外移动鼠标）时
-  // 不会产生 mouseleave 事件，hoverVisible 会残留 true，导致顶栏在二级菜单
-  // 收回后不再自动隐藏。因此 menuLocked 从 true → false 时强制收起一次。
+  // 菜单关闭后强制收起一次：锁定期间 mouseleave 被抑制，hoverVisible 会残留 true
   const wasMenuLockedRef = useRef(false)
   useEffect(() => {
     if (menuLocked) {
@@ -113,7 +108,7 @@ export function Header() {
     }
   }, [])
 
-  /** 主题菜单开合：打开时同时收起两个侧栏，不保留上次打开的自定义面板 */
+  /** 打开主题菜单时同时收起两个侧栏 */
   const toggleThemeMenu = () => {
     if (themeOpen) {
       hideThemeMenu()
@@ -131,9 +126,7 @@ export function Header() {
 
   return (
     <>
-      {/* 一起听模式触发横条：顶栏隐藏时常驻顶部中间，hover / 点击展开顶栏；
-          顶栏显示后隐藏（避免色块压在顶栏上）。z-[39] 低于完整播放器覆盖层
-          （MusicAppShell z-40）：播放器页打开时横条被盖住，不再悬浮其上 */}
+      {/* 沉浸模式触发横条：z-[39] 低于播放器覆盖层（z-40），播放页打开时被盖住 */}
       {immersive && !headerShown && (
         <button
           type="button"
@@ -154,10 +147,7 @@ export function Header() {
         )}
         style={
           {
-            // 玻璃作用域文字色：顶栏是主题驱动的玻璃面（glass），文字/图标
-            // 用按「含玻璃层背景」判定的 scheme 文字色（ThemeProvider 注入
-            // --lt-glass-*），不跟随壁纸级切换——深色模式亮壁纸下玻璃菜单/
-            // 顶栏若跟随切深字会深字配深面不可读
+            // 玻璃面文字色按含玻璃层的背景判定（ThemeProvider 注入 --lt-glass-*），不跟随壁纸级切换
             '--md-sys-color-on-surface': 'var(--lt-glass-on-surface)',
             '--md-sys-color-on-surface-variant':
               'var(--lt-glass-on-surface-variant)',
@@ -187,7 +177,7 @@ export function Header() {
         <div className="flex items-center gap-1.5">
           {/* 公告按钮（含首次启动/版本更新自动弹出逻辑） */}
           <AnnouncementButton onOpenChange={setAnnounceOpen} />
-          {/* 手机端隐藏 CLI 下载入口（移动端不支持 CLI 代理，无下载意义） */}
+          {/* 手机端不支持 CLI 代理，不显示下载入口 */}
           {!isMobile && (
             <button
               type="button"
@@ -227,7 +217,7 @@ export function Header() {
             setBackgroundOpen={setBackgroundModalOpen}
           />
 
-          {/* 界面语言：点一下在中 / 英之间切换（放在主题与账户之间，右起第二个图标位） */}
+          {/* 界面语言：点一下在中/英之间切换 */}
           <button
             type="button"
             onClick={toggleLanguage}
@@ -258,9 +248,7 @@ export function Header() {
         </div>
       </header>
 
-      {/* 顶部占位，避免内容被 fixed header 遮挡。听模式沉浸不占位：顶栏
-          悬浮显示不推挤内容（translate 动画），取消占位让 h-screen 底板
-          （含播放器覆盖层）真正从视口顶部开始 */}
+      {/* 顶部占位避免内容被 fixed header 遮挡；沉浸模式顶栏悬浮，不占位 */}
       {!immersive && <div style={{ height: '64px' }} />}
 
       {serverModalOpen && (

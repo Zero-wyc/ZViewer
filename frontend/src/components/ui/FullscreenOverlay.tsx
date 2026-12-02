@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 import { usePortalHost } from '@/lib/portal-host'
 
-/** 退出动画时长(与 Modal 一致,超时后卸载) */
+/** 退出动画时长（毫秒），超时后卸载 */
 const OVERLAY_ANIMATION_DURATION = 220
 
 export interface FullscreenOverlayProps {
@@ -17,13 +17,8 @@ export interface FullscreenOverlayProps {
 }
 
 /**
- * 全屏覆盖弹层(Kazumi / ani-subs 番剧源、B站搜索等大面板容器)。
- *
- * 进出场过渡动画与 Modal(openlist 浏览目录等二级 UI)完全一致:
- * - 进入:内容上浮 + 缩放(zen-modal-content-enter,0.3s ease-out-expo),蒙层淡入;
- * - 退出:内容上移淡出(zen-modal-content-exit,0.18s ease-soft),蒙层淡出,
- *   动画播完(220ms)后才真正卸载;
- * - ESC 仅在可见期间生效。
+ * 大面板全屏覆盖弹层：进出场动画与 Modal 一致，退出动画播完后才卸载。
+ * ESC 仅在可见期间生效；原生全屏时挂载到 fullscreen 宿主。
  */
 export function FullscreenOverlay({
   open,
@@ -37,14 +32,14 @@ export function FullscreenOverlay({
   const [webFullscreen, setWebFullscreen] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const prevOpenRef = useRef(open)
-  // 原生全屏时 body 级 portal 不可见，跟随 fullscreen 元素挂载
+  // 原生全屏时 body 级 portal 不可见，跟随 fullscreen 宿主挂载
   const portalHost = usePortalHost()
 
   useEffect(() => {
     if (open && !prevOpenRef.current) {
       setVisible(true)
       setExiting(false)
-      // 重新打开恢复非全屏,避免上次关闭前的全屏态残留
+      // 重新打开时复位网页全屏态
       setWebFullscreen(false)
     } else if (!open && prevOpenRef.current) {
       setExiting(true)
@@ -81,7 +76,7 @@ export function FullscreenOverlay({
           exiting ? 'zen-modal-backdrop-exit' : 'zen-modal-backdrop-enter'
         )}
         style={{
-          // 蒙层模糊度跟随主题设置（取 glass-blur 的 40%，与 Modal 保持一致）
+          // 蒙层模糊度取 glass-blur 的 40%
           backdropFilter: 'blur(var(--glass-blur-mask))',
           WebkitBackdropFilter: 'blur(var(--glass-blur-mask))',
         }}
@@ -93,13 +88,13 @@ export function FullscreenOverlay({
           className={cn(
             'glass-strong pointer-events-auto flex flex-col rounded-[var(--md-sys-shape-corner)]',
             exiting ? 'zen-modal-content-exit' : 'zen-modal-content-enter',
-            // 网页全屏:铺满视口,忽略业务传入的宽度/高度类
+            // 网页全屏铺满视口，忽略传入的宽高类
             webFullscreen
               ? 'h-full max-h-full w-full max-w-none rounded-none'
               : cn('w-full max-w-4xl', className)
           )}
           style={{
-            // 与 Modal(openlist 浏览目录等)完全一致的高度上限,保证二级 UI 尺寸统一
+            // 高度上限与 Modal 一致
             maxHeight: webFullscreen ? '100vh' : 'calc(100vh - 2rem)',
             boxShadow:
               '0 8px 24px -8px color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent)',

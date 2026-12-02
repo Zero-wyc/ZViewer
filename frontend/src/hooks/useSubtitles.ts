@@ -27,39 +27,34 @@ import {
 import { t as translate } from '@/i18n'
 
 export interface SubtitleTrack {
-  /** 解析后的条目：兼容（HTML）渲染层与旧客户端都用它 */
+  /** 解析后的条目，兼容层与旧客户端使用 */
   cues: ParsedCue[]
   label: string
   lang?: string
   /**
-   * 原始字幕文本（目前只对 ASS/SSA 保留）。
-   *
-   * libass 需要整份脚本（含 [Script Info]/[V4+ Styles]/[Events]），
-   * 从 cues 反推已经丢失样式与特效，因此必须随轨道一起保存并广播。
-   * 内嵌 MKV 轨由 `mkv-embedded` 的 codecPrivate 头 + Dialogue 行拼成。
+   * 原始字幕脚本，目前只对 ASS/SSA 保留
+   * libass 需要整份脚本，从 cues 反推会丢失样式与特效
    */
   source?: { text: string; format: 'ass' }
   /**
-   * `source.text` 是否已定型。
-   *
-   * 流式提取期间为 false（文本还在增长），提取结束（成功或中断）后置 true。
-   * 渲染层据此决定：未定型时先用兼容层显示已解析部分，定型后再切 libass。
+   * source.text 是否已定型：流式提取期间为 false，结束后为 true
+   * 未定型时先用兼容层显示，定型后切 libass
    */
   sourceComplete?: boolean
-  /** PGS 位图轨：libass 不处理位图，只能走兼容层 */
+  /** PGS 位图轨，libass 不处理位图，只能走兼容层 */
   bitmap?: boolean
 }
 
-/** 服务器文件内嵌字幕轨道（含用于展示的 label）。 */
+/** 内嵌字幕轨道 */
 export interface EmbeddedTrackInfo {
   index: number
   codecName: string
   language: string | null
   title: string | null
   label: string
-  /** MKV TrackNumber（前端 demux 提取路径的轨道标识；Emby/Jellyfin 轨道无此字段） */
+  /** MKV TrackNumber，前端 demux 提取的轨道才有 */
   trackNumber?: number
-  /** 前端 MKV demux 提取的轨道为 true；Emby/Jellyfin 轨道为 false */
+  /** 前端 MKV demux 提取的轨道为 true */
   frontend?: boolean
   isExternal?: boolean
   embeddedOrdinal?: number
@@ -67,12 +62,9 @@ export interface EmbeddedTrackInfo {
 }
 
 /**
- * 内嵌字幕提取的源描述。
- * - server-files：后端本地文件路径
- * - webdav / openlist：中转与直链均可——前端 MKV demux 是唯一提取路径，失败静默（无回退）
- * - emby / jellyfin：直接用其自带字幕接口（PlaybackInfo / Subtitles Stream），不受直链限制
- * url：可 fetch 的中转/代理/直链 URL（提供时优先走前端 MKV demux 提取）
- * directLink：直链模式标记——前端失败时不回退
+ * 内嵌字幕提取的源
+ * server-files 走后端本地路径；webdav、openlist、emby、jellyfin 前端 MKV demux
+ * 是唯一提取路径，directLink 下失败不回退；url 提供时优先走前端提取
  */
 export type EmbeddedSource =
   | { kind: 'server-files'; path: string; url?: string }
@@ -126,11 +118,7 @@ export interface SubtitleState {
   subtitleEnabled: boolean
   subtitleTracks: SubtitleTrack[]
   activeTrackIndex: number
-  /**
-   * 字幕字号：占视频画面高度的百分比（2~12）。
-   * 渲染时按各端实际画面高度换算成 px，避免同一份字幕在手机
-   * 上过大、在平板上过小。
-   */
+  /** 字幕字号：占画面高度的百分比（2~12），渲染时按各端实际高度换算 px */
   subtitleFontScale: number
   /** 字幕时间偏移（秒），正值延迟显示，负值提前显示 */
   subtitleOffset: number
@@ -147,22 +135,15 @@ export interface SubtitleState {
 }
 
 /**
- * 字幕同步载荷。
- *
- * 拆成两包发（见 `broadcastSettings` / `broadcastTracks`）：
- *  - `subtitle-settings`：只带标量（enabled/activeIndex/fontScale/offset/…），几百字节，
- *    拖字号/描边滑杆时高频发送，因此必须小；
- *  - `subtitle-tracks`：只带轨道内容（cues + ASS 源文本，实测约 200KB），
- *    只在加轨/删轨/提取完成时发一次。
- * 两包的字段全部可选：接收端「缺哪个键就沿用本地」，同一套合并逻辑处理三种事件
- * （含旧版整份的 `subtitle-update`）。
+ * 字幕同步载荷，拆成两包：subtitle-settings 只带标量（约几百字节，随滑杆高频发送），
+ * subtitle-tracks 只带轨道内容（约 200KB，仅加删轨与提取完成时发送）
+ * 字段全部可选，接收端缺哪个键就沿用本地值
  */
 interface SubtitleBroadcastPayload {
   enabled?: boolean
   tracks?: SubtitleTrack[]
   activeIndex?: number
-  /** 字号百分比（画面高度占比）。旧版本客户端发的是 px 的 `fontSize`，
-   * 对端读不到本字段时保持自身默认值，不做有损换算。 */
+  /** 字号百分比（画面高度占比）；旧客户端发的是 px 的 fontSize，读不到时保持默认值 */
   fontScale?: number
   offset?: number
   shiftX?: number
@@ -191,10 +172,8 @@ const DEFAULT_SUBTITLE_STATE: SubtitleState = {
 }
 
 /**
- * 把内部状态映射成「设置包」字段：只挑需要同步的标量。
- *
- * 千万不要 `{...state}` 展开——那会把 `subtitleTracks`（cues + 源文本，
- * 约 200KB）一起塞回小包，拆分就白做了。
+ * 只挑需要同步的标量，不要展开整份 state，
+ * 否则 200KB 的 cues 与源文本会被塞回小包
  */
 function toSettingsPayload(state: SubtitleState): SubtitleSettingsPayload {
   return {
@@ -211,22 +190,19 @@ function toSettingsPayload(state: SubtitleState): SubtitleSettingsPayload {
 }
 
 /**
- * 字幕状态管理 + socket 同步。
+ * 字幕状态管理 + socket 同步
  *
- * - 房主：调用 set* 方法变更状态并广播。标量设置走 `subtitle-settings`（小包 +
- *   180ms 防抖），轨道内容走 `subtitle-tracks`（大包，仅轨道变化时发）
- * - 观众：监听上述两个事件（外加旧版 `subtitle-update`）自动应用相同配置
+ * 房主变更状态后广播：标量走 subtitle-settings（小包 + 180ms 防抖），
+ * 轨道内容走 subtitle-tracks（大包，仅轨道变化时发）
+ * 观众监听这两个事件并应用，另兼容旧版整份的 subtitle-update
  *
- * 所有格式（SRT/ASS/SSA/VTT/SMI/SUB）解析为 ParsedCue[]，
- * 保留各格式的位置/对齐/样式信息，由自定义渲染层直接显示。
- * ParsedCue[] 是纯数据，可通过 socket 直接 JSON 序列化同步给观众。
+ * 所有格式统一解析为 ParsedCue[]，纯数据可 JSON 序列化同步
  */
 export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   const { socket } = useSocket()
   const [state, setState] = useState<SubtitleState>(DEFAULT_SUBTITLE_STATE)
 
-  // 观众本地偏好标记：观众自行修改过字幕设置（开关/轨道/字号/偏移）后，
-  // 房主广播的 subtitle-update 只更新轨道数据，不再覆盖观众的本地选择。
+  // 观众自行改过设置后，房主广播只更新轨道数据，不覆盖本地选择
   const viewerPrefTouchedRef = useRef(false)
   /** 最新字幕状态镜像：延迟任务/回调读取，避免闭包陈旧 */
   const stateRef = useRef(state)
@@ -234,20 +210,17 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
     stateRef.current = state
   }, [state])
   /**
-   * 内嵌字幕提取世代 + 取消：切影片/清空轨道时使进行中的提取流立即
-   * 失效（abort 网络拉流 + epoch 丢弃 in-flight chunk），防止旧影片
-   * 的流式提取继续 append 污染新影片的字幕轨道。
+   * 内嵌字幕提取的世代与取消：切影片或清空轨道时使进行中的提取失效
+   * （abort 拉流 + epoch 丢弃 in-flight chunk），旧流不会污染新影片的轨道
    */
   const embeddedEpochRef = useRef(0)
   const extractedTracksRef = useRef(new Map<string, number>())
   const pendingTracksRef = useRef(new Set<string>())
   const embeddedAbortRef = useRef<AbortController | null>(null)
   /**
-   * 内嵌字幕自动加载防重入标记：
-   * StrictMode 双执行 / sourceUrl·开关异步初始化会重跑加载 effect，
-   * 首次加载还在 await 探测时二次调用会与首路并行、重复建轨
-   * （如 2 条字幕轨变成 4 条）。相同 URL 的 loading/done 均直接跳过；
-   * clearTracks 只重置 done（loading 流无法取消，保留标记防并行）。
+   * 内嵌字幕自动加载防重入：StrictMode 双执行与异步初始化会重跑加载 effect，
+   * 相同 URL 的 loading/done 直接跳过，否则会重复建轨
+   * clearTracks 只重置 done，loading 的流无法取消，保留标记防并行
    */
   const embeddedAutoLoadRef = useRef<{
     url: string
@@ -255,11 +228,10 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   } | null>(null)
 
   /**
-   * 发送设置包（小）。
+   * 发送设置包（小）
    *
-   * 直接依赖 socket/roomId（不用 ref）：重连时防抖器会跟着重建，
-   * 宁可丢掉 180ms 内的那一包（重连后本来就会 `subtitle-request` 全量补一次），
-   * 也不要往已经断掉的 socket 上发。
+   * 依赖 socket/roomId 而不用 ref：重连时防抖器跟着重建，
+   * 宁可丢掉 180ms 内的一包（重连后本就会全量补发），也不往断开的 socket 发
    */
   const sendSettings = useCallback(
     (payload: SubtitleSettingsPayload) => {
@@ -268,12 +240,12 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
     },
     [socket, roomId]
   )
-  /** 防抖器只建一次（useMemo 而非 ref：render 期间不碰 ref.current） */
+  /** 防抖器只建一次；用 useMemo 而非 ref，render 期间不碰 ref */
   const settingsDebouncer = useMemo(
     () => createSettingsDebouncer<SubtitleSettingsPayload>(sendSettings),
     [sendSettings]
   )
-  // 卸载（离开房间）时丢掉待发的设置包，避免 180ms 后往已离开的房间发一包
+  // 卸载时丢掉待发的设置包，避免 180ms 后往已离开的房间发
   useEffect(
     () => () => {
       settingsDebouncer.cancel()
@@ -282,10 +254,8 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   )
 
   /**
-   * 轨道内容包（大）：只在轨道内容真的变化时发，并且**立即**发——
-   * 加轨/删轨/切轨对观众是「看得见的变化」，不能延迟。
-   * 同时把设置包立刻补一份（轨道变化通常还改了 enabled/activeIndex），
-   * 否则观众会先看到新轨道、轨道号却还是旧的。
+   * 轨道内容包（大）：只在轨道变化时发送，且立即发，对观众是看得见的变化
+   * 同时补发一份设置包，否则观众会看到新轨道但轨道号还是旧的
    */
   const broadcastTracks = useCallback(
     (next: SubtitleState) => {
@@ -298,10 +268,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   )
 
   /**
-   * 标量设置包（小）：180ms 防抖合并。
-   *
-   * 拖字号/描边/位移滑杆时 onChange 是连续事件，中间值对观众没有意义，
-   * 只发最后一档（一拖 20 档从「20 × 200KB」变成「1 × 几百字节」）。
+   * 标量设置包（小）：180ms 防抖，只发滑杆拖动后的最后一档
    */
   const broadcastSettings = useCallback(
     (next: SubtitleState) => {
@@ -313,7 +280,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
 
   const setEnabled = useCallback(
     (enabled: boolean) => {
-      // 观众本地切换开关：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地切换开关，标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = {
@@ -326,7 +293,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
               ? 0
               : prev.activeTrackIndex,
         }
-        // 只改了「开关」这一个标量：走设置小包，别把整份字幕内容重发一遍
+        // 只改了开关这一个标量，走设置小包
         broadcastSettings(next)
         return next
       })
@@ -336,7 +303,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
 
   const setActiveTrack = useCallback(
     (index: number) => {
-      // 观众本地切换轨道：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地切换轨道同样标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, activeTrackIndex: index }
@@ -348,9 +315,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   )
 
   /**
-   * 解析字幕内容并添加为轨道。
-   *
-   * 内部使用：将原始文本按格式解析为 ParsedCue[]，直接存入轨道。
+   * 解析字幕内容并添加为轨道
    */
   const addParsedTrack = useCallback(
     (
@@ -449,9 +414,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
     [addParsedTrack]
   )
 
-  /**
-   * 从字幕内容直接添加轨道（供目录浏览器使用）。
-   */
+  /** 从字幕内容直接添加轨道（供目录浏览器使用） */
   const addTrackFromContent = useCallback(
     (content: string, filename: string, format: string) => {
       const fmt = format.toLowerCase() as SubtitleFormat
@@ -461,15 +424,13 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   )
 
   const clearTracks = useCallback(() => {
-    // 使进行中的内嵌提取流失效：abort 网络拉流 + 世代递增丢弃
-    // in-flight chunk，防止旧影片的流继续 append 污染新轨道列表
+    // 使进行中的提取失效：abort 拉流并递增世代丢弃 in-flight chunk
     embeddedEpochRef.current++
     extractedTracksRef.current.clear()
     pendingTracksRef.current = new Set()
     embeddedAbortRef.current?.abort()
     embeddedAbortRef.current = null
-    // 清理自动加载的 URL 标记：done（已加载完）允许下次重新加载；
-    // loading（进行中）保留——正在加载的流已被 abort，标记防并行重入
+    // done 允许下次重新加载；loading 的流已被 abort，标记留作防并行
     if (embeddedAutoLoadRef.current?.status === 'done') {
       embeddedAutoLoadRef.current = null
     }
@@ -487,14 +448,9 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   }, [broadcastTracks])
 
   /**
-   * 仅取消进行中的内嵌字幕提取流（不动轨道数据、不广播）。
-   *
-   * 切换影片/离开页面时调用：提取器对中转源（/api/openlist/stream 等）
-   * 的探测与后台补齐是独立于播放引擎的 Range 拉流（大文件可持续数分钟），
-   * 若只依赖「下一次 loadEmbeddedSubtitles 前取消」，切到非挂载源影片
-   * 或观众端早退路径（已有广播字幕）时旧流无人取消，服务器中转流量
-   * 会一直跑到提取自然完成。clearTracks 已含本逻辑（房主切影片路径），
-   * 本函数供 effect 清理/卸载等无字幕状态变更的场景使用。
+   * 仅取消进行中的提取流，不动轨道数据、不广播
+   * 中转源的探测与补齐是持续数分钟的 Range 拉流，切影片或卸载时必须显式取消，
+   * 否则服务器中转流量会一直跑到自然结束
    */
   const cancelEmbeddedExtraction = useCallback(() => {
     embeddedEpochRef.current++
@@ -502,16 +458,13 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
     pendingTracksRef.current = new Set()
     embeddedAbortRef.current?.abort()
     embeddedAbortRef.current = null
-    // loading 标记同步清空：被取消的流不会走到 finish()，残留的 loading
-    // 标记会让下一次同 URL 的加载被防重入检查误跳过
+    // 被取消的流不会走到 finish()，残留 loading 会让下次同 URL 被误跳过
     if (embeddedAutoLoadRef.current?.status === 'loading') {
       embeddedAutoLoadRef.current = null
     }
   }, [])
 
-  /**
-   * 自动搜索影片同目录下的字幕文件并加载。
-   */
+  /** 自动搜索影片同目录下的字幕文件并加载 */
   const searchAutoSubtitles = useCallback(
     async (movieId: number): Promise<number> => {
       if (!isHost) return 0
@@ -529,7 +482,6 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         const found = data.subtitles
         if (found.length === 0) return 0
 
-        // 解析所有字幕并构建轨道列表
         const newTracks: SubtitleTrack[] = found.map((sub) => {
           const format = sub.format as SubtitleFormat
           const cues = parseSubtitle(sub.content, format)
@@ -545,7 +497,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           }
         })
 
-        // 一次性更新状态（清空旧轨道 + 加载新轨道）
+        // 清空旧轨道并加载新轨道
         setState((prev) => {
           const next: SubtitleState = {
             ...prev,
@@ -566,14 +518,10 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   )
 
   /**
-   * 前端流式提取 MKV 字幕轨：首段到达即建轨生效（秒级可播），
-   * 后台逐批补齐 cues，无需等完整提取。
+   * 前端流式提取 MKV 字幕轨：首段到达即建轨生效，后台逐批补齐 cues
    *
-   * - 首段到达 → resolve（字幕已开始播放）
-   * - 首段前失败 / 轨为空 → reject（调用方走回退）
-   * - 首段后中断 → 已提取部分保留，仅记录错误
-   * - 提取过程不广播（cues 逐批增长，全量广播代价随进度二次增长），
-   *   完成后广播一次全量同步观众
+   * 首段到达 resolve；首段前失败或轨为空 reject（调用方走回退）；
+   * 首段后中断保留已提取部分。提取期间不广播，完成后广播一次全量
    *
    * @param activate 建轨时是否激活为当前字幕轨
    */
@@ -594,10 +542,8 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         let settled = false
         let broadcastDone = false
         /**
-         * 已累积的 ASS 源文本（libass 用）。
-         *
-         * 流式接口按「首块带头部、后续只有 Dialogue 行」交付，这里顺序拼接即得
-         * 一份完整脚本；提取结束前不做广播（与 cues 的广播节奏保持一致）。
+         * 已累积的 ASS 源文本：流式接口首块带头部、后续只有 Dialogue 行，
+         * 顺序拼接即得完整脚本
          */
         let sourceText = ''
         /** 提取结束（成功或中断）：把 source 标记为定型后全量广播一次 */
@@ -742,10 +688,9 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   )
 
   /**
-   * 加载视频文件中的内嵌字幕轨道。
+   * 加载视频文件中的内嵌字幕轨道，全部走前端 MKV demux 提取，无回退
    * @param filePath server-files 路径
-   * @param sourceUrl 挂载源（webdav/openlist，中转或直链）播放 URL
-   * 全部走前端 MKV demux 提取（后端 ffmpeg 已移除，无回退链路）
+   * @param sourceUrl 挂载源（webdav/openlist）播放 URL
    */
   const loadEmbeddedSubtitles = useCallback(
     async (
@@ -753,22 +698,19 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
       sourceUrl?: string,
       getPriorityTime?: () => number | null
     ): Promise<number> => {
-      // 观众已从房主广播获得字幕轨道时无需本地提取（广播数据优先）；
-      // 房主提取中（大文件耗时数分钟）或广播缺失时观众本地提取
+      // 观众已从广播拿到轨道时无需本地提取；房主提取中或广播缺失时才本地提取
       if (!isHost && stateRef.current.subtitleTracks.length > 0) return 0
 
-      // mkv-embedded 的 fetch 无法携带 Authorization 头，
-      // 本站 /api/ URL 必须附加 token query（与播放引擎 appendAuthToken 一致），
-      // 否则 401 → 探测失败显示「未检测到内嵌字幕」。直链 URL 原样返回。
+      // mkv-embedded 的 fetch 带不了 Authorization 头，本站 /api/ URL 必须附加
+      // token query，否则 401 会被当成未检测到字幕。直链原样返回
       const rawUrl = sourceUrl ?? buildServerFileProxyUrl(filePath)
       const url = appendAuthToken(rawUrl)
 
-      // 防并行重入：同一 URL 加载中（首路还在探测）或已完成时，
-      // StrictMode/effect 重跑的二次调用直接跳过，避免重复建轨
+      // 同一 URL 加载中或已完成时直接跳过，避免 StrictMode 与 effect 重跑重复建轨
       if (embeddedAutoLoadRef.current?.url === url) return 0
       embeddedAutoLoadRef.current = { url, status: 'loading' }
 
-      // 上一次提取流若还在跑（另一影片/URL），先取消防污染
+      // 上一个提取流还在跑则先取消
       embeddedAbortRef.current?.abort()
       const controller = new AbortController()
       embeddedAbortRef.current = controller
@@ -813,7 +755,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           }
         }
         if (started > 0) {
-          // 首段已到达、字幕轨已生效，后台继续补齐，无需等待
+          // 首段已到达，后台继续补齐
           return finish(started)
         }
         // 一条都没提出来（非 MKV 容器 / 不支持的编码）
@@ -835,16 +777,14 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   )
 
   /**
-   * 列出视频文件内的内嵌字幕轨道（仅探测，不提取内容）。
-   * 供 UI 先展示可用轨道，再由用户挑选某一条提取播放。
-   * - server-files / webdav / openlist：前端 MKV demux 探测（唯一路径，无后端回退）
-   * - emby / jellyfin：后端调用其自带 PlaybackInfo 接口
+   * 列出视频文件内的内嵌字幕轨道，仅探测不提取
+   * server-files、webdav、openlist 走前端 MKV demux；emby、jellyfin 走其后端 PlaybackInfo
    */
   const listEmbeddedTracks = useCallback(
     async (source: EmbeddedSource): Promise<EmbeddedTrackInfo[]> => {
       if (!isHost) return []
-      // 前端探测：server-files 恒有代理 URL；挂载源（中转/直链）带 URL 时同样可探测。
-      // /api/ URL 需附加 token query（同播放引擎），否则 401 探测失败
+      // server-files 恒有代理 URL，挂载源带 URL 时同样可探测
+      // /api/ URL 需附加 token query，否则 401
       if (source.kind !== 'emby' && source.kind !== 'jellyfin') {
         const url = appendAuthToken(
           source.kind === 'server-files'
@@ -864,7 +804,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
               frontend: true,
             }))
           } catch (err) {
-            // 唯一路径失败（常见原因：直链服务器未开 CORS、非 MKV 容器），无回退
+            // 直链服务器未开 CORS 或非 MKV 容器时只能失败，无回退
             console.info(
               '[useSubtitles] 前端探测字幕轨失败（无后端回退）：',
               err instanceof Error ? err.message : err
@@ -874,7 +814,6 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         return []
       }
       try {
-        // Emby/Jellyfin：后端调用其 PlaybackInfo 接口
         const query = new URLSearchParams({ movieId: String(source.movieId) })
         if (source.mediaSourceId) query.set('ms', source.mediaSourceId)
         const res = await apiFetch(`/api/subtitles/embedded-tracks?${query}`)
@@ -937,9 +876,8 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   )
 
   /**
-   * 提取指定一条内嵌字幕轨道并添加为可播放的字幕轨道。
-   * - server-files / webdav / openlist：前端 MKV demux 流式提取（track.frontend 标记，保留 ASS 样式）
-   * - emby / jellyfin：后端调用其自带 Subtitles Stream 端点
+   * 提取指定一条内嵌字幕轨道并添加为可播放轨道
+   * 前端标记的轨道走 MKV demux 流式提取，emby、jellyfin 走其 Subtitles Stream 端点
    */
   const extractEmbeddedTrack = useCallback(
     async (
@@ -1014,7 +952,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         return isCurrent() ? 1 : 0
       }
       try {
-        // 合成的 MKV 轨道索引不能用于服务端取轨。
+        // 合成的 MKV 轨道索引不能用于服务端取轨
         if (track.frontend)
           return await streamTrack(
             track.trackNumber!,
@@ -1105,7 +1043,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           )
         return 0
       } finally {
-        // React 可能尚未处理首批数据的状态更新，等同一更新队列提交轨道后解除防重入。
+        // React 可能还没提交首批数据的更新，等同一队列提交后再解除防重入
         setState((prev) => {
           pending.delete(key)
           return prev
@@ -1118,7 +1056,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
   /** 设置字号（画面高度百分比，自动夹到 2~12） */
   const setFontScale = useCallback(
     (scale: number) => {
-      // 观众本地调字号：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地调字号，标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = {
@@ -1134,7 +1072,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
 
   const setOffset = useCallback(
     (offset: number) => {
-      // 观众本地调偏移：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地调偏移，标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleOffset: offset }
@@ -1147,7 +1085,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
 
   const setShiftX = useCallback(
     (shiftX: number) => {
-      // 观众本地调水平位移：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地调水平位移，标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleShiftX: shiftX }
@@ -1160,7 +1098,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
 
   const setShiftY = useCallback(
     (shiftY: number) => {
-      // 观众本地调垂直位移：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地调垂直位移，标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleShiftY: shiftY }
@@ -1173,7 +1111,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
 
   const setStrokeWidth = useCallback(
     (strokeWidth: number) => {
-      // 观众本地调描边：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地调描边，标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = {
@@ -1189,7 +1127,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
 
   const setShadowBlur = useCallback(
     (shadowBlur: number) => {
-      // 观众本地调阴影：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地调阴影，标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleShadowBlur: shadowBlur }
@@ -1202,7 +1140,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
 
   const setFontFamily = useCallback(
     (fontFamily: string) => {
-      // 观众本地换字体：标记偏好，后续房主广播不覆盖此选择
+      // 观众本地换字体，标记偏好
       if (!isHost) viewerPrefTouchedRef.current = true
       setState((prev) => {
         const next: SubtitleState = { ...prev, subtitleFontFamily: fontFamily }
@@ -1213,15 +1151,14 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
     [broadcastSettings, isHost]
   )
 
-  // 观众：接收房主的字幕广播
+  // 观众接收房主的字幕广播
   useEffect(() => {
     if (!socket || isHost) return
     const handler = (
       payload: Partial<SubtitleBroadcastPayload> | undefined
     ) => {
       if (!payload) return
-      // 房主清空字幕（切影片）时，观众本地的内嵌提取流一并失效，
-      // 防止旧影片的流继续 append 重建轨道
+      // 房主清空字幕（切影片）时，观众本地进行中的提取流一并失效
       if (Array.isArray(payload.tracks) && payload.tracks.length === 0) {
         embeddedEpochRef.current++
         extractedTracksRef.current.clear()
@@ -1229,18 +1166,14 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
         embeddedAbortRef.current?.abort()
         embeddedAbortRef.current = null
       }
-      // 观众改过本地偏好（开关/轨道/字号/偏移）后，房主广播只更新轨道
-      // 数据；偏好字段保持观众本地选择。未改过则全量跟随房主。
+      // 观众改过本地偏好后，广播只更新轨道数据，偏好字段保持本地值
       const touched = viewerPrefTouchedRef.current
       setState((prev) => ({
         subtitleEnabled: touched
           ? prev.subtitleEnabled
           : (payload.enabled ?? prev.subtitleEnabled),
-        // 轨道数据：以房主广播为基准（数量/顺序/新增/清空均跟随房主，
-        // 房主手动上传的轨道由此同步给观众）；仅当本地同索引轨道 label
-        // 一致且 cues 更多（观众本地流式提取进度领先房主快照）时保留
-        // 本地该条——本地提取有 seek 感知（房主跳转后观众跟随跳转也能
-        // 秒出字幕），且避免替换打断进行中的流
+        // 轨道数据以房主广播为基准；仅当本地同索引轨道 label 一致且 cues 更多时
+        // 保留本地那条，本地流式提取进度可能领先房主快照，替换会打断进行中的流
         subtitleTracks: payload.tracks
           ? payload.tracks.map((t, i) => {
               const local = prev.subtitleTracks[i]
@@ -1277,26 +1210,22 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           : (payload.fontFamily ?? prev.subtitleFontFamily),
       }))
     }
-    // 三个事件共用一套合并逻辑：拆分后的两包各自只带一类字段，
-    // 缺的键沿用本地；`subtitle-update` 保留给旧客户端（整份载荷）。
+    // 两个分包与旧版整份的 subtitle-update 共用一套合并逻辑，缺的键沿用本地
     const events = [
       'subtitle-settings',
       'subtitle-tracks',
       'subtitle-update',
     ] as const
     for (const event of events) socket.on(event, handler)
-    // 加入时后端在 request-join 处理中回发的字幕状态早于此监听器挂载
-    // （组件渲染后才有 useEffect），会丢失。挂载完成后主动拉取一次
-    // 房主缓存的字幕状态，确保中途加入/刷新的观众也能拿到字幕。
+    // 加入时后端回发的字幕状态早于本监听器挂载，会丢，挂载后主动补拉一次
     socket.emit('subtitle-request', { roomId })
     return () => {
       for (const event of events) socket.off(event, handler)
     }
   }, [socket, isHost, roomId])
 
-  // 组件卸载（离开房间页面）时中止进行中的内嵌提取流：提取是独立于
-  // 播放引擎的 Range 拉流，不随播放器 cleanup 终止，卸载后若不显式
-  // abort 会继续对中转 URL 拉流量直到提取自然完成。
+  // 卸载时中止进行中的提取流：它不随播放器 cleanup 终止，
+  // 不 abort 会一直对中转 URL 拉流量
   useEffect(() => {
     return () => {
       embeddedAbortRef.current?.abort()

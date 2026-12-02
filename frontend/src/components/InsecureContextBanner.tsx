@@ -3,20 +3,12 @@ import { ShieldAlert, X } from 'lucide-react'
 import { t } from '@/i18n'
 
 /**
- * 非安全上下文（HTTP 且非 localhost）提示横幅。
- *
- * 浏览器在 HTTP 来源下会禁用以下 API：
- * - navigator.mediaDevices.getDisplayMedia（屏幕共享）
- * - navigator.mediaDevices.getUserMedia（麦克风 / 摄像头）
- * - WebRTC RTCPeerConnection 的媒体流通道
- *
- * 这些 API 屏幕共享、语音聊天、WebRTC 直连共享功能依赖，因此 HTTP 下这些功能不可用。
- * 其他功能（房间管理、视频播放、弹幕、评论、OBS 推流拉流）不受影响。
- *
- * 仅在非安全上下文且非 localhost 下显示，localhost 被浏览器视为安全上下文无需提示。
+ * 非安全上下文（HTTP 且非 localhost）提示横幅
+ * 浏览器在 HTTP 来源下禁用 getDisplayMedia、getUserMedia 与 RTCPeerConnection 媒体流，
+ * 屏幕共享、语音聊天因此不可用；localhost 视为安全上下文不提示
  */
 export function InsecureContextBanner() {
-  // 初始可见性在挂载时一次性计算（lazy initializer），避免 effect 内 setState 触发额外渲染
+  // 可见性只在挂载时计算一次，避免 effect 内 setState 触发额外渲染
   const [dismissed, setDismissed] = useState(false)
   const [visible] = useState(() => {
     if (typeof window === 'undefined') return false

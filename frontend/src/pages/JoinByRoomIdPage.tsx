@@ -10,7 +10,7 @@ import { t } from '@/i18n'
 
 export default function JoinByRoomIdPage() {
   const navigate = useNavigate()
-  // 支持 /join?roomId=xxx 预填房间号（主页快捷房间面板入口）
+  // URL 参数 roomId 预填房间号
   const [searchParams] = useSearchParams()
   const [roomIdInput, setRoomIdInput] = useState(
     () => searchParams.get('roomId')?.trim() ?? ''

@@ -1,13 +1,7 @@
 import { readSubtitleLoadResponse } from './subtitleResponse'
 /**
- * 字幕目录浏览器组件。
- *
- * 在设置面板左侧展开的侧面板，列出当前影片所在目录的文件列表。
- * 支持目录导航（进入子目录 / 返回上级），点击字幕文件即加载。
- *
- * 内部调用：
- *   GET /api/subtitles/browse?movieId=&path=  列出目录
- *   GET /api/subtitles/load?movieId=&path=    读取字幕内容
+ * 字幕目录浏览器：列出影片所在目录，支持进入子目录与返回上级，点字幕文件即加载
+ * 后端接口 /api/subtitles/browse 列目录，/api/subtitles/load 读内容
  */
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -78,7 +72,6 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
     [movieId]
   )
 
-  // 首次挂载时加载影片所在目录
   useEffect(() => {
     void fetchDir()
   }, [fetchDir])
@@ -117,7 +110,7 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
     if (parentPath) void fetchDir(parentPath)
   }, [parentPath, fetchDir])
 
-  // 显示当前路径的简短形式（仅最后一级目录名）
+  // 只显示最后一级目录名
   const shortPath = (() => {
     if (!currentPath) return ''
     const parts = currentPath.replace(/\\/g, '/').split('/').filter(Boolean)

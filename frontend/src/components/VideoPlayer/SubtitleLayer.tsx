@@ -1,12 +1,7 @@
 /**
- * 字幕渲染层分派器。
- *
- * 根据「本机偏好 + 环境能力 + 轨道形态」选择渲染器：
- *  - libass（JASSUB/wasm）：ASS/SSA 且脚本已定型
- *  - 兼容层（原 HTML 实现）：其它所有情况，以及 libass 初始化失败时
- *
- * 设计原则：libass 就绪前先由兼容层顶着，就绪后无缝切走；任一步失败都退回
- * 兼容层——绝不出现「字幕整个消失」。
+ * 字幕渲染分派：ASS/SSA 且脚本已定型时用 libass，
+ * 其余情况与 libass 初始化失败时用兼容层
+ * libass 就绪前由兼容层顶着，任何一步失败都退回兼容层，字幕不会消失
  */
 import { useState } from 'react'
 import type { ParsedCue } from '@/lib/subtitleParser'
@@ -33,7 +28,7 @@ interface SubtitleLayerProps {
   fontFamily?: string
   /** 当前字幕轨（libass 需要 source.text / bitmap / sourceComplete） */
   track?: SubtitleTrack | null
-  /** 轨道标识：变化时重建 libass 实例并重置就绪/失败状态 */
+  /** 轨道标识：变化时重建 libass 实例并重置就绪与失败状态 */
   trackKey: string
   rendererPreference: SubtitleRendererPreference
 }

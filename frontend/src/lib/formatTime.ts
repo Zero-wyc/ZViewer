@@ -1,13 +1,6 @@
 import { i18next, t } from '@/i18n'
 /**
- * 时间格式化工具。
- */
-
-/**
- * 格式化创建时间：<24h 显示相对时间（刚刚 / X分钟前 / X小时X分钟前），
- * ≥24h 显示准确本地时间。用于房间列表、管理后台房间卡片等
- * 「新鲜度优先」的展示场景。
- *
+ * 格式化创建时间：<24h 用相对时间，≥24h 用本地时间
  * @param iso ISO 时间字符串
  */
 export function formatRecentTime(iso: string): string {

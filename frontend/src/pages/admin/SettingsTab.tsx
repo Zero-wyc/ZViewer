@@ -17,22 +17,21 @@ import { t } from '@/i18n'
 
 interface SettingsTabProps {
   settings: AdminSettings
-  /** 顶层 settings 的原始 setter（各控件就地行内更新，保持原有写法） */
   onSettingsChange: Dispatch<SetStateAction<AdminSettings>>
   settingsLoading: boolean
   savingSettings: boolean
-  /** 房间默认音量的行内编辑状态（AdminPage 持有，UsersTab 的保存按钮联动） */
+  /** AdminPage 持有，与 UsersTab 保存按钮联动 */
   editingMusicVolume: boolean
   musicVolumeDraft: string
   onMusicVolumeDraftChange: (value: string) => void
   onCommitMusicVolume: () => void
   onEditingMusicVolumeChange: (editing: boolean) => void
   onSaveSettings: () => void
-  /** 系统更新状态与动作（useSystemUpdate，状态由 AdminPage 持有跨 Tab 保持） */
+  /** 状态由 AdminPage 持有，跨 Tab 保持 */
   update: SystemUpdateApi
 }
 
-/** 系统设置 Tab（纯搬迁自 AdminPage，无行为变更） */
+/** 系统设置 Tab */
 export function SettingsTab({
   settings,
   onSettingsChange,
@@ -59,7 +58,7 @@ export function SettingsTab({
     handleApplyUpdate,
     handleFileUpload,
   } = update
-  // 桌面 GUI 托管：整包版本由 GUI 维护，网页端不提供检查/更新入口
+  // 桌面 GUI 托管时网页端不提供更新入口
   const desktopManaged = useSystemSettingsStore((s) => s.desktopManaged)
   return (
     <div className="glass-card p-4">
@@ -490,7 +489,7 @@ export function SettingsTab({
           </Title>
           <div className="glass-card mb-6 p-4">
             {desktopManaged ? (
-              /* 桌面 GUI 托管：整包版本由 GUI 更新链路维护，网页端更新入口整体禁用 */
+              /* 桌面 GUI 托管，网页端禁用更新入口 */
               <div className="flex items-center gap-2.5">
                 <div
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
@@ -535,7 +534,7 @@ export function SettingsTab({
                     }}
                   />
                 </div>
-                {/* 更新源：镜像产物仓库 vs GitHub */}
+                {/* 更新源 */}
                 <div className="pb-3 mb-3 border-b border-[var(--md-sys-color-outline-variant)]">
                   <div className="flex items-center justify-between">
                     <div className="flex-1 min-w-0 pr-3">
@@ -559,7 +558,7 @@ export function SettingsTab({
                     />
                   </div>
                 </div>
-                {/* CDN 加速配置 */}
+                {/* CDN 加速 */}
                 <div className="pb-3 mb-3 border-b border-[var(--md-sys-color-outline-variant)]">
                   <div className="flex items-center justify-between pb-3">
                     <div className="flex-1 min-w-0 pr-3">
@@ -610,7 +609,7 @@ export function SettingsTab({
                       </div>
                     )}
                 </div>
-                {/* 更新进度条：下载/上传/解压/启动各阶段实时显示 */}
+                {/* 更新进度 */}
                 {updateProgress && (
                   <div className="mb-3 rounded-[var(--md-sys-radius-small)] bg-[var(--md-sys-color-surface-container-high)] p-3">
                     <div className="flex items-center justify-between gap-2">
@@ -650,7 +649,7 @@ export function SettingsTab({
                             }}
                           />
                         ) : (
-                          // 总大小未知时显示不确定进度动画
+                          // 总大小未知时显示不确定进度
                           <div className="zen-indeterminate-bar h-full w-1/3 rounded-full bg-[var(--md-sys-color-primary)]" />
                         )
                       ) : (
@@ -768,7 +767,7 @@ export function SettingsTab({
                     </div>
                     {/* 分割线 */}
                     <div className="my-2 border-t border-[var(--md-sys-color-outline-variant)]" />
-                    {/* 手动导入压缩包 */}
+                    {/* 手动导入 */}
                     <div className="space-y-2">
                       <Text className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
                         {t('手动导入更新包')}

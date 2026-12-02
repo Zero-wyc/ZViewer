@@ -43,16 +43,16 @@ import type {
   ImportReport,
   ViewMode,
 } from './crawler/types'
-/** 全网搜片 Tab：单文件包 / Docker 部署时手动导入 GUI 生成的规则包。 */
+/** 全网搜片 Tab：部署时手动导入 GUI 生成的规则包 */
 export function CrawlerTab() {
   const [status, setStatus] = useState<CrawlerRuntimeStatus | null>(null)
   const [rules, setRules] = useState<CrawlerRuleRow[]>([])
   const [libraries, setLibraries] = useState<CrawlerLibrary[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  // 单条导入的忙碌键：`kind:source`
+  // 忙碌键为 kind:source
   const [importingSource, setImportingSource] = useState('')
-  // 导入会改来源库的条目数，卡片要靠它刷新
+  // 导入后靠它刷新来源库卡片
   const [libraryToken, setLibraryToken] = useState(0)
 
   const [text, setText] = useState('')
@@ -65,16 +65,16 @@ export function CrawlerTab() {
   const [report, setReport] = useState<ImportReport | null>(null)
   const [replaceConfirm, setReplaceConfirm] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<CrawlerRuleRow | null>(null)
-  // 批量删除：选中集合按 id 存，刷新列表时把已消失的 id 剔掉。
+  // 选中集合按 id 存，刷新时剔除已消失的 id
   const [selectedRuleIds, setSelectedRuleIds] = useState<Set<string>>(
     () => new Set()
   )
   const [batchDeleteConfirm, setBatchDeleteConfirm] = useState(false)
   const [batchDeleting, setBatchDeleting] = useState(false)
-  // 两块列表各自记视图偏好：规则多时用卡片扫得快，来源列表仍可保持紧凑。
+  // 两份列表各自记视图偏好
   const [rulesView, setRulesView] = useState<ViewMode>('card')
   const [sourcesView, setSourcesView] = useState<ViewMode>('card')
-  // 检测结果按 "rule:<id>" / "source:<library>:<id>" 存，两块列表共用一份。
+  // 键为 rule:<id> 或 source:<library>:<id>，两份列表共用
   const [availability, setAvailability] = useState<
     Record<string, AvailabilityItem>
   >({})
@@ -112,11 +112,11 @@ export function CrawlerTab() {
       }
       if (data.success && data.libraries) setLibraries(data.libraries)
     } catch {
-      // 来源库读不到不影响规则列表，静默即可
+      // 来源库读取失败不影响规则列表
     }
   }, [])
 
-  /** 把来源库的一条源编译成本地规则。 */
+  /** 把来源库的一条源编译成本地规则 */
   const handleImportSource = useCallback(
     async (libraryId: string, source: string) => {
       setImportingSource(`${libraryId}:${source}`)
@@ -154,7 +154,7 @@ export function CrawlerTab() {
   )
 
   const loadAll = useCallback(async () => {
-    // 列表刷新后旧检测结果不再对应当前条目，先清掉再重查。
+    // 列表刷新后旧检测结果失效，先清空
     setAvailability({})
     setLoading(true)
     try {
@@ -188,7 +188,7 @@ export function CrawlerTab() {
   }, [fetchLibraries, fetchRules])
 
   useEffect(() => {
-    // 进标签即拉一次数据：这里 loading 必须同步置位，否则首帧会闪空列表。
+    // 首帧同步置 loading，避免闪空列表
     /* eslint-disable-next-line react-hooks/set-state-in-effect -- 首屏加载 */
     void loadAll()
   }, [loadAll])
@@ -270,7 +270,7 @@ export function CrawlerTab() {
   }
 
   const handleToggleRule = async (rule: CrawlerRuleRow, enabled: boolean) => {
-    // 先本地乐观更新：开关手感比等一次往返重要。
+    // 先本地乐观更新，失败再回滚
     setRules((prev) =>
       prev.map((item) => (item.id === rule.id ? { ...item, enabled } : item))
     )
@@ -344,7 +344,7 @@ export function CrawlerTab() {
     }
   }
 
-  /** 内置库来源行：hghub 插件同样参与可用性检测（后端 probeCrawlerSources 已覆盖）。 */
+  /** hghub 插件来源也参与可用性检测 */
   const librarySourceRows = useMemo(
     () =>
       libraries
@@ -370,7 +370,7 @@ export function CrawlerTab() {
     [availability, librarySourceRows]
   )
 
-  /** 逐个跑一次真实搜索，结果按 rule/source 分别落到两份列表上。 */
+  /** 真实搜索检测，结果写入对应的 rule/source 列表 */
   const runAvailabilityCheck = useCallback(
     async (kind: 'rules' | 'sources') => {
       setChecking(kind)
@@ -410,7 +410,7 @@ export function CrawlerTab() {
     []
   )
 
-  /** 规则直接删；内置库源按库记入移除名单（一个订阅里可能有别的正常源）。 */
+  /** 规则直接删，内置库源记入移除名单 */
   const runAutoRemove = useCallback(async () => {
     if (failedRules.length === 0 && failedSources.length === 0) return
     setRemoving(true)
@@ -492,9 +492,8 @@ export function CrawlerTab() {
         if (!source) {
           remaining = []
         } else {
-          // 自动移除时一个源会同时写入 id 和 name 两条；只删其中一条的话，
-          // 后端按「id 或 name 命中即过滤」，源依然消失，看起来像恢复失败。
-          // 找到该字符串对应的源，把它的 id 与 name 一起恢复。
+          // 自动移除会同时写入 id 与 name，后端按其中任一条过滤
+          // 恢复时须成对移除，否则源仍会被过滤掉
           const matched = (library.sources ?? []).find(
             (candidate) => candidate.id === source || candidate.name === source
           )
@@ -963,8 +962,7 @@ export function CrawlerTab() {
           )}
         >
           {(() => {
-            // hghub 的「源」是第三方插件包，不是可编译成站点规则的订阅/采集站：
-            // 放进这个列表只会让「导入为本地规则」必然失败，所以整体跳过。
+            // hghub 的源是第三方插件包，无法编译为站点规则，整体跳过
             const rows = libraries
               .filter(
                 (library) => library.id !== 'local' && library.id !== 'hghub'
@@ -1038,7 +1036,7 @@ export function CrawlerTab() {
         </div>
       </Card>
 
-      {/* 破坏性操作不用 ConfirmModal：它的确认键是 primary 蓝，看不出危险 */}
+      {/* 破坏性操作用 danger 确认按钮 */}
       <Modal
         open={replaceConfirm}
         onClose={() => setReplaceConfirm(false)}

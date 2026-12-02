@@ -42,10 +42,7 @@ const progressColors: Record<MessageType, string> = {
   error: 'bg-[var(--md-sys-color-error)]',
 }
 
-/* ---------- 多条消息错峰控制 ----------
- * 短时间内连续调用的消息会自动错峰进入，避免多条消息同时从右侧滑入造成视觉混乱。
- * STAGGER_WINDOW_MS 内的调用视为"同时"，每条延迟 STAGGER_DELAY_MS。
- */
+/* 错峰：窗口内的连续调用按固定延迟依次进入 */
 const STAGGER_WINDOW_MS = 300
 const STAGGER_DELAY_MS = 60
 let pendingEnterCount = 0
@@ -61,7 +58,7 @@ function getStaggerDelay(): number {
   }
   lastEnterTime = now
   if (staggerResetTimer) clearTimeout(staggerResetTimer)
-  // 超过窗口时间后重置计数器，避免长序列调用累计过大延迟
+  // 超出窗口后重置计数器
   staggerResetTimer = setTimeout(() => {
     pendingEnterCount = 0
   }, STAGGER_WINDOW_MS + 100)
@@ -69,13 +66,12 @@ function getStaggerDelay(): number {
 }
 
 function createContainer(): HTMLDivElement {
-  // 原生全屏时浏览器只渲染全屏元素的子树，挂在 body 上的提示窗看不见，
-  // 所以跟着全屏宿主走（媒体元素不能承载子节点，由 resolvePortalHost 退回 body）。
+  // 原生全屏时 body 上的提示窗不可见，跟随全屏宿主；媒体元素由 resolvePortalHost 退回 body
   const host = resolvePortalHost() ?? document.body
   let container = document.getElementById(
     'message-container'
   ) as HTMLDivElement | null
-  // 进入/退出全屏后容器可能留在不渲染的宿主上，跟随迁移（已显示的提示条一起搬）
+  // 全屏切换后把容器连同已显示的提示条迁到当前宿主
   if (container && container.parentElement !== host) {
     host.appendChild(container)
   }
@@ -89,8 +85,7 @@ function createContainer(): HTMLDivElement {
   return container
 }
 
-// 全屏切换时即使没有新提示，也要把已显示的提示条搬到当前可见的宿主里。
-// message 是命令式 API（不走 React），所以这里单独挂一次监听。
+// 命令式 API 不走 React，单独监听全屏切换以迁移容器
 function migrateContainer(): void {
   const container = document.getElementById('message-container')
   if (!container) return
@@ -103,7 +98,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('webkitfullscreenchange', migrateContainer)
 }
 
-const EXIT_TRANSITION_MS = 320 // 略大于 0.28s transition，确保过渡完成后再移除节点
+const EXIT_TRANSITION_MS = 320 // 略大于 0.28s 过渡时长
 
 function show(
   content: string,
@@ -120,11 +115,11 @@ function show(
     colors[type]
   el.style.backgroundColor =
     'rgba(var(--md-sys-color-surface-container-rgb), var(--glass-strong-strength))'
-  // 使用 --glass-blur 变量，使模糊度跟随主题设置（toast 使用标准玻璃强度）
+  // 用 --glass-blur 变量，模糊度跟随主题
   el.style.backdropFilter = 'blur(var(--glass-blur))'
   el.style.setProperty('-webkit-backdrop-filter', 'blur(var(--glass-blur))')
   el.style.setProperty('--toast-duration', `${duration}ms`)
-  // 错峰延迟：让 enter 动画和 progress 动画同步推迟开始
+  // enter 与 progress 动画同步推迟
   if (staggerDelay > 0) {
     el.style.animationDelay = `${staggerDelay}ms`
   }
@@ -140,7 +135,7 @@ function show(
   el.appendChild(text)
 
   if (options.actions?.length) {
-    // 确认类提示：操作按钮组替代关闭按钮（描边跟随类型色，非模态不影响其他操作）
+    // 操作按钮组替代关闭按钮，不影响其他 UI 操作
     const row = document.createElement('span')
     row.className = 'ml-1 flex shrink-0 items-center gap-1.5'
     for (const action of options.actions) {
@@ -172,7 +167,7 @@ function show(
     'zen-toast-progress absolute bottom-0 left-0 h-[2px] opacity-60 ' +
     progressColors[type]
   progress.style.width = '100%'
-  // progress 动画与 enter 动画同步延迟，避免进度条在消息出现前就开始减少
+  // progress 与 enter 同步延迟
   if (staggerDelay > 0) {
     progress.style.animationDelay = `${staggerDelay}ms`
   }
@@ -180,11 +175,11 @@ function show(
 
   container.appendChild(el)
 
-  // enter 动画结束后清除类，便于后续 FLIP/状态判断（避免 both 模式持续覆盖 transform）
+  // enter 结束后清除类，避免 both 模式持续覆盖 transform
   el.addEventListener(
     'animationend',
     () => {
-      // 仅在仍处于 enter 阶段时清除（可能已被 remove 提前切换为 exit）
+      // 仅 enter 阶段清除，可能已被 remove 切为 exit
       if (el.dataset.removing !== 'true') {
         el.classList.remove('zen-toast-enter')
         el.style.animationDelay = ''
@@ -193,7 +188,7 @@ function show(
     { once: true }
   )
 
-  // 持续时间需加上错峰延迟，避免延迟期间就被移除
+  // 持续时间加上错峰延迟
   const timer = setTimeout(() => remove(el), duration + staggerDelay)
 
   function remove(node: HTMLDivElement) {
@@ -201,23 +196,21 @@ function show(
     node.dataset.removing = 'true'
     clearTimeout(timer)
 
-    // 读取实际高度，用于计算负 margin 收起量（高度本身保持不变，内容不会被压扁）
+    // 读取实际高度用于计算负 margin 收起量
     const actualHeight = node.offsetHeight
     const TOAST_GAP = 8 // 与容器 gap-2 一致
 
-    // 切换到 exit 状态：移除 enter 类，添加 exit 类
     node.classList.remove('zen-toast-enter')
     node.classList.add('zen-toast-exit')
     node.style.animationDelay = ''
 
-    // 目标状态：向左飞出 + 淡出 + 负 margin 平滑收起占位空间
-    // 起始值均为当前自然值（opacity:1 / transform:none / margin-bottom:0），
-    // 无需先写中间态再等下一帧，规避 rAF 批处理导致的过渡失效竞态
+    // 目标：左飞淡出 + 负 margin 收起占位
+    // 起始值取当前自然值，无需写中间态等下一帧（rAF 批处理会导致过渡失效）
     node.style.opacity = '0'
     node.style.transform = 'translateX(-100vw) scale(0.96)'
     node.style.marginBottom = `-${actualHeight + TOAST_GAP}px`
 
-    // 过渡完成后移除节点（下方消息已通过负 margin 平滑上移，无跳变）
+    // 过渡完成后移除节点
     setTimeout(() => {
       node.remove()
     }, EXIT_TRANSITION_MS)
@@ -233,8 +226,7 @@ export const message = {
     show(content, 'warning', options),
   error: (content: string, options?: MessageOptions) =>
     show(content, 'error', options),
-  /** 非模态确认提示：与普通提示同窗口样式（顶部居中、不影响其他 UI 操作），
-   *  带操作按钮组，停留更久（默认 8s）供用户选择 */
+  /** 非模态确认提示：顶部居中，带操作按钮组，默认停留 8s */
   confirm: (
     content: string,
     actions: MessageAction[],

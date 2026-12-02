@@ -4,13 +4,13 @@ import { DEFAULT_SEED, isValidSeedColor, normalizeHexColor } from '@/lib/themes'
 
 export type RadiusPreset = 'small' | 'medium' | 'large' | 'none'
 
-/** 主题深浅模式：auto = 跟随系统（浅/深由系统偏好实时决定） */
+/** 主题深浅模式：auto 跟随系统偏好 */
 export type ThemeColorMode = 'auto' | 'light' | 'dark'
 
-/** 自定义色板容量上限（防止 localStorage 无限膨胀） */
+/** 自定义色板容量上限，防 localStorage 无限膨胀 */
 export const MAX_CUSTOM_COLORS = 24
 
-/** 读取系统深色偏好（matchMedia 不可用时回退浅色） */
+/** 读取系统深色偏好，matchMedia 不可用时按浅色 */
 function systemPrefersDark(): boolean {
   try {
     return window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -36,9 +36,7 @@ export function radiusPresetToPx(preset: RadiusPreset): number {
   return RADIUS_PRESETS.find((p) => p.value === preset)?.px ?? 16
 }
 
-/**
- * 将旧版本存储的数值 radius 迁移为最近的预设。
- */
+/** 旧版存储的数值 radius 迁移为最近的预设 */
 function migrateRadius(value: unknown): RadiusPreset {
   if (
     typeof value === 'string' &&
@@ -58,16 +56,16 @@ function migrateRadius(value: unknown): RadiusPreset {
 interface ThemeState {
   /** 种子颜色，Material You 据此生成完整色板 */
   sourceColor: string
-  /** 是否深色模式（由 mode + 系统偏好实时物化，消费方无感知 auto 切换） */
+  /** 是否深色，由 mode 与系统偏好物化，消费方无需处理 auto */
   isDark: boolean
-  /** 深浅模式：auto 跟随系统 / light / dark（持久化，isDark 为其派生） */
+  /** 深浅模式，持久化；isDark 为其派生值 */
   mode: ThemeColorMode
-  /** 用户自定义色板（Zen 风格主题面板的颜色层，持久化，小写 #rrggbb） */
+  /** 自定义色板，持久化，小写 #rrggbb */
   customColors: string[]
   /**
-   * 颜色强度 0-100（Zen theme editor 的 color-intensity）：种子色与深浅
-   * 模式基底中性色的混合比例，100 = 纯种子色（默认，与历史行为一致）；
-   * 由 ThemeProvider 经 resolveEffectiveSeed 合成 Monet 派生色板的输入
+   * 颜色强度 0-100，种子色与深浅基底中性色的混合比例，100 = 纯种子色
+   *
+   * ThemeProvider 经 resolveEffectiveSeed 合成 Monet 色板的输入
    */
   colorIntensity: number
   /** 圆角预设 */
@@ -76,33 +74,33 @@ interface ThemeState {
   glassStrength: number
   /** 玻璃拟态模糊度，0-40px */
   glassBlur: number
-  /** 精简动画模式：去除 blur/3D/rotate 等浮夸效果，仅保留基础淡入与微交互 */
+  /** 精简动画：去掉 blur/3D/rotate 等效果，只留基础淡入与微交互 */
   reducedMotion: boolean
-  /** 禁用全局 hover 位移效果（translate/scale），不影响其他动画与玻璃效果 */
+  /** 禁用全局 hover 位移（translate/scale），不影响其他动画与玻璃效果 */
   disableHoverTransform: boolean
 
-  /** 自定义背景图片（URL 或 Base64），null 表示未设置 */
+  /** 自定义背景图片，URL 或 Base64，null 表示未设置 */
   backgroundImage: string | null
-  /** 背景模糊度（一起看 / 投屏 / 其他页面），0~20px */
+  /** 背景模糊度 0~20px */
   backgroundBlur: number
-  /** 一起听模式的背景模糊度（独立调节），0~20px */
+  /** 一起听模式的背景模糊度 0~20px，独立调节 */
   listenTogetherBlur: number
-  /** 背景透明度，0~1（历史字段：面板已改为白/黑遮罩调节，不再暴露） */
+  /** 背景透明度 0~1（历史字段，面板已改为白/黑遮罩调节） */
   backgroundOpacity: number
-  /** 白遮罩强度，0~1（盖在背景图上方、内容层下方） */
+  /** 白遮罩强度 0~1，位于背景图之上、内容层之下 */
   backgroundWhiteOverlay: number
-  /** 黑遮罩强度，0~1（盖在背景图上方、内容层下方） */
+  /** 黑遮罩强度 0~1，位于背景图之上、内容层之下 */
   backgroundBlackOverlay: number
-  /** 背景水平位置，-100~100% */
+  /** 背景水平位置 -100~100% */
   backgroundPositionX: number
-  /** 背景垂直位置，-100~100% */
+  /** 背景垂直位置 -100~100% */
   backgroundPositionY: number
-  /** 背景缩放比例，0.5~2 */
+  /** 背景缩放 0.5~2 */
   backgroundScale: number
-  /** 背景旋转角度，0~360° */
+  /** 背景旋转角度 0~360° */
   backgroundRotate: number
 
-  /** 精简动画关闭前的参数快照（不持久化） */
+  /** 精简动画关闭前的参数快照，不持久化 */
   _reducedMotionPrev: {
     glassStrength: number
     glassBlur: number
@@ -110,55 +108,36 @@ interface ThemeState {
     listenTogetherBlur: number
   }
 
-  /** 设置种子颜色 */
   setSourceColor: (color: string) => void
-  /** 设置深浅模式（auto 时 isDark 取当前系统偏好） */
+  /** auto 时 isDark 取当前系统偏好 */
   setMode: (mode: ThemeColorMode) => void
-  /** 添加自定义颜色到色板（去重、规范化为 #rrggbb、超容量挤掉最早一条） */
+  /** 添加自定义颜色，去重、规范化为 #rrggbb，超出容量挤掉最早一条 */
   addCustomColor: (color: string) => void
-  /** 从色板移除自定义颜色 */
   removeCustomColor: (color: string) => void
   /**
-   * 显式原位编辑收藏色板中的一个颜色（保持其在色板中的位置不变）。
-   * 仅供取色页「编辑已有收藏」路径调用——调用方必须先确认编辑来源
-   * 是该收藏色；这不是隐式联动，普通选色绝不应触碰色板。
+   * 原位替换收藏色板中的一个颜色，保持其在色板中的位置
+   *
+   * 仅供取色页「编辑已有收藏」调用，普通选色不得触碰色板
    */
   updateCustomColor: (oldColor: string, newColor: string) => void
-  /** 设置颜色强度（0-100，越界夹取） */
+  /** 颜色强度 0-100，越界夹取 */
   setColorIntensity: (value: number) => void
-  /** 切换深浅模式 */
   toggleDark: () => void
-  /** 设置深浅模式 */
   setDark: (value: boolean) => void
-  /** 设置圆角预设 */
   setRadius: (value: RadiusPreset) => void
-  /** 设置玻璃拟态透明度 */
   setGlassStrength: (value: number) => void
-  /** 设置玻璃拟态模糊度 */
   setGlassBlur: (value: number) => void
-  /** 设置精简动画模式 */
   setReducedMotion: (value: boolean) => void
-  /** 设置禁用全局 hover 位移 */
   setDisableHoverTransform: (value: boolean) => void
-  /** 设置自定义背景图片 */
   setBackgroundImage: (value: string | null) => void
-  /** 设置背景模糊度 */
   setBackgroundBlur: (value: number) => void
-  /** 设置一起听模式的背景模糊度 */
   setListenTogetherBlur: (value: number) => void
-  /** 设置背景透明度 */
   setBackgroundOpacity: (value: number) => void
-  /** 设置白遮罩强度 */
   setBackgroundWhiteOverlay: (value: number) => void
-  /** 设置黑遮罩强度 */
   setBackgroundBlackOverlay: (value: number) => void
-  /** 设置背景水平位置 */
   setBackgroundPositionX: (value: number) => void
-  /** 设置背景垂直位置 */
   setBackgroundPositionY: (value: number) => void
-  /** 设置背景缩放比例 */
   setBackgroundScale: (value: number) => void
-  /** 设置背景旋转角度 */
   setBackgroundRotate: (value: number) => void
 }
 
@@ -196,7 +175,7 @@ export const useThemeStore = create<ThemeState>()(
       setMode: (mode: ThemeColorMode) =>
         set({
           mode,
-          // auto 即刻物化为当前系统偏好；显式模式直接对应
+          // auto 物化为当前系统偏好
           isDark: mode === 'auto' ? systemPrefersDark() : mode === 'dark',
         }),
       addCustomColor: (color: string) => {
@@ -220,7 +199,7 @@ export const useThemeStore = create<ThemeState>()(
         const newHex = normalizeHexColor(newColor)
         if (!oldHex || !newHex || oldHex === newHex) return
         set((state) => {
-          // 目标色已是其他收藏条目时拒绝更新，避免产生重复条目
+          // 目标色已是其他收藏条目时拒绝，避免重复条目
           if (state.customColors.some((c) => c === newHex && c !== oldHex)) {
             return state
           }
@@ -248,7 +227,7 @@ export const useThemeStore = create<ThemeState>()(
       setReducedMotion: (value: boolean) =>
         set((state) => {
           if (value) {
-            // 开启精简动画：保存当前值并锁定为玻璃不透明、卡片无模糊、背景无模糊
+            // 开启时快照当前参数，并锁定玻璃不透明、无模糊
             return {
               reducedMotion: true,
               _reducedMotionPrev: {
@@ -263,7 +242,6 @@ export const useThemeStore = create<ThemeState>()(
               listenTogetherBlur: 0,
             }
           }
-          // 关闭精简动画：恢复之前保存的参数
           const prev = state._reducedMotionPrev
           return {
             reducedMotion: false,
@@ -306,7 +284,7 @@ export const useThemeStore = create<ThemeState>()(
         glassBlur: state.glassBlur,
         reducedMotion: state.reducedMotion,
         disableHoverTransform: state.disableHoverTransform,
-        // 自定义背景同时持久化 URL 与 base64 数据（用户上传图片在 5MB 限制内）
+        // 背景图持久化 URL 或 base64，上传图片限制 5MB
         backgroundImage: state.backgroundImage,
         backgroundBlur: state.backgroundBlur,
         listenTogetherBlur: state.listenTogetherBlur,
@@ -317,7 +295,7 @@ export const useThemeStore = create<ThemeState>()(
         backgroundPositionY: state.backgroundPositionY,
         backgroundScale: state.backgroundScale,
         backgroundRotate: state.backgroundRotate,
-        // 注意：_reducedMotionPrev 不持久化，仅运行时缓存
+        // _reducedMotionPrev 不持久化，仅运行时缓存
       }),
       merge: (persisted, current) => {
         const p = persisted as Partial<ThemeState>
@@ -325,8 +303,7 @@ export const useThemeStore = create<ThemeState>()(
           ...current,
           ...p,
           radius: migrateRadius(p.radius),
-          // 旧版本存储只有 isDark：迁移为显式 mode（不凭空猜 auto），
-          // mode 缺失时 light/dark 与 isDark 保持一致
+          // 旧版存储只有 isDark，迁移为显式 mode，不猜 auto
           mode:
             p.mode ??
             (p.isDark === undefined ? 'light' : p.isDark ? 'dark' : 'light'),

@@ -1,11 +1,8 @@
 /**
- * 一起看「允许成员点片」房间级权限（前端共享模型 + REST 封装）。
+ * 一起看「允许成员点片」的房间级权限，前端共享模型 + REST 封装
  *
- * 形状与音乐的 musicPermission 一致，但多了游客名单（游客没有 userId，
- * 只能按 guestId 记账）：
- *   { allowMembers, allowedUserIds[], deniedUserIds[], allowedGuestIds[], deniedGuestIds[] }
- * 区别：影片属于敏感操作，缺省（{} / 解析失败）按 allowMembers=false 处理，
- * 必须由房主显式打开。
+ * 游客没有 userId，按 guestId 记名单。影片属敏感操作，缺省（{} 或解析失败）
+ * 按 allowMembers=false 处理，需房主显式打开。
  */
 import { apiFetch, safeJson } from '@/lib/api'
 import { t } from '@/i18n'
@@ -61,9 +58,10 @@ export function normalizeMoviePermission(raw: unknown): MoviePermission {
 }
 
 /**
- * 当前用户能否点片。顺序与后端 CanRequestMovie 对齐：
- * 房主 / root / 房管（或全局矩阵 addMovie）→ 允许；
- * 黑名单优先，其次白名单，最后看总开关。
+ * 当前用户能否点片，顺序与后端 CanRequestMovie 一致
+ *
+ * 房主 / root / 房管（或全局矩阵 addMovie）直接放行，之后黑名单优先于白名单，
+ * 最后看总开关。
  */
 export function canRequestMovie(
   permission: MoviePermission,
@@ -91,7 +89,7 @@ export function canRequestMovie(
   return permission.allowMembers
 }
 
-/** 房主面板：某成员当前是否被允许（白名单/黑名单/总开关） */
+/** 房主面板：某成员当前是否被允许（黑名单、白名单、总开关） */
 export function memberCanRequestMovie(
   permission: MoviePermission,
   userId: number,

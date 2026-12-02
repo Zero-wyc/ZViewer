@@ -6,14 +6,13 @@ export interface CliAgentInfo {
   proxyUrl: string
   agent?: string
   version?: string
-  /** 注册时归属的用户名（CLI 配置页经 ?user= 传入；旧版 CLI 无此字段=公共代理） */
+  /** 注册时归属的用户名，经 CLI 配置页 ?user= 传入；缺省为公共代理 */
   user?: string
   /**
-   * CLI 配置页选择的解析来源：
-   * - host：房主直链（默认，服务端用房主 Cookie 解析，CLI 只做本地转发）
-   * - local：本地 Cookie 解析（延迟更低，画质由观众自己的账号决定）
+   * 解析来源：host 用房主 Cookie 解析（默认），local 用本地 Cookie
+   * （延迟更低，画质随观众自己的账号）
    *
-   * 旧版 CLI 不上报此字段，前端按 local 处理，保持升级前的行为。
+   * 旧版 CLI 不上报此字段，按 local 处理
    */
   resolveSource?: 'host' | 'local'
 }

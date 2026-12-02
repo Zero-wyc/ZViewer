@@ -8,7 +8,7 @@ import { t } from '@/i18n'
 import { AvailabilityTag } from './availabilityTag'
 import type { AvailabilityItem, CrawlerRuleRow } from './types'
 
-/** 站点规则的卡片形态：一屏多扫几行，选中/启停/删除仍与列表形态一致。 */
+/** 站点规则的卡片形态，选中、启停、删除与列表形态一致 */
 export function RuleCard({
   rule,
   selected,

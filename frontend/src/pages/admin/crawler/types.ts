@@ -1,13 +1,12 @@
 /**
- * 全网搜片页用到的接口与视图状态类型。
+ * 全网搜片页用到的接口与视图状态类型
  *
- * 只保留页面需要渲染的字段（后端 PublicView 的子集），与后端协议解耦：
- * 后端加字段不会影响这里，页面要新字段时再显式补。
+ * 只保留页面渲染所需字段（后端 PublicView 的子集），后端加字段不影响这里。
  */
 
 export type ViewMode = 'list' | 'card'
 
-/** 一条可用性检测结果；停用的规则 ok=true 但带 error=已停用，界面按中性显示。 */
+/** 一条可用性检测结果；停用的规则 ok=true 但带 error，界面按中性显示 */
 export interface AvailabilityItem {
   id: string
   library?: string

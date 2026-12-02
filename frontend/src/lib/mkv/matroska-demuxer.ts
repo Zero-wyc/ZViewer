@@ -1,17 +1,7 @@
 /**
- * 渐进式 Matroska（MKV/WebM）解复用器。
- *
- * 面向 HTTP 流式场景：上层通过 append(bytes) 喂入网络数据，解析器以
- * 元素为单位推进（元素头不完整则等待更多数据），按回调吐出结果：
- * - onTracks / onInfo：元信息就绪（Tracks 数据收齐后触发一次）
- * - onFrame：每个 SimpleBlock/Block 帧（视频与音频都回调）
- * - onClusterIndexed：Cluster 起始字节偏移 → 时间码，供 seek Range 重连
- *
- * 仅覆盖播放所需最小子集：
- * - 不解析 Cues/Chapters/Tags/Attachments（遇到即整体跳过——任何未知
- *   叶子元素都会被通用路径完整消费）
- * - BlockGroup 只取 Block；其帧不携带关键帧标志
- * - 支持 none/Xiph/fixed/EBML lacing
+ * 渐进式 MKV/WebM 解复用器：append(bytes) 喂数据，按元素推进，元素头不全就等待。
+ * 回调 onTracks/onInfo、onFrame、onClusterIndexed（供 seek Range 重连）。
+ * 只覆盖播放所需最小子集：跳过 Cues/Chapters/Tags/Attachments，BlockGroup 只取 Block
  */
 import { readVint, readElementId, isUnknownSize, EBML_IDS } from './ebml'
 
@@ -117,14 +107,11 @@ export class MatroskaDemuxer {
     return this.bufferBase + this.viewOffset
   }
 
-  /**
-   * 继承上一位世代的 Cluster 索引（流水线重建时调用），
-   * 使新 demuxer 输出的索引保持全片连续。
-   */
+  /** 继承上代 Cluster 索引，使重建后索引保持全片连续 */
   inheritClusterIndex(prev: { timestampMs: number; offset: number }[]): void {
     this.clusterIndex.push(...prev)
     if (prev.length > 0) {
-      // 维护上层 lastKnownClusterTsMs 的语义：重建世代起点已知
+      // 维持上层 lastKnownClusterTsMs 语义：重建世代起点已知
       void prev[prev.length - 1]
     }
   }
@@ -278,8 +265,7 @@ export class MatroskaDemuxer {
   private handleMasterClose(id: number): void {
     switch (id) {
       case EBML_IDS.BLOCK_GROUP:
-        // BlockDuration 与 Block 的出现顺序在规范中不确定：统一在组关闭
-        // 时回填（帧对象引用同一实例，回调持有者可见回填后的值）
+        // BlockDuration 与 Block 顺序不定，统一在组关闭时回填（帧对象引用同一实例）
         if (this.blockGroupDurationMs !== null) {
           for (const f of this.blockGroupFrames) {
             f.durationMs = this.blockGroupDurationMs
@@ -358,8 +344,7 @@ export class MatroskaDemuxer {
           this.trackScratch.language = decodeAscii(data)
         break
       case EBML_IDS.CONTENT_COMP_ALGO:
-        // CompAlgo 出现在 ContentCompression 内、TrackEntry 之下，
-        // trackScratch 仍活着
+        // CompAlgo 出现在 ContentCompression 内，trackScratch 仍活着
         if (this.trackScratch)
           this.trackScratch.contentCompAlgo = Number(this.readUint(data))
         break
@@ -431,10 +416,7 @@ export class MatroskaDemuxer {
     return v
   }
 
-  /**
-   * 解析 SimpleBlock / Block：
-   * [VINT trackNumber][int16 relTimecode][flags][frames...(+lacing)]
-   */
+  /** 解析 SimpleBlock/Block：[VINT trackNumber][int16 relTimecode][flags][frames...] */
   private parseBlock(
     data: Uint8Array,
     clusterTimestampMs: number,
@@ -521,8 +503,7 @@ export class MatroskaDemuxer {
         data: f.slice(),
         durationMs: null,
       }
-      // Block（非 SimpleBlock）位于 BlockGroup 内：登记以供组关闭时回填
-      // BlockDuration；SimpleBlock 恒无时长
+      // Block（非 SimpleBlock）登记供组关闭回填时长；SimpleBlock 无时长
       if (!simple) this.blockGroupFrames.push(frame)
       this.cb.onFrame?.(frame)
     }

@@ -13,16 +13,8 @@ import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
 /**
- * 评论悬浮窗（应用内无边框小窗）。
- *
- * 由 CommentPanel 右下角「在悬浮窗打开评论区 / 在新窗口打开」按钮触发，但只在
- * 手机 / 平板，或电脑端独立窗口开不出来（弹窗被拦、壳窗口失败）时才会出现；
- * 电脑端优先开独立窗口（浏览器 window.open / 桌面壳真实窗口）。
- *
- * 能力：
- * - 拖动标题栏移动，右下角可缩放；位置尺寸记入 localStorage
- * - 背景透明度滑杆（0.3~1），标题栏与内嵌卡片一起变透明，能透出画面
- * - 置顶/取消置顶：置顶时压过语音（z-65）与一起听（z-60）浮层
+ * 评论悬浮窗（应用内无边框小窗）：拖动移动、右下角缩放，位置尺寸记入 localStorage
+ * 背景透明度 0.3~1 同时作用于标题栏与内嵌卡片；置顶时压过语音（z-65）与一起听（z-60）
  */
 interface DragState {
   rect: CommentFloatRect
@@ -68,8 +60,7 @@ export function CommentFloatingWindow() {
   const location = useLocation()
   const { socket } = useSocket()
 
-  // 位置尺寸按房间派生：切房间时直接用记忆值（没有则默认右侧）重新夹取，
-  // 不靠 effect 重置——渲染期 if 分支里的 setState 会触发额外的级联渲染。
+  // 位置尺寸按房间派生，切房间时用记忆值重新夹取；不用 effect 重置以免级联渲染
   const [placement, setPlacement] = useState<{
     room: string | null
     rect: CommentFloatRect
@@ -85,7 +76,7 @@ export function CommentFloatingWindow() {
     rectRef.current = rect
   }, [rect])
 
-  // 离开房间就关掉：评论面板的 socket 订阅按房间工作，留着会串台
+  // 离开房间就关掉，评论面板的 socket 订阅按房间工作
   useEffect(() => {
     if (!roomId) return
     const matched = /^\/room\/([^/]+)/.exec(location.pathname)

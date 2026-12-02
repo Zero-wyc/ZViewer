@@ -57,12 +57,7 @@ export interface FontPickerPanelProps {
   className?: string
 }
 
-/**
- * 字体选择面板内容（供 AnimatedSidePanel 侧滑面板承载）。
- *
- * - 内置常用字体 + 浏览器枚举的系统字体（queryLocalFonts，结果持久化缓存）
- * - 每项用实际字体渲染预览
- */
+/** 字体选择面板：内置字体 + queryLocalFonts 枚举的系统字体（结果缓存），每项实时预览 */
 export function FontPickerPanel({
   value,
   onChange,
@@ -85,10 +80,10 @@ export function FontPickerPanel({
       try {
         localStorage.setItem(STORAGE_SYSTEM_KEY, JSON.stringify(families))
       } catch {
-        /* 缓存失败忽略 */
+        /* 缓存写入失败忽略 */
       }
     } catch (err) {
-      // 权限拒绝或 API 异常：静默（按钮仍在，用户可重试）
+      // 权限拒绝或 API 异常时静默，按钮保留供重试
       console.info('[FontPicker] 枚举系统字体失败：', err)
     } finally {
       setLoadingSystem(false)

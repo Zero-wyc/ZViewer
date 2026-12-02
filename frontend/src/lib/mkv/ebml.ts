@@ -1,19 +1,9 @@
 /**
- * EBML 二进制读取原语。
- *
- * Matroska/MKV 以 EBML（Extensible Binary Meta Language）编码：
- * - Element = ID(VINT) + Size(VINT) + Data
- * - ID 与 Size 都是「可变长度整数」，首字节前导 1 的个数决定总字节数
- *
- * 提供流式友好的读取器：数据不完整时精确报告需要多少字节，
- * 由上层 demuxer 追加数据后重试。
+ * EBML 二进制读取原语：Element = ID(VINT) + Size(VINT) + Data，ID/Size 首字节前导 1 决定长度。
+ * 数据不完整时报告所需字节数，由上层追加后重试
  */
 
-/**
- * 读取 EBML VINT（DataSize 形式，不带长度位保留）。
- *
- * @returns value 与消耗字节数；字节不足时返回 null 并给出需要的字节数
- */
+/** 读 EBML VINT（DataSize 形式）；@returns value 与消耗字节数，不足返回 null 及所需字节数 */
 export function readVint(
   view: DataView,
   offset: number,
@@ -41,10 +31,7 @@ export function readVint(
   return { value, length }
 }
 
-/**
- * 读取 EBML Element ID（保留前导位本身，用于与已知常量比较）。
- * 与 readVint 的区别：不清除标记位，ID 直接按整字节拼接比较。
- */
+/** 读 Element ID：保留前导标志位，按整字节拼接与常量比较 */
 export function readElementId(
   view: DataView,
   offset: number,

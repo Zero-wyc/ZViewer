@@ -105,7 +105,7 @@ function DirectWatchPage() {
   )
   const pcRef = useRef<RTCPeerConnection | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  // LiveArtPlayer 通过 onVideoReady 暴露 video 元素（state 跟踪以便 effect 依赖）
+  // video 元素存入 state，供 effect 依赖
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null)
   const handleVideoReady = useCallback((node: HTMLVideoElement | null) => {
     videoRef.current = node
@@ -240,7 +240,7 @@ function DirectWatchPage() {
   const handleFullscreen = () => {
     const video = videoRef.current
     if (!video) return
-    // iOS Safari 不支持标准 Fullscreen API，使用 webkit 前缀的 video 全屏
+    // iOS Safari 需用 webkit 前缀的 video 全屏
     const webkitVideo = video as HTMLVideoElement & {
       webkitEnterFullscreen?: () => void
       webkitExitFullscreen?: () => void
@@ -357,8 +357,8 @@ function DirectWatchPage() {
             </div>
           ) : (
             <>
-              {/* 不加 rounded：圆角裁剪会让 <video> 离开独立视频层，
-                  NVIDIA RTX VSR / HDR 会直接跳过这块画面。 */}
+              {/* 不加圆角：裁剪会让 video 离开独立视频层，
+                  NVIDIA RTX VSR 与 HDR 会跳过该画面 */}
               <div
                 className="w-full overflow-hidden bg-black"
                 style={{

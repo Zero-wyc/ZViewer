@@ -27,7 +27,7 @@ interface RoomsTabProps {
   onEnterRoom: (room: AdminRoom) => void
 }
 
-/** 房间管理 Tab（纯搬迁自 AdminPage，无行为变更） */
+/** 房间管理 Tab */
 export function RoomsTab({
   rooms,
   roomViewMode,
@@ -175,9 +175,7 @@ export function RoomsTab({
                     : 'sm:w-auto sm:flex-row sm:items-center sm:justify-end'
                 )}
               >
-                {/* 房管入口：root 可管任意房间，admin 仅自己创建的房间。
-                    不可管理时禁用按钮；title 挂在外层 span 上——disabled 的按钮
-                    收不到 hover 事件，tooltip 不会出现。 */}
+                {/* 房管入口：root 可管任意房间，admin 仅自己创建的；title 挂外层 span，disabled 按钮收不到 hover */}
                 <span
                   className={
                     roomViewMode === 'tile' ? 'w-full' : 'w-full sm:w-auto'

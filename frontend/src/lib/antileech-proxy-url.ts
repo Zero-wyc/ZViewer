@@ -1,19 +1,13 @@
 import { getApiUrl } from './api'
 
 export interface AntileechProxyUrlOptions {
-  /** true 时即使无 headers 也强制包装（语义：明确走服务器中转） */
+  /** 无 headers 时也强制走代理 */
   force?: boolean
-  /** true 时生成相对路径（dev 由 vite proxy 转发，避免绝对地址入库） */
+  /** 生成相对路径，由 vite proxy 转发 */
   relative?: boolean
 }
 
-/**
- * 防盗链媒体代理 URL 统一构造（/api/stream/{module}/proxy 端点族）。
- *
- * 此前 kazumi/cms/anisubs/room-anime 四处各有一份逐字相同的实现：
- * 无 headers 且非 force 时原样返回；否则将 Referer/UA/Origin/Cookie
- * 编码进 query 交给后端代理转发。
- */
+/** 构造防盗链代理 URL（/api/stream/{module}/proxy），headers 编码进 query */
 export function buildAntileechProxyUrl(
   module: string,
   url: string,

@@ -26,19 +26,20 @@ interface UserMenuProps {
   buttonRef: RefObject<HTMLButtonElement>
   menuRef: RefObject<HTMLDivElement>
   onToggle: () => void
-  /** 立即收起（点击菜单项 / 退出登录时不需要收起动画） */
+  /** 立即收起，点击菜单项或退出登录时不需要收起动画 */
   onCloseNow: () => void
   /** 房间内导航需拦截确认 */
   needsGuard: boolean
   guardNavigate: (path: string) => void
 }
 
-/** 房间内点击这些页面入口时改为新标签页打开（不打断房间会话，无需离开确认） */
+/** 房间内点击这些入口改为新标签页打开，不打断房间会话，无需离开确认 */
 const NEW_TAB_NAV_PATHS = new Set(['/profile', '/rooms', '/admin'])
 
 /**
- * 顶栏「账户菜单」下拉：头像/用户名/角色、页面入口、登录或退出登录。
- * 菜单 portal 到 body，定位与开合动画由 usePortalDropdown 统一处理。
+ * 顶栏账户菜单下拉：头像、用户名、角色、页面入口、登录或退出登录
+ *
+ * portal 到 body，定位与开合动画由 usePortalDropdown 处理。
  */
 export function UserMenu({
   user,
@@ -68,12 +69,11 @@ export function UserMenu({
     } finally {
       // 清除本地 Bearer token（跨站 HTTP fallback）
       clearAuthTokens()
-      // 重置 session 过期标志，允许后续 onConnectError 中的 refresh 尝试
+      // 重置 session 过期标志，允许 onConnectError 再试 refresh
       resetSessionExpired()
       logout()
-      // 登出后必须重连 socket：旧连接仍持有已失效的 root 凭据，
-      // 重连后 buildSocketAuth() 返回空载荷 → 服务端拒绝 →
-      // onConnectError 处理器自动降级为 guest token
+      // 登出后必须重连 socket：旧连接仍持有失效凭据，重连后 buildSocketAuth() 返回
+      // 空载荷，服务端拒绝后 onConnectError 降级为 guest token
       reconnectSocket()
     }
   }
@@ -229,9 +229,8 @@ export function UserMenu({
                       item.onClick?.()
                       return
                     }
-                    // 房间内点击页面入口 → 新标签页打开：
-                    // 不打断当前房间会话，也无需「离开房间」确认；
-                    // 非房间页时保持常规应用内导航
+                    // 房间内点击页面入口走新标签页，不打断房间会话；
+                    // 非房间页保持应用内导航
                     if (needsGuard && NEW_TAB_NAV_PATHS.has(item.to)) {
                       window.open(item.to, '_blank')
                       return

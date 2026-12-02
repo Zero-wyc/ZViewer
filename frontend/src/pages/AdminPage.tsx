@@ -39,9 +39,7 @@ export default function AdminPage() {
   const { isAuthenticated, user } = useAuthStore()
   const {
     invalidate: invalidateSystemSettings,
-    // 重命名为避免与下方本地 fetchSettings（拉管理员完整设置）混淆：
-    // 这是 systemSettingsStore 的公开设置拉取，供 RoomPanel/WatchPage
-    // 等消费方读取 betaFeaturesEnabled
+    // 公开设置拉取，供各页面读取 betaFeaturesEnabled
     fetchSettings: fetchPublicSettings,
   } = useSystemSettingsStore()
   const [activeTab, setActiveTab] = useState<
@@ -106,7 +104,7 @@ export default function AdminPage() {
   const authHeaders = {
     'Content-Type': 'application/json',
   }
-  // 系统更新状态与动作（含 SSE 进度解析，原样抽出于 useSystemUpdate hook）
+  // 系统更新状态与动作，SSE 进度解析封装在 useSystemUpdate
   const update = useSystemUpdate({ authHeaders })
   const { checkUpdate } = update
 
@@ -154,7 +152,7 @@ export default function AdminPage() {
     }
     if (data.success && data.settings) {
       setSettings(data.settings)
-      // 同步更新 systemSettingsStore，避免 HomePage 等公开页面拿到过期值
+      // 同步更新 systemSettingsStore，避免公开页面读到旧值
       invalidateSystemSettings()
     } else {
       message.error(data.message ?? t('获取设置失败'))
@@ -191,7 +189,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!isAuthenticated) return
-    // 全网搜片标签自己拉数据，这里不参与顶层 loading，避免切页闪一次骨架。
+    // 全网搜片自行拉数据，不参与顶层 loading
     if (activeTab === 'crawler') return
     /* eslint-disable react-hooks/set-state-in-effect -- tab 切换时加载对应数据 */
     if (activeTab === 'settings') {
@@ -389,8 +387,7 @@ export default function AdminPage() {
   const handleSaveSettings = async () => {
     setSavingSettings(true)
     try {
-      // 仅在 dataSourceConfig 有值时传递，避免 null 覆盖已有配置；
-      // dataSourceConfig 的编辑入口在"数据源设置"卡片，不在管理页面。
+      // dataSourceConfig 不在此处编辑，未改动时不传以免覆盖
       const payload: Record<string, unknown> = {
         autoDeleteInactiveRooms: settings.autoDeleteInactiveRooms,
         autoDeleteAfterHours: settings.autoDeleteAfterHours,
@@ -414,7 +411,6 @@ export default function AdminPage() {
         // CLI 房主直链分发（后端落 config/cli-prefs.json，不写库）
         allowCliHostResolve: settings.allowCliHostResolve,
       }
-      // 权限矩阵：始终传递（编辑即产生当前矩阵；null 表示全部走缺省默认）
       if (settings.roomPermissionMatrix) {
         payload.roomPermissionMatrix = settings.roomPermissionMatrix
       }
@@ -433,9 +429,7 @@ export default function AdminPage() {
         if (data.settings) {
           setSettings(data.settings)
         }
-        // invalidate 仅清除缓存标记，store 里仍是旧值——必须立即重拉，
-        // 否则保存后导航到房间页时 RoomPanel/WatchPage 读到的
-        // betaFeaturesEnabled 等字段还是开启前的值（App 启动只拉一次）
+        // invalidate 只清缓存标记，必须立即重拉，否则房间页读到的仍是旧值
         invalidateSystemSettings()
         void fetchPublicSettings()
       } else {
@@ -484,7 +478,7 @@ export default function AdminPage() {
 
   const isSelf = (targetUser: AdminUser) => user?.id === String(targetUser.id)
 
-  /** 点击房间卡片：active 进入 host 视角，closed 弹警告（原行为保持） */
+  /** active 房间以房主视角进入，closed 房间只提示 */
   const handleEnterRoom = (room: AdminRoom) => {
     if (room.status === 'active') {
       navigate(`/room/${room.roomId}?role=host`)
@@ -555,8 +549,7 @@ export default function AdminPage() {
             <LayoutDashboard className="h-4 w-4" />
             <span className="hidden sm:inline">{t('房间管理')}</span>
           </button>
-          {/* 全网搜片属于 Beta 功能：Beta 关闭时整个标签不出现（房间里的搜片
-              入口也同步收起）。想导入规则包先到「基础设置 → Beta 功能」开启。 */}
+          {/* 全网搜片为 Beta 功能，关闭时标签不显示 */}
           {settings.betaFeaturesEnabled && (
             <button
               onClick={() => setActiveTab('crawler')}
@@ -774,8 +767,7 @@ export default function AdminPage() {
         )}
       </Card>
 
-      {/* 房管管理：名单变化后只改本地那一行的计数，不重拉整个房间列表——
-          重拉会把「已选房间」清空，管理员调整完房管还得重新勾一遍。 */}
+      {/* 房管名单变更后只更新本地计数，不重拉列表以免清空已选房间 */}
       {moderatorRoom && (
         <RoomModeratorsModal
           key={moderatorRoom.roomId}

@@ -1,16 +1,6 @@
 /**
- * 「独立评论窗口」的前端接入（三条路径，按端选择）。
- *
- * - 电脑浏览器：`window.open` 开一个独立小窗（本文件 openCommentsBrowserWindow），
- *   与最早版本行为一致；
- * - ZViewer Desktop 桌面端：由壳开一个真正的无边框窗口（可置顶、可脱离标签页），
- *   能力由后端判定（见 backend-go/internal/api/desktopwindow.go）；
- * - 手机/平板：浏览器弹窗会被吞成新标签页甚至直接拦截，统一走应用内悬浮窗
- *   （store/commentFloatingStore.ts → components/CommentFloatingWindow.tsx）。
- *
- * 另一个职责是窗口内的登录态自举：桌面窗口是独立 WebView2 进程（独立 profile），
- * 拿不到主窗口的 httpOnly cookie，后端会把一组票据放进 URL，页面在首帧之前
- * 写进本地存储，后续请求走 Bearer（HTTP 通道）。
+ * 独立窗口：桌面壳开原生窗口，浏览器开命名弹窗，移动端走应用内悬浮窗。
+ * 桌面窗口是独立 WebView2 profile，拿不到主窗口 cookie，票据由 URL 传入并写入本地存储
  */
 
 import { apiFetch, apiGet } from '@/lib/api'
@@ -29,7 +19,7 @@ const UNAVAILABLE: DesktopCapabilities = {
 
 let capabilitiesCache: Promise<DesktopCapabilities> | null = null
 
-/** 查询当前页面能否唤起桌面端窗口（结果缓存，失败也缓存，避免每次点都请求）。 */
+/** 查询能否唤起桌面窗口，结果（含失败）缓存 */
 export function getDesktopCapabilities(
   force = false
 ): Promise<DesktopCapabilities> {
@@ -54,7 +44,7 @@ export function getDesktopCapabilities(
   return capabilitiesCache
 }
 
-/** 让桌面端开一个独立窗口；成功返回 true，调用方据此决定是否回退。 */
+/** 让桌面端开独立窗口，返回是否成功 */
 async function postDesktopWindow(
   endpoint: string,
   roomId: string
@@ -74,33 +64,27 @@ async function postDesktopWindow(
   }
 }
 
-/** 让桌面端打开独立评论窗口；成功返回 true，调用方据此决定是否回退浮层。 */
+/** 打开桌面评论窗口，返回是否成功 */
 export function openDesktopCommentsWindow(roomId: string): Promise<boolean> {
   return postDesktopWindow('/api/desktop/comments-window', roomId)
 }
 
-/** 让桌面端打开独立角色窗口（透明、可置顶的 Live2D 浮层）。 */
+/** 打开桌面角色窗口（透明、可置顶的 Live2D 浮层） */
 export function openDesktopLive2DWindow(roomId: string): Promise<boolean> {
   return postDesktopWindow('/api/desktop/live2d-window', roomId)
 }
 
-/** 评论独立窗口的路由；桌面壳由后端另拼 URL，这里只给浏览器弹窗用 */
+/** 评论窗口路由，仅浏览器弹窗用；桌面壳 URL 由后端拼 */
 export function commentsWindowHref(roomId: string): string {
   return `/room/${encodeURIComponent(roomId)}/comments-window`
 }
 
-/** 角色独立窗口的路由（浏览器弹窗用） */
+/** 角色窗口路由，浏览器弹窗用 */
 export function live2DWindowHref(roomId: string): string {
   return `/room/${encodeURIComponent(roomId)}/live2d-window`
 }
 
-/**
- * 是否跑在桌面壳的 WebView2 里。
- *
- * WebView2 对 window.open 的支持取决于壳有没有接管 NewWindowRequested——没接管时
- * 调用会「返回一个 Window 对象但界面毫无反应」。所以在壳里开不出桌面窗口时宁可
- * 退回应用内悬浮窗，也别赌浏览器弹窗。
- */
+/** 是否跑在桌面壳的 WebView2 里；其 window.open 依赖壳接管，可能开不出窗口 */
 export function isWebView2Host(): boolean {
   if (typeof window === 'undefined') return false
   const chrome = (window as unknown as { chrome?: { webview?: unknown } })
@@ -108,25 +92,17 @@ export function isWebView2Host(): boolean {
   return Boolean(chrome && chrome.webview)
 }
 
-/** 弹窗尺寸：够放评论区与发送框，又不至于盖住主窗口的播放区 */
+/** 评论弹窗尺寸 */
 const COMMENTS_POPUP_WIDTH = 460
 const COMMENTS_POPUP_HEIGHT = 720
-/** 角色窗口偏竖：角色是按视口高度等比缩放的，窄一点更像「桌面挂件」 */
+/** 角色弹窗尺寸，按视口高度等比缩放 */
 const LIVE2D_POPUP_WIDTH = 420
 const LIVE2D_POPUP_HEIGHT = 560
-/**
- * 命名窗口：同一个名字重复打开会复用（导航到新地址）而不是再开一个，
- * 避免用户点几次就堆出一排小窗；切房间时窗口跟着换房间。
- */
+/** 命名窗口：同名重复打开会复用而非新开，切房间时跟随换房间 */
 const COMMENTS_POPUP_NAME = 'zviewer-comments-window'
 const LIVE2D_POPUP_NAME = 'zviewer-live2d-window'
 
-/**
- * 在电脑浏览器里开一个独立窗口。
- *
- * 必须在用户点击的同步流程里调用——先 await 别的请求再 window.open 会被
- * 弹窗拦截器当成非用户行为。返回 null 表示被拦下。
- */
+/** 浏览器弹窗须在点击的同步流程中调用，await 后调用会被弹窗拦截 */
 function openPopupWindow(
   href: string,
   name: string,
@@ -145,11 +121,7 @@ function openPopupWindow(
   }
 }
 
-/**
- * 在电脑浏览器里开一个独立的评论小窗。
- *
- * 返回 null 表示被弹窗拦截器拦下，调用方回退应用内悬浮窗。
- */
+/** 浏览器独立评论小窗，返回 null 表示被弹窗拦截 */
 export function openCommentsBrowserWindow(roomId: string): Window | null {
   if (!roomId) return null
   return openPopupWindow(
@@ -160,7 +132,7 @@ export function openCommentsBrowserWindow(roomId: string): Window | null {
   )
 }
 
-/** 在电脑浏览器里开一个独立的角色窗口（与评论小窗同一套：命名窗口复用）。 */
+/** 浏览器独立角色窗口，命名窗口复用 */
 export function openLive2DBrowserWindow(roomId: string): Window | null {
   if (!roomId) return null
   return openPopupWindow(
@@ -171,12 +143,7 @@ export function openLive2DBrowserWindow(roomId: string): Window | null {
   )
 }
 
-/**
- * 评论窗口页面首帧之前执行：把 URL 里的票据写进本地存储并清理地址栏。
- *
- * 只在 desktopWindow=1 时生效；普通页面（含浏览器 window.open 打开的同款
- * 页面）完全不受影响。
- */
+/** 桌面窗口首帧前执行：仅在 desktopWindow=1 时把 URL 票据写入本地存储 */
 export function bootstrapDesktopWindowAuth(): boolean {
   if (typeof window === 'undefined') return false
   const params = new URLSearchParams(window.location.search)
@@ -186,7 +153,7 @@ export function bootstrapDesktopWindowAuth(): boolean {
   if (!token) return false
   saveAuthTokens(token, refresh || undefined)
 
-  // 票据已经落到本地存储，URL 里没必要再留着（避免被复制外传）。
+  // 票据已写入本地存储，从地址栏清除
   params.delete('desktopToken')
   params.delete('desktopRefresh')
   const query = params.toString()
@@ -194,7 +161,7 @@ export function bootstrapDesktopWindowAuth(): boolean {
   try {
     window.history.replaceState(null, '', next)
   } catch {
-    // history 不可用时忽略：票据仍在内存里，请求照常可用
+    // history 不可用时忽略，票据已写入本地存储
   }
   return true
 }

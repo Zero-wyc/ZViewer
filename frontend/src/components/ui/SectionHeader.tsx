@@ -38,10 +38,7 @@ export interface SectionHeaderProps {
   subtitleClassName?: string
 }
 
-/**
- * 「图标方块 + 标题(+副标题)(+右侧操作)」区块头。
- * 统一此前散落在 10+ 个文件中的手写标题栏结构。
- */
+/** 图标方块 + 标题（+副标题）（+右侧操作）的区块头 */
 export function SectionHeader({
   icon,
   title,

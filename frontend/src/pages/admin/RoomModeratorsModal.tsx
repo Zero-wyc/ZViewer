@@ -42,13 +42,7 @@ interface RoomModeratorsModalProps {
   onChanged: (moderatorCount: number) => void
 }
 
-/**
- * 房间房管管理弹窗（管理端）。
- *
- * 为什么不做成「先输房间号再选账号」：入口就在房间卡片上，房间号天然已知，
- * 再让管理员手打一遍只会打错。反向的需求（给人任命 → 选房间）用「用户管理」
- * 反而绕，因为同一个账号可能同时是多个房间的房管，房间维度的列表更直观。
- */
+/** 房间房管管理弹窗（按房间维度任命与撤销） */
 export function RoomModeratorsModal({
   room,
   onClose,
@@ -69,7 +63,6 @@ export function RoomModeratorsModal({
   const load = useCallback(async () => {
     if (!roomId) return
     try {
-      // 两个请求并行：房管名单 + 全量账号（用于「添加」的候选列表）。
       const [modRes, userRes] = await Promise.all([
         apiFetch(basePath),
         apiFetch('/api/admin/users'),
@@ -83,7 +76,7 @@ export function RoomModeratorsModal({
       setMaxModerators(modData.maxModerators ?? 10)
       setOwnerUserId(modData.ownerUserId ?? null)
       const userData = (await userRes.json()) as UsersResponse
-      // 账号列表拿不到不算致命：房管名单已经能看、能撤销，只是不能新增。
+      // 账号列表失败不影响名单查看与撤销，只影响新增
       setUsers(userData.success ? (userData.users ?? []) : [])
     } catch (err) {
       console.error('[RoomModeratorsModal] load error:', err)
@@ -205,7 +198,7 @@ export function RoomModeratorsModal({
           </div>
         ) : (
           <div className="hide-scrollbar min-h-0 flex-1 overflow-y-auto pr-0.5">
-            {/* ── 当前房管 ───────────────────────────────────────── */}
+            {/* 当前房管 */}
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-[var(--md-sys-color-primary)]" />
@@ -266,7 +259,7 @@ export function RoomModeratorsModal({
               )}
             </div>
 
-            {/* ── 添加房管 ───────────────────────────────────────── */}
+            {/* 添加房管 */}
             <div
               className="my-3 h-px"
               style={{

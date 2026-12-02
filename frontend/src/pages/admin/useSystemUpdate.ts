@@ -10,21 +10,21 @@ import type {
 } from './shared'
 import { t } from '@/i18n'
 
-/** 桌面 GUI 托管时的统一提示（与后端 DESKTOP_UPDATE_HINT 同文案） */
+/** 桌面 GUI 托管时的统一提示，与后端 DESKTOP_UPDATE_HINT 同文案 */
 const DESKTOP_UPDATE_HINT =
   '当前由 ZViewer Desktop 桌面端管理，请去 GUI 的更新功能中更新'
 
-/** 当前是否由桌面端托管（读取时机取调用瞬间，避免闭包拿到旧值） */
+/** 是否由桌面端托管；读取时机取调用瞬间，避免闭包拿到旧值 */
 function isDesktopManaged(): boolean {
   return useSystemSettingsStore.getState().desktopManaged
 }
 
 interface UseSystemUpdateOptions {
-  /** 请求鉴权头（与 AdminPage 其余管理端请求保持一致） */
+  /** 请求鉴权头，与 AdminPage 其余管理端请求一致 */
   authHeaders: Record<string, string>
 }
 
-/** SSE 增量解析的游标状态（原 AdminPage 两处相同的局部变量合并于此） */
+/** SSE 增量解析的游标状态 */
 interface SseParseState {
   buffer: string
   lastStage: UpdateProgress['stage'] | null
@@ -33,13 +33,10 @@ interface SseParseState {
 }
 
 /**
- * 处理一段增量 SSE 文本：按 `\n\n` 分割事件，每条事件 `data: <json>`，
- * 解析后推进更新进度状态。
+ * 处理一段增量 SSE 文本：按 \n\n 分割事件，每条为 data: <json>，解析后推进进度
  *
- * 原 AdminPage 中「一键更新」（fetch 流式读取）与「手动上传更新包」
- * （XHR responseText 增量读取）存在两遍相同的解析/分发代码，合并为本函数；
- * `withDownloadingStage` 为 false 时忽略 downloading 阶段事件（上传场景的
- * 进度由 XHR upload.onprogress 推送），与原 XHR 路径行为完全一致。
+ * withDownloadingStage 为 false 时忽略 downloading 阶段，上传场景的进度来自
+ * XHR upload.onprogress。
  */
 function processUpdateSseChunk(
   state: SseParseState,
@@ -103,8 +100,9 @@ function processUpdateSseChunk(
 }
 
 /**
- * 系统更新（检查更新 / 一键更新 / 手动上传更新包）的状态与动作。
- * 从 AdminPage 原样抽出：状态由调用方持有以在 Tab 切换间保持不变。
+ * 系统更新的状态与动作：检查更新、一键更新、手动上传更新包
+ *
+ * 状态由调用方持有，以便在 Tab 切换间保持不变。
  */
 export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
@@ -121,7 +119,7 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const checkUpdate = async () => {
-    // 桌面端托管时更新入口整体禁用（后端也返回 409）：静默跳过自动检测，
+    // 桌面端托管时更新入口整体禁用（后端也返回 409），自动检测静默跳过，
     // 避免进入设置页就弹「检查更新失败」
     if (isDesktopManaged()) return
     setUpdateLoading(true)
@@ -140,7 +138,7 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
         desktopManaged?: boolean
       }
       if (data.desktopManaged === true) {
-        // 公开设置未及时拉到时的兜底：以后端返回为准，静默收起更新入口
+        // 公开设置尚未拉到时以后端返回为准，静默收起更新入口
         useSystemSettingsStore.setState({ desktopManaged: true })
         return
       }
@@ -177,7 +175,7 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
       message: '',
     })
     try {
-      // 使用 SSE 流式接口，实时推送下载/解压/启动进度
+      // SSE 流式接口，实时推送下载、解压、启动进度
       const res = await apiFetch(
         `/api/system/update/apply-stream?includePrerelease=${includePrerelease}`,
         {
@@ -196,7 +194,7 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
         return
       }
 
-      // 读取 SSE 流：按 `\n\n` 分割事件，每条事件 `data: <json>`
+      // 按 \n\n 分割事件，每条为 data: <json>
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       const sse: SseParseState = {
@@ -244,7 +242,6 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
     const file = event.target.files?.[0]
     if (!file) return
 
-    // 验证文件类型
     const lowerName = file.name.toLowerCase()
     if (!lowerName.endsWith('.zip') && !lowerName.endsWith('.tar.gz')) {
       message.error(t('仅支持 .zip 或 .tar.gz 格式的压缩包'))
@@ -275,7 +272,6 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
           lowerName.endsWith('.tar.gz') ? 'application/gzip' : 'application/zip'
         )
 
-        // 上传进度跟踪
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) {
             setUpdateProgress({
@@ -287,8 +283,8 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
           }
         }
 
-        // 上传完成 → 开始接收 SSE 响应流
-        // xhr.onprogress 在响应数据到达时触发，可读取增量 responseText
+        // 上传完成后接收 SSE 响应流：xhr.onprogress 随数据到达触发，
+        // 每次读取新增的 responseText
         let lastProcessedLen = 0
         const sse: SseParseState = {
           buffer: '',
@@ -308,7 +304,6 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
         xhr.onprogress = processSSEChunk
 
         xhr.onload = () => {
-          // 处理流中剩余数据
           processSSEChunk()
           if (xhr.status >= 200 && xhr.status < 300) {
             if (sse.lastStage === 'done') {
@@ -316,7 +311,7 @@ export function useSystemUpdate({ authHeaders }: UseSystemUpdateOptions) {
             } else if (sse.lastStage === 'error') {
               message.error(sse.errorMessage || t('上传更新失败'))
             } else if (sse.lastStage === null) {
-              // 未收到 SSE 事件，可能是普通 JSON 响应（错误场景）
+              // 无 SSE 事件，可能是普通 JSON 响应
               try {
                 const data = JSON.parse(xhr.responseText) as {
                   success?: boolean

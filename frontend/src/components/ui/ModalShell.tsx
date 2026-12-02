@@ -8,38 +8,33 @@ const ANIMATION_DURATION = 220
 export interface ModalShellProps {
   open: boolean
   onClose: () => void
-  /** 垂直对齐:center 居中(常规弹窗,默认)/ top 距顶 80px(工具型 Popup) */
+  /** 垂直对齐：center 居中（默认）；top 距顶 80px */
   align?: 'center' | 'top'
-  /** 遮罩浓度:normal 40%(常规弹窗,默认)/ light 20%(工具型 Popup) */
+  /** 遮罩浓度：normal 40%（默认）；light 20% */
   backdrop?: 'normal' | 'light'
-  /** 进出场动画(zen-modal-*);轻量工具 Popup 可关闭 */
+  /** 进出场动画（zen-modal-*），可关闭 */
   animate?: boolean
-  /** ESC 关闭,默认开启 */
+  /** ESC 关闭，默认开启 */
   closeOnEsc?: boolean
-  /** 打开期间锁定 body 滚动,默认开启 */
+  /** 打开期间锁定 body 滚动，默认开启 */
   lockBodyScroll?: boolean
-  /** 最外层定位容器附加类名(如覆盖默认 padding) */
+  /** 最外层容器附加类名 */
   outerClassName?: string
-  /** 面板容器附加类名(布局/宽度/内边距等) */
+  /** 面板容器附加类名 */
   className?: string
-  /** 面板容器内联样式(可覆盖默认 boxShadow) */
+  /** 面板容器内联样式 */
   style?: React.CSSProperties
   /**
-   * 挂载容器,默认 document.body。
-   *
-   * 原生全屏时只有 fullscreenElement 子树会被渲染，body 级 portal 完全不可见；
-   * 需要在全屏画面里弹窗的调用方把这里指到 document.fullscreenElement。
+   * 挂载容器，默认 document.body。
+   * 原生全屏只渲染 fullscreenElement 子树，此时需指向该元素。
    */
   container?: HTMLElement | null
   children?: React.ReactNode
 }
 
 /**
- * 弹窗外壳原语:Portal + 遮罩 + 玻璃面板容器 + 进出场动画/ESC/滚动锁。
- *
- * 统一此前散落的弹窗结构:
- * - ui/Modal(标题/内容/页脚结构化弹窗)内部也基于本组件;
- * - 工具型 Popup(B站下载、添加服务器目录等)直接用本组件承载自由布局。
+ * 弹窗外壳原语：Portal + 遮罩 + 玻璃面板 + 进出场动画、ESC、滚动锁。
+ * ui/Modal 与工具型 Popup 共用。
  */
 export function ModalShell({
   open,
@@ -59,12 +54,10 @@ export function ModalShell({
   const [exiting, setExiting] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const prevOpenRef = useRef(open)
-  // 全屏时自动挂进 fullscreen 元素：body 级 portal 在原生全屏下不可见
-  // （观众申请、确认框、弹窗在播放器全屏时都得看得见）。
+  // 原生全屏时 body 级 portal 不可见，自动挂进 fullscreen 元素
   const autoHost = usePortalHost()
 
-  // 入场/退场动画状态同步(受控 open → visible/exiting),与 ui/Modal 原实现一致;
-  // React Compiler 严格规则对动画时序场景误报,参照 BilibiliDownloadModal 先例豁免。
+  // 受控 open 同步 visible/exiting 动画态；React Compiler 对动画时序误报，此处豁免
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (open && !prevOpenRef.current) {
@@ -91,7 +84,7 @@ export function ModalShell({
   }, [open, animate])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // 打开期间锁定 body 滚动，避免滚轮穿透到底层页面
+  // 打开期间锁定 body 滚动
   useEffect(() => {
     if (!visible || !lockBodyScroll) return
     const prevOverflow = document.body.style.overflow
@@ -130,12 +123,11 @@ export function ModalShell({
       style={{
         zIndex: 999,
         transform: 'translateZ(0)',
-        // 显式 auto：本组件可能被挂到 pointer-events:none 的容器里
-        // （例如全屏画面里的角色悬浮层），否则整个弹窗点不动。
+        // 显式 pointerEvents: auto，挂载容器为 none 时弹窗才点得到
         pointerEvents: 'auto',
         ...(align === 'top' ? { paddingTop: '80px' } : {}),
       }}
-      // 阻止滚轮事件冒泡到 document，防止触发底层页面滚动
+      // 阻止滚轮冒泡到 document
       onWheel={(e) => e.stopPropagation()}
     >
       <div
@@ -149,7 +141,7 @@ export function ModalShell({
             : undefined
         )}
         style={{
-          // 蒙层模糊度跟随主题设置（取 glass-blur 的 40%，避免大模糊度时背景过度模糊）
+          // 蒙层模糊度取 glass-blur 的 40%
           backdropFilter: 'blur(var(--glass-blur-mask))',
           WebkitBackdropFilter: 'blur(var(--glass-blur-mask))',
         }}

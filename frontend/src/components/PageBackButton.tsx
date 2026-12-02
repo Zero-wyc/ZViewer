@@ -13,10 +13,7 @@ interface PageBackButtonProps {
 }
 
 /**
- * 统一的页面返回按钮
- * - 固定使用带边框的 secondary 风格，提升可见性
- * - 绝对定位在父容器左上角（要求父容器 relative）
- * - 所有页面的返回按钮统一使用此组件
+ * 统一的页面返回按钮：secondary 风格，绝对定位在父容器左上角（父容器需 relative）
  */
 export function PageBackButton({
   to = '/',

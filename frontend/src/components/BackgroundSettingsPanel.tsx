@@ -201,12 +201,7 @@ export function BackgroundSettingsPanel({
   const previewImage = store.backgroundImage
 
   return (
-    /* 绝对定位层：与自定义主题面板叠加在 Header 侧面板位槽的同一位置
-       （位槽统一做宽度动画与裁剪）。面板自身用 translateX 滑动：
-       收起时右移 300px 藏到主面板后方（被位槽裁剪不可见），展开时从
-       主面板一侧向左滑入；切换时新旧面板同步反向滑动、在位槽内无缝
-       推挤，无淡入淡出。内容静态无回流；面板内无 backdrop-filter
-       后代，transform 不会破坏玻璃采样。 */
+    /* 绝对定位层，与自定义主题面板共用 Header 侧面板位槽；open 时滑入，收起时右移藏到主面板后方 */
     <div
       className="absolute inset-y-0 right-0 overflow-hidden"
       style={{
@@ -309,7 +304,7 @@ export function BackgroundSettingsPanel({
             </div>
           )}
 
-          {/* 预览（含遮罩效果，与 Layout 实际渲染一致） */}
+          {/* 预览：遮罩与位移算法与 Layout 一致 */}
           {previewImage && (
             <div className="relative mt-3 h-24 w-full overflow-hidden rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)]">
               <div
@@ -318,7 +313,7 @@ export function BackgroundSettingsPanel({
                   backgroundImage: `url(${previewImage})`,
                   filter: `blur(${store.backgroundBlur}px)`,
                   opacity: store.backgroundOpacity,
-                  // 位置由 transform: translate 控制，与 Layout 实际渲染保持一致
+                  // 位置由 transform 控制，与 Layout 实际渲染一致
                   transform: `translate(${store.backgroundPositionX / 2}%, ${store.backgroundPositionY / 2}%) scale(${store.backgroundScale}) rotate(${store.backgroundRotate}deg)`,
                 }}
               />
