@@ -43,11 +43,7 @@ export interface DirPickerSidePanelProps {
   onClose: () => void
 }
 
-/**
- * 目录选取副面板（flex 子元素，通过 width 动画向右展开）。
- * 作为主面板的 flex 兄弟元素，展开时宽度从 0 过渡到 SIDE_PANEL_WIDTH。
- * 服务器文件管理器与 B站下载弹窗共用。
- */
+/** 目录选取副面板：作为 flex 兄弟元素，宽度从 0 过渡到 SIDE_PANEL_WIDTH；管理器与下载弹窗共用 */
 export function DirPickerSidePanel({
   open,
   loading,

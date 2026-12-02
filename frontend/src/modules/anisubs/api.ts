@@ -1,9 +1,4 @@
-/**
- * ani-subs 前端模块 — API 客户端
- *
- * 对接后端 /api/stream/anisubs/* 路由。
- * 完全独立于 resolveSource.ts 中的 Anime* API 函数。
- */
+/** ani-subs API 客户端：对接 /api/stream/anisubs/*，独立于 resolveSource.ts 的 Anime* API */
 
 import { buildAntileechProxyUrl } from '@/lib/antileech-proxy-url'
 import { apiFetch, getApiUrl } from '@/lib/api'
@@ -50,12 +45,7 @@ export async function searchAniSubs(
   return data.results
 }
 
-/**
- * 聚合搜索全部数据源（服务端并发抓取 + 标题去重）。
- *
- * 每条结果自带真实站点 key（`source`）与站点名（`sourceName`）：详情/选集必须
- * 路由回 `source`，不能沿用调用方当前选中的「全部站点」。
- */
+/** 聚合搜索全部源：结果自带 source 与 sourceName，详情/选集必须路由回 source */
 export async function searchAllAniSubs(
   keyword: string
 ): Promise<AniSubsSearchResult[]> {
@@ -119,16 +109,7 @@ export async function resolveAniSubsEpisode(
   }
 }
 
-/**
- * 构建代理 URL，将防盗链 headers 编码到查询参数中。
- * 浏览器无法直接设置 video.src 的 Referer/UA，需走后端代理。
- *
- * 使用相对路径：解析 URL 仅在运行时使用（每次播放重新解析，不入库），
- * 相对路径在所有客户端都指向各自同源后端，跨域部署下不会产生
- * 「指向他人 API 地址」的自代理环。
- *
- * @param force 服务器中转模式：无 headers 也强制包装为代理 URL
- */
+/** 构建代理 URL：防盗链 headers 编码进查询参数；用相对路径避免跨域自代理环；@param force 无 headers 也强制代理 */
 export function buildAniSubsProxyUrl(
   url: string,
   headers?: Record<string, string>,

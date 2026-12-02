@@ -1,21 +1,8 @@
 /**
- * MPD 构建纯函数模块（自研分片获取链路核心，从 DashPlayer 抽离）。
- *
- * 职责：将 B站 非标准 DASH 流（分离的 video/audio m4s）包装为 dash.js 可识别的
- * MPD manifest。B站 DASH 源特点：
- * - 非标准 DASH：没有 .mpd manifest，只有分离的 video.m4s + audio.m4s
- * - m4s 是 fragmented MP4（fMP4），包含 ftyp + moov + 多个 moof/mdat
- * - mvhd.duration 为 0（duration 在 moof 的 tfdt 中累积）
- * - B站 CDN 不返回 CORS 头，必须走后端 /api/stream/proxy 代理
- *
- * 虚拟 MPD 方案：
- * - type="static" + mediaPresentationDuration（来自后端权威值）
- * - 两个 AdaptationSet（video + audio），每个一个 Representation
- * - BaseURL 由调用方决定（流模式 = 代理 URL；缓冲模式 = 本地 blob URL）
- * - dash.js 会下载 m4s 头部（ftyp + moov），扫描 moof box 构建索引
- *
- * 本模块只做纯函数与网络读取，不持有引擎实例；调用方（videojs10-dash-engine）
- * 负责生命周期与取消。
+ * 把 B站 非标准 DASH 流（分离 video/audio m4s）包装成 dash.js 可识别的 MPD。
+ * fMP4 的 mvhd.duration 为 0；CDN 无 CORS，须走 /api/stream/proxy。
+ * 虚拟 MPD 用静态时长 + 两个 AdaptationSet，BaseURL 由调用方决定。
+ * 本模块只做纯函数与网络读取，生命周期与取消由调用方负责
  */
 import { findAllSidxInBuffer, findMoovRange } from './mp4-box-parser'
 import { resolveProxyUrl, isCliProxyUrl } from '../../services/url-proxy'
@@ -57,18 +44,8 @@ export interface PreloadInitOptions {
 }
 
 /**
- * 流模式：通过服务器代理预下载 m4s 文件头部，解析 sidx 和 moov 的字节范围。
- *
- * 为什么需要预下载：
- * - B站 m4s 是 fMP4 格式，没有标准 MPD manifest
- * - dash.js 需要 sidx box（segment index）来计算 seek 目标位置的字节偏移
- * - 没有 sidx 时，dash.js 只能顺序播放，seek 会失败（不知道从哪里下载）
- *
- * 预下载策略：
- * 1. 首次下载 256KB，解析 moov 和第一个 sidx
- * 2. 如果 sidx 覆盖时长 < duration，下载 5MB 扫描所有 sidx box
- *    （B站 m4s 可能有多 sidx 结构，每个 sidx 索引一段视频）
- * 3. sidx 仍覆盖不足时，按平均 segment 时长/大小线性估算扩展
+ * 流模式预下载 m4s 头部解析 sidx/moov：dash.js 需 sidx 才能算 seek 字节偏移。
+ * 先下 256KB；sidx 覆盖不足再扫 5MB 找多 sidx；仍不足则按平均值线性扩展
  */
 export async function preloadInitSegment(
   url: string,
@@ -77,8 +54,7 @@ export async function preloadInitSegment(
   // 统一代理策略：DASH m4s 流始终走代理（有防盗链 + 无 CORS）
   const proxyUrl = resolveProxyUrl(url, undefined, 'dash')
   const info: DashInitInfo = {}
-  // CLI 代理是跨域地址，不需要 credentials（Cookie），
-  // credentials: 'include' 会导致 CORS 凭证策略冲突
+  // CLI 代理跨域，不带 credentials，避免 CORS 凭证冲突
   const credentialsMode: RequestCredentials = isCliProxyUrl(proxyUrl)
     ? 'omit'
     : 'include'
@@ -143,8 +119,7 @@ export async function preloadInitSegment(
         // 构建 segments 列表
         const segments: DashSegmentInfo[] = []
         let currentTime = sidx.earliestPresentationTime / sidx.timescale
-        // sidx box 的结束位置 = firstOffset 之前的位置
-        // firstOffset 是相对于 sidx box 之后的偏移量
+        // sidx 结束位置 = firstOffset 之前
         const sidxEnd = parseInt(firstSidx.range.split('-')[1], 10)
         let byteOffset = sidxEnd + 1 + sidx.firstOffset
 
@@ -170,9 +145,7 @@ export async function preloadInitSegment(
             await scanForMoreSidx(proxyUrl, info, signal)
           }
 
-          // 二次扫描后若仍覆盖不足，使用线性估算扩展 segments
-          // B站 m4s 的 sidx 通常只索引前若干 segment，剩余部分需按已知 segment 的
-          // 平均时长和大小估算，让 dash.js 能 seek 到 sidx 覆盖范围外的位置
+          // sidx 覆盖不足时按已知 segment 的平均时长/大小线性扩展，让 dash.js 能 seek
           if (
             info.segments &&
             info.sidxCoverage &&
@@ -183,7 +156,7 @@ export async function preloadInitSegment(
               info.totalSize,
               duration
             )
-            // 扩展后 sidxCoverage 已等于 duration，避免重复扩展
+            // 扩展后已覆盖完整时长，避免重复
             info.sidxCoverage = duration
           }
         }
@@ -199,14 +172,7 @@ export async function preloadInitSegment(
   }
 }
 
-/**
- * 缓冲模式：从本地 Blob 解析 m4s 头部。
- *
- * 与 preloadInitSegment 相比：
- * - 无需网络请求，从 Blob slice 读取前 5MB
- * - 解析 sidx/moov 后立即释放切片，内存占用低
- * - 不会因网络问题失败
- */
+/** 缓冲模式：从本地 Blob 读前 5MB 解析 sidx/moov，无网络请求与网络失败 */
 export async function parseInitFromBlob(
   blob: Blob,
   duration?: number
@@ -287,10 +253,7 @@ export async function parseInitFromBlob(
   return info
 }
 
-/**
- * 二次扫描：下载更大范围的数据，查找所有 sidx box。
- * 用于检测 B站 m4s 是否有多 sidx 结构。
- */
+/** 二次扫描下载更大范围，检测多 sidx 结构 */
 async function scanForMoreSidx(
   proxyUrl: string,
   info: DashInitInfo,
@@ -335,18 +298,8 @@ async function scanForMoreSidx(
 }
 
 /**
- * 线性估算扩展 segments：当 sidx 覆盖不足时，基于已知 segments 的平均时长和大小
- * 估算剩余 segments，让 dash.js 能 seek 到 sidx 覆盖范围外的位置。
- *
- * 估算策略：
- * - 使用最后 5 个 segment 的平均时长和大小作为估算基准（末尾 segment 更接近未知的剩余部分）
- * - 从最后一个 segment 的字节位置开始，按平均值逐步扩展
- * - 扩展到 duration 或 totalSize（如果已知）
- *
- * 精度说明：
- * - B站 m4s 的 segment 大小通常在 ±20% 范围内波动，估算位置可能略有偏差
- * - dash.js 在 seek 到估算位置后，会从该位置附近的 moof 开始解析
- * - 即使字节位置略有偏差，dash.js 能通过扫描 moof box 找到正确的 segment
+ * sidx 覆盖不足时按末尾 5 个 segment 的平均时长/大小估算剩余 segment，
+ * 扩展到 duration 或 totalSize；B站 segment 大小波动约 ±20%，dash.js 会扫描 moof 校准
  */
 export function extendSegmentsWithLinearEstimation(
   segments: DashSegmentInfo[],
@@ -361,15 +314,12 @@ export function extendSegmentsWithLinearEstimation(
   const coveredDuration = lastSeg.startTime + lastSeg.duration
   const coveredBytes = lastSeg.byteOffset + lastSeg.byteSize
 
-  // 如果 sidx 已覆盖完整，不需要扩展
+  // sidx 已覆盖完整则无需扩展
   if (coveredDuration >= duration - 1) {
     return segments
   }
 
-  // 验证 totalSize 合理性：
-  // 后端代理可能未返回 Content-Range 头，导致 totalSize 被错误地设置为
-  // 分片大小（如 256KB）而非完整文件大小。如果 totalSize 小于已覆盖字节数，
-  // 视为无效，忽略它（仅按 duration 扩展）
+  // totalSize 小于已覆盖字节数时无效（代理可能只返回分片大小），仅按 duration 扩展
   const validTotalSize =
     totalSize && totalSize > coveredBytes + 1024 ? totalSize : undefined
 
@@ -379,8 +329,7 @@ export function extendSegmentsWithLinearEstimation(
     )
   }
 
-  // 使用末尾 5 个 segment（或全部，如果不足 5 个）的平均时长和大小
-  // 末尾 segment 更接近剩余部分的特征
+  // 用末尾最多 5 个 segment 估算（更接近剩余部分）
   const sampleSize = Math.min(5, segments.length)
   const sample = segments.slice(-sampleSize)
   const estDuration =
@@ -399,7 +348,7 @@ export function extendSegmentsWithLinearEstimation(
   let currentTime = coveredDuration
   let byteOffset = coveredBytes
 
-  // 扩展到 duration 或 totalSize
+  // 扩展到 duration 或 totalSize；5000 次上限防死循环
   const maxIterations = 5000 // 防止无限循环
   let iter = 0
 
@@ -452,17 +401,8 @@ export interface GenerateMpdOptions {
 }
 
 /**
- * 生成虚拟 MPD manifest。
- *
- * 结构：
- * - MPD type="static"，mediaPresentationDuration 来自后端权威值
- * - 单个 Period
- * - 两个 AdaptationSet（video + audio），每个一个 Representation
- *
- * sidx 覆盖判断：
- * - sidx 覆盖完整（sidxCoverage >= duration）：使用 SegmentBase + indexRange，seek 快速准确
- * - sidx 覆盖不足（sidxCoverage < duration）：用线性估算扩展 segments，使用 SegmentList
- *   这样 dash.js 能基于估算的 segment 列表进行 seek，虽然精度略低但能正常跳转
+ * 生成虚拟 MPD：静态时长 + 单 Period + video/audio 两个 AdaptationSet。
+ * sidx 覆盖完整用 SegmentBase + indexRange（seek 快且准），否则用估算 SegmentList
  */
 export function generateMpd(options: GenerateMpdOptions): string {
   const { videoUrl, audioUrl, videoCodec, audioCodec, duration, initInfo } =
@@ -478,9 +418,7 @@ export function generateMpd(options: GenerateMpdOptions): string {
   let videoSegmentInfo = ''
 
   if (segments && segments.length > 0 && initEnd !== undefined) {
-    // 使用 SegmentList + SegmentTimeline（支持不等长 segments）
-    // SegmentTimeline 指定每个 segment 的精确时长和起始时间，
-    // 让 dash.js 能准确计算 seek 目标位置对应的 segment
+    // SegmentList + SegmentTimeline 支持不等长 segment，让 dash.js 准确算 seek 位置
     const initRange = initInfo.initRange || `0-${initEnd - 1}`
 
     // SegmentTimeline: 第一个 S 需要 t 属性指定起始时间，后续继承
@@ -509,7 +447,7 @@ ${timelineEntries}
 ${segmentUrls}
       </SegmentList>`
   } else if (sidxRange) {
-    // fallback: SegmentBase + indexRange
+    // fallback：SegmentBase + indexRange
     const sidxStart = parseInt(sidxRange.split('-')[0], 10)
     const initEndForBase = sidxStart - 1
     videoSegmentInfo = `<SegmentBase indexRange="${sidxRange}">

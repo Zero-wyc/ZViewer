@@ -1,19 +1,15 @@
 /**
- * ASS/SSA 脚本文本拼装（纯函数，无平台依赖，可单测）。
+ * ASS/SSA 脚本文本拼装，纯函数无平台依赖
  *
- * libass 需要「一份完整脚本」，而 MKV 内嵌 ASS 轨是「codecPrivate 头 + 逐帧
- * Dialogue 行」的形态：这里负责把两者拼成合法脚本，并对外暴露可增量累积的
- * 形式（prologue 一次 + 每帧一行），供流式提取边提取边喂渲染器。
- *
- * 背景见 mkv-embedded.ts 的 assembleAss / streamMkvSubtitleTrack。
+ * libass 要一份完整脚本，而 MKV 内嵌 ASS 轨是 codecPrivate 头加逐帧 Dialogue 行，
+ * 这里把两者拼成合法脚本，并提供 prologue 一次 + 每帧一行的增量形式。
  */
 
 /**
- * 新开一段 [Events] 的头部。
+ * 新开一段 [Events] 的头部
  *
- * 为什么不是直接复用 codecPrivate 里的 [Events]：codecPrivate 可能自带
- * [Events]（含 Comment 事件）且其后跟随 [Fonts]/[Graphics] 等段，
- * Dialogue 必须落在一个新开的 [Events] 段里，否则会被塞进 [Fonts] 段整体忽略。
+ * codecPrivate 可能自带 [Events]（含 Comment 事件）且后跟 [Fonts]/[Graphics] 段，
+ * Dialogue 必须落在新开的 [Events] 段里，否则会被并入 [Fonts] 段整体忽略
  */
 export const ASS_EVENTS_HEADER =
   '\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'
@@ -37,22 +33,19 @@ export function normalizeAssHeader(header: string): string {
 }
 
 /**
- * 组装脚本前部：轨道头 + 新开的 [Events] 段头。
+ * 组装脚本前部：轨道头 + 新开的 [Events] 段头
  *
- * 拼出 `prologue + 若干个 assDialogueLine()` 即为完整、可被 libass 直接渲染
- * 的脚本；也能被本项目的 parseSubtitle 解析（多 [Events] 段是合法 ASS）。
+ * 拼上若干 assDialogueLine 即为完整脚本，parseSubtitle 也能解析（多 [Events] 段合法）
  */
 export function assScriptPrologue(header: string): string {
   return normalizeAssHeader(header) + ASS_EVENTS_HEADER
 }
 
 /**
- * 去掉 Matroska 字幕帧的前两个字段（ReadOrder、Layer）。
+ * 去掉 Matroska 字幕帧的前两个字段（ReadOrder、Layer）
  *
- * 帧是 9 字段 `ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text`，
- * Dialogue 是 10 字段（多出 Start/End），所以只去掉前两个字段、其余原样保留。
- * 少去一个会让后续整体错位一格：Text 变成 "Effect,Text"，Effect 为空时
- * 字幕文本首字符会多出一个逗号。
+ * 帧是 9 字段，Dialogue 是 10 字段（多出 Start/End），只去前两个字段。
+ * 少去一个会整体错位一格，Effect 为空时文本首字符会多一个逗号
  */
 export function stripAssFramePrefix(raw: string): string {
   const c1 = raw.indexOf(',')

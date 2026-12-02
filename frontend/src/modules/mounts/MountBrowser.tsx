@@ -123,5 +123,4 @@ export default function MountBrowser({
   )
 }
 
-// 重新导出各类型，方便调用方使用
 export type { WebDAVMount, OpenListMount, FTPMount, EmbyMount, JellyfinMount }

@@ -1,18 +1,8 @@
 import { t } from '@/i18n'
 /**
- * 视频解码 / HDR 能力探测。
- *
- * 目标：
- * 1. 起播前判断当前浏览器能否解码目标编码，
- *    避免 HDR（HEVC Main10）在不支持的设备上黑屏；
- * 2. 给清晰度列表提供「HDR 档位为何不可用」的标注结论。
- *
- * 说明：`isTypeSupported` 返回 false 时，MSE 必然无法 append，属于硬结论；
- * 返回 true 只代表可解码，是否真正以 HDR 呈现还取决于显示器与系统 HDR 开关，
- * 这一层不做拦截（避免误伤 SDR 显示器上的正常播放）。
- *
- * 播放器网页由后端托管、在系统默认浏览器中打开（桌面壳只做服务启停与控制台），
- * 所以这里探测的始终是这个浏览器的能力。
+ * 视频解码 / HDR 能力探测：起播前避免 HEVC Main10 在不支持的设备上黑屏。
+ * isTypeSupported=false 是硬结论；true 不代表系统 HDR 已开启，此处不拦截。
+ * 探测的是后端托管页面所在浏览器的能力
  */
 
 export type HdrSupportLevel = 'full' | 'decode' | 'none'
@@ -46,13 +36,7 @@ function mseSupports(codecs: string, mime: 'video/mp4' | 'audio/mp4'): boolean {
   }
 }
 
-/**
- * 判断单个/组合编码串能否被 MSE 解码。
- *
- * - 空值视为「未知」，返回 true（不拦截，交给实际播放报错）；
- * - 组合串（`avc1.64001E,mp4a.40.2`）逐个校验，全通过才算支持；
- * - 全是音频编码时用 `audio/mp4`，否则用 `video/mp4`。
- */
+/** 编码串能否被 MSE 解码：空值放行，组合串逐个校验，全音频用 audio/mp4 */
 export function canDecodeCodecs(codecs?: string | null): boolean {
   if (!codecs) return true
   if (!hasMse()) return false
@@ -94,12 +78,7 @@ export function isHdrDisplay(): boolean {
   }
 }
 
-/**
- * HDR 支持等级：
- * - `none`：无法解码 HEVC Main10，HDR 档位不可用；
- * - `decode`：能解码，但显示器/系统未声明 HDR（可能被色调映射为 SDR）；
- * - `full`：能解码且当前显示环境声明 HDR。
- */
+/** HDR 支持等级：none 不可解码，decode 可解码但显示未声明 HDR，full 两者兼备 */
 export function getHdrSupport(): HdrSupportLevel {
   if (cachedLevel) return cachedLevel
   if (!isHevcDecodable()) {
@@ -123,12 +102,7 @@ function isFirefox(): boolean {
   return /firefox\/|fxios\//i.test(navigator.userAgent)
 }
 
-/**
- * HDR 档位不可用的原因：
- * - `browser`：浏览器内核不支持 HEVC（Firefox），换 Edge / Chrome 即可；
- * - `device`：浏览器支持 HEVC，但本机缺少 HEVC 10bit 硬解；
- * - `null`：可解码，无需提示（显示器是否开启 HDR 不在拦截范围）。
- */
+/** HDR 不可用原因：browser（Firefox 内核不支持）、device（缺 10bit 硬解）、null（可用） */
 export function getHdrUnsupportedReason(): HdrUnsupportedReason | null {
   if (getHdrSupport() !== 'none') return null
   return isFirefox() ? 'browser' : 'device'

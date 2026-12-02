@@ -20,10 +20,7 @@ interface UseBilibiliQrLoginOptions {
   logTag?: string
 }
 
-/**
- * B站 扫码登录弹窗全套逻辑：二维码获取、状态轮询（2s 间隔、失败重试 2 次）、
- * 过期重取、登出。抽取自 MoviePushPanel 与 ProfilePage 的两份逐行相同实现。
- */
+/** 扫码登录全套逻辑：二维码、2s 轮询（失败重试 2 次）、过期重取、登出 */
 export function useBilibiliQrLogin(options: UseBilibiliQrLoginOptions = {}) {
   const {
     onLoginSuccess,
@@ -126,7 +123,7 @@ export function useBilibiliQrLogin(options: UseBilibiliQrLoginOptions = {}) {
     }
   }, [onLogoutSuccess, logoutErrorMessage])
 
-  // 卸载时停止轮询（原先仅 MoviePushPanel 有，现统一兜底）
+  // 卸载时停止轮询
   useEffect(() => stopQrPolling, [stopQrPolling])
 
   return {

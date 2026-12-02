@@ -1,9 +1,4 @@
-/**
- * Kazumi 前端模块 — 类型定义
- *
- * 与后端 services/kazumi/types.ts 对应。
- * 完全独立于 resolveSource.ts 中的 Anime* 类型。
- */
+/** Kazumi 类型定义，与后端 services/kazumi/types.ts 对应 */
 
 /** 媒体容器格式 */
 export type KazumiMediaFormat = 'mp4' | 'hls' | 'flv' | 'unknown'

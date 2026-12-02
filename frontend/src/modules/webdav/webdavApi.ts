@@ -1,10 +1,4 @@
-/**
- * WebDAV / OpenList 挂载 API 工厂
- *
- * OpenList（AList）兼容 WebDAV 协议，前后端逻辑与 WebDAV 基本一致，
- * 因此共用一个 API 工厂，OpenList 仅传入不同的 basePath / label / module。
- * 各模块类型独立，保证调用方类型安全。
- */
+/** WebDAV / OpenList 挂载 API 工厂：两者协议兼容，共用一个工厂，类型各自独立 */
 import { apiFetch } from '@/lib/api'
 import { buildProxyUrl } from '@/modules/direct-link/directLinkApi'
 import type { MediaFormat } from '@/lib/mediaFormat'
@@ -205,10 +199,7 @@ export function createMountApi<
       return buildProxyUrl(module, { mountId, path })
     },
 
-    /**
-     * 调用后端 /direct-url 接口获取直链 URL。
-     * 后端使用挂载凭证：优先 AList API（带签名直链），WebDAV 失败时回退拼接。
-     */
+    /** 取直链 URL：后端优先 AList 签名直链，WebDAV 失败回退拼接 */
     async fetchDirectUrl(mountId: number, path: string): Promise<string> {
       const query = new URLSearchParams({
         mountId: String(mountId),
@@ -228,7 +219,6 @@ export function createMountApi<
   }
 }
 
-// ==================== WebDAV 实例与兼容具名导出 ====================
 
 const webdavApi = createMountApi<
   WebDAVMount,

@@ -20,20 +20,14 @@ export type NormalizedParseOptions = {
   cliEnabled: boolean
   /** 启用 CLI 之前保存的播放模式 */
   cliPrevPreferMp4?: boolean
-  /** 该影片是否有显式解析配置（localStorage 中存在配置条目）。
-   * false = 未配置，运行时应回退管理员基础设置的默认解析参数 */
+  /** 是否有显式配置；false 时回退管理员基础设置 */
   configured: boolean
 }
 
 /** 存储格式：以 movieId 字符串为 key 的配置映射 */
 type ParseOptionsMap = Record<string, BilibiliParseOptions>
 
-/**
- * 读取全部影片的配置映射。
- *
- * 兼容旧版单对象格式：若检测到旧格式（顶层含 preferMp4 等字段），
- * 视为迁移废弃数据返回空映射，避免旧全局配置污染新按影片存储。
- */
+/** 读全部配置；检测到旧版单对象格式视为迁移数据，返回空映射 */
 function readAllOptions(): ParseOptionsMap {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -73,10 +67,7 @@ function writeAllOptions(map: ParseOptionsMap): void {
 function normalizeOptions(
   opts: BilibiliParseOptions | undefined
 ): NormalizedParseOptions {
-  // 未配置的字段使用 DEFAULT_PARSE_OPTIONS 的默认值，
-  // 确保与 useBilibiliParsePreferences 的 fallback 行为一致。
-  // 注意：必须用 ?? 而非 === true，否则 undefined 会被当作 false，
-  // 导致未配置的影片 preferMp4=false（DASH），与默认 MP4 模式不一致。
+  // 缺省字段用 ?? 填充：用 === true 会把 undefined 当 false，与默认 MP4 不一致
   return {
     preferMp4: opts?.preferMp4 ?? DEFAULT_PARSE_OPTIONS.preferMp4,
     bufferMode: opts?.bufferMode ?? DEFAULT_PARSE_OPTIONS.bufferMode,
@@ -86,10 +77,7 @@ function normalizeOptions(
   }
 }
 
-/**
- * 读取指定影片的解析偏好（归一化后所有字段都有确定值）。
- * 未配置的影片返回默认值。
- */
+/** 读指定影片的解析偏好；未配置返回默认值 */
 export function getBilibiliParseOptions(
   movieId: number
 ): NormalizedParseOptions {
@@ -97,10 +85,7 @@ export function getBilibiliParseOptions(
   return normalizeOptions(map[String(movieId)])
 }
 
-/**
- * 写入指定影片的解析偏好（合并写入）。
- * 写入后派发自定义事件，通知所有使用 useBilibiliParsePreferences 的组件更新。
- */
+/** 写入并派发变更事件，通知所有 useSyncExternalStore 订阅者 */
 export function setBilibiliParseOptions(
   movieId: number,
   options: Partial<BilibiliParseOptions>
@@ -114,10 +99,7 @@ export function setBilibiliParseOptions(
   window.dispatchEvent(new Event(OPTIONS_CHANGE_EVENT))
 }
 
-// ===== 跨组件同步 hook =====
-// 每个影片的解析偏好独立存储，但通过统一的 useSyncExternalStore 同步。
-// cachedSnapshot 是全部影片配置的快照，任一影片配置变更都会刷新快照并触发重渲染。
-// useMemo 保证只有目标影片配置真正变化时才产生新对象引用。
+// 跨组件同步：useSyncExternalStore 订阅全部影片的配置快照
 
 let cachedSnapshot: Record<string, NormalizedParseOptions> = {}
 
@@ -143,13 +125,9 @@ function getPreferenceSnapshot() {
   return cachedSnapshot
 }
 
-// 初始化缓存
 cachedSnapshot = getFullSnapshot()
 
-/**
- * 读取指定影片的解析偏好（preferMp4 + bufferMode + cliEnabled），跨组件同步。
- * 任一影片配置变更后，所有使用此 hook 的组件都会更新。
- */
+/** 读指定影片偏好（preferMp4 + bufferMode + cliEnabled），跨组件同步 */
 export function useBilibiliParsePreferences(
   movieId: number
 ): NormalizedParseOptions {

@@ -11,10 +11,7 @@ import type {
 } from '@/store/danmakuStore'
 
 /**
- * DanmakuLayer 命令式 API。
- *
- * 通过 forwardRef + useImperativeHandle 暴露给父组件，
- * 用于发送弹幕、加载时间轴、清空、跳转、同步时间等操作。
+ * DanmakuLayer 命令式 API：通过 forwardRef + useImperativeHandle 暴露发送、加载、清空、跳转等操作
  */
 export interface DanmakuLayerHandle {
   /** 立即发送一条弹幕到舞台 */
@@ -37,10 +34,7 @@ export interface DanmakuLayerHandle {
   seek: (time: number) => void
   /** 同步当前时间（单位：秒，与 video.currentTime 一致） */
   syncTime: (time: number) => void
-  /**
-   * @deprecated 旧版本兼容：通过 B站 弹幕项发送弹幕。
-   * 内部转换为 sendDanmaku 调用。
-   */
+  /** @deprecated 旧版本兼容：通过 B站 弹幕项发送，内部转 sendDanmaku */
   addDanmaku: (item: DanmakuItem) => void
 }
 
@@ -78,14 +72,8 @@ export interface DanmakuLayerProps {
 }
 
 /**
- * DanmakuLayer —— 基于 danmaku.js 的弹幕层组件。
- *
- * 内部由 `DanmakuEngineAdapter` 驱动：
- * - 容器绝对定位覆盖视频区域，pointer-events: none，z-index 高于视频
- * - 在 useEffect 中创建引擎实例并挂载到容器
- * - 卸载时调用 destroy()
- * - props 变化时调用对应 setter
- * - 传入 videoElement 时自动监听 timeupdate / seeked 事件同步时间轴
+ * 基于 danmaku.js 的弹幕层：容器绝对定位覆盖视频，pointer-events none
+ * 由 DanmakuEngineAdapter 驱动，挂载时创建、卸载时 destroy，props 变化调对应 setter
  */
 export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
   function DanmakuLayer(
@@ -138,9 +126,7 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
       })
     }
 
-    // 创建 danmaku.js 引擎实例并挂载到容器。
-    // 使用 ResizeObserver 等待容器获得有效尺寸后再初始化，
-    // 避免在 width/height 为 0 时分配空间失败导致弹幕不渲染。
+    // 用 ResizeObserver 等容器有有效尺寸后再初始化，避免宽高为 0 时弹幕不渲染
     useEffect(() => {
       const stage = stageRef.current
       if (!stage) return
@@ -200,8 +186,7 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
         }
         if (engine) {
           engine.destroy()
-          // StrictMode 双挂载：只有当前 ref 仍指向该旧引擎时才清空，
-          // 避免覆盖第二次挂载已经创建的新引擎引用。
+          // StrictMode 双挂载：只在 ref 仍指向旧引擎时清空，避免覆盖第二次挂载的新引擎
           if (engineRef.current === engine) {
             engineRef.current = null
           }
@@ -211,17 +196,14 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    // enabled 变化
     useEffect(() => {
       engineRef.current?.setEnabled(enabled)
     }, [enabled])
 
-    // opacity 变化
     useEffect(() => {
       engineRef.current?.setOpacity(opacity)
     }, [opacity])
 
-    // density 变化
     useEffect(() => {
       engineRef.current?.setDensity(density)
     }, [density])
@@ -234,12 +216,10 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
       engineRef.current?.resize()
     }, [displayArea])
 
-    // speed 变化
     useEffect(() => {
       engineRef.current?.setSpeed(speed)
     }, [speed])
 
-    // fontSize / blockKeywords / blockModes / filters / advanced / scaleWithScreen 变化
     useEffect(() => {
       engineRef.current?.setStyle({
         fontSize,
@@ -258,9 +238,7 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
       scaleWithScreen,
     ])
 
-    // 视频时间轴同步：timeupdate -> setTime, seeked -> seek
-    // timeupdate 每秒触发 4-8 次，用 rAF 节流合并到每帧一次，
-    // 避免 danmaku.js 引擎每秒 4-8 次重绘所有弹幕抢占 MSE 解码主线程。
+    // timeupdate 每秒 4-8 次，用 rAF 合并到每帧一次，避免引擎反复重绘抢占 MSE 解码主线程
     useEffect(() => {
       if (!videoElement) return
       let rafId: number | null = null
@@ -317,7 +295,6 @@ export const DanmakuLayer = forwardRef<DanmakuLayerHandle, DanmakuLayerProps>(
       }
     }, [onDanmakuClick])
 
-    // 命令式 API
     useImperativeHandle(
       ref,
       () => ({

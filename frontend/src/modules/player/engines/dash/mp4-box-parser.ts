@@ -7,10 +7,7 @@ export interface Mp4Box {
   children?: Mp4Box[]
 }
 
-/**
- * 解析 MP4 文件的 box 结构，返回顶级 box 列表。
- * 仅解析到指定的最大字节数，避免下载整个文件。
- */
+/** 解析顶级 MP4 box，只读取指定的最大字节数 */
 export function parseMp4Boxes(
   buffer: ArrayBuffer,
   maxBytes: number = buffer.byteLength
@@ -52,9 +49,7 @@ export function parseMp4Boxes(
   return boxes
 }
 
-/**
- * 递归查找指定类型的 box（仅在顶级及其子级中查找，不深于 3 层）。
- */
+/** 查指定类型的 box（不深于 3 层） */
 export function findBox(boxes: Mp4Box[], type: string): Mp4Box | undefined {
   for (const box of boxes) {
     if (box.type === type) return box
@@ -62,9 +57,7 @@ export function findBox(boxes: Mp4Box[], type: string): Mp4Box | undefined {
   return undefined
 }
 
-/**
- * 递归查找指定路径的 box（如 ['moov', 'trak', 'mdia']）。
- */
+/** 按路径查 box（如 ['moov','trak','mdia']） */
 export function findBoxByPath(
   buffer: ArrayBuffer,
   path: string[]
@@ -87,9 +80,7 @@ export function findBoxByPath(
   return undefined
 }
 
-/**
- * 解析 sidx box，返回 segment 索引条目。
- */
+/** sidx segment 索引条目 */
 export interface SidxReference {
   referenceType: number
   referencedSize: number
@@ -191,17 +182,8 @@ export function parseSidx(buffer: ArrayBuffer, box: Mp4Box): SidxInfo | null {
 }
 
 /**
- * 在 MP4 buffer 中查找所有顶级 sidx box。
- *
- * B站 m4s 是 fMP4，可能存在多个 sidx box（每个 sidx 索引一段视频）。
- * 单 sidx 的 fMP4 只索引部分 segment，seek 到 sidx 覆盖范围外会失败。
- * 多 sidx 结构：ftyp + moov + sidx1 + moof...moof + sidx2 + moof...moof + ...
- *
- * 实现方式：滑动窗口搜索 "sidx" box type，避免 parseMp4Boxes 遇到大 moof/mdat 时停止。
- * fMP4 的 moof/mdat 可能很大（数 MB），parseMp4Boxes 在 box.end > buffer.byteLength 时 break，
- * 导致后续 sidx 无法被发现。滑动窗口搜索可以跳过大 box，找到所有 sidx。
- *
- * @returns 所有 sidx 的字节范围和解析信息，按文件顺序排列
+ * 找所有顶级 sidx：B站 fMP4 可能有多个 sidx（单 sidx 只索引部分 segment）。
+ * 用滑动窗口搜 "sidx" 而不是 parseMp4Boxes——大 moof/mdat 会让后者提前 break
  */
 export function findAllSidxInBuffer(
   buffer: ArrayBuffer
@@ -210,9 +192,7 @@ export function findAllSidxInBuffer(
   const view = new DataView(buffer)
   const len = view.byteLength
 
-  // 滑动窗口搜索 "sidx"（4 字节 ASCII: 0x73 0x69 0x64 0x78）
-  // box header: [size(4 bytes)][type(4 bytes)]
-  // 搜索 type = "sidx" 的位置
+  // 滑动窗口搜 "sidx"：box header 为 [size(4)][type(4)]
   for (let offset = 0; offset + 8 <= len; offset++) {
     // 检查 type 是否为 "sidx"
     if (
@@ -224,14 +204,12 @@ export function findAllSidxInBuffer(
       continue
     }
 
-    // 读取 box size
     const size = view.getUint32(offset)
     if (size < 8 || size > 10 * 1024 * 1024) {
       // size 不合理（sidx 通常 < 10MB），跳过
       continue
     }
 
-    // 计算 box 范围
     const boxStart = offset
     const boxEnd = offset + size
     if (boxEnd > len) {
@@ -254,17 +232,13 @@ export function findAllSidxInBuffer(
       box,
     })
 
-    // 跳过当前 sidx box，继续搜索
     offset = boxEnd - 1
   }
 
   return result
 }
 
-/**
- * 在 MP4 buffer 中查找第一个 sidx box 并返回其字节范围。
- * 保留用于向后兼容，新代码应使用 findAllSidxInBuffer。
- */
+/** 找第一个 sidx（向后兼容用，新代码用 findAllSidxInBuffer） */
 export function findSidxInBuffer(
   buffer: ArrayBuffer
 ): { range: string; info: SidxInfo | null } | null {
@@ -274,9 +248,7 @@ export function findSidxInBuffer(
   return { range: first.range, info: first.info }
 }
 
-/**
- * 查找 moov box 的字节范围。
- */
+/** 查 moov box 的字节范围 */
 export function findMoovRange(buffer: ArrayBuffer): string | null {
   const boxes = parseMp4Boxes(buffer)
   const moov = findBox(boxes, 'moov')

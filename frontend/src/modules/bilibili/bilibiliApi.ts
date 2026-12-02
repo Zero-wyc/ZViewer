@@ -8,10 +8,7 @@ import type {
 } from './types'
 import { t } from '@/i18n'
 
-/**
- * VIP 专属清晰度 qn 列表：前端唯一拷贝（UI 标记用），定义见 ./quality。
- * 权限过滤以服务端为准，此处保留 re-export 供历史引用兼容。
- */
+/** VIP 专属 qn 列表，仅供 UI 标记；权限过滤以服务端为准 */
 export { VIP_ONLY_QNS } from './quality'
 
 /** 一起听「哔哩哔哩」页的视频条目（分区/收藏通用） */
@@ -34,9 +31,7 @@ export interface BilibiliVideoItem {
   tag?: string
 }
 
-/**
- * 音乐分区最新视频（后端透传 x/web-interface/dynamic/region，rid=3 音乐）。
- */
+/** 音乐分区最新视频（后端 dynamic/region，rid=3） */
 export async function getBilibiliRegionNew(
   rid = 3,
   ps = 20,
@@ -57,10 +52,7 @@ export async function getBilibiliRegionNew(
   return { items: data.items ?? [], total: data.total ?? null }
 }
 
-/**
- * 登录用户的收藏视频列表（后端取指定收藏夹或默认收藏夹 → resource/list）。
- * 未登录 B站 时后端返回 401。
- */
+/** 收藏视频列表；未登录 B站 时后端返回 401 */
 export async function getBilibiliFavVideos(
   ps = 20,
   mediaId?: number,
@@ -100,10 +92,7 @@ export interface BilibiliFavFolder {
   cover: string
 }
 
-/**
- * 登录用户的收藏夹列表（我的收藏右列切换用）。
- * 未登录 B站 时后端返回 401。
- */
+/** 收藏夹列表（我的收藏右列切换用）；未登录时后端返回 401 */
 export async function getBilibiliFavFolders(): Promise<BilibiliFavFolder[]> {
   const res = await apiFetch('/api/stream/bilibili/fav-folders')
   const data = (await res.json()) as {
@@ -117,8 +106,7 @@ export async function getBilibiliFavFolders(): Promise<BilibiliFavFolder[]> {
   return data.folders ?? []
 }
 
-/** 收藏夹模块级缓存（60s TTL）+ in-flight 去重：触发按钮 hover 预取，
- *  收藏夹弹窗打开命中缓存零等待（列表与展开动画并行就绪） */
+/** 收藏夹缓存 TTL（毫秒）与 in-flight 去重：hover 预取，弹窗打开零等待 */
 const FAV_FOLDER_TTL_MS = 60 * 1000
 let favFolderCache: {
   list: BilibiliFavFolder[]
@@ -149,10 +137,7 @@ export function prefetchBiliFavFolders(): Promise<BilibiliFavFolder[]> {
   return favFolderInflight
 }
 
-/**
- * B站 视频搜索（哔哩哔哩页顶栏搜索框）：后端复用弹幕搜索同款 searchVideos
- * 服务。返回与 BilibiliVideoItem 兼容的条目（无 cid，点击时前端经 view 补取）。
- */
+/** B站 视频搜索：后端 searchVideos，条目无 cid（点击时经 view 补取） */
 /** 音乐种类数据源模式：关键词搜索 / B站标签检索 / 两者混合 */
 export type BiliRegionSource = 'search' | 'tag' | 'mixed'
 
@@ -178,10 +163,7 @@ export async function searchBilibiliVideos(
   return { items: data.items ?? [], total: data.total ?? null }
 }
 
-/**
- * B站 相关推荐视频（自动连播用）：后端 view 拿 aid → archive/related
- * 公开接口。返回与 BilibiliVideoItem 兼容的条目（含 cid，可直接插播）。
- */
+/** 相关推荐视频（自动连播用）：后端 view → archive/related，条目含 cid 可直接插播 */
 export async function getBilibiliRelated(
   bvid: string
 ): Promise<BilibiliVideoItem[]> {
@@ -206,10 +188,7 @@ export interface BilibiliAiSubtitleLine {
   content: string
 }
 
-/**
- * 视频 AI 字幕（后端 WBI 签名 conclusion/get + 字幕 JSON 拉取）。
- * 无字幕/未登录时返回空数组。
- */
+/** 视频 AI 字幕（WBI 签名 conclusion/get）；无字幕/未登录返回空数组 */
 export async function getBilibiliAiSubtitle(
   bvid: string,
   cid: number
@@ -228,10 +207,7 @@ export async function getBilibiliAiSubtitle(
   return data.lines ?? []
 }
 
-/**
- * 将 B站 返回的图片地址统一补全为 HTTPS 完整 URL。
- * 兼容协议相对地址（//...）和缺少协议的相对地址。
- */
+/** 把 B站 图片地址补全为 HTTPS（含协议相对地址） */
 function normalizeBilibiliImageUrl(url: string): string {
   if (!url) return ''
   if (url.startsWith('//')) return `https:${url}`
@@ -296,10 +272,7 @@ export async function logoutBilibili(): Promise<void> {
   })
 }
 
-/**
- * 获取当前绑定的 B站 Cookie（用户自己的凭据，供「复制 Cookie」使用）。
- * 未登录时返回空字符串。
- */
+/** 当前绑定的 B站 Cookie；未登录返回空串 */
 export async function getBilibiliCookie(): Promise<string> {
   try {
     const res = await apiFetch('/api/stream/bilibili/cookie')
@@ -310,12 +283,7 @@ export async function getBilibiliCookie(): Promise<string> {
   }
 }
 
-/**
- * 使用 Cookie 字符串登录 B站。
- *
- * 用户手动粘贴从浏览器复制的 B站 Cookie，
- * 后端验证有效性后保存凭证。
- */
+/** 用粘贴的 Cookie 登录 B站，后端验证后保存凭证 */
 export async function loginBilibiliWithCookie(
   cookie: string
 ): Promise<{ name: string; avatar: string }> {
@@ -383,10 +351,7 @@ export interface BilibiliVideoViewInfo {
   pages: { page: number; part: string; cid: number; duration?: number }[]
 }
 
-/**
- * 按 BV 号查询视频信息（添加视频弹窗「搜索」）。
- * 匿名可查；已登录 B站 时带用户 Cookie（部分视频需登录可见）。
- */
+/** 按 BV 号查视频信息；匿名可查，登录时带 Cookie */
 export async function getBilibiliVideoView(
   bvid: string
 ): Promise<BilibiliVideoViewInfo> {
@@ -448,9 +413,7 @@ async function parseNdjsonStream(
   res: Response,
   onProgress?: (step: string, message: string) => void
 ): Promise<ResolvedSource> {
-  // 先完整读取 NDJSON 文本再逐行解析：
-  // 部分浏览器/嵌入环境在 UI 点击触发的流式读取中会记录 net::ERR_ABORTED，
-  // 一次性读取文本可避免该问题，同时仍能按顺序回调进度信息。
+  // 先完整读取 NDJSON 文本再逐行解析：流式读取在部分环境会报 net::ERR_ABORTED
   let text: string
   try {
     text = await res.text()
@@ -499,14 +462,7 @@ async function parseNdjsonStream(
   throw new Error(t('解析 B站 视频未完成'))
 }
 
-/**
- * 解析总超时（毫秒）。
- *
- * 后端流程包含 VIP 校验、视频信息、playurl、CDN 健康检查（4s 兜底）以及
- * DASH 不可达时的 MP4 降级重解析。正常情况下 10s 内完成；当 B站 API
- * 或 CDN 不响应时，后端 bilibiliFetch 已有单请求超时，这里作为整体兜底，
- * 防止 NDJSON 流式响应永不结束导致前端 await res.text() 永久挂起。
- */
+/** 解析总超时（毫秒）：后端含 VIP 校验、playurl、CDN 探测与 MP4 降级，正常 10s 内完成 */
 const RESOLVE_TIMEOUT_MS = 30000
 
 export async function resolveBilibili(
@@ -519,21 +475,11 @@ export async function resolveBilibili(
     page?: number
     cid?: number
     audioOnly?: boolean
-    /**
-     * 按该影片所属房间房主的 B站 Cookie 身份解析（后端按 movieId 查房间房主）。
-     * 用于观众端借用房主解析身份的场景：房主为大会员时，会员专享集拿到
-     * 完整内容而非观众身份下的试看片段。Cookie 本身不回传。
-     */
+    /** 按房间房主的 Cookie 身份解析（会员专享集拿完整内容）；Cookie 不回传 */
     movieId?: number
-    /**
-     * CLI「房主直链」模式标记：后端据此校验管理员开关、要求房主已绑定
-     * B站 账号。必须与 movieId 同时使用。
-     */
+    /** CLI 房主直链标记：需与 movieId 同用，后端校验管理员开关 */
     cliHost?: boolean
-    /**
-     * 跳过后端 CDN 连通性探测。媒体流由观众本机拉取时使用——机房探测
-     * 结果不代表用户网络，误判会无谓降级成 MP4。
-     */
+    /** 跳过服务端 CDN 探测：媒体由观众本机拉取时，机房探测结果不代表用户网络 */
     skipCdnCheck?: boolean
   }
 ): Promise<ResolvedSource> {
@@ -570,8 +516,7 @@ export async function resolveBilibili(
     fetchUrl += `&skipCdnCheck=1`
   }
 
-  // 整体超时兜底：后端流式响应永不结束时主动 abort，避免前端永久挂起。
-  // 控制器在 parseNdjsonStream / res.json() 完成后由 finally 清理。
+  // 整体超时：流式响应不结束时主动 abort，控制器在 finally 清理
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), RESOLVE_TIMEOUT_MS)
   try {
@@ -582,7 +527,7 @@ export async function resolveBilibili(
       return await parseNdjsonStream(res, onProgress)
     }
 
-    // 兜底：兼容旧版纯 JSON 响应
+    // 兼容旧版纯 JSON 响应
     const data = (await res.json()) as ResolveProgressLine
     if (!res.ok || !data.success || !data.videoUrl) {
       if (data.code === 'NO_PERMISSION') {
@@ -604,13 +549,7 @@ export async function resolveBilibili(
   }
 }
 
-/**
- * 使用用户本地持久化的 B站 解析偏好解析 B站 视频。
- * 该函数将偏好读取与 `resolveBilibili` 调用合并，避免调用方重复注入参数。
- *
- * 编码格式由后端自动适配，无需前端传入。
- * preferMp4 等播放模式偏好由调用方从 parseOptions 读取后显式传入。
- */
+/** 用本地持久化的偏好解析 B站 视频；编码格式由后端适配 */
 export async function resolveBilibiliWithOptions(
   url: string,
   qn?: number,
@@ -655,10 +594,7 @@ export interface BiliLinkMeta {
   total: number | null
 }
 
-/**
- * 解析 B站 栏目链接（视频合集 / 系列 / 收藏夹；b23.tv 短链自动展开）。
- * 返回类型、mid、列表 id 与 B站 侧标题；链接无法识别或私密时抛错。
- */
+/** 解析栏目链接（合集/系列/收藏夹，b23.tv 自动展开）；无法识别或私密时抛错 */
 export async function fetchBiliLinkMeta(url: string): Promise<BiliLinkMeta> {
   const res = await apiFetch(
     `/api/stream/bilibili/link-meta?url=${encodeURIComponent(url)}`
@@ -723,7 +659,6 @@ export async function fetchBiliFavListVideos(
   return { items: data.items ?? [], total: data.total ?? null }
 }
 
-// ==================== 视频评论区（哔哩哔哩歌词播放页） ====================
 
 /** B站 评论条目（主楼 / 楼中楼通用归一化结构） */
 export interface BiliCommentItem {
@@ -807,12 +742,8 @@ export async function fetchBiliCommentReplies(
 const LIVE_RESOLVE_TIMEOUT_MS = 15000
 
 /**
- * 解析 B站 直播间取流地址。
- *
- * 返回的 videoUrl 是直播 CDN 签名地址（需 Referer: live.bilibili.com），
- * 播放时必须走服务器代理——前端按 format=flv + B站 域名自动包代理。
- *
- * 未开播不是错误：返回 liveStatus=0、videoUrl 为空，由调用方提示。
+ * 解析直播间取流地址：videoUrl 是签名 CDN 地址，需 Referer: live.bilibili.com，播放必须走代理。
+ * 未开播不是错误：返回 liveStatus=0、videoUrl 为空
  */
 export async function resolveBilibiliLive(
   url: string,

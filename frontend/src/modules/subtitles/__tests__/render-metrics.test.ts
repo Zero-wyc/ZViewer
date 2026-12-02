@@ -29,8 +29,7 @@ function equal(actual: unknown, expected: unknown, message: string) {
     )
 }
 
-// 同一份字幕（字号 6%）在任意画面高度下占画面比例应一致：
-// 这正是 issue #54 抱怨的「手机上太大、平板上太小」。
+// issue #54：同一字号在任意画面高度下应占相同比例
 test('字号占画面比例与设备尺寸无关', () => {
   for (const height of [180, 360, 720, 1080, 2160]) {
     const { fontSizePx } = resolveSubtitleRenderMetrics({

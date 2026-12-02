@@ -106,7 +106,7 @@ export default function MountBrowserBase<T extends DirectoryEntry>({
     [mountId, browse]
   )
 
-  // React Compiler 严格规则误报：Modal 打开时重置浏览状态并加载目录。
+  // 打开弹窗时重置浏览状态并加载目录；set-state-in-effect 为 React Compiler 误报
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (open && mountId !== null) {
@@ -126,7 +126,6 @@ export default function MountBrowserBase<T extends DirectoryEntry>({
 
   const toggleSelection = (path: string) => {
     setSelectedPaths((prev) => {
-      // 非多选模式：单选行为，点击新文件替换已有选择，再次点击取消
       if (!multiSelectMode) {
         return prev.has(path) ? new Set<string>() : new Set([path])
       }
@@ -352,7 +351,7 @@ export default function MountBrowserBase<T extends DirectoryEntry>({
             </div>
 
             <div className="grid h-[420px] grid-cols-1 gap-4 overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] backdrop-blur-sm md:grid-cols-2">
-              {/* 左侧：上级目录（小屏单栏时隐藏，导航由面包屑承担） */}
+              {/* 左侧上级目录；小屏隐藏，导航走面包屑 */}
               <div className="hidden min-h-0 flex-col border-r border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/60 md:flex">
                 <div className="shrink-0 border-b border-[var(--md-sys-color-outline-variant)] px-4 py-3 text-sm font-semibold uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
                   {t('上级目录')}

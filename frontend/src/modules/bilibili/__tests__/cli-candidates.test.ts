@@ -7,13 +7,7 @@ import {
   unwrapCliProxyUrl,
 } from '../cliCandidates.ts'
 
-/**
- * 候选地址登记链路的边界。
- *
- * 这条链路决定「房主直链模式下某个 CDN 节点 502 时能不能换节点」：
- * 后端下发候选 → 前端登记给 CLI → CLI /proxy 失败换下一个。
- * 任何一环丢掉候选，表现都是整段视频黑屏，所以这里逐条钉住规则。
- */
+/** 候选登记链路的边界：后端下发 → 前端登记 → CLI 换节点，任一环丢失都导致黑屏 */
 
 const PROXY = 'http://127.0.0.1:12345'
 
@@ -77,7 +71,7 @@ test('buildCandidateItems 把代理地址还原成原始 CDN 地址', () => {
       `${PROXY}/proxy?url=${encodeURIComponent('https://b.example/v.m4s')}`,
     ],
   })
-  // CLI 的候选缓存以原始 URL 为 key，代理地址匹配不上，会静默失效。
+  // CLI 缓存以原始 URL 为 key，代理地址匹配不上
   assert.equal(items.length, 1)
   assert.equal(items[0]?.primaryUrl, raw)
   assert.deepEqual(items[0]?.backupUrls, [raw, 'https://b.example/v.m4s'])
@@ -92,7 +86,7 @@ test('unwrapCliProxyUrl 兼容 ref=live 后缀与非法转义', () => {
     ),
     raw
   )
-  // 非法百分号转义不应抛错，原样返回
+  // 非法百分号转义不应抛错
   assert.equal(
     unwrapCliProxyUrl(`${PROXY}/proxy?url=`, `${PROXY}/proxy?url=%E0%A4%A`),
     `${PROXY}/proxy?url=%E0%A4%A`
@@ -106,10 +100,10 @@ test('buildCandidateItems 对同一主地址只返回一次', () => {
     videoBackupUrls: ['https://a.example/v.m4s', 'https://b.example/v.m4s'],
   }
   assert.equal(buildCandidateItems(PROXY, payload).length, 1)
-  // 解析缓存命中会重复调用，不应重复登记
+  // 缓存命中不应重复登记
   assert.equal(buildCandidateItems(PROXY, payload).length, 0)
 
-  // 换代理端口视为新的登记目标
+  // 换代理端口视为新登记目标
   assert.equal(buildCandidateItems('http://127.0.0.1:9999', payload).length, 1)
 })
 
@@ -145,7 +139,7 @@ test('registerCliCandidates 只 POST items，且失败不影响调用方', async
       },
     ])
 
-    // CLI 未启动：fetch 直接 reject，函数不能抛，也不能留下「已登记」标记
+    // CLI 未启动：不能抛错也不能留下已登记标记
     resetRegisteredCandidates()
     globalThis.fetch = (async () => {
       throw new TypeError('fetch failed')

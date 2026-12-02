@@ -6,13 +6,7 @@ import {
   isBilibiliLiveUrl,
 } from '../live.ts'
 
-/**
- * 直播间链接识别的边界。
- *
- * 与后端 internal/bilibili/live.go 的 liveRoomPattern 保持同一套规则：
- * 「添加影片」面板、播放解析、后端取流三处必须对同一串输入得出同一个房间号，
- * 否则会出现「能添加但播不了」这种最难排查的错位。
- */
+/** 与后端 liveRoomPattern 同规则：添加、解析、取流三处对同一输入得出同一房间号 */
 test('extractLiveRoomId 支持常见直播间链接形态', () => {
   const cases: Array<[string, number]> = [
     ['https://live.bilibili.com/32153039', 32153039],

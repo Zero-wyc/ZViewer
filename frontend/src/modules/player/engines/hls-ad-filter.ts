@@ -1,26 +1,19 @@
 /**
- * HLS m3u8 广告分片过滤（Phase 3：对应 TVBox 配置的 rules/ads 能力）。
+ * HLS m3u8 广告分片过滤
  *
- * 采集站（CMS）的 m3u8 普遍夹带广告：典型形态是把若干广告分片
- * （通常来自与正片不同的 CDN 域名、路径含 ad/banner/promo 等特征）
- * 注入正片分片列表之间。本模块在 hls.js 解析播放列表前重写响应文本，
- * 剔除疑似广告分片。
- *
- * 仅对 CMS 代理 URL（/api/stream/cms/proxy）加载的播放列表生效——
- * B站/挂载直链等来源不做任何过滤，避免误伤合法多 CDN 分发。
- *
- * 剔除启发式（保守策略，宁漏勿误杀）：
- * 1. URL 特征命中广告模式（/ad/、banner、promo、统计域名等）→ 剔除；
- * 2. 异主分片注入：正片分片基本在同一主域（≥10 个），而某个外部域名
- *    只出现极少量分片（≤ max(2, 10%)）→ 剔除该域全部分片；
- * 3. 分片总数 < 8 的小清单不做过滤（信号不足，避免误杀）。
+ * 采集站（CMS）的 m3u8 常把广告分片（异 CDN 域名、路径含 ad/banner/promo）
+ * 注入正片列表；这里在 hls.js 解析前重写播放列表文本剔除它们。
+ * 只对 CMS 代理 URL（/api/stream/cms/proxy）生效，B站与挂载直链不过滤，
+ * 避免误伤合法的多 CDN 分发。
+ * 剔除规则：URL 特征命中广告模式；正片主域 ≥10 片时，只出现
+ * ≤ max(2, 10%) 片的外部域整体剔除；分片总数 < 8 的清单不过滤。
  */
 
 /** 广告 URL 特征（host 或 path 命中即剔除） */
 const AD_URL_PATTERN =
   /(?:^|[/._-])ads?(?:[/._-]|$)|adcdn|adservice|banner|promo(?:te|tional)?|cupid\.|cnzz|umeng|analytics|appsflyer|\/gg\/|guanggao|adview|admaster|intsig/i
 
-/** 判定播放列表是否经 CMS 代理加载（endpoint 形如 …/api/stream/cms/proxy） */
+/** endpoint 形如 …/api/stream/cms/proxy 时为 CMS 代理 */
 export function isCmsProxyEndpoint(endpoint: string): boolean {
   return /\/api\/stream\/cms\/proxy$/.test(endpoint)
 }
@@ -35,11 +28,11 @@ function resolveHost(uri: string, baseUrl: string): string | null {
 }
 
 /**
- * 过滤 m3u8 播放列表中的广告分片。
+ * 过滤 m3u8 播放列表中的广告分片
  *
- * @param manifest 播放列表文本（以 #EXTM3U 开头）
- * @param baseUrl 播放列表自身的 URL（相对分片按此解析）
- * @returns 过滤后的播放列表文本；未剔除任何分片时原样返回
+ * @param manifest 播放列表文本，以 #EXTM3U 开头
+ * @param baseUrl 播放列表自身 URL，相对分片按此解析
+ * @returns 过滤后的文本；未剔除任何分片时原样返回
  */
 export function filterM3u8AdSegments(
   manifest: string,
@@ -50,7 +43,6 @@ export function filterM3u8AdSegments(
   const lines = manifest.split('\n')
   const playlistHost = resolveHost('.', baseUrl)
 
-  // 收集分片段落：EXTINF 行索引 → URI 行索引与 host
   interface Segment {
     extinfIdx: number
     uriIdx: number
@@ -77,11 +69,11 @@ export function filterM3u8AdSegments(
     }
   }
 
-  // 分片太少的清单不做过滤（信号不足）
+  // 分片太少的清单不过滤
   if (segments.length < 8) return manifest
 
   const baseHost = playlistHost
-  // 主域正片分片数（host === 播放列表 host）
+  // 与播放列表同 host 的分片数
   const baseCount = segments.filter((s) => s.host === baseHost).length
   // 外部 host → 分片数
   const foreignCounts = new Map<string, number>()
@@ -93,12 +85,12 @@ export function filterM3u8AdSegments(
 
   const dropped = new Set<number>()
   for (const s of segments) {
-    // 规则 1：URL 特征命中
+    // URL 特征命中
     if (AD_URL_PATTERN.test(s.uri)) {
       dropped.add(s.extinfIdx)
       continue
     }
-    // 规则 2：主域足够多时，极少量外部域分片视为注入广告
+    // 主域分片足够多时，少量外部域分片视为注入
     if (
       s.host &&
       s.host !== baseHost &&
@@ -112,15 +104,15 @@ export function filterM3u8AdSegments(
 
   if (dropped.size === 0) return manifest
 
-  // 重建：剔除被标记分片的 EXTINF 行、URI 行，以及两者之间的辅助标签行
-  //（如 #EXT-X-BYTERANGE；#EXT-X-DISCONTINUITY 通常位于 EXTINF 之前，保留）
+  // 剔除被标记分片的 EXTINF 行、URI 行及两者之间的辅助标签
+  // #EXT-X-DISCONTINUITY 位于 EXTINF 之前，保留
   const uriIdxDropped = new Set(
     segments.filter((s) => dropped.has(s.extinfIdx)).map((s) => s.uriIdx)
   )
   const out: string[] = []
   for (let i = 0; i < lines.length; i++) {
     if (dropped.has(i) || uriIdxDropped.has(i)) continue
-    // EXTINF 与 URI 之间的辅助行（罕见）一并剔除
+    // 辅助行随所属分片一并剔除
     const owner = segments.find(
       (s) => i > s.extinfIdx && i < s.uriIdx && dropped.has(s.extinfIdx)
     )

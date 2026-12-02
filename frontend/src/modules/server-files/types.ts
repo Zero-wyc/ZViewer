@@ -67,7 +67,6 @@ export interface SystemDirBrowseResult {
   isRoot: boolean
 }
 
-// ============ B站视频下载 ============
 
 /** B站下载进度行（NDJSON 流式响应）。 */
 export interface BilibiliDownloadProgress {

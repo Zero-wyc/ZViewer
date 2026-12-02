@@ -1,9 +1,4 @@
-/**
- * Kazumi 前端模块 — API 客户端
- *
- * 对接后端 /api/stream/kazumi/* 路由。
- * 完全独立于 resolveSource.ts 中的 Anime* API 函数。
- */
+/** Kazumi API 客户端，对接后端 /api/stream/kazumi/* 路由 */
 
 import { buildAntileechProxyUrl } from '@/lib/antileech-proxy-url'
 import { apiFetch, getApiUrl } from '@/lib/api'
@@ -97,10 +92,11 @@ export async function resolveKazumiEpisode(
 }
 
 /**
- * 构建代理 URL，将防盗链 headers 编码到查询参数中。
- * 浏览器无法直接设置 video.src 的 Referer/UA，需走后端代理。
+ * 构建代理 URL，把防盗链 headers 编码进查询参数
  *
- * @param force 服务器中转模式：无 headers 也强制包装为代理 URL
+ * 浏览器无法给 video.src 设 Referer/UA，只能走后端代理。
+ *
+ * @param force 服务器中转模式，无 headers 也强制包装
  */
 export function buildKazumiProxyUrl(
   url: string,

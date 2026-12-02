@@ -4,8 +4,7 @@ import {
   SUBTITLE_SETTINGS_DEBOUNCE_MS,
 } from '../sync-payload.ts'
 
-// tsconfig 只带 vite/client 类型（没有 @types/node），所以沿用同目录其它测试的做法：
-// 运行时从 process.getBuiltinModule 取 node:test，不写 `import from 'node:test'`。
+// tsconfig 无 @types/node，运行时用 getBuiltinModule 取 node:test
 const test = (
   globalThis as unknown as {
     process: {

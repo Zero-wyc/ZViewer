@@ -1,10 +1,4 @@
-/**
- * Bilibili 模块相关类型定义
- *
- * 注意：`QualityOption` 与 `ResolvedSource` 也被 FTP / WebDAV / OpenList 等
- * 非 Bilibili 逻辑使用，因此在本模块定义并由 `resolveSource.ts` re-export
- * 以保持向后兼容。
- */
+/** B站 相关类型；QualityOption 与 ResolvedSource 也被其他源使用，由 resolveSource.ts re-export */
 import type { MediaFormat } from '@/lib/mediaFormat'
 
 export interface QualityOption {
@@ -13,11 +7,7 @@ export interface QualityOption {
   resolution?: string
 }
 
-/**
- * B站视频分集（P）信息。
- * 多 P 视频的每个分集有独立的 cid 和 m4s 文件。
- * 前端用于在影片列表中显示分P选择器，切换分P时使用对应 cid 重新解析。
- */
+/** 分 P 信息：每集有独立 cid，切集按 cid 重新解析 */
 export interface BilibiliVideoPage {
   /** 分集序号，从 1 开始 */
   page: number
@@ -31,10 +21,7 @@ export interface BilibiliVideoPage {
   epId?: number
   /** PGC：B站 badge（'会员'/'限免'/''），用于标注会员专享集 */
   badge?: string
-  /**
-   * Emby/Jellyfin 剧集卡：分集 itemId（切集时按此 path 重新解析）。
-   * 非挂载源分P无此字段。
-   */
+  /** Emby/Jellyfin 剧集 path（切集按此重新解析）；其他源无此字段 */
   path?: string
   /** Emby/Jellyfin 剧集卡：分集所属挂载 ID（切集解析用） */
   mountId?: number
@@ -44,12 +31,7 @@ export interface ResolvedSource {
   title?: string
   videoUrl: string
   audioUrl?: string
-  /**
-   * 视频 / 音频轨的候选 CDN 地址（同一轨道的不同节点，可能含已选中的那条）。
-   *
-   * 由后端解析时下发。只有走本地 CLI 代理播放时才有意义：代理在某个节点
-   * 返回 5xx 时按这张表换节点，客户端播放器始终只认一个代理 URL。
-   */
+  /** 候选 CDN 地址：仅本地 CLI 代理播放时用于换节点，客户端只认一个代理 URL */
   videoBackupUrls?: string[]
   audioBackupUrls?: string[]
   videoCodec?: string
@@ -73,11 +55,7 @@ export interface ResolvedSource {
   pages?: BilibiliVideoPage[]
   /** 当前播放的分集序号（从 1 开始，默认 1） */
   currentPage?: number
-  /**
-   * 展开短链后的完整视频地址（后端解析时对 b23.tv 等短链 302 展开）。
-   * 非短链输入时与用户输入一致。添加影片时用它替换原始短链，
-   * 下游 BV 号提取 / 分 P 解析 / 弹幕匹配不再依赖短链可达性。
-   */
+  /** 展开短链后的完整地址；下游 BV 提取、分 P 解析、弹幕匹配不再依赖短链 */
   resolvedUrl?: string
   /** PGC：当前播放集 ep_id */
   epId?: number
@@ -87,13 +65,7 @@ export interface ResolvedSource {
   seasonTitle?: string
   /** PGC：当前集为试看/预览流（会员专享集 + 非大会员账号） */
   preview?: boolean
-  /**
-   * 直播源标记（B站 直播间）。
-   *
-   * true 时 videoUrl 是直播 FLV/HLS 长连接地址，duration 为 0：
-   * 播放器按直播模式挂载（FLV 引擎 isLive：延迟追赶 + 断线重连），
-   * 一起看侧跳过进度校正与 seek 同步。
-   */
+  /** 直播源标记：videoUrl 为长连接地址、duration=0，播放器按直播模式挂载 */
   isLive?: boolean
   /** 直播：房间号（非直播源为空） */
   roomId?: number
@@ -190,31 +162,12 @@ export interface ResolveProgressLine {
 }
 
 export interface BilibiliParseOptions {
-  /**
-   * 播放模式偏好：true=MP4 直链（流畅，seek 无卡顿，最高 720P——未登录 B站 也是 720P）；
-   * false/undefined=DASH 分离流（高清，支持 1080P/4K，seek 需 MSE 重新缓冲）。
-   */
+  /** 播放模式：true=MP4 直链（最高 720P、seek 顺滑）；false/undefined=DASH（高清、seek 需缓冲） */
   preferMp4?: boolean
-  /**
-   * 缓冲模式：true=先从 B站 CDN 完整下载 DASH m4s 到 IndexedDB，
-   * 然后用 blob URL 播放（零网络流量，URL 过期不影响，seek 极快）。
-   *
-   * 仅对 DASH 源生效（preferMp4=true 时忽略此选项）。
-   * 房主开启后观众端独立缓存，所有用户缓存完成后开始同步播放。
-   */
+  /** 缓冲模式：先把 DASH m4s 下到 IndexedDB 再用 blob 播放；仅 DASH 生效，观众独立缓存 */
   bufferMode?: boolean
-  /**
-   * CLI 本地高画质代理：true=启用本地 ZViewer CLI 代理解析/播放该 B站 视频。
-   *
-   * 启用后，前端通过本地 CLI（127.0.0.1:9333）使用用户自己的 B站 Cookie
-   * 解析高画质地址并代理视频流，可获得大会员清晰度。
-   *
-   * 需要用户事先在本地启动 ZViewer CLI 并连接同一房间；未检测到 CLI 时
-   * 自动回退到服务端解析。
-   */
+  /** CLI 本地高画质代理：用用户 Cookie 解析并代理视频流；未检测到 CLI 时回退服务端 */
   cliEnabled?: boolean
-  /**
-   * 启用 CLI 之前保存的播放模式，用于关闭 CLI 后恢复原来的 DASH/MP4 选择。
-   */
+  /** 启用 CLI 前的播放模式，关闭 CLI 后恢复 */
   cliPrevPreferMp4?: boolean
 }

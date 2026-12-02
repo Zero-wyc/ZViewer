@@ -1,12 +1,6 @@
 /**
- * 服务器文件管理面板（个人中心使用，仅 root 可见）。
- *
- * 功能：
- * - 支持多个根目录：默认 uploads 空间 + root 自定义挂载的服务器真实目录
- * - 浏览目录、上传文件、新建文件夹、重命名、删除
- * - 添加/删除自定义根目录
- *
- * 文件播放通过房间内 MoviePushPanel 的「服务器文件」源类型完成。
+ * 服务器文件管理面板（个人中心，仅 root 可见）：多根目录浏览、上传、新建、重命名、删除。
+ * 播放通过房间 MoviePushPanel 的「服务器文件」源完成
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -56,7 +50,6 @@ export default function ServerFileManager() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // 根目录列表
   const [roots, setRoots] = useState<ServerFileRoot[]>([])
   const [rootsLoading, setRootsLoading] = useState(false)
   const [rootsMenuOpen, setRootsMenuOpen] = useState(false)
@@ -69,7 +62,6 @@ export default function ServerFileManager() {
     useState<ServerFileRoot | null>(null)
   const [deletingRoot, setDeletingRoot] = useState(false)
 
-  // 目录选取器（添加根目录时浏览服务器文件系统）
   const [dirPickerOpen, setDirPickerOpen] = useState(false)
   const [dirPickerEntries, setDirPickerEntries] = useState<SystemDirEntry[]>([])
   const [dirPickerPath, setDirPickerPath] = useState('')
@@ -78,25 +70,20 @@ export default function ServerFileManager() {
   const [dirPickerLoading, setDirPickerLoading] = useState(false)
   const [dirPickerError, setDirPickerError] = useState('')
 
-  // 当前根的只读状态（来自 browse 返回）
   const [currentReadonly, setCurrentReadonly] = useState(false)
 
-  // 上传状态
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // 新建文件夹
   const [folderModalOpen, setFolderModalOpen] = useState(false)
   const [folderName, setFolderName] = useState('')
   const [folderCreating, setFolderCreating] = useState(false)
 
-  // 重命名
   const [renameTarget, setRenameTarget] = useState<ServerFileEntry | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [renaming, setRenaming] = useState(false)
 
-  // 删除
   const [deleteTarget, setDeleteTarget] = useState<ServerFileEntry | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -130,19 +117,18 @@ export default function ServerFileManager() {
     }
   }, [])
 
-  // React Compiler 严格规则误报：组件挂载时一次性加载服务器文件根目录。
+  // React Compiler 严格规则误报：挂载时一次性加载根目录
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     void loadRoots()
   }, [loadRoots])
 
-  // React Compiler 严格规则误报：组件挂载时一次性加载默认 uploads 目录。
+  // React Compiler 严格规则误报：挂载时一次性加载默认 uploads 目录
   useEffect(() => {
     void load('uploads:/')
   }, [load])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // 根目录变化时关闭下拉
   useEffect(() => {
     if (!rootsMenuOpen) return
     const onClick = () => setRootsMenuOpen(false)
@@ -177,7 +163,6 @@ export default function ServerFileManager() {
     void load(`${root.key}:/`)
   }
 
-  // ============ 添加根目录 ============
   const openAddRootModal = () => {
     setNewRootName('')
     setNewRootPath('')
@@ -187,7 +172,6 @@ export default function ServerFileManager() {
     setAddRootModalOpen(true)
   }
 
-  // 目录选取器：加载指定路径下的子目录
   const loadDirPicker = useCallback(async (absPath?: string) => {
     setDirPickerLoading(true)
     setDirPickerError('')
@@ -205,12 +189,10 @@ export default function ServerFileManager() {
     }
   }, [])
 
-  // 目录选取器：进入子目录
   const handleDirPickerEnter = (entryKey: string) => {
     void loadDirPicker(entryKey)
   }
 
-  // 目录选取器：返回上一级
   const handleDirPickerBack = () => {
     if (dirPickerParent) {
       void loadDirPicker(dirPickerParent)
@@ -220,12 +202,10 @@ export default function ServerFileManager() {
     }
   }
 
-  // 目录选取器：选中当前目录作为根目录路径
   const handleDirPickerSelect = () => {
     if (dirPickerPath) {
       setNewRootPath(dirPickerPath)
       setDirPickerOpen(false)
-      // 自动填充名称（如果名称为空）
       if (!newRootName.trim()) {
         const parts = dirPickerPath
           .replace(/\\/g, '/')
@@ -237,7 +217,6 @@ export default function ServerFileManager() {
     }
   }
 
-  // 目录选取器：展开/折叠
   const handleDirPickerToggle = () => {
     if (!dirPickerOpen) {
       setDirPickerOpen(true)
@@ -264,7 +243,6 @@ export default function ServerFileManager() {
       message.success(t('已添加根目录「{{name}}」', { name: added.name }))
       setAddRootModalOpen(false)
       await loadRoots()
-      // 自动切换到新添加的根
       void load(`${added.key}:/`)
     } catch (err) {
       message.error(err instanceof Error ? err.message : t('添加失败'))
@@ -273,7 +251,6 @@ export default function ServerFileManager() {
     }
   }
 
-  // ============ 删除根目录 ============
   const handleDeleteRoot = async () => {
     if (!deleteRootTarget) return
     setDeletingRoot(true)
@@ -282,7 +259,6 @@ export default function ServerFileManager() {
       message.success(t('已移除根目录挂载'))
       setDeleteRootTarget(null)
       await loadRoots()
-      // 若删除的是当前根，回到 uploads
       if (deleteRootTarget.key === currentRootKey) {
         void load('uploads:/')
       }
@@ -293,7 +269,6 @@ export default function ServerFileManager() {
     }
   }
 
-  // ============ 上传 ============
   const handleUploadClick = () => {
     fileInputRef.current?.click()
   }
@@ -318,7 +293,6 @@ export default function ServerFileManager() {
     }
   }
 
-  // ============ 新建文件夹 ============
   const openFolderModal = () => {
     setFolderName('')
     setFolderModalOpen(true)
@@ -343,7 +317,6 @@ export default function ServerFileManager() {
     }
   }
 
-  // ============ 重命名 ============
   const openRenameModal = (entry: ServerFileEntry) => {
     setRenameTarget(entry)
     setRenameValue(entry.name)
@@ -369,7 +342,6 @@ export default function ServerFileManager() {
     }
   }
 
-  // ============ 删除 ============
   const handleDelete = async () => {
     if (!deleteTarget) return
     setDeleting(true)

@@ -1,14 +1,6 @@
 /**
- * 判断主机名是否为内网/回环地址。
- *
- * 内网范围（RFC 1918 / RFC 4193 / loopback / link-local）：
- * - IPv4: 127.0.0.0/8、10.0.0.0/8、172.16.0.0/12、192.168.0.0/16、169.254.0.0/16
- * - IPv6: ::1、fc00::/7（唯一本地地址）、fe80::/10（链路本地）
- * - 主机名: localhost
- *
- * 与后端 backend/src/services/openlist-errors.ts 的 isInternalNetworkHost 逻辑保持一致。
- *
- * @param hostname 已解析的主机名（不含端口、不含协议）
+ * 判断主机名是否为内网/回环地址：RFC 1918/4193、loopback、link-local、localhost。
+ * 与后端 isInternalNetworkHost 同规则；@param hostname 不含端口与协议
  */
 export function isInternalNetworkHost(hostname: string): boolean {
   const host = hostname.trim().toLowerCase()
@@ -52,16 +44,7 @@ export function isInternalNetworkHost(hostname: string): boolean {
   return false
 }
 
-/**
- * 判断 OpenList 服务器 URL 是否指向内网。
- *
- * 解析 URL 的 hostname（自动处理 IPv6 方括号），委托给 isInternalNetworkHost。
- * URL 解析失败时返回 false（保守策略，不强制中转）。
- *
- * 与后端 backend/src/services/openlist-errors.ts 的 isInternalOpenListServer 逻辑保持一致。
- *
- * @param serverUrl OpenList 服务器地址（可含协议、端口、路径）
- */
+/** 判断 OpenList 服务器 URL 是否指向内网：取 hostname 委托判断，解析失败返回 false（保守） */
 export function isInternalOpenListServer(serverUrl: string): boolean {
   let url = serverUrl.trim()
   if (!url) return false

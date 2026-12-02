@@ -55,7 +55,7 @@ export function matchEmbyTrackToMkvTrack<T extends MkvTrackCandidate>(
     const mkvFamily = codecFamily(candidate.codecId)
     return !family || !mkvFamily || family === mkvFamily
   }
-  // 先查未过滤的列表，不支持的轨道也占用一个内嵌序号。
+  // 先查未过滤的列表，不支持的轨道也占用一个内嵌序号
   const ordinal =
     track.embeddedOrdinal != null ? mkvTracks[track.embeddedOrdinal] : undefined
   const title = normalize(track.title)

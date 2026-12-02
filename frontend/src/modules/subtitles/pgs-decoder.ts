@@ -17,7 +17,7 @@ interface ObjectRef {
 const u16 = (b: Uint8Array, p: number) => b[p]! * 256 + b[p + 1]!
 const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)))
 
-/** Decode the palette-indexed RLE used by HDMV PGS (not text/OCR). */
+/** Decode the palette-indexed RLE used by HDMV PGS */
 export function decodePgsRle(
   data: Uint8Array,
   width: number,
@@ -58,9 +58,11 @@ export function decodePgsRle(
   return pixels
 }
 
-/** State survives MKV packets, including split ODS and palette-only updates.
- * A display set ends at the next PCS/clear, never at an invented text duration.
- * Wire fields follow the HDMV segment layout documented in FFmpeg pgssubdec. */
+/**
+ * State survives MKV packets, including split ODS and palette-only updates
+ * A display set ends at the next PCS / clear, not at an invented text duration
+ * Wire fields follow the HDMV segment layout
+ */
 export class PgsDecoder {
   private palettes = new Map<number, Uint8ClampedArray>()
   private objects = new Map<number, Picture>()

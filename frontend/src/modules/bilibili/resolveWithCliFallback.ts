@@ -4,10 +4,7 @@ import { CliConnectionError, CliPrecheckError, CliResolveError } from './cliApi'
 import { t } from '@/i18n'
 
 export interface BilibiliCliFallbackParams {
-  /**
-   * CLI 已连接且目标可走 CLI 时的解析调用。
-   * 传 undefined 表示本次直接走服务器端解析（CLI 未连接 / 无 bvid）。
-   */
+  /** CLI 解析调用；传 undefined 表示本次直接走服务器端 */
   viaCli?: () => Promise<ResolvedSource>
   /** 服务器端（后端）解析调用 */
   viaServer: () => Promise<ResolvedSource>
@@ -27,15 +24,7 @@ export interface BilibiliCliFallbackResult {
   viaCli: boolean
 }
 
-/**
- * B站 解析的「CLI 优先 → 失败回退服务器端」统一流程。
- *
- * 原 MoviePushPanel 中 handleResolve / handleQualityChange / handlePageSelect
- * 四处逐字相同的 try-catch 模板合并于此：
- *   - CLI 连接失败：仅 warn 日志（不回显，避免打扰用户）
- *   - CLI 解析失败：warning 提示原因后回退
- *   - 无论哪种失败都继续走服务器端解析，不中断用户操作
- */
+/** CLI 优先 → 失败回退服务器端：连接失败只记日志，解析失败提示后回退，不中断操作 */
 export async function resolveBilibiliWithCliFallback({
   viaCli,
   viaServer,

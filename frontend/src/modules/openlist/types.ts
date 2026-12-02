@@ -1,8 +1,4 @@
-/**
- * OpenList 类型定义
- *
- * OpenList 通过 WebDAV 协议访问，类型结构与 WebDAV 模块对齐。
- */
+/** OpenList 类型：走 WebDAV 协议，结构与 WebDAV 模块对齐 */
 import type { MediaFormat } from '@/lib/mediaFormat'
 
 export interface OpenListMount {

@@ -163,8 +163,7 @@ export function DanmakuSearchModal({
       const items = await fetchDanmaku(source, episode)
       const label = `${selectedResult.title} · ${episode.title}`
       await addTrack(trackId, label, source, items, 0)
-      // 添加成功后保持弹窗打开,方便连续添加多个集数/弹幕源;
-      // 已添加的集数按钮置灰防重复
+      // 加成功保持弹窗打开，方便连续添加；已添加的集数按钮置灰防重复
       setAddedEpisodeIds((prev) => {
         const next = new Set(prev)
         next.add(episode.id)
@@ -197,7 +196,6 @@ export function DanmakuSearchModal({
 
   const modalTitle = t('搜索弹幕')
 
-  // 右侧集数面板是否展开（step === 'episodes'）
   const episodesOpen = step === 'episodes' && !!selectedResult
 
   return (
@@ -210,17 +208,16 @@ export function DanmakuSearchModal({
       <div
         className="grid gap-3"
         style={{
-          // 固定高度 + minmax(0,1fr) 行高:防止搜索结果把行撑高导致弹窗被拉高,
-          // 结果列表/集数面板始终在各自栏内滚动。
-          // 532px = openlist 浏览目录弹窗总高(624px) - 标题行/内边距,保持二级 UI 尺寸统一。
-          // 注意不能加 flex-1:basis 0% 会覆盖此处的 height,高度固定即失效
+          // 固定高度 + minmax(0,1fr)：防止结果撑高弹窗，列表在各自栏内滚动
+          // 532px = openlist 浏览目录弹窗总高(624px) - 标题行/内边距，保持二级 UI 尺寸统一
+          // 不能加 flex-1：basis 0% 会覆盖 height，固定高度失效
           height: '532px',
           gridTemplateColumns: episodesOpen ? '1fr 340px' : '1fr 0fr',
           gridTemplateRows: 'minmax(0, 1fr)',
           transition: 'grid-template-columns 0.4s var(--ease-out-expo)',
         }}
       >
-        {/* 左栏：搜索区（常驻显示） */}
+        {/* 左栏：搜索区 */}
         <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden">
           <Space className="w-full" size="sm" align="end">
             <Select
@@ -276,8 +273,7 @@ export function DanmakuSearchModal({
 
             {results.map((result) => {
               const stats = result.stats
-              // B站 CDN 封面有防盗链 + ORB 限制，按 URL 域名判断是否走代理
-              // （巴哈姆特等源也可能热链 B站 CDN 图片）
+              // B站 CDN 封面有防盗链与 ORB 限制，按域名判断走代理（巴哈姆特等源也可能热链）
               const coverUrl = result.cover
                 ? isBilibiliImageUrl(result.cover)
                   ? buildBilibiliImageProxyUrl(result.cover)
@@ -308,7 +304,7 @@ export function DanmakuSearchModal({
                     {!coverUrl && <Tv className="h-5 w-5 opacity-40" />}
                   </div>
 
-                  {/* 标题 + 统计 */}
+                  {/* 标题与统计 */}
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <Text className="line-clamp-2 text-sm font-medium leading-tight">
                       {result.title}
@@ -345,7 +341,7 @@ export function DanmakuSearchModal({
                     )}
                   </div>
 
-                  {/* 右侧添加按钮 */}
+                  {/* 添加按钮 */}
                   <Button
                     variant={isActive ? 'secondary' : 'primary'}
                     size="sm"
@@ -363,7 +359,7 @@ export function DanmakuSearchModal({
               )
             })}
 
-            {/* 左栏 loading 指示(常驻左栏内部,不改变弹窗整体高度) */}
+            {/* 左栏 loading，不改变弹窗整体高度 */}
             {loading && step === 'search' && (
               <LoadingLine className="h-auto shrink-0 py-2" />
             )}

@@ -130,10 +130,8 @@ export class DanmakuEngineAdapter {
   }
 
   private getEffectiveFontSize(itemSize?: number): number {
-    // 用户设置的 baseFontSize 作为基准（默认 25px）。
-    // B站弹幕条目自带 size（如 18/25/36），按 item.size/25 比例缩放，
-    // 保留弹幕间相对大小差异的同时让用户字号设置生效。
-    // 实时弹幕无 itemSize，直接使用 baseFontSize。
+    // baseFontSize 作基准（默认 25px），B站条目自带 size 按 size/25 缩放，保留相对大小
+    // 实时弹幕无 itemSize，直接用 baseFontSize
     const BASE_REFERENCE = 25
     const itemRatio = itemSize ? itemSize / BASE_REFERENCE : 1
     let size = this.baseFontSize * itemRatio
@@ -246,9 +244,8 @@ export class DanmakuEngineAdapter {
 
   removeDanmakuTrack(trackId: string): void {
     this.tracks.delete(trackId)
-    // 移除整条轨道后，已通过 emit 加入 danmaku.js comments 数组的弹幕仍会保留，
-    // seek/播放到对应时间点时会被重新发射。这里同步清空 emitted 集合并重置
-    // danmaku.js 内部状态，确保移除的轨道弹幕不再出现。
+    // 移除轨道后，已 emit 进 danmaku.js comments 的弹幕会在 seek 时重发
+    // 同步清空 emitted 并重置 danmaku.js 内部状态，确保移除的轨道不再出现
     this.resetDanmakuComments()
     this.emitted.clear()
   }
@@ -275,8 +272,7 @@ export class DanmakuEngineAdapter {
     this.emitted.clear()
     this.lastTime = time
     this.clear()
-    // 立即按当前时间补发当前 tracks 中的弹幕，避免 seek 后画面空白
-    // 直到下一次 timeupdate 才有弹幕
+    // 立即按当前时间补发，否则 seek 后要等下一次 timeupdate 才有弹幕
     this.setTime(time)
   }
 
@@ -350,9 +346,8 @@ export class DanmakuEngineAdapter {
     const speed = this.baseSpeed * Math.max(0.25, Math.min(3, factor))
     if (this.danmaku) {
       ;(this.danmaku as unknown as { speed: number }).speed = speed
-      // 速度变更后清空已渲染弹幕，使当前时间轴重新以新速度发射，
-      // 避免旧速度弹幕继续残留导致用户感知不到调节效果；
-      // 清空后同样立即按当前进度补发（同上，防"调完就不出弹幕"）
+      // 速度变更后清空已渲染弹幕，按新速度重新发射，避免旧速度弹幕残留
+      // 清空后立即按当前进度补发，避免调完速度就不出弹幕
       this.seek(Math.max(0, this.lastTime))
     }
   }
@@ -414,11 +409,8 @@ export class DanmakuEngineAdapter {
     }
 
     if (shouldRefresh && this.danmaku) {
-      // 样式/过滤/屏蔽词变更后清空已渲染弹幕，
-      // 让当前时间窗口的弹幕立即以新样式/新规则重新出现。
-      // 清空后必须立即按当前进度重新补发：否则若外部时间轴在清空后没有
-      // 推进（或引擎内部状态被重置），当前窗口的弹幕将永远不再发射，
-      // 表现为"调完设置弹幕再也出不来"。
+      // 样式/过滤/屏蔽词变更后清空已渲染弹幕，让当前窗口以新规则重新出现
+      // 清空后必须立即按当前进度补发，否则调完设置弹幕再也出不来
       this.seek(Math.max(0, this.lastTime))
     }
   }
@@ -429,16 +421,9 @@ export class DanmakuEngineAdapter {
   }
 
   /**
-   * 重置 danmaku.js 内部的 comments 数组与 position 指针。
-   *
-   * danmaku.js 的 `clear()` 只清空 DOM 节点和 runningList，不清空 `comments`
-   * 数组。通过 `emit()` 发射过的弹幕会永久保留在 `comments` 中，当 video
-   * seeking 事件触发时，danmaku.js 会从 `comments` 重新发射弹幕，导致：
-   * - 用户删除弹幕后，已删除的弹幕仍在 comments 中，seek 时被重新发射
-   * - 用户移除弹幕轨道后，旧轨道的弹幕仍会重新出现
-   *
-   * 通过直接重置 comments 和 position，确保下次 setTime 只发射当前 tracks
-   * 中的弹幕，已删除/已移除的弹幕不会被重新发射。
+   * 重置 danmaku.js 内部的 comments 与 position
+   * clear() 只清 DOM 与 runningList，不清 comments；emit 过的弹幕会留在 comments 里，seek 时被重发
+   * 删除弹幕或移除轨道后必须重置，否则旧弹幕会重新出现
    */
   private resetDanmakuComments(): void {
     if (!this.danmaku) return

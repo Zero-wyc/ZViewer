@@ -1,5 +1,4 @@
-// 统一挂载类型：聚合 webdav/openlist/ftp/emby 四种挂载
-// 各模块保持独立 CRUD，此类型仅用于统一展示和选择
+// 各模块各自维护 CRUD，UnionMount 仅用于统一展示与选择
 import type { WebDAVMount } from '@/modules/webdav/types'
 import type { OpenListMount } from '@/modules/openlist/types'
 import type { FTPMount } from '@/modules/ftp/types'
@@ -17,7 +16,6 @@ export interface MountTypeMeta {
   icon: React.ReactNode
 }
 
-// 类型守卫
 export function isWebDAVMount(m: UnionMount): m is WebDAVMount {
   return m.type === 'webdav'
 }

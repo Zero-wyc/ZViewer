@@ -1,14 +1,6 @@
 /**
- * B站 缓冲模式服务：协调 IndexedDB 缓存与 m4s 下载。
- *
- * 房主端和观众端共用此模块，避免代码重复：
- * - 房主端：解析视频后调用此服务缓存 m4s，缓存完成后 attach
- * - 观众端：收到 bufferMode=true 的 state 后调用此服务缓存，缓存完成后 attach
- *
- * 缓存键策略：
- * - 房主端：使用 movie.url（含 BV 号）+ cid + qn
- * - 观众端：无 movie 对象时使用空串 + cid + qn
- * - 同一 cid+qn 对应同一视频流，跨用户缓存键一致（但 IndexedDB 是各自独立存储）
+ * B站 缓冲模式服务：协调 IndexedDB 缓存与 m4s 下载，房主端与观众端共用
+ * 缓存键：房主端用 movie.url + cid + qn，观众端无 movie 时用空串 + cid + qn
  */
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
 import {
@@ -57,26 +49,13 @@ export interface FetchBlobsResult {
   fromCache: boolean
 }
 
-/**
- * 缓冲模式单视频（视频+音频流合计）大小上限：超出则中止下载。
- * 缓冲模式将整片数据驻留内存并写入 IndexedDB，过大的文件会导致
- * 内存峰值过高（OOM/页面崩溃）与超长下载等待。
- */
+/** 单视频视频+音频合计上限：整片驻留内存并写 IndexedDB，过大易 OOM */
 const MAX_BUFFER_TOTAL_BYTES = 800 * 1024 * 1024 // 800MB
 
 /**
- * 缓冲模式：从 B站 CDN 下载完整 m4s 流到 IndexedDB，缓存命中时直接复用。
- *
- * 流程：
- * 1. 检查 IndexedDB 缓存，命中则直接返回 Blob（fromCache=true）
- * 2. 未命中则下载 video + audio m4s 并存入 IndexedDB
- * 3. 进度通过 onProgress 反馈到 UI（每下载 1MB 触发一次）
- * 4. 总大小超过 MAX_BUFFER_TOTAL_BYTES 时中止下载（外部取消信号转发至内部）
- * 5. 仅当"写入缓存的尝试失败"时清理；下载阶段的失败没有写入任何条目，
- *    不删除（避免误删并发任务刚写入的完整缓存）
- *
- * 错误处理：调用方负责捕获 DownloadError / UrlExpiredError / DownloadAbortedError
- * 并向用户展示对应提示。
+ * 从 B站 CDN 下载完整 m4s 流到 IndexedDB，命中缓存时直接复用
+ * 超出 MAX_BUFFER_TOTAL_BYTES 则中止；只在写入缓存失败时删除条目，避免误删并发任务写入的缓存
+ * 错误由调用方捕获 DownloadError / UrlExpiredError / DownloadAbortedError
  */
 export async function fetchBlobsForBufferMode(
   options: FetchBlobsOptions
@@ -90,7 +69,6 @@ export async function fetchBlobsForBufferMode(
   const cacheKey = buildCacheKey(bvid, state.cid, state.currentQn)
   const displayTitle = title || t('当前视频')
 
-  // 命中缓存：直接返回 Blob
   const cached = await getCacheEntry(cacheKey)
   if (cached) {
     console.log(
@@ -106,16 +84,15 @@ export async function fetchBlobsForBufferMode(
     }
   }
 
-  // 未命中：下载 m4s 流
   console.log(`[buffer-mode] 缓冲模式开始下载: ${cacheKey}`)
 
-  // 内部取消器：组合"外部取消（切源/卸载）"与"超大小上限主动中止"
+  // 合并外部取消（切源/卸载）与超上限主动中止
   const externalSignal = signal
   const internalController = new AbortController()
   const forwardAbort = () => internalController.abort()
   externalSignal?.addEventListener('abort', forwardAbort)
   let overLimit = false
-  /** 是否已尝试写入缓存（用于失败时精确清理） */
+  /** 是否已尝试写入缓存，用于失败时精确清理 */
   let writeAttempted = false
 
   try {
@@ -141,7 +118,6 @@ export async function fetchBlobsForBufferMode(
         internalController.signal
       )
 
-    // 写入 IndexedDB
     const entry: BufferCacheEntry = {
       key: cacheKey,
       bvid,
@@ -164,7 +140,7 @@ export async function fetchBlobsForBufferMode(
     )
     return { videoBlob, audioBlob, cacheKey, fromCache: false }
   } catch (err) {
-    // 超大小上限被中止 → 转为明确提示（调用方按 DownloadError 展示）
+    // 超上限被中止时转成 DownloadError 提示
     if (overLimit && err instanceof DownloadAbortedError) {
       throw new DownloadError(
         t(
@@ -173,9 +149,7 @@ export async function fetchBlobsForBufferMode(
         )
       )
     }
-    // 仅当写入缓存的尝试失败时才清理（IndexedDB 单条 put 失败通常原子回滚，
-    // 此处兜底）；下载阶段的失败没有写入任何条目，不删除——
-    // 否则会误删并发任务（如另一端同 key 下载）刚写入的完整缓存。
+    // 只清理自己写入的条目；下载失败时没有写入，删除会误伤并发任务刚写好的缓存
     if (writeAttempted) {
       await deleteCacheEntry(cacheKey).catch(() => {
         /* 清理失败不影响错误上抛 */

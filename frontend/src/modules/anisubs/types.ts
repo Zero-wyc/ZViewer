@@ -1,9 +1,4 @@
-/**
- * ani-subs 前端模块 — 类型定义
- *
- * 与后端 services/anisubs/types.ts 对应。
- * 完全独立于 resolveSource.ts 中的 Anime* 类型。
- */
+/** ani-subs 类型定义：与后端 services/anisubs/types.ts 对应，独立于 resolveSource.ts */
 
 /** 媒体容器格式 */
 export type AniSubsMediaFormat = 'mp4' | 'hls' | 'flv' | 'unknown'
@@ -21,11 +16,7 @@ export interface AniSubsSearchResult {
   cover?: string
   description?: string
   source: string
-  /**
-   * 结果来自哪个站点（显示用）。
-   *
-   * 只有「全部站点」聚合搜索会带：单站点搜索时下拉里已经写明是哪个站了。
-   */
+  /** 站点名：仅聚合搜索有，单站点时下拉已标明 */
   sourceName?: string
   /** 同样命中这个标题的其他站点名（聚合搜索去重后剩下的那些） */
   altSources?: string[]

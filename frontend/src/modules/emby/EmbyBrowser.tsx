@@ -1,11 +1,4 @@
-/**
- * Emby 浏览器（双列布局，与 WebDAV/OpenList 浏览框交互一致）
- *
- * Emby 是媒体库型（itemId 树形），无路径概念，
- * 因此用历史栈（{name, path}）模拟"上级目录"：
- * - 左列 = 上级目录的条目（父级文件夹），点击进入
- * - 右列 = 当前目录条目（文件夹进入，文件选中/添加）
- */
+/** Emby 浏览器：双列布局，用 itemId 历史栈模拟「上级目录」，左列为父级、右列为当前 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Folder,
@@ -42,19 +35,12 @@ export interface MediaLibraryBrowserProps {
   mountId: number | null
   open: boolean
   onClose: () => void
-  /**
-   * 选中回调。paths 为条目 path 列表；entries 为对应完整条目信息
-   * （含 embyType/imageTag 等，供剧集整卡添加等场景判断类型），可能为 undefined。
-   */
+  /** 选中回调：paths 为条目 path，entries 为对应完整条目（含 embyType 等） */
   onSelectFiles?: (
     paths: string[],
     entries?: EmbyDirectoryEntry[]
   ) => void | Promise<void | string[]>
-  /**
-   * 一键添加整部影片（Series → 整部剧 / Season → 整季）。
-   * 提供时，剧集/季条目上会渲染快捷按钮，点击直接走整卡添加流程，
-   * 无需进入目录逐个勾选分集。
-   */
+  /** 一键添加整部影片或整季：提供时在剧集、季条目上渲染快捷按钮 */
   onQuickAddSeries?: (entry: EmbyDirectoryEntry) => void
   selectable?: boolean
   /** 浏览函数（Emby/Jellyfin 传入各自实现），默认 Emby */
@@ -184,7 +170,7 @@ export default function EmbyBrowser({
         setEntries(data)
         setCrumbs(nextCrumbs)
 
-        // 左列：父级目录条目（仅文件夹）
+        // 左列数据取父级目录
         const parent =
           nextCrumbs.length > 1
             ? nextCrumbs[nextCrumbs.length - 2].path
@@ -246,7 +232,7 @@ export default function EmbyBrowser({
     mountId: number | null
     load: typeof load
   } | null>(null)
-  // Reset source contents once per context change; typing must never trigger a search.
+  // Reset on context change only; typing must not trigger a search
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     const previous = browserContext.current
@@ -288,7 +274,7 @@ export default function EmbyBrowser({
   const displayEntries = searchActive ? searchResults : entries
 
   const openDirectory = (entry: EmbyDirectoryEntry) => {
-    // 搜索结果进入目录：清搜索态并重置面包屑（搜索结果与浏览路径无层级关系）
+    // 从搜索结果进目录：清搜索态并重置面包屑，两者无层级关系
     if (searchActive) {
       if (!preserveSearchTerm) setSearchTerm('')
       setSearchView(false)
@@ -300,9 +286,7 @@ export default function EmbyBrowser({
   }
 
   const openLeftDirectory = (entry: EmbyDirectoryEntry) => {
-    // 左列条目位于父级：进入该条目后，历史 = 父级路径 + 该条目
-    // crumbs 此时为 [父1, 父2...]；左列条目 = 父级目录下的文件夹
-    // 点击后它成为新的当前目录，父级链条保留（去掉当前层级）
+    // 左列条目在父级目录，点击后保留父级链条并去掉当前层级
     const base = crumbs.slice(0, -1)
     void load([...base, { name: entry.name, path: entry.path }])
   }
@@ -360,8 +344,7 @@ export default function EmbyBrowser({
     }
   }
 
-  /** 剧集/季/普通文件夹条目支持一键整卡添加（Series=整部剧，Season=整季，
-   *  Folder=该目录下全部视频文件；CollectionFolder=媒体库根不显示） */
+  /** 整卡添加支持 Series、Season 与普通目录；媒体库根不显示 */
   const canQuickAdd = (entry: EmbyDirectoryEntry) =>
     !!onQuickAddSeries &&
     (entry.embyType === 'Series' ||
@@ -371,7 +354,7 @@ export default function EmbyBrowser({
   const quickAddLabel = (entry: EmbyDirectoryEntry) =>
     entry.embyType === 'Season' ? t('添加整季') : t('添加整部影片')
 
-  /** 快捷整卡添加按钮（list 行尾 / wall 卡片右下角浮层），阻断条目点击 */
+  /** 整卡添加按钮，阻断条目点击 */
   const renderQuickAddButton = (
     entry: EmbyDirectoryEntry,
     variant: 'row' | 'overlay'
@@ -399,12 +382,7 @@ export default function EmbyBrowser({
     )
   }
 
-  /**
-   * 条目显示名：Episode 常全部同名（如「Sousou no Frieren」×28），
-   * 无法分辨集数——识别顺序：
-   * 1. Episode 类型自带 IndexNumber → 「S1E3 · 名称」
-   * 2. 无序号时从文件路径解析集号（非刮削库的 Video 条目）→ 「EP03 · 名称」
-   */
+  /** 条目显示名：Episode 常同名，优先用 SxEy，其次从文件路径解析集号 */
   const entryDisplayName = (entry: EmbyDirectoryEntry) => {
     if (entry.embyType === 'Episode' && entry.indexNumber != null) {
       const label = `S${entry.parentIndexNumber ?? '?'}E${entry.indexNumber}`
@@ -421,11 +399,8 @@ export default function EmbyBrowser({
   }
 
   /**
-   * 类型/刮削角标：提升已刮削条目与普通文件的区分度。
-   * Series=总集数（emerald）、Movie=电影（violet）、
-   * 已刮削 Episode=SxEy（sky）、其余文件=文件（灰）。
-   * 误刮削兜底：剧集文件常被 Emby 统一刮成 Movie 类型——文件名能
-   * 解析出集号时按分集显示 EP 角标（sky），不再显示「电影」。
+   * 角标：Series 显示总集数，Movie 显示「电影」，Episode 显示 SxEy
+   * 文件名能解析出集号时按分集显示，不按 Movie
    */
   const entryBadge = (
     entry: EmbyDirectoryEntry
@@ -461,7 +436,7 @@ export default function EmbyBrowser({
     return null
   }
 
-  /** 未刮削普通文件：海报墙用虚线边框提示（与刮削条目区分） */
+  /** 未刮削普通文件在海报墙用虚线边框 */
   const isPlainFile = (entry: EmbyDirectoryEntry) =>
     entry.type === 'file' &&
     entry.embyType !== 'Movie' &&
@@ -559,7 +534,7 @@ export default function EmbyBrowser({
     )
   }
 
-  /** 海报墙卡片：封面(刮削 Primary 海报) + 名称 + 年份 */
+  /** 海报墙卡片：封面、名称、年份 */
   const renderWallCard = (entry: EmbyDirectoryEntry) => {
     const isSelected = selectedPaths.has(entry.path)
     const isDirectory = entry.type === 'directory'
@@ -586,8 +561,7 @@ export default function EmbyBrowser({
         }}
       >
         <div className="relative aspect-[2/3] w-full bg-[var(--glass-bg)]">
-          {/* 图标兜底层：无 Primary tag 的文件夹经后端回退取子项海报，
-              图片加载失败（onError 隐藏）时露出图标 */}
+          {/* 图片加载失败时露出底层图标 */}
           <div className="absolute inset-0 flex items-center justify-center">
             {isDirectory ? (
               <Folder className="h-8 w-8 opacity-40" />
@@ -929,9 +903,7 @@ export default function EmbyBrowser({
             ) : !searchActive ? (
               <>
                 {viewMode === 'wall' ? (
-                  /* 海报墙视图：直接消费刮削内容（Primary 海报经后端代理）。
-                      auto-fill 按容器宽度自适应列数：网页全屏（分辨率更高）时
-                      显示更多更小的卡片，而不是把固定列数的卡片拉大 */
+                  /* 海报墙用 auto-fill 按容器宽度自适应列数 */
                   <div className="zen-scroll min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)]/80 p-3">
                     {entries.length > 0 ? (
                       <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
@@ -950,7 +922,7 @@ export default function EmbyBrowser({
                       showParentDirectory && 'md:grid-cols-2'
                     )}
                   >
-                    {/* 左侧：上级目录（小屏单栏时隐藏，导航由面包屑承担） */}
+                    {/* 左列上级目录，小屏隐藏 */}
                     {showParentDirectory && (
                       <div className="hidden min-h-0 flex-col border-r border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/60 md:flex">
                         <div className="shrink-0 border-b border-[var(--md-sys-color-outline-variant)] px-4 py-3 text-sm font-semibold uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
@@ -984,7 +956,7 @@ export default function EmbyBrowser({
                       </div>
                     )}
 
-                    {/* 右侧：当前目录 */}
+                    {/* 右列当前目录 */}
                     <div className="flex min-h-0 flex-col bg-[var(--md-sys-color-surface)]/80">
                       <div className="shrink-0 border-b border-[var(--md-sys-color-outline-variant)] px-4 py-3 text-sm font-semibold uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
                         {t('当前目录')}
@@ -1002,7 +974,7 @@ export default function EmbyBrowser({
                   </div>
                 )}
               </>
-            ) : /* 搜索结果区：列表 = 单列条目；海报墙 = 刮削海报 grid */
+            ) : /* 搜索结果：列表单列，海报墙网格 */
             viewMode === 'wall' ? (
               <div className="zen-scroll min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)]/80 p-3">
                 {searchResults.length > 0 ? (

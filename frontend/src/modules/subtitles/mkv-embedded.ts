@@ -1,22 +1,7 @@
 /**
- * MKV 内嵌字幕前端提取（原后端 ffmpeg 职责的前端化）。
- *
- * 技术选型：MatroskaDemuxer 流式解复用而非 ffmpeg.wasm——
- * ffmpeg.wasm 必须把整个文件载入 WASM 堆（上限约 2GB），GB 级影片直接
- * 不可行；而 MKV 内嵌文本字幕本身就是「每帧一个文本块」，demux 即提取。
- * 复用 lib/mkv 的流式解复用器（自研，与播放引擎解耦）：
- * - 探测：Range 拉取文件头（几 MB 内含 Tracks 元素）→ 字幕轨列表
- * - 提取（小文件）：全量流式扫描 → 收集目标轨帧 → zlib 解压（如有）→ 组装
- * - 提取（大文件）：稀疏 Range 扫描——Cues 锚点分段（含 CueTime），
- *   段内按元素 size 链顺序前进（Cues 不保证覆盖全部 Cluster，锚点间
- *   直跳会漏帧）、块链上只读块头字节、视频/音频负载按字节算术跳过
- *   不传输。5GB 级片源只需传输 ~10% 字节量且一次遍历提取全部轨道；
- *   worker 按「距当前播放位置最近」的优先级选锚点（seek 感知），
- *   跳转后目标区域字幕秒级可用，其余区域后台补齐
- * - 组装 SRT / ASS 文本 → 交给 subtitleParser 解析渲染
- *
- * 支持的编码：S_TEXT/UTF8（SRT）、S_TEXT/SSA / S_TEXT/ASS、
- * S_TEXT/WEBVTT（按 SRT 兜底）、S_HDMV/PGS（原始位图和时间轴）。
+ * MKV 内嵌字幕提取：用 MatroskaDemuxer 流式解复用，避免整文件载入 WASM 堆
+ * 小文件全量扫描；大文件走 Cues 锚点的稀疏 Range 提取，只读块头、负载按字节跳过
+ * 按播放位置优先提取附近锚点；支持 S_TEXT/UTF8、SSA/ASS、WEBVTT 与 S_HDMV/PGS
  */
 import {
   MatroskaDemuxer,
@@ -31,36 +16,26 @@ import { t as translate } from '@/i18n'
 
 /** 探测时最多预取的头部字节数（Tracks 元素必须在其中收齐） */
 const PROBE_HEAD_BYTES = 4 * 1024 * 1024
-/** 该大小以下走全量流式提取（一次顺序读，简单可靠且更快） */
+/** 该大小以下走全量流式提取 */
 const FULL_STREAM_LIMIT = 512 * 1024 * 1024
-/**
- * 并发 worker 数。浏览器对同源 HTTP/1.1 最多 6 个并发连接，
- * 且视频播放本身占用连接；并发过高会排队超时/失败（实测 12 会打挂
- * server-files 代理）。流式提取（边播边补）无需激进并发，2 足够。
- */
+/** 并发 worker 数：同源 HTTP/1.1 最多 6 个连接且播放占用连接，过高会超时 */
 const SPARSE_CONCURRENCY = 2
 /**
- * 稀疏模式窗口大小（块链读取粒度）。
- *
- * MKV 块头间隔由块负载大小决定（视频块 ~5-200KB，平均 ~15KB）。
- * 窗口必须显著大于平均块间距，否则每个块头读取都是缓存未命中——
- * 5.7GB 文件 × 每 15KB 一次 fetchRange = 62 万次 HTTP 请求，
- * Firefox 单请求开销（连接建立/调度）显著高于 Chrome，提取期间
- * 会挤占 video 元素的连接配额并拖慢首播。64KB 窗口可让连续
- * 4-5 个块头共享缓存，请求次数降为 1/7。
+ * 稀疏模式窗口大小（块链读取粒度）：需大于平均块间距，让连续块头共享缓存
+ * Firefox 单请求开销高于 Chrome；64KB 可将请求数降到约 1/7
  */
 const SPARSE_WINDOW = 64 * 1024
 /** 稀疏模式允许的 Cluster 解析失败比例（超过则判整体失败） */
 const SPARSE_MAX_FAIL_RATIO = 0.1
 
 export interface MkvSubtitleTrack {
-  /** MKV TrackNumber（前端提取的轨道标识，与后端 ffmpeg stream index 不同） */
+  /** MKV TrackNumber，与后端 ffmpeg stream index 不同 */
   trackNumber: number
   codecId: string
   language: string | null
   title: string | null
   label: string
-  /** 文幕类字幕才可前端提取 */
+  /** 文本类字幕才可前端提取 */
   supported: boolean
 }
 
@@ -75,11 +50,7 @@ export interface ExtractOptions {
   knownSize?: number
   /** 进度回调（0-100 整数） */
   onProgress?: (pct: number) => void
-  /**
-   * 当前播放时间（秒）。稀疏提取按「距该时间最近」的优先级选择锚点：
-   * GB 级文件的提取按文件顺序爬取需数分钟，seek 到未爬取区域时字幕
-   * 会缺失；传入播放时间后 worker 优先提取播放位置附近，跳转即出字幕。
-   */
+  /** 当前播放时间（秒）：稀疏提取优先取附近锚点，保证跳转后字幕先到位 */
   getPriorityTime?: () => number | null
 }
 
@@ -101,7 +72,7 @@ function trackLabel(t: DemuxedTrack): string {
   )
 }
 
-/** Range 拉取文件头部并解析 Tracks，返回字幕轨列表。 */
+/** Range 拉取文件头并解析 Tracks，返回字幕轨列表 */
 export async function probeMkvSubtitleTracks(
   url: string,
   headers?: Record<string, string>,
@@ -122,7 +93,6 @@ export async function probeMkvSubtitleTracks(
 
 /** Matroska 音轨 CodecID → 通用小写编码名（与 ffprobe 一致） */
 function matroskaAudioCodecName(codecId: string): string {
-  // A_DTS / A_AC3 / A_EAC3 / A_AAC / A_MPEG/L3 …
   const raw = codecId.startsWith('A_') ? codecId.slice(2) : codecId
   if (raw === 'MPEG/L3' || raw === 'MPEG/L2') return 'mp3'
   if (raw === 'AC3') return 'ac3'
@@ -137,10 +107,7 @@ export interface MkvMediaInfo {
   textSubtitleTracks: number
 }
 
-/**
- * 探测 MKV 媒体信息（音轨编码 + 文本字幕轨数量）。
- * 用于添加影片时判断是否需要 WASM 引擎（DTS 音频转码 / 内嵌字幕提取）。
- */
+/** 探测音轨编码与文本字幕轨数，用于判断是否需要 WASM 引擎 */
 export async function probeMkvMediaInfo(
   url: string,
   headers?: Record<string, string>,
@@ -167,10 +134,7 @@ interface HeadInfo {
   segmentDataStart: number
 }
 
-/**
- * 拉取文件头并解析出轨道表 / 时基 / 文件大小 / Segment 数据区起点。
- * Range 拉取 + 读到 Tracks 即取消（服务器忽略 Range 时亦兼容）。
- */
+/** 拉取文件头解析轨道表与时基，读到 Tracks 即取消；兼容服务器忽略 Range */
 async function probeHead(
   url: string,
   headers?: Record<string, string>,
@@ -219,7 +183,6 @@ async function probeHead(
       if (!firstChunk && value.length > 0) firstChunk = value
       demuxer.append(value)
       if (tracks) {
-        // Tracks 已收齐，无需更多数据
         await reader.cancel().catch(() => undefined)
         break
       }
@@ -235,7 +198,7 @@ async function probeHead(
   }
   if (!firstChunk) throw new Error(translate('响应无数据'))
 
-  // CORS CDN 可能隐藏 Content-Range，但 HEAD 的 Content-Length 可读。
+  // CORS CDN 可能隐藏 Content-Range，但 HEAD 的 Content-Length 可读
   if (needSize && size === null && res.status === 206) {
     const controller = new AbortController()
     const abort = () => controller.abort(signal?.reason)
@@ -267,13 +230,12 @@ function positiveFileSize(size?: number): number | null {
   return size != null && Number.isFinite(size) && size > 0 ? size : null
 }
 
-/** 从文件首块字节解析 Segment 数据区起始偏移（未知长度同样适用）。 */
+/** 从文件首块字节解析 Segment 数据区起始偏移（未知长度同样适用） */
 function parseSegmentDataStart(head: Uint8Array): number {
   // EBML Header: ID(1-4B) + Size VINT
   const e = parseElementHeader(head, 0)
   if (!e) throw new Error(translate('EBML 头解析失败'))
   let pos = e.end
-  // 顶层逐元素直到 Segment
   for (let guard = 0; guard < 16; guard++) {
     const el = parseElementHeader(head, pos)
     if (!el) break
@@ -293,7 +255,7 @@ interface ParsedElement {
   end: number // unknown size 时 -1
 }
 
-/** 在缓冲内解析元素头（ID + Size VINT）；数据不足返回 null。 */
+/** 在缓冲内解析元素头（ID + Size VINT）；数据不足返回 null */
 function parseElementHeader(
   buf: Uint8Array,
   off: number
@@ -311,7 +273,7 @@ function parseElementHeader(
   }
 }
 
-/** VINT 解析：keepMarker=true 时按 ID 语义保留标记位。 */
+/** VINT 解析：keepMarker=true 时按 ID 语义保留标记位 */
 function readVintBytes(
   buf: Uint8Array,
   off: number,
@@ -339,9 +301,7 @@ interface RawSubtitleFrame {
   data: Uint8Array
 }
 
-/**
- * 提取指定字幕轨（单轨便捷封装），见 extractMkvSubtitleTracks。
- */
+/** 提取单轨字幕的便捷封装 */
 export async function extractMkvSubtitleTrack(
   url: string,
   trackNumber: number,
@@ -355,15 +315,8 @@ export async function extractMkvSubtitleTrack(
 }
 
 /**
- * 提取多条 MKV 字幕轨，一次遍历完成。
- *
- * 策略自适应：
- * - 文件 ≤ 512MB（或大小未知 / 无 Cues / 服务器不支持 Range）：
- *   全量顺序流式扫描（与旧实现一致）
- * - 更大文件：稀疏模式——读取尾部 Cues 得到全部 Cluster 位置后，
- *   并行遍历各 Cluster 的块链：仅读取块头字节，视频/音频负载按
- *   字节算术直接跳过（不下载），遇到目标字幕块时才拉取其负载。
- *
+ * 提取多条字幕轨，一次遍历完成：≤512MB 全量顺序扫描，更大文件走稀疏 Range
+ * 稀疏模式只读块头、跳过音视频负载
  * @returns Map<trackNumber, ExtractedSubtitle>
  */
 export async function extractMkvSubtitleTracks(
@@ -417,7 +370,7 @@ export async function extractMkvSubtitleTracks(
   }
   void usedSparse
 
-  // zlib 压缩（mkvmerge 对文本轨常见 ContentCompAlgo=1）——两条路径统一处理
+  // 文本轨常见 ContentCompAlgo=1，两条路径统一解压
   await inflateTrackFrames(trackMap, framesByTrack)
 
   const out = new Map<number, ExtractedSubtitle>()
@@ -433,8 +386,6 @@ export async function extractMkvSubtitleTracks(
   if (out.size === 0) throw new Error(translate('字幕轨为空'))
   return out
 }
-
-// ==================== 全量流式提取 ====================
 
 async function extractFullStream(
   url: string,
@@ -479,7 +430,7 @@ async function extractFullStream(
   return framesByTrack
 }
 
-/** 对启用 zlib 压缩的轨道批量解压帧数据。 */
+/** 对启用 zlib 压缩的轨道批量解压帧数据 */
 async function inflateTrackFrames(
   trackMap: Map<number, DemuxedTrack>,
   framesByTrack: Map<number, RawSubtitleFrame[]>
@@ -510,9 +461,7 @@ async function restoreSubtitleData(
   )
 }
 
-// ==================== 稀疏 Range 提取 ====================
-
-/** Range 读取器（稀疏模式专用，要求服务器返回 206）。 */
+/** Range 读取器（稀疏模式专用，要求服务器返回 206） */
 class RangeFetcher {
   private url: string
   private opts: ExtractOptions
@@ -523,7 +472,7 @@ class RangeFetcher {
   }
 
   async fetchRange(start: number, len: number): Promise<Uint8Array> {
-    // 偶发 5xx / 网络抖动重试一次（并发下代理可能瞬时不稳）
+    // 偶发 5xx / 网络抖动重试一次
     let lastErr: unknown
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -552,7 +501,7 @@ class RangeFetcher {
   }
 }
 
-/** 块链读取窗口：缓存当前窗口，越界时按需拉取。 */
+/** 块链读取窗口：缓存当前窗口，越界时按需拉取 */
 class SparseWindow {
   private buf: Uint8Array | null = null
   private start = 0
@@ -564,7 +513,7 @@ class SparseWindow {
     this.windowBytes = windowBytes
   }
 
-  /** 读取 [pos, pos+len) 的字节（窗口命中时零拷贝切片）。 */
+  /** 读取 [pos, pos+len) 的字节（窗口命中时零拷贝切片） */
   async read(pos: number, len: number): Promise<Uint8Array> {
     if (
       this.buf &&
@@ -641,7 +590,7 @@ async function sparseReadUint(
   return v
 }
 
-/** 稀疏提取主流程：Cues 锚点分段 → 并行顺序块链遍历（seek 感知调度）。 */
+/** 稀疏提取主流程：Cues 锚点分段，并行顺序块链遍历（seek 感知调度） */
 async function extractSparse(
   url: string,
   trackMap: Map<number, DemuxedTrack>,
@@ -650,7 +599,7 @@ async function extractSparse(
   tsScaleMs: number,
   opts: ExtractOptions
 ): Promise<Map<number, RawSubtitleFrame[]>> {
-  // 1. 尾部读取并解析 Cues → Cluster 锚点（含时间戳）
+  // 尾部解析 Cues 得到 Cluster 锚点（含时间戳）
   const tailLen = Math.min(8 * 1024 * 1024, size)
   const rf = new RangeFetcher(url, opts)
   const tail = await rf.fetchRange(size - tailLen, tailLen)
@@ -659,7 +608,6 @@ async function extractSparse(
     throw new Error(translate('MKV 无 Cues 索引，无法稀疏提取'))
   }
 
-  // 2. 并行遍历（每个 worker 独立窗口）
   const framesByTrack = new Map<number, RawSubtitleFrame[]>()
   for (const n of trackMap.keys()) framesByTrack.set(n, [])
   const failList: number[] = []
@@ -670,8 +618,7 @@ async function extractSparse(
   const runWorker = async (): Promise<void> => {
     const w = new SparseWindow(rf, SPARSE_WINDOW)
     for (;;) {
-      // abort 后立即退出：fetchRange 对已中止信号会即刻抛错，
-      // 不检查会导致 294 个锚点逐个失败（数百次无效请求级联）
+      // abort 后立即退出，否则每个锚点都会抛无效请求错误
       if (opts.signal?.aborted) throw new Error(translate('提取已中止'))
       const pt = opts.getPriorityTime?.() ?? null
       const i = scheduler.pick(
@@ -690,7 +637,7 @@ async function extractSparse(
           tsScaleMs
         )
       } catch (err) {
-        // abort 引起的失败不是解析失败：不计数、不重试下一个锚点
+        // abort 引起的失败不计数
         if (opts.signal?.aborted) throw err
         failList.push(i)
         if (failList.length > Math.ceil(total * SPARSE_MAX_FAIL_RATIO) + 2) {
@@ -713,7 +660,7 @@ async function extractSparse(
     )
   )
   opts.onProgress?.(100)
-  // 并行 worker 乱序完成 → 按时间戳重排（稳定排序保持同帧序）
+  // 乱序完成后按时间戳重排
   for (const list of framesByTrack.values()) {
     list.sort((a, b) => a.timestampMs - b.timestampMs)
   }
@@ -721,12 +668,8 @@ async function extractSparse(
 }
 
 /**
- * 顺序遍历锚点区间 [segStart, segEnd) 内的所有顶层元素。
- *
- * Cues 并不保证覆盖全部 Cluster（实测部分封装工具只为部分 Cluster 写
- * Cue 条目），直接锚点间跳转会漏掉未索引 Cluster 中的字幕帧。本函数
- * 从锚点起点按元素 size 链顺序前进——锚点仅作并行分段边界，区间内
- * （含未索引的 Cluster）一个不漏；视频/音频负载仍按字节算术跳过。
+ * 顺序遍历锚点区间 [segStart, segEnd)：Cues 不保证覆盖全部 Cluster，按元素 size 链前进避免漏帧
+ * 锚点仅作并行分段边界；音视频负载按字节算术跳过
  */
 async function walkAnchorSegment(
   w: SparseWindow,
@@ -742,14 +685,14 @@ async function walkAnchorSegment(
     const id = await sparseReadElemId(w, cur)
     const sz = await sparseReadVint(w, cur + id.length)
     const dataStart = cur + id.length + sz.length
-    // unknown size（流式写入尾段）兜底为区间终点
+    // unknown size 按区间终点处理
     const elSize = sz.value >= 2 ** 56 ? segEnd - dataStart : sz.value
     if (elSize <= 0)
       throw new Error(
         translate('@{{cur}} 元素尺寸异常（size={{elSize}}）', { cur, elSize })
       )
     if (id.id === 0x1f43b675) {
-      // Cluster：块链收集（nextBoundary 传 Cluster 自身结束位置）
+      // Cluster 块链收集，边界传 Cluster 结束位置
       await walkClusterIntoAsync(
         w,
         cur,
@@ -759,16 +702,11 @@ async function walkAnchorSegment(
         tsScaleMs
       )
     }
-    // 其他顶层元素（Chapters/Tags/Attachments 等）按大小跳过
     cur = dataStart + elSize
   }
 }
 
-/**
- * 遍历单个 Cluster 的块链，收集目标轨字幕帧。
- * 只读取块头字节；非目标轨负载按大小跳过不传输。
- * 并发 worker 各持独立窗口，本函数内部 await 窗口读取。
- */
+/** 遍历 Cluster 块链：只读块头，非目标轨负载按大小跳过 */
 async function walkClusterIntoAsync(
   w: SparseWindow,
   clusterStart: number,
@@ -777,7 +715,6 @@ async function walkClusterIntoAsync(
   framesByTrack: Map<number, RawSubtitleFrame[]>,
   tsScaleMs: number
 ): Promise<void> {
-  // Cluster 元素头
   const id = await sparseReadElemId(w, clusterStart)
   if (id.id !== 0x1f43b675) {
     throw new Error(
@@ -794,7 +731,7 @@ async function walkClusterIntoAsync(
     : clusterStart + id.length + sz.length + sz.value
   let cur = clusterStart + id.length + sz.length
 
-  // 1) 块区之前的子元素：找 Timecode(0xE7)，其余（PrevSize/Position 等）跳过
+  // 块区前先找 Timecode(0xE7)，其余子元素跳过
   let clusterTimecode = 0
   while (cur < clusterEnd - 4) {
     const elId = await sparseReadElemId(w, cur)
@@ -813,7 +750,6 @@ async function walkClusterIntoAsync(
     cur = cur + elId.length + elSz.length + elSz.value
   }
 
-  // 2) 块区遍历
   while (cur < clusterEnd - 4 && cur < nextBoundary - 4) {
     const elId = await sparseReadElemId(w, cur)
     const elSz = await sparseReadVint(w, cur + elId.length)
@@ -821,10 +757,9 @@ async function walkClusterIntoAsync(
     const elSize = elSz.value >= 2 ** 56 ? nextBoundary - dataStart : elSz.value
     if (elSize < 0) break
     const nextCur = dataStart + elSize
-    if (nextCur <= cur) break // 防御：解析异常时避免死循环
+    if (nextCur <= cur) break // 解析异常时避免死循环
 
     if (elId.id === 0xa3) {
-      // SimpleBlock
       await parseSparseBlock(
         w,
         dataStart,
@@ -868,15 +803,13 @@ async function walkClusterIntoAsync(
         )
       }
     }
-    // 其他子元素（PrevSize/Position/Void 等）按大小跳过
     cur = nextCur
   }
 }
 
 /**
- * 解析单个块（SimpleBlock / Block 共用帧头格式）：
- * TrackNumber(VINT) + 相对时间戳(int16 BE, 有符号) + Flags(uint8) + 负载。
- * 非目标轨只消耗头部长度（负载不读）；目标轨读取负载并入帧列表。
+ * 块帧头：TrackNumber(VINT) + 相对时间戳(int16 BE 有符号) + Flags(uint8) + 负载
+ * 非目标轨只读头部，目标轨读负载
  */
 async function parseSparseBlock(
   w: SparseWindow,
@@ -922,10 +855,7 @@ interface CueAnchor {
   timeMs: number
 }
 
-/**
- * 在尾部缓冲中查找并解析 Cues，返回 Cluster 锚点列表
- * （按 pos 升序去重，含 CueTime 时间戳，供 seek 感知调度）。
- */
+/** 解析尾部 Cues：按 pos 升序去重的 Cluster 锚点，含 CueTime 时间戳 */
 function parseCuesAnchors(
   tail: Uint8Array,
   segmentDataStart: number,
@@ -961,8 +891,7 @@ function parseCuesAnchors(
     const el = parseElementHeader(tail, pos)
     if (!el || el.end < 0) break
     if (el.id === 0xbb) {
-      // CuePoint：内含 CueTime(0xB3) / CueTrackPositions(0xB7)
-      // 先收齐子元素（ CueTime 与 CueTrackPositions 顺序不保证），再落锚点
+      // CuePoint：含 CueTime(0xB3) / CueTrackPositions(0xB7)；子元素顺序不保证
       let q = el.dataStart
       let cueTime: number | null = null
       const positions: number[] = []
@@ -995,7 +924,6 @@ function parseCuesAnchors(
     }
     pos = el.end
   }
-  // 同位置去重（保留首个时间）+ 按 pos 升序
   const seen = new Set<number>()
   const out: CueAnchor[] = []
   for (const a of [...anchors].sort((a, b) => a.pos - b.pos)) {
@@ -1006,11 +934,7 @@ function parseCuesAnchors(
   return out
 }
 
-/**
- * 锚点调度器：seek 感知的提取顺序。
- * 有播放时间时优先取「距播放位置最近」的未处理锚点（跳转后该区域字幕
- * 秒级可用，其余区域后台补齐）；无播放时间时按文件顺序推进。
- */
+/** 锚点调度：有播放时间时优先取最近的未处理锚点，否则按文件顺序推进 */
 function createAnchorScheduler(anchors: CueAnchor[]): {
   pick: (priorityTimeMs: number | null) => number
   remaining: () => number
@@ -1057,15 +981,10 @@ async function inflateZlib(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(buf)
 }
 
-// ==================== 流式增量提取 ====================
-
 /** 流式交付的字幕文本块 */
 export interface SubtitleStreamChunk {
   cues?: ParsedCue[]
-  /**
-   * ASS：完整头部 + Format 行 + 本批 Dialogue 行（独立可解析）；
-   * SRT：本批条目（序号全局连续）
-   */
+  /** ASS：完整头部 + Format 行 + 本批 Dialogue（独立可解析）；SRT：本批条目，序号全局连续 */
   text: string
   format: 'srt' | 'ass'
   /** PGS 位图轨（渲染层只能走兼容位图路径，libass 不支持） */
@@ -1076,18 +995,15 @@ export interface StreamOptions extends ExtractOptions {
   /** 每批字幕文本回调（批内按时间升序，批间时间递增） */
   onChunk: (chunk: SubtitleStreamChunk) => void
   /**
-   * ASS/SSA 轨：增量交付「可累积成完整脚本」的文本。
-   *
-   * 首块带轨道头 + 新开的 [Events] 段头，后续块只有 Dialogue 行；
-   * 调用方按顺序拼接即得到 libass 能直接渲染的完整脚本。
-   * 与 onChunk.text 的区别：后者每批都重复带头部（供逐批 parseAss 独立解析）。
+   * ASS/SSA 增量文本：首块带头与 [Events]，后续只有 Dialogue，顺序拼接成完整脚本
+   * onChunk.text 则每批重复带头部，供逐批独立解析
    */
   onSource?: (delta: { text: string; first: boolean }) => void
 }
 
 /** 流式批大小（帧数） */
 const STREAM_FLUSH_FRAMES = 2000
-/** 流式 flush 时间兜底（有数据但未达批大小时，超过该间隔强制交付） */
+/** 流式 flush 时间上限：未达批大小时超过该间隔强制交付 */
 const STREAM_FLUSH_INTERVAL_MS = 3000
 
 /** 单帧 → SRT 条目（空文本返回空串） */
@@ -1104,13 +1020,7 @@ function assTrackHeader(track: DemuxedTrack): string {
     : '[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,16,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1'
 }
 
-/**
- * 流式提取指定字幕轨：边提取边交付，首段字幕秒级到达即可播放，
- * 后台继续补齐后续内容（无需等完整提取）。
- *
- * 每批文本独立可解析（ASS 块自带头部），调用方逐块 parseSubtitle 并
- * 追加 cues 即可实现「字幕渐进加载」。
- */
+/** 流式提取：边提取边交付，首段字幕到位即可播放；每批文本独立可解析 */
 export async function streamMkvSubtitleTrack(
   url: string,
   trackNumber: number,
@@ -1147,8 +1057,7 @@ export async function streamMkvSubtitleTrack(
     if (pending.length === 0) return
     const batch = pending.splice(0)
     for (const f of batch) f.data = await restoreSubtitleData(track, f.data)
-    // seek 感知调度下锚点乱序完成：按时间排序恢复「下一帧时间戳」
-    // 作为结束时间的正确语义（否则边界帧可能拿到更早的 nextTs）
+    // 锚点乱序完成，先按时间排序再取下一帧作为结束时间
     if (batch.length > 1) {
       batch.sort((a, b) => a.timestampMs - b.timestampMs)
     }
@@ -1176,11 +1085,10 @@ export async function streamMkvSubtitleTrack(
         if (entry) parts.push(entry)
       }
     }
-    // 每批自带完整头部（独立可解析：parseAss 依赖 PlayRes/Style/Format 行）；
-    // 同一份 prologue 也用来给 onSource 打头，保证两条路径文本完全一致
+    // 每批自带头部供独立解析；同一 prologue 也用于 onSource 首块
     const prologue = isAss ? assScriptPrologue(assTrackHeader(track)) : ''
     const text = isAss ? `${prologue}${parts.join('\n')}\n` : parts.join('\n')
-    // libass 需要整脚本：首块交头部，其余只交 Dialogue 行，调用方顺序拼接即可
+    // libass 需要整脚本：首块交头部，其余只交 Dialogue
     if (isAss && opts.onSource && parts.length > 0) {
       opts.onSource({
         text: (sourceStarted ? '' : prologue) + parts.join('\n') + '\n',
@@ -1245,20 +1153,18 @@ export async function streamMkvSubtitleTrack(
     finishPgs()
   }
 
-  // 小文件 / 大小未知：全量流式扫描（顺序天然有序）
   if (size == null || size <= FULL_STREAM_LIMIT) {
     await streamFullScan()
     if (emittedChunks === 0) throw new Error(translate('字幕轨为空'))
     return
   }
 
-  // 大文件：稀疏路径 + seek 感知调度 + 完成即交付
   const tailLen = Math.min(8 * 1024 * 1024, size)
   const rf = new RangeFetcher(url, opts)
   const tail = await rf.fetchRange(size - tailLen, tailLen)
   const anchors = parseCuesAnchors(tail, segmentDataStart, tsScaleMs)
   if (anchors.length === 0) {
-    // 无 Cues：回退全量流式（GB 级耗时较长，但仍可边读边交付）
+    // 无 Cues 时回退全量流式，仍可边读边交付
     await streamFullScan()
     if (emittedChunks === 0) throw new Error(translate('字幕轨为空'))
     return
@@ -1273,8 +1179,7 @@ export async function streamMkvSubtitleTrack(
   const runWorker = async (): Promise<void> => {
     const w = new SparseWindow(rf, SPARSE_WINDOW)
     for (;;) {
-      // abort 后立即退出：fetchRange 对已中止信号会即刻抛错，
-      // 不检查会导致全部锚点逐个失败（数百次无效请求级联）
+      // abort 后立即退出，否则每个锚点都会抛无效请求错误
       if (opts.signal?.aborted) throw new Error(translate('提取已中止'))
       // PGS palettes/objects and clear sets depend on preceding packets.
       const pt = pgs ? null : (opts.getPriorityTime?.() ?? null)
@@ -1294,7 +1199,7 @@ export async function streamMkvSubtitleTrack(
           tsScaleMs
         )
       } catch (err) {
-        // abort 引起的失败不是解析失败：不计数、立即终止 worker
+        // abort 引起的失败不计数，直接终止 worker
         if (opts.signal?.aborted) throw err
         hardFail++
         if (hardFail > Math.ceil(total * SPARSE_MAX_FAIL_RATIO) + 2) throw err
@@ -1304,11 +1209,9 @@ export async function streamMkvSubtitleTrack(
         )
       }
       w.invalidate()
-      // 乱序交付安全：调用方把 cues 追加进轨道、渲染层按激活时间
-      // 线性扫描全部 cues，与到达顺序无关（flush 前按时间排序）
+      // 乱序交付安全：flush 前按时间排序，渲染层按激活时间取 cue
       for (const f of local) pending.push(f)
-      // 播放位置附近的锚点立即 flush（seek 后秒级出字幕）；
-      // 其余按批大小 / 时间间隔节奏交付
+      // 播放位置附近的锚点立即 flush，其余按批大小 / 时间间隔交付
       const nearPriority =
         priorityMs != null &&
         local.length > 0 &&
@@ -1340,7 +1243,7 @@ function frameEndMs(frames: RawSubtitleFrame[], i: number): number {
   if (f.durationMs && f.durationMs > 0) return f.timestampMs + f.durationMs
   const next = frames[i + 1]
   if (next) return next.timestampMs
-  return f.timestampMs + 3000 // 末帧兜底 3s
+  return f.timestampMs + 3000 // 末帧显示 3s
 }
 
 function msToSrtTime(ms: number): string {
@@ -1373,14 +1276,8 @@ function assembleSrt(frames: RawSubtitleFrame[]): string {
 }
 
 /**
- * S_TEXT/ASS → ASS：codecPrivate 是完整 ASS 头（[Script Info]+[V4+ Styles]），
- * 帧 = "ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text"
- * （Matroska 规范 9 字段，时间戳来自 Block）。
- * 组装：`Dialogue: 0,Start,End,` + 帧去掉前两字段（ReadOrder、Layer）后的 7 字段。
- *
- * 注意：codecPrivate 可能自带 [Events]（含 Comment 事件）且其后跟随
- * [Fonts]/[Graphics] 等段——Dialogue 必须追加在 header 之后新开的
- * [Events] 段内，否则落在 [Fonts] 段中会被解析器整体跳过。
+ * S_TEXT/ASS → ASS：codecPrivate 为头部，帧为 9 字段 Dialogue（去掉前两字段）
+ * Dialogue 必须追加在头部之后新开的 [Events] 段，否则落在 [Fonts] 段会被跳过
  */
 function assembleAss(track: DemuxedTrack, frames: RawSubtitleFrame[]): string {
   const lines: string[] = [assScriptPrologue(assTrackHeader(track)).trimEnd()]

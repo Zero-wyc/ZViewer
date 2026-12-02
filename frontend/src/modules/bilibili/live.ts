@@ -1,15 +1,7 @@
 /**
- * B站 直播间链接识别。
- *
- * 直播间地址形态（实测 2026-11）：
- * - https://live.bilibili.com/32153039
- * - https://live.bilibili.com/blanc/21452505（网页全屏）
- * - https://live.bilibili.com/h5/1234（移动端）
- * - https://live.bilibili.com/1234?broadcast_type=0&is_room_feed=1
- *
- * 只认「路径首段就是房间号」以及 blanc / h5 / blackboard 三个已知前缀。
- * 不做「任意数字」兜底：www.bilibili.com/video/123 之类会被误判。
- * 与后端 internal/bilibili/live.go 的 liveRoomPattern 保持同一套规则。
+ * B站 直播间链接识别：只认路径首段是房间号，或 blanc/h5/blackboard 前缀。
+ * 不做任意数字匹配，避免把 www.bilibili.com/video/123 误判。
+ * 与后端 liveRoomPattern 同规则
  */
 const LIVE_ROOM_PATH = /^\/(?:(?:blanc|h5|blackboard)\/)?(\d{1,10})(?:\/|$)/i
 

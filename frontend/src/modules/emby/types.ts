@@ -1,9 +1,4 @@
-/**
- * Emby 挂载类型定义
- *
- * Emby 是媒体库型视频源（itemId 树形结构，非文件目录型），
- * 认证方式二选一：API Key 或 账号密码。
- */
+/** Emby 挂载类型：itemId 树形媒体库，认证用 API Key 或账号密码二选一 */
 import type { MediaFormat } from '@/lib/mediaFormat'
 
 export interface EmbyMount {
@@ -53,7 +48,7 @@ export interface EmbyDirectoryEntry {
   parentIndexNumber?: number
   /** 时长（秒，RunTimeTicks 换算；缺失为 undefined） */
   duration?: number
-  /** 原始文件路径（非刮削分集无 IndexNumber，前端从文件名解析集号兜底） */
+  /** 原始文件路径（无 IndexNumber 时从文件名解析集号） */
   filePath?: string
   /** 递归后代条目数（Series≈总集数，海报墙角标用） */
   recursiveItemCount?: number

@@ -1,19 +1,7 @@
 import { t } from '@/i18n'
-/**
- * 播放器工具函数
- *
- * 从旧 msePlayer.ts 抽取的、与具体引擎无关的视频元素操作工具。
- */
+/** 与具体引擎无关的视频元素工具 */
 
-/**
- * 将 video.error 的 MediaError code 映射为面向用户的可读文案。
- *
- * code 参照 HTMLMediaElement 规范：
- * 1 MEDIA_ERR_ABORTED / 2 MEDIA_ERR_NETWORK / 3 MEDIA_ERR_DECODE /
- * 4 MEDIA_ERR_SRC_NOT_SUPPORTED。
- * 直链模式（noProxyFallback）失败时直接将映射文案展示给用户，
- * 不再自动回退服务器代理。
- */
+/** MediaError code → 用户可读文案：1 中断 / 2 网络 / 3 解码 / 4 源不支持 */
 export function formatVideoLoadError(code?: number): string {
   switch (code) {
     case 1:
@@ -31,15 +19,7 @@ export function formatVideoLoadError(code?: number): string {
   }
 }
 
-/**
- * 在切换 MediaSource / blob URL 前彻底重置 video 元素，
- * 避免旧的 MediaSource 仍在 attached 状态导致 Format error。
- *
- * 注意只能 removeAttribute('src')，不能 `video.src = ''`——后者会把
- * src="" 属性重新写回 DOM，资源选择算法将空串按当前文档 URL 解析，
- * Firefox 会报「无效的 URI。媒体资源 加载失败。」（每次重置触发一次）。
- * removeAttribute + load() 是规范定义的清空方式，不产生错误事件。
- */
+/** 切换媒体源前重置 video：只能 removeAttribute('src') + load()，写空 src 会被 Firefox 当成无效 URI */
 export function resetVideoElement(video: HTMLVideoElement): void {
   try {
     video.pause()
@@ -50,15 +30,7 @@ export function resetVideoElement(video: HTMLVideoElement): void {
   video.load()
 }
 
-/**
- * 等待 video 元素 metadata 加载完成（readyState >= 1）。
- *
- * 调用方在 attach 后设置 currentTime 前必须等待 metadata，
- * 否则浏览器会丢弃 currentTime 赋值（readyState < 1 时 seek 无效）。
- *
- * 同时监听 error 事件并附带超时：只触发 error 不触发 loadedmetadata 的加载失败
- * 若不 reject 会让 Promise 永不 settle，进而卡死 attach 串行队列（播放器假死）。
- */
+/** 等 metadata（readyState >= 1）；同时监听 error 与超时，避免 attach 队列卡死 */
 export const METADATA_TIMEOUT_MS = 30_000
 
 export function waitForMetadata(video: HTMLVideoElement): Promise<void> {

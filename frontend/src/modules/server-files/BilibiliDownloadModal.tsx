@@ -1,21 +1,6 @@
 /**
- * B站视频下载 Popup。
- *
- * 交互流程：
- *   1. 输入视频链接或 BV 号
- *   2. 点击「解析视频」→ 调用 resolveBilibili 获取视频信息和支持清晰度
- *   3. 显示视频卡片（标题、时长、多 P 选择、清晰度按钮组）
- *   4. 选择清晰度后点击「开始下载」
- *
- * 仅 MP4 单文件直链模式（最高 720P）。高画质（需服务器端 FFmpeg 合并）已移除，
- * 请使用 CLI 模式下载高画质。
- *
- * 设计语言要点：
- * - 8x8 rounded icon container + 135° gradient header
- * - text-[10px] uppercase tracking-wide 字段标签
- * - 自定义清晰度按钮组，避免原生 select 直角边框
- * - surface-container-high 圆角 inset 承载进度区域
- * - 含 root 切换 + 目录浏览副面板
+ * B站视频下载 Popup：输入链接 → 解析 → 选清晰度与目录 → 下载。
+ * 仅 MP4 单文件直链（最高 720P）；高画质用 CLI 模式
  */
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -64,27 +49,20 @@ export function BilibiliDownloadModal({
   open,
   onClose,
 }: BilibiliDownloadModalProps) {
-  // 步骤状态
-  // - 'input'：输入 URL 阶段
-  // - 'resolved'：解析完成，选择清晰度阶段
-  // - 'downloading'：下载中
+  // 步骤：input 输入 → resolved 选清晰度 → downloading 下载中
   type Step = 'input' | 'resolved' | 'downloading'
   const [step, setStep] = useState<Step>('input')
 
-  // 输入阶段
   const [url, setUrl] = useState('')
   const [parsing, setParsing] = useState(false)
   const [parseMessage, setParseMessage] = useState('')
 
-  // 解析结果
   const [resolved, setResolved] = useState<ResolvedSource | null>(null)
   const [selectedPage, setSelectedPage] = useState(1)
   const [selectedQn, setSelectedQn] = useState<number>(MP4_MAX_QN)
 
-  // 文件名
   const [filename, setFilename] = useState('')
 
-  // 目标目录
   const [roots, setRoots] = useState<ServerFileRoot[]>([])
   const [targetPath, setTargetPath] = useState('uploads:/')
   const [rootsMenuOpen, setRootsMenuOpen] = useState(false)
@@ -92,7 +70,6 @@ export function BilibiliDownloadModal({
   const [dirEntries, setDirEntries] = useState<ServerFileEntry[]>([])
   const [dirLoading, setDirLoading] = useState(false)
 
-  // 下载状态
   const [stage, setStage] = useState<'parsing' | 'downloading' | null>(null)
   const [stageMessage, setStageMessage] = useState('')
   const [percent, setPercent] = useState(0)
@@ -103,7 +80,6 @@ export function BilibiliDownloadModal({
   const currentRoot = roots.find((r) => r.key === currentRootKey)
   const readonly = !!currentRoot?.readonly
 
-  // 加载根列表
   const loadRoots = useCallback(async () => {
     try {
       const list = await listServerRoots()
@@ -115,7 +91,7 @@ export function BilibiliDownloadModal({
     }
   }, [])
 
-  // React Compiler 严格规则误报：Modal 可见时一次性加载根目录。
+  // React Compiler 严格规则误报：Modal 可见时一次性加载根目录
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (open) {
@@ -125,7 +101,6 @@ export function BilibiliDownloadModal({
   }, [open])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // 关闭根目录下拉
   useEffect(() => {
     if (!rootsMenuOpen) return
     const onClick = () => setRootsMenuOpen(false)
@@ -133,7 +108,6 @@ export function BilibiliDownloadModal({
     return () => window.removeEventListener('click', onClick)
   }, [rootsMenuOpen])
 
-  // 加载目录
   const loadDir = useCallback(async (path: string) => {
     setDirLoading(true)
     try {
@@ -146,7 +120,6 @@ export function BilibiliDownloadModal({
     }
   }, [])
 
-  // 打开目录选择副面板
   const openDirPicker = () => {
     if (!dirPickerOpen) {
       setDirPickerOpen(true)
@@ -156,7 +129,6 @@ export function BilibiliDownloadModal({
     }
   }
 
-  // 重置到输入阶段
   const resetToInput = useCallback(() => {
     setStep('input')
     setResolved(null)
@@ -172,7 +144,6 @@ export function BilibiliDownloadModal({
     setTotal(0)
   }, [])
 
-  // 完全关闭
   const handleClose = () => {
     if (stage === 'parsing' || stage === 'downloading') return
     resetToInput()
@@ -182,7 +153,6 @@ export function BilibiliDownloadModal({
     onClose()
   }
 
-  // 解析视频
   const handleParse = async () => {
     const trimmedUrl = url.trim()
     if (!trimmedUrl) {
@@ -202,8 +172,7 @@ export function BilibiliDownloadModal({
       )
       setResolved(result)
       setSelectedPage(result.currentPage ?? 1)
-      // 默认选中最高可用清晰度（优先 720P，无则取列表第一个）
-      // 高于 720P 的画质需要服务器端 FFmpeg 合并（已移除），统一回退 720P
+      // 高于 720P 需服务端 FFmpeg 合并（已移除），统一取最高 720P
       const accept = result.acceptQuality ?? []
       const preferred = accept.find((q) => q.id === MP4_MAX_QN) ??
         accept.find((q) => q.id <= MP4_MAX_QN) ??
@@ -218,7 +187,6 @@ export function BilibiliDownloadModal({
     }
   }
 
-  // 下载
   const handleDownload = async () => {
     if (!resolved) return
     if (readonly) {
@@ -650,7 +618,6 @@ export function BilibiliDownloadModal({
   )
 }
 
-// ============ 视频信息卡片 ============
 
 interface VideoInfoCardProps {
   resolved: ResolvedSource
@@ -719,7 +686,6 @@ function VideoInfoCard({ resolved, duration }: VideoInfoCardProps) {
   )
 }
 
-// ============ 清晰度选择器 ============
 
 interface QualitySelectorProps {
   acceptQuality: QualityOption[] | undefined
@@ -736,7 +702,7 @@ function QualitySelector({
   vipStatus,
   onSelect,
 }: QualitySelectorProps) {
-  // 没有清晰度列表时，显示固定的 4 个 MP4 选项作为兜底
+  // 无清晰度列表时用 4 个固定 MP4 选项
   const list =
     acceptQuality && acceptQuality.length > 0
       ? acceptQuality
@@ -779,7 +745,7 @@ function QualitySelector({
       <div className="grid grid-cols-4 gap-1.5">
         {list.map((opt) => {
           const active = selectedQn === opt.id
-          // 高于 720P 的画质需要服务器端 FFmpeg 合并（已移除），恒禁用
+          // 高于 720P 的画质恒禁用（合并已移除）
           const disabledByNoMerge = opt.id > MP4_MAX_QN
           const isVipOnly = VIP_ONLY_QNS.includes(opt.id)
           const disabledByVip = isVipOnly && !isVip

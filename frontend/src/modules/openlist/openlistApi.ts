@@ -1,10 +1,4 @@
-/**
- * OpenList API 层
- *
- * OpenList（AList）兼容 WebDAV 协议，逻辑与 WebDAV 完全同构，
- * 本文件仅作为薄包装：通过 createMountApi 工厂生成 OpenList 实例，
- * 只保留 basePath / label / module 三个参数（特殊部分）。
- */
+/** OpenList API：兼容 WebDAV，用 createMountApi 工厂生成实例，只传 basePath/label/module */
 import { createMountApi } from '@/modules/webdav/webdavApi'
 import type {
   OpenListMount,

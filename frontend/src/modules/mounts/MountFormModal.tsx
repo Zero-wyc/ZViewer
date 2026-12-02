@@ -1,5 +1,4 @@
-﻿// 统一挂载表单：按挂载类型渲染对应模块的表单字段
-// 调用各模块独立的 create/update/test API
+﻿// 挂载表单：按类型渲染字段，调用各模块独立的 CRUD API
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -42,9 +41,8 @@ interface MountFormModalProps {
   open: boolean
   onClose: () => void
   onSuccess: () => void
-  // 编辑模式时传入的挂载对象；新增模式为 null
+  // 编辑模式传入，新增为 null
   editingMount: UnionMount | null
-  // 新增模式时的初始类型
   initialType?: MountType
 }
 
@@ -139,7 +137,6 @@ export default function MountFormModal({
   const [submitting, setSubmitting] = useState(false)
   const [testing, setTesting] = useState(false)
 
-  // 打开时重置表单
   useEffect(() => {
     if (open) {
       /* eslint-disable react-hooks/set-state-in-effect -- 打开时根据 editingMount 重置表单 */
@@ -160,7 +157,6 @@ export default function MountFormModal({
   ) => {
     setFormValues((prev) => {
       const next = { ...prev, [key]: value }
-      // 切换类型时清空校验错误
       if (key === 'type') {
         setErrors({})
       }
@@ -184,7 +180,7 @@ export default function MountFormModal({
       const trimmedPwd = password || undefined
 
       if (type === 'webdav' || type === 'openlist') {
-        // WebDAV 与 OpenList 共用同一套协议与表单，仅 API 前缀不同
+        // WebDAV 与 OpenList 协议与表单相同，仅 API 前缀不同
         const params = {
           serverUrl: trimmedUrl,
           path: trimmedPath,
@@ -274,7 +270,7 @@ export default function MountFormModal({
       const portNum = port.trim() ? Number(port.trim()) : null
 
       if (type === 'webdav' || type === 'openlist') {
-        // WebDAV 与 OpenList 共用同一套协议与表单，仅 API 前缀与 type 不同
+        // 与 WebDAV 共用表单，仅 API 前缀与 type 不同
         const payload = {
           type: type as 'webdav' | 'openlist',
           name: name.trim(),

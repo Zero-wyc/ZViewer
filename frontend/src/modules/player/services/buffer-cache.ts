@@ -1,20 +1,7 @@
 /**
- * B站 DASH 缓冲模式 IndexedDB 缓存模块。
- *
- * 设计目标：
- * - 房主/观众端将完整 m4s 流缓存到 IndexedDB，避免播放过程中 URL 过期或网络波动
- * - 缓存完成后生成 blob URL 给 dash.js，零代理流量、零网络延迟
- * - 支持持久化，刷新页面可复用缓存（直到 deadline 过期或手动清理）
- *
- * 数据库结构：
- * - DB: `zcontrol-buffer`
- * - Store: `videos`（keyPath: `key`）
- *   - key: `${bvid}-${cid}-${qn}`（同一视频同一清晰度可复用，与个人 cookie 无关）
- *   - value: { videoBlob, audioBlob, videoCodec, audioCodec, duration, ... }
- *
- * 清理策略：
- * - 启动时扫描所有缓存，删除超过 MAX_AGE_MS 的条目
- * - 写入前若总大小超过 MAX_TOTAL_SIZE，按 lastAccessedAt 升序删除最旧的
+ * B站 DASH 缓冲模式 IndexedDB 缓存
+ * 库 zcontrol-buffer、store videos（keyPath key），key 为 `${bvid}-${cid}-${qn}`
+ * 清理：超过 24 小时或总量超 1.5GB 时按 lastAccessedAt 淘汰最旧
  */
 
 const DB_NAME = 'zcontrol-buffer'
@@ -85,9 +72,7 @@ export function buildCacheKey(
 }
 
 /**
- * 读取缓存条目。
- *
- * 命中时自动更新 lastAccessedAt，避免 LRU 清理误删活跃缓存。
+ * 读取缓存条目，命中时更新 lastAccessedAt 以免被 LRU 误删
  */
 export async function getCacheEntry(
   key: string
@@ -105,7 +90,6 @@ export async function getCacheEntry(
           resolve(null)
           return
         }
-        // 更新最近访问时间
         entry.lastAccessedAt = Date.now()
         store.put(entry)
         resolve(entry)
@@ -153,9 +137,7 @@ export async function deleteCacheEntry(key: string): Promise<void> {
 }
 
 /**
- * 启动时清理：
- * 1. 删除超过 MAX_AGE_MS 的缓存
- * 2. 若总大小超过 MAX_TOTAL_SIZE，按 lastAccessedAt 升序删除最旧的
+ * 清理过期与超量缓存：先删超过 MAX_AGE_MS 的，再按 lastAccessedAt 升序删最旧的直到总量达标
  */
 export async function evictIfOverLimit(): Promise<void> {
   try {
@@ -174,7 +156,6 @@ export async function evictIfOverLimit(): Promise<void> {
     const expired = allEntries.filter((e) => now - e.createdAt > MAX_AGE_MS)
     const valid = allEntries.filter((e) => now - e.createdAt <= MAX_AGE_MS)
 
-    // 删除过期缓存
     if (expired.length > 0) {
       console.log(
         `[buffer-cache] 清理 ${expired.length} 个过期缓存（超过 ${MAX_AGE_MS / 60 / 60 / 1000} 小时）`
@@ -186,14 +167,12 @@ export async function evictIfOverLimit(): Promise<void> {
       }
     }
 
-    // 按总大小清理
     const totalSize = valid.reduce(
       (sum, e) => sum + e.videoBlob.size + e.audioBlob.size,
       0
     )
     if (totalSize <= MAX_TOTAL_SIZE) return
 
-    // 按 lastAccessedAt 升序排序，删除最旧的
     valid.sort((a, b) => a.lastAccessedAt - b.lastAccessedAt)
     let currentSize = totalSize
     const toDelete: BufferCacheEntry[] = []
@@ -218,10 +197,7 @@ export async function evictIfOverLimit(): Promise<void> {
   }
 }
 
-/**
- * 估算缓存总大小（用于 UI 显示已缓存多少）。
- * 不阻塞主流程，失败返回 0。
- */
+/** 估算缓存条数与总大小，失败返回 0 */
 export async function getCacheStats(): Promise<{
   count: number
   totalBytes: number

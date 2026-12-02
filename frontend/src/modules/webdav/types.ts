@@ -42,7 +42,7 @@ export interface WebDAVDirectoryEntry {
 export interface WebDAVResolvedSource {
   title: string
   videoUrl: string
-  /** 媒体容器格式。后端按文件扩展名推断，可能为 mkv/avi 等浏览器不支持的格式。 */
+  /** 媒体容器格式，后端按扩展名推断，可能是 mkv/avi 等浏览器不支持的格式 */
   format: MediaFormat
   duration: number
 }

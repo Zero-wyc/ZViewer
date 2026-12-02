@@ -1,8 +1,6 @@
 /**
- * Jellyfin API 层
- *
- * 路由前缀 /api/jellyfin。Jellyfin 是 Emby 开源分支，接口与 emby 一致——
- * 挂载 CRUD/browse/search/resolve/proxy 全部由 embyLikeApi 工厂生成。
+ * Jellyfin API，路由前缀 /api/jellyfin
+ * 接口与 Emby 一致，CRUD、browse、search、resolve、proxy 都由 embyLikeApi 工厂生成
  */
 import type {
   JellyfinMount,

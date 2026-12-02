@@ -25,7 +25,6 @@ function equal(actual: unknown, expected: unknown, message: string) {
     )
 }
 
-// ── 时间码 ───────────────────────────────────────────────
 
 test('毫秒转 ASS 时间码（H:MM:SS.CS）', () => {
   equal(msToAssTime(0), '0:00:00.00', '0ms')
@@ -33,7 +32,6 @@ test('毫秒转 ASS 时间码（H:MM:SS.CS）', () => {
   equal(msToAssTime(3661234), '1:01:01.23', '1h1m1.234s')
 })
 
-// ── 轨道头 ───────────────────────────────────────────────
 
 test('轨道头统一 LF 并去掉尾部空白', () => {
   equal(
@@ -55,7 +53,6 @@ test('脚本前部 = 轨道头 + 新开的 [Events] 段', () => {
   if (!/\[Events\]/.test(prologue)) throw new Error('缺少 [Events] 段头')
 })
 
-// ── 帧前缀剥离 ───────────────────────────────────────────
 
 test('剥离 Matroska 帧的 ReadOrder/Layer 两字段', () => {
   equal(
@@ -80,7 +77,6 @@ test('单帧 → Dialogue 行（10 字段）', () => {
   )
 })
 
-// ── 端到端：拼出的脚本能被自家解析器读懂 ──────────────────
 
 test('prologue + Dialogue 行 → parseSubtitle 得到正确 cue', () => {
   const header = [

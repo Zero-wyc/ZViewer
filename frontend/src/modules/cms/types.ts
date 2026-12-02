@@ -1,8 +1,5 @@
 /**
- * CMS 采集源前端模块 — 类型定义
- *
- * 与后端 services/cms/types.ts / routes/cms.ts 对应。
- * 完全独立于 anisubs/kazumi 模块的类型。
+ * CMS 采集源类型，与后端 services/cms/types.ts 对应，独立于 anisubs 与 kazumi
  */
 
 /** 媒体容器格式 */
@@ -86,8 +83,8 @@ export interface CmsResolvedSource {
 }
 
 /**
- * CMS 采集源影片元数据（持久化到 Movie.sourceMeta，与后端 CmsSourceMeta 对齐）。
- * 采集站直链短时效/防盗链，播放时经此实时重解析，不依赖落库 URL。
+ * CMS 影片元数据，持久化到 Movie.sourceMeta，与后端 CmsSourceMeta 对齐
+ * 采集站直链时效短且有防盗链，播放时按此实时重解析，不依赖落库 URL
  */
 export interface CmsSourceMeta {
   sourceId: string

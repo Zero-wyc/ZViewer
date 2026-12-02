@@ -1,16 +1,7 @@
 /**
- * 本地弹幕文件导入：解析本地 XML / JSON 弹幕文件为统一 DanmakuItem 格式。
- *
- * 支持格式（按内容特征自动识别，不依赖文件扩展名）：
- * - B站 XML（`<d p="time,mode,size,color,...">内容</d>`，与
- *   services/bilibili/danmaku.ts 的解析映射一致）
- * - dandanplay JSON（`{ comments: [{ cid, p: "time,mode,color", m }] }`）
- * - B站 protobuf 转 JSON（`{ elements: [{ id, str, time, mode, size, color }] }`）
- * - 通用对象数组（宽松提取 time/content/mode/color/size 字段）
- *
- * mode 语义与 B站 一致（引擎 mapBiliModeToDanmakuJs 消费）：
- * 1-3/6 滚动、4 底部、5 顶部、7/8 高级。8/9（代码/BAS）Web 渲染层
- * 不支持，导入时直接丢弃。
+ * 本地弹幕文件导入：解析 XML/JSON 为统一 DanmakuItem，按内容特征识别格式而非扩展名
+ * 支持 B站 XML、dandanplay JSON、B站 protobuf 转 JSON、通用对象数组
+ * mode 语义同 B站：1-3/6 滚动、4 底部、5 顶部、7/8 高级，8/9 代码/BAS 直接丢弃
  */
 import type { DanmakuItem } from './types'
 import { t } from '@/i18n'
@@ -148,11 +139,8 @@ export interface LocalDanmakuParseResult {
 }
 
 /**
- * 解析本地弹幕文件内容。
- *
- * @param text 文件文本内容
- * @param fileName 文件名（仅用于错误提示）
- * @throws 无有效条目 / JSON 解析失败时抛出带用户可读信息的 Error
+ * 解析本地弹幕文件内容
+ * @throws 无有效条目或 JSON 解析失败时抛出用户可读 Error
  */
 export function parseLocalDanmaku(
   text: string,

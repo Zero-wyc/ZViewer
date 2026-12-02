@@ -1,5 +1,4 @@
-// 统一挂载管理组件（个人中心使用）
-// 聚合展示 webdav/openlist/ftp 三种挂载，添加/编辑/浏览分别委托给各模块独立组件
+// 统一挂载列表：聚合五种挂载，添加 / 编辑 / 浏览委托给各模块组件
 import { useCallback, useEffect, useState } from 'react'
 import {
   FolderOpen,

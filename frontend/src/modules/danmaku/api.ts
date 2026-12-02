@@ -8,8 +8,7 @@ import type {
 import { t } from '@/i18n'
 
 /**
- * 弹幕 API 客户端。
- * 统一封装所有弹幕源的网络请求，与 UI 组件和渲染引擎解耦。
+ * 弹幕 API 客户端：统一封装所有弹幕源的网络请求，与 UI 和渲染引擎解耦
  */
 
 /** 获取可用弹幕源列表 */
@@ -95,8 +94,7 @@ export async function getDanmakuEpisodes(
   if (!res.ok || !data.success || !Array.isArray(data.episodes)) {
     throw new Error(data.message || t('获取集数失败'))
   }
-  // 保留 playbackParams：fetchDanmaku 时需原样回传给后端 provider，
-  // 否则后端拿不到 episodeId 等关键参数，导致 "缺少有效的弹弹play episodeId" 错误。
+  // 保留 playbackParams 原样回传，否则后端拿不到 episodeId 等关键参数
   return data.episodes.map((ep) => ({
     id: ep.id,
     title: ep.title,
@@ -141,9 +139,7 @@ export async function fetchDanmaku(
 }
 
 /**
- * 通过 cid 直接获取 B站 视频弹幕。
- * 用于当前播放的 B站 视频自动加载默认弹幕轨道，
- * 无需经过 search → episodes → fetch 流程。
+ * 通过 cid 直接取 B站 弹幕，用于当前播放视频自动加载默认轨道，不走 search → episodes → fetch
  */
 export async function fetchBilibiliDanmakuByCid(
   cid: number

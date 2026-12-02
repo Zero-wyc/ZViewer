@@ -1,10 +1,4 @@
-/**
- * Emby/Jellyfin 前端 API 工厂（与后端 routes/emby-like-factory.ts 对称）。
- *
- * 两者接口逐行同构（挂载 CRUD/test/browse/search/resolve/proxy），仅
- * 路由前缀与错误文案不同，条目/挂载类型仅 type 字面量差异——抽成泛型
- * 工厂后，embyApi / jellyfinApi 只保留各自类型与少量 Emby 专属函数。
- */
+/** Emby / Jellyfin 前端 API 工厂：两者接口同构，仅前缀与文案不同 */
 import { apiFetch } from '@/lib/api'
 import { buildProxyUrl } from '@/modules/direct-link/directLinkApi'
 import { t } from '@/i18n'
@@ -153,7 +147,7 @@ export function createEmbyLikeApi<
       return data.entries || []
     },
 
-    /** 全库搜索（官方 API SearchTerm 递归检索，返回条目结构与 browse 一致） */
+    /** 全库递归搜索，返回条目结构与 browse 一致 */
     async searchMount(id: number, term: string): Promise<TEntry[]> {
       const res = await apiFetch(
         `/api/${prefix}/mounts/${id}/search?term=${encodeURIComponent(term)}`

@@ -1,8 +1,6 @@
 /**
- * Jellyfin 挂载类型定义
- *
- * Jellyfin 是 Emby 开源分支，同为媒体库型（itemId 树形结构）。
- * 认证方式二选一：API Key 或 账号密码。
+ * Jellyfin 挂载类型：媒体库型，itemId 树形结构
+ * 认证方式二选一，API Key 或账号密码
  */
 import type { MediaFormat } from '@/lib/mediaFormat'
 
@@ -53,7 +51,7 @@ export interface JellyfinDirectoryEntry {
   parentIndexNumber?: number
   /** 时长（秒，RunTimeTicks 换算；缺失为 undefined） */
   duration?: number
-  /** 原始文件路径（非刮削分集无 IndexNumber，前端从文件名解析集号兜底） */
+  /** 原始文件路径（非刮削分集没有 IndexNumber，前端从文件名解析集号） */
   filePath?: string
   /** 递归后代条目数（Series≈总集数，海报墙角标用） */
   recursiveItemCount?: number

@@ -38,7 +38,7 @@ interface Props extends AnimeSourceBrowserProps {
   noSourcesHint?: string
 }
 
-/** Same cards, navigation and confirmation footer as Emby/Jellyfin. */
+/** Same cards, navigation and confirmation footer as Emby/Jellyfin */
 export function AnimeSourceBrowser({
   open,
   onOpenChange,
@@ -57,7 +57,7 @@ export function AnimeSourceBrowser({
   const [sourceId, setSourceId] = useState('')
   const [sourceError, setSourceError] = useState('')
   const [addingSeries, setAddingSeries] = useState(false)
-  /** 复合 path（站点 + 主体 id）→ 搜索结果。聚合模式下不同站点的 id 可能撞车。 */
+  /** 复合 path（站点 + 主体 id）→ 搜索结果，避免跨站点 id 撞车 */
   const shows = useRef(new Map<string, AniSubsSearchResult>())
   const selections = useRef(new Map<string, AnimeEpisodeSelection>())
   const posters = useRef(new Map<string, { cover?: string; referer: string }>())
@@ -66,11 +66,8 @@ export function AnimeSourceBrowser({
   const failedSeries = useRef(new Map<string, string[]>())
 
   /**
-   * 搜索结果的复合标识（站点 key + 站内 id）。
-   *
-   * 聚合搜索的结果来自不同站点，站内 id（数字自增等）并不保证全局唯一，
-   * 直接拿 id 当 path 会让两张卡片撞 key、详情路由进错误的站点。
-   * 单站点搜索时结果不带 source，回落到当前下拉选中项。
+   * 搜索结果 key：站点 key + 站内 id
+   * 聚合时站内 id 不全局唯一；单站点结果没有 source，用当前下拉值
    */
   const showKey = useCallback(
     (show: AniSubsSearchResult): string =>
@@ -109,7 +106,7 @@ export function AnimeSourceBrowser({
         const path = showKey(show)
         posters.current.set(path, { cover: show.cover, referer: show.id })
         shows.current.set(path, show)
-        // 聚合搜索模式下卡片上标出来源站点，用户才知道这张卡来自哪里
+        // 聚合搜索时卡片标出来源站点
         const name = show.sourceName
           ? t('{{title}}（{{source}}）', {
               title: show.title,
@@ -148,8 +145,7 @@ export function AnimeSourceBrowser({
       if (cached) return cached
       const show = shows.current.get(path)
       if (!show) return []
-      // 聚合搜索模式下搜索结果自带真实站点 key（result.source），
-      // 详情/选集必须路由到该站点而非当前下拉选中项（__all__）
+      // 详情与选集路由到结果自带的站点 key，不用当前下拉的 __all__
       const siteKey = show.source || sourceId
       const generation = sourceGeneration.current
       const items = await getEpisodes(siteKey, show.id)

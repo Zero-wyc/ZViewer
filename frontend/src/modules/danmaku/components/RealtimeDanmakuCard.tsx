@@ -15,10 +15,9 @@ import { t as translate } from '@/i18n'
 const WINDOW_SIZE = 5 // 秒，用于当前时间高亮范围
 const AUTO_SCROLL_RESUME_MS = 2000
 
-// 紧凑列表单项估算高度（px），包含 flex gap 的等效值。
-// 实际 item 高约 24px，加上 gap-0.5 后按 26px 估算，虚拟滚动对少量误差不敏感。
+// 紧凑列表单项估算高度（px），含 gap 等效值；实际约 24px，按 26px 估算，虚拟滚动容许少量误差
 const COMPACT_ITEM_HEIGHT = 26
-// 展开模式（Modal）下单项估算高度，内容换行时允许少量误差。
+// 展开模式（Modal）下单项估算高度，内容换行时允许少量误差
 const EXPANDED_ITEM_HEIGHT = 34
 // 上下缓冲行数，避免快速滚动时出现白边
 const OVERSCAN = 8
@@ -47,7 +46,7 @@ function getDanmakuTypeLabel(
 }
 
 /**
- * 单条弹幕项 — 用 React.memo 包裹，只在 isHighlighted 变化时重渲染。
+ * 单条弹幕项，memo 包裹
  */
 const DanmakuListItem: FC<{
   item: RealtimeDanmakuItem
@@ -161,10 +160,7 @@ interface VirtualRange {
 }
 
 /**
- * 固定高度虚拟滚动核心逻辑。
- *
- * 只渲染视口内 + 上下缓冲区的节点，将 5000+ 条弹幕的 DOM 节点数量
- * 控制在固定几十条，避免大量 DOM 导致的渲染与滚动卡顿。
+ * 固定高度虚拟滚动：只渲染视口内加缓冲区的行，5000+ 条也只保留几十个 DOM 节点
  */
 function useVirtualList(
   itemCount: number,
@@ -227,7 +223,7 @@ export function RealtimeDanmakuCard() {
   const triggerDanmakuRefresh = useDanmakuStore(
     (state) => state.triggerDanmakuRefresh
   )
-  // currentTime 降为整数秒，避免房主广播频率（0.5-1s）中浮点变化每秒触发重渲染。
+  // currentTime 降为整数秒，避免房主广播频率（0.5-1s）中浮点变化每秒触发重渲染
   const rawCurrentTime = useRoomStore(
     (state) => state.watchTogether.currentTime
   )
@@ -339,8 +335,7 @@ export function RealtimeDanmakuCard() {
     }
   }, [])
 
-  // 自动滚动：将当前高亮项保持在列表可视区域中央。
-  // 使用虚拟滚动后不再依赖 itemRefs，直接按索引计算 scrollTop。
+  // 自动滚动：把当前高亮项保持在列表中央，按索引直接算 scrollTop
   useEffect(() => {
     if (activeIndex < 0 || isUserScrolling || !listRef.current) return
     const list = listRef.current

@@ -1,17 +1,8 @@
 /**
- * 字幕渲染尺寸换算（视口相对字号）
+ * 字幕渲染尺寸换算，字号以画面高度百分比表示
  *
- * ## 为什么不再用固定 px 字号
- *
- * 旧实现把用户设置直接当 CSS `font-size: Npx`，同一个 20px 在 200px 高的
- * 竖屏手机上占画面 10%，在 900px 高的桌面上只占 2.2%——同一份字幕在不同
- * 设备上一大一小，ASS 自带的 PlayResY / 字号比例完全没参与计算。
- *
- * 现在字号以「画面高度的百分比」保存：渲染时按实际画面高度（已扣掉黑边）
- * 换算成 px，各端占画面比例一致。
- *
- * 描边/阴影仍是 px 语义（用户凭观感调的数字），但按 720p 画面高为基准
- * 等比缩放，否则小屏上 2px 描边会比字还粗。
+ * 按实际画面高度（已扣黑边）换算成 px，各端占画面比例一致；描边与阴影仍是
+ * px 语义，按 720p 画面高为基准等比缩放
  */
 
 /** 默认字号：占画面高度 6%（接近常见 ASS 字幕的 48/720） */
@@ -21,14 +12,15 @@ export const SUBTITLE_FONT_SCALE_MIN = 2
 /** 字号上限：占画面高度 12% */
 export const SUBTITLE_FONT_SCALE_MAX = 12
 /**
- * 描边/阴影的基准画面高度（px）。
- * 用户设置的 px 值理解为「画面高 720px 时的观感」，其余高度等比缩放。
+ * 描边与阴影的基准画面高度，px
+ *
+ * 用户设置的 px 值是「画面高 720px 时」的观感，其余高度等比缩放
  */
 export const SUBTITLE_STYLE_REFERENCE_HEIGHT = 720
-/** 画面尺寸还没拿到（元数据未就绪）时的兜底字号 */
+/** 元数据未就绪时的临时字号 */
 const FALLBACK_FONT_PX = 20
 
-/** 把字号百分比夹到允许区间（同时兜住旧版本客户端广播来的 px 值） */
+/** 字号百分比夹到允许区间，旧客户端广播的 px 值也会被夹住 */
 export function clampFontScale(scale: number): number {
   if (!Number.isFinite(scale)) return SUBTITLE_FONT_SCALE_DEFAULT
   return Math.min(
@@ -51,12 +43,12 @@ function round1(value: number): number {
 }
 
 /**
- * 根据画面高度把「字号百分比 / 描边 / 阴影」换算成实际 px。
+ * 按画面高度把字号百分比、描边、阴影换算成 px
  *
- * @param fontScale 字号百分比（画面高度占比）
- * @param pictureHeight 视频画面实际显示高度（px，已扣黑边）
- * @param strokeWidth 描边宽度（720p 基准 px）
- * @param shadowBlur 阴影模糊半径（720p 基准 px）
+ * @param fontScale 字号占画面高度百分比
+ * @param pictureHeight 画面实际显示高度，px，已扣黑边
+ * @param strokeWidth 描边宽度，720p 基准 px
+ * @param shadowBlur 阴影模糊半径，720p 基准 px
  */
 export function resolveSubtitleRenderMetrics(input: {
   fontScale: number
@@ -66,7 +58,7 @@ export function resolveSubtitleRenderMetrics(input: {
 }): SubtitleRenderMetrics {
   const { fontScale, pictureHeight, strokeWidth = 0, shadowBlur = 0 } = input
 
-  // 元数据未就绪：退回旧语义，等 ResizeObserver 触发后自动修正
+  // 元数据未就绪，等 ResizeObserver 触发后修正
   if (!(pictureHeight > 0)) {
     return {
       fontSizePx: FALLBACK_FONT_PX,

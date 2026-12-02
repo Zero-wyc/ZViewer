@@ -80,7 +80,6 @@ export default function ServerFilesBrowser({
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
   const [multiSelectMode, setMultiSelectMode] = useState(false)
 
-  // 根目录列表（本地浏览特有：uploads / custom:N）
   const [roots, setRoots] = useState<ServerFileRoot[]>([])
   const [rootsMenuOpen, setRootsMenuOpen] = useState(false)
 
@@ -117,11 +116,10 @@ export default function ServerFilesBrowser({
     try {
       setRoots(await listServerRoots())
     } catch {
-      // 静默失败，根目录加载错误不影响浏览
     }
   }, [])
 
-  // React Compiler 严格规则误报：Modal 打开时重置浏览状态并加载根目录。
+  // React Compiler 严格规则误报：Modal 打开时重置浏览状态并加载根目录
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (open) {
@@ -136,7 +134,6 @@ export default function ServerFilesBrowser({
   }, [open, load, loadRoots])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // 关闭根目录下拉
   useEffect(() => {
     if (!rootsMenuOpen) return
     const onClick = () => setRootsMenuOpen(false)
@@ -157,7 +154,6 @@ export default function ServerFilesBrowser({
 
   const toggleSelection = (path: string) => {
     setSelectedPaths((prev) => {
-      // 非多选模式：单选行为，点击新文件替换已有选择，再次点击取消
       if (!multiSelectMode) {
         return prev.has(path) ? new Set<string>() : new Set([path])
       }

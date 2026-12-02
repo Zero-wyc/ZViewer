@@ -28,9 +28,8 @@ interface DanmakuStylePanelProps {
 }
 
 /**
- * 弹幕样式面板（主内容）：
- * 显示区域 / 不透明度 / 字号 / 随屏幕缩放 + 底部操作按钮。
- * 高级设置内容见 DanmakuAdvancedSettings 组件，由 SettingsPanel 在延伸面板中渲染。
+ * 弹幕样式面板：显示区域、不透明度、字号、随屏幕缩放与底部操作
+ * 高级设置见 DanmakuAdvancedSettings，由 SettingsPanel 在延伸面板中渲染
  */
 export function DanmakuStylePanel({
   style,
@@ -65,7 +64,7 @@ export function DanmakuStylePanel({
         />
       </div>
 
-      {/* 外观：字号 */}
+      {/* 字号 */}
       <Slider
         label={t('字号')}
         size="sm"
@@ -139,8 +138,7 @@ interface DanmakuAdvancedSettingsProps {
 }
 
 /**
- * 弹幕高级设置内容（渲染在延伸面板中）：
- * 显示类型 / 速度 / 字体 / 描边 / 阴影 / 密度
+ * 弹幕高级设置：显示类型、速度、字体、描边、阴影、密度
  */
 export function DanmakuAdvancedSettings({
   style,
@@ -202,7 +200,7 @@ export function DanmakuAdvancedSettings({
         onChange={(v) => setStyle({ speed: v })}
       />
 
-      {/* 字体（点击打开字体选择延伸面板） */}
+      {/* 字体 */}
       <div>
         <label
           className="mb-1 block text-[11px] font-medium uppercase tracking-wide"

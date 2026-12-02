@@ -1,8 +1,5 @@
 /**
- * 爬虫引擎搜索 API。
- *
- * 规则、页面抓取与字段抽取全在桌面端爬虫引擎（后端只做转发与权限校验），
- * 前端只负责把关键词/站点发出去并展示已解析好的结果。
+ * 爬虫引擎搜索 API：规则、抓取与字段抽取都在桌面端爬虫引擎，后端只做转发与权限校验
  */
 import { apiGet, apiPost } from '@/lib/api'
 import { t } from '@/i18n'
@@ -29,7 +26,7 @@ export interface CrawlerSite {
 
 export interface CrawlerPlayGroup {
   name: string
-  /** 集地址可能是媒体直链，也可能是需要二次解析的播放页。 */
+  /** 集地址可能是媒体直链，也可能是需要二次解析的播放页 */
   episodes: { name: string; url: string }[]
 }
 
@@ -41,7 +38,7 @@ export interface CrawlerSearchItem {
   duration?: string
   author?: string
   extra?: Record<string, unknown>
-  /** 规则声明了 parse.groups 时带线路与选集（CMS/TVBox 形态）。 */
+  /** 规则声明了 parse.groups 时带线路与选集（CMS/TVBox 形态） */
   groups?: CrawlerPlayGroup[]
 }
 
@@ -57,7 +54,7 @@ export interface CrawlerChallenge {
   expiresAt?: string
 }
 
-/** 站点要求人工验证时抛出，携带可直接嵌入 iframe 的验证页地址。 */
+/** 站点要求人工验证时抛出，携带可直接嵌入 iframe 的验证页地址 */
 export class CrawlerChallengeError extends Error {
   readonly challenge: CrawlerChallenge
 
@@ -87,7 +84,7 @@ export interface CrawlerPlayEpisode {
   url?: string
 }
 
-/** 站点提供的清晰度档位（规则 play 脚本返回，引擎规范化后透传）。 */
+/** 站点提供的清晰度档位（规则 play 脚本返回，引擎规范化后透传） */
 export interface CrawlerPlayQuality {
   name: string
   url: string
@@ -95,7 +92,7 @@ export interface CrawlerPlayQuality {
   headers?: Record<string, string>
 }
 
-/** 站点详情页/播放页解析出的可播放地址（引擎侧完成解析）。 */
+/** 站点详情页/播放页解析出的可播放地址（引擎侧完成解析） */
 export interface CrawlerPlayResult {
   success?: boolean
   site?: string
@@ -109,7 +106,7 @@ export interface CrawlerPlayResult {
   episodes?: CrawlerPlayEpisode[]
   source?: string
   note?: string
-  /** 多清晰度档位；无该字段表示站点只有一档。 */
+  /** 多清晰度档位，无该字段表示站点只有一档 */
   qualities?: CrawlerPlayQuality[]
 }
 
@@ -130,7 +127,7 @@ function errorMessage(data: unknown, fallback: string): string {
   return fallback
 }
 
-/** 把详情页/播放页解析成可播放地址；解析规则与浏览器兜底都在引擎侧。 */
+/** 把详情页/播放页解析成可播放地址，解析与浏览器回退都在引擎侧 */
 export async function resolveCrawlerPlay(
   roomId: string,
   url: string
@@ -145,7 +142,7 @@ export async function resolveCrawlerPlay(
   return data
 }
 
-/** 查询当前房间可用的站点规则（后端已按房间与身份过滤）。 */
+/** 查询当前房间可用的站点规则（后端已按房间与身份过滤） */
 export async function fetchCrawlerSites(
   roomId: string
 ): Promise<CrawlerSite[]> {
@@ -155,13 +152,13 @@ export async function fetchCrawlerSites(
   if (!ok || !data?.success) {
     throw new Error(errorMessage(data, t('获取站点列表失败')))
   }
-  // 引擎已过滤停用规则；前端再兜一层，停用的站点不进入「全网搜片」列表。
+  // 停用站点不进「全网搜片」列表，引擎已过滤，这里再确认一次
   return Array.isArray(data.sites)
     ? data.sites.filter((site) => site.enabled !== false)
     : []
 }
 
-/** 在单个站点执行搜索。 */
+/** 在单个站点执行搜索 */
 export async function searchCrawlerSite(
   roomId: string,
   site: string,
@@ -205,7 +202,7 @@ export async function searchCrawlerSite(
   return data
 }
 
-/** 提交「我已完成验证」，成功后返回该站点的搜索结果。 */
+/** 提交「我已完成验证」，成功后返回该站点的搜索结果 */
 export async function verifyCrawlerChallenge(
   challengeId: string
 ): Promise<CrawlerSearchResult> {
@@ -221,7 +218,7 @@ export async function verifyCrawlerChallenge(
   return data.result
 }
 
-/** 从搜索结果里挑一个可播放的媒体直链（规则显式给 play_url 的站点才会命中）。 */
+/** 从搜索结果里挑一个媒体直链，仅规则显式给 play_url 的站点会命中 */
 export function pickPlayableUrl(item: CrawlerSearchItem): string {
   const candidates: string[] = [item.url]
   const extra = item.extra

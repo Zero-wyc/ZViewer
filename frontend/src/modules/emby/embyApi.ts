@@ -1,11 +1,4 @@
-/**
- * Emby API 层
- *
- * 与 webdav/openlist/ftp 挂载 API 结构对齐，路由前缀 /api/emby。
- * 挂载 CRUD/browse/search/resolve/proxy 由 embyLikeApi 工厂生成
- * （与 jellyfinApi 共用，对应后端 routes/emby-like-factory.ts）；
- * 本文件保留 Emby 专属的影片级函数与工具。
- */
+/** Emby API：挂载 CRUD 由 embyLikeApi 工厂生成，这里只放影片级函数 */
 import { apiFetch } from '@/lib/api'
 import type { MediaFormat } from '@/lib/mediaFormat'
 import type {
@@ -54,12 +47,7 @@ export interface EmbyMovieSourceResult {
   multiVersion: boolean
 }
 
-/**
- * 按影片 ID 获取 Emby/Jellyfin 影片的版本列表与播放地址。
- * - 不带 mediaSourceId：返回版本列表 + 默认版本（服务器默认，通常最高码率）
- * - 带 mediaSourceId：返回指定版本的播放地址（房主切换清晰度用）
- * 同时覆盖 'emby' 与 'jellyfin'（后端路由结构一致，仅前缀不同）。
- */
+/** 按影片 ID 取版本列表与播放地址；带 mediaSourceId 时返回指定版本，emby / jellyfin 通用 */
 export async function getEmbyApiMovieSource(
   api: 'emby' | 'jellyfin',
   movieId: number,
@@ -108,9 +96,9 @@ export async function getEmbyApiMovieSource(
 }
 
 /**
- * 条目主海报 URL（经后端代理，凭证不暴露）。
- * @param api 'emby' | 'jellyfin'（后端路由前缀不同）
- * @param tag 条目 ImageTags.Primary（缓存校验）
+ * 条目主海报 URL（经后端代理，不暴露凭证）。
+ * @param api 后端路由前缀（emby / jellyfin）
+ * @param tag 条目 ImageTags.Primary，用于缓存校验
  */
 export function buildEmbyImageUrl(
   api: 'emby' | 'jellyfin',
@@ -127,16 +115,7 @@ export function buildEmbyImageUrl(
   return `/api/${api}/mounts/${mountId}/image?${query.toString()}`
 }
 
-/**
- * 从分集文件路径解析集号（Emby/Jellyfin IndexNumber 缺失时的兜底）。
- *
- * 非刮削库的分集常为普通 Video 条目（无 IndexNumber），只能靠文件名：
- * - `S01E02` / `s1e2`（标准剧集命名）
- * - `第 03 话` / `第03集`（中日番剧命名）
- * - `[01]`（ Fansub 发布组习惯：组名/标题/集号/规格分段方括号）
- * - `EP12` / ` E12` / `.12.`（常见分隔符集号）
- * 返回 { season?, episode }；解析失败返回 null。
- */
+/** 从文件名解析集号（IndexNumber 缺失时）：S01E02、第 03 话、[01]、EP12 等，失败返回 null */
 export function parseEpisodeFromFilePath(
   filePath: string
 ): { season?: number; episode: number } | null {
@@ -152,7 +131,7 @@ export function parseEpisodeFromFilePath(
   if (m) return { episode: Number(m[1]) }
   m = base.match(/(?:^|[\s._\-[])(?:E|EP|ep)(\d{1,4})(?=$|[\s._\-\]])/)
   if (m) return { episode: Number(m[1]) }
-  // 兜底：空白/点分隔的独立 2-3 位数字（不含 -，避免 [01-28] 的末尾误判）
+  // 空白 / 点分隔的独立 2-3 位数字；排除含 - 的范围命名
   m = base.match(/(?:^|[\s._])(\d{2,3})(?=$|[\s._])/)
   if (m) return { episode: Number(m[1]) }
   return null

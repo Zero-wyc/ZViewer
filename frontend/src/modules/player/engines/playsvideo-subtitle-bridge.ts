@@ -1,22 +1,11 @@
 /**
- * playsvideo 内嵌字幕 → ZViewer 字幕管线的桥接层。
+ * playsvideo 内嵌字幕 → ZViewer 字幕管线的桥接层
  *
- * ## 为什么需要这一层
- *
- * playsvideo 提取内嵌字幕后，产物是**本机原生 `<track>` 元素 + blob URL**，
- * 而 ZViewer 的同步观影模型要求字幕以 `ParsedCue[]` 形式由房主经 socket
- * 全量广播给观众（`subtitle-update`）。blob URL 无法跨客户端传递，两者
- * 数据形态不兼容，因此需要一个转换层。
- *
- * 本模块做三件事：
- * 1. 从 playsvideo 挂载的 `<track>` 取回 WebVTT 文本（fetch blob URL）
- * 2. 用 ZViewer 的 `parseSubtitle` 解析为 `ParsedCue[]`
- * 3. 以发布/订阅把结果交给 `useSubtitles`，后续渲染与广播完全复用既有管线
- *
- * ## 关于世代
- *
- * 引擎 attach 会开启新会话，旧会话的字幕可能在切换后才提取完成。发布时
- * 携带世代号，消费侧据此丢弃过期结果，避免切影片后旧字幕串台。
+ * playsvideo 提取内嵌字幕后只给出本机 <track> 与 blob URL，而同步观影要把
+ * ParsedCue[] 经 socket 全量广播，blob URL 无法跨客户端传递。
+ * 这里从 track 取回 WebVTT、解析为 ParsedCue[]，经发布订阅交给 useSubtitles，
+ * 渲染与广播沿用既有管线。
+ * 结果带世代号，旧会话迟到的提取结果被丢弃。
  */
 import {
   parseSubtitle,
@@ -25,18 +14,15 @@ import {
 } from '@/lib/subtitleParser'
 import type { SubtitleParseResponse } from '@/lib/subtitle-parser.worker'
 
-// ── worker 化解析（主线程保底回退）────────────────────────
-// 多条几 MB 的 ASS/SSA 轨道并发取回时，主线程同帧解析会卡 UI 数秒；
-// 解析下放 worker 后主线程只承担 fetch 与结果接收。
+// 多条几 MB 的 ASS/SSA 轨道并发解析会卡主线程数秒，解析下放 worker
 
 let parserWorker: Worker | null = null
 let parserWorkerBroken = false
 
 /**
- * 尝试在 worker 中解析字幕文本。
+ * 尝试在 worker 中解析字幕文本
  *
- * @returns 解析结果；worker 不可用（构建失败 / 运行出错）时返回 null，
- *          调用方回退主线程 parseSubtitle，功能不降级
+ * @returns 解析结果；worker 不可用时返回 null，调用方回退 parseSubtitle
  */
 function parseOffMainThread(
   text: string,
@@ -71,8 +57,7 @@ function parseOffMainThread(
       }
       resolve(e.data.cues)
     }
-    // worker 加载/运行级错误（脚本 404、CSP 等）：终止并标记损坏，
-    // 后续解析直接走主线程，避免每条轨道都等一次失败
+    // worker 脚本加载或运行级错误（404、CSP）：终止并标记损坏，后续直接走主线程
     const onError = (err: ErrorEvent) => {
       cleanup()
       console.warn(
@@ -94,7 +79,7 @@ function parseOffMainThread(
   })
 }
 
-/** playsvideo 提取出的一条内嵌字幕轨（已解析为 ZViewer 内部格式）。 */
+/** playsvideo 提取出的一条内嵌字幕轨，已解析为内部格式 */
 export interface PlaysVideoEmbeddedSubtitle {
   /** 轨道序号（对应 playsvideo 的 SubtitleTrackInfo.index） */
   index: number
@@ -119,8 +104,8 @@ export function getPlaysVideoSubtitleGeneration(): number {
 }
 
 /**
- * 开启新会话（引擎 attach 时调用），使旧会话的提取结果作废。
- * @returns 新世代号，引擎需持有它并在发布时回传
+ * 开启新会话，作废旧会话的提取结果
+ * @returns 新世代号，发布时回传
  */
 export function resetPlaysVideoSubtitles(): number {
   generation += 1
@@ -128,8 +113,7 @@ export function resetPlaysVideoSubtitles(): number {
 }
 
 /**
- * 发布一条提取完成的字幕轨。
- * 世代不匹配（旧会话的迟到结果）时直接丢弃。
+ * 发布一条提取完成的字幕轨，世代不匹配的迟到结果直接丢弃
  */
 export function publishPlaysVideoSubtitle(
   gen: number,
@@ -145,7 +129,7 @@ export function publishPlaysVideoSubtitle(
   }
 }
 
-/** 订阅内嵌字幕提取结果，返回取消订阅函数。 */
+/** 订阅内嵌字幕提取结果，返回取消订阅函数 */
 export function subscribePlaysVideoSubtitles(listener: Listener): () => void {
   listeners.add(listener)
   return () => {
@@ -154,23 +138,19 @@ export function subscribePlaysVideoSubtitles(listener: Listener): () => void {
 }
 
 /**
- * 从 playsvideo 挂载的 `<track>` 元素取回 WebVTT 文本并解析为 ParsedCue[]。
+ * 从 playsvideo 挂载的 <track> 取回 WebVTT 并解析为 ParsedCue[]
  *
- * 直接 fetch blob URL 而非读取 `track.track.cues`：
- * - blob URL 是同源的，fetch 必然成功，不依赖浏览器何时加载轨道
- * - 不必把轨道切到 hidden 模式，避免与 playsvideo 自己的 mode 管理打架
- *   （策略为 off 时它会在 load 后显式置为 disabled）
+ * 直接 fetch blob URL 而不读 track.track.cues：blob 同源，fetch 必然成功，
+ * 也不必切轨道 mode，避免与 playsvideo 自己的 mode 管理冲突
  *
- * @returns 解析后的 cue 数组；轨道无内容时返回空数组
+ * @returns 轨道无内容时返回空数组
  */
 export async function fetchPlaysVideoTrackCues(
   element: HTMLTrackElement,
   signal?: AbortSignal
 ): Promise<ParsedCue[]> {
   const src = element.src
-  // 只认 playsvideo 创建的 blob: 轨道。页面上可能存在其他来源的 <track>
-  // （如 ArtPlayer 的占位轨道，src 为空或指向网络地址），对它们发起读取
-  // 只会得到空结果或无意义的请求。
+  // 只认 playsvideo 创建的 blob: 轨道；其他 <track>（如 ArtPlayer 占位轨道）读不出内容
   if (!src || !src.startsWith('blob:')) return []
   let text: string
   try {
@@ -186,8 +166,6 @@ export async function fetchPlaysVideoTrackCues(
     return []
   }
   if (!text.trim()) return []
-  // 解析优先在 worker 中进行（CPU 密集，几 MB ASS 的主线程解析会卡 UI）；
-  // worker 不可用时回退主线程，功能不降级
   const viaWorker = await parseOffMainThread(text, 'vtt')
   if (viaWorker) return viaWorker
   return parseSubtitle(text, 'vtt')

@@ -1,7 +1,6 @@
 /**
- * Jellyfin 浏览器（复用 EmbyBrowser 的双列 itemId 树形浏览逻辑）
- *
- * Jellyfin 是 Emby 开源分支，媒体库结构一致，仅传入 Jellyfin 的浏览 API 与标题。
+ * Jellyfin 浏览器：复用 EmbyBrowser 的 itemId 树形浏览，
+ * 只替换浏览 API 与标题
  */
 import EmbyBrowser from '@/modules/emby/EmbyBrowser'
 import type { EmbyDirectoryEntry } from '@/modules/emby/types'

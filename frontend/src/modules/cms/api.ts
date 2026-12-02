@@ -1,7 +1,5 @@
 /**
- * CMS 采集源前端模块 — API 客户端
- *
- * 对接后端 /api/stream/cms/* 路由。
+ * CMS 采集源 API 客户端，对接后端 /api/stream/cms/*
  */
 
 import { buildAntileechProxyUrl } from '@/lib/antileech-proxy-url'
@@ -52,8 +50,7 @@ export async function searchCms(
 }
 
 /**
- * 聚合搜索全部站点（标题归一化去重）。
- * 结果 id 为复合 id `${source}::${vodId}`，source 为真实站点 key。
+ * 聚合搜索全部站点并做标题去重，结果 id 为 `${source}::${vodId}` 复合 id
  */
 export async function searchAllCms(
   keyword: string
@@ -119,10 +116,10 @@ export async function resolveCmsEpisode(
 }
 
 /**
- * 构建代理 URL，将防盗链 headers 编码到查询参数中。
- * 浏览器无法直接设置 video.src 的 Referer/UA，需走后端代理。
+ * 构建代理 URL，把防盗链 headers 编码进查询参数：浏览器无法设置 video.src
+ * 的 Referer/UA，只能走后端代理
  *
- * @param force 服务器中转模式：无 headers 也强制包装为代理 URL
+ * @param force 服务器中转模式，无 headers 也强制包装成代理 URL
  */
 export function buildCmsProxyUrl(
   url: string,

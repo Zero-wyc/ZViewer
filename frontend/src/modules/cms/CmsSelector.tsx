@@ -1,23 +1,11 @@
 /**
- * CMS 采集源前端模块 — 选择器
+ * CMS 采集源选择器：复用 AnimeSourceBrowser，把详情里的多个播放组展平成剧集
+ * 单组直接用组内集名，多组加 `[组名]` 前缀且各组成员都可独立添加
  *
- * 复用通用 AnimeSourceBrowser（站点下拉 → 搜索 → 结果卡片 → 选集），
- * 将 CMS 详情的多个播放组展平为剧集列表：
- * - 单播放组：直接用组内集名
- * - 多播放组：剧集名前缀 `[组名]` 区分，各组成员均可独立添加
- *
- * 站点下拉首项为「全部站点」聚合搜索（/cms/search-all 并发全部站点、
- * 标题归一化去重）：搜索结果 id 为复合 id `${source}::${vodId}`，
- * 详情/选集经复合 id 反解真实站点（AnimeSourceBrowser 按 show.source
- * 路由 browse 与选集的 sourceId）。
- *
- * 单站点模式下剧集 id 编码 `${vodId}|${playFromIndex}|${episodeIndex}`，
- * 播放参数保存在 playbackParams，添加影片时写入 sourceMeta，
- * 播放时实时重解析。
- *
- * anisubs 的 Source/SearchResult/Episode 类型与 CMS 数据结构兼容
- * （{id,name} / {id,title,cover...} / {id,title,episodeNumber,playbackParams}），
- * 这里直接复用其类型做适配层返回值。
+ * 站点下拉首项是「全部站点」聚合搜索，结果 id 为 `${source}::${vodId}`，
+ * 详情与选集经复合 id 反解真实站点
+ * 单站点剧集 id 编码 `${vodId}|${playFromIndex}|${episodeIndex}`，
+ * 播放参数存 playbackParams 并在添加影片时写入 sourceMeta，播放时实时重解析
  */
 
 import {
@@ -90,8 +78,8 @@ async function searchCmsCompat(
 }
 
 /**
- * 展平 CMS 详情播放组为兼容剧集列表。
- * path 可能是聚合搜索的复合 id `${source}::${vodId}`，需反解真实站点。
+ * 把 CMS 详情的播放组展平为剧集，path 可能是复合 id `${source}::${vodId}`，
+ * 需先反解真实站点
  */
 async function getCmsEpisodesCompat(
   source: string,

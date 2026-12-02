@@ -4,8 +4,6 @@ import { buildAntileechProxyUrl } from '@/lib/antileech-proxy-url'
 import { apiFetch, getApiUrl, safeJson } from '@/lib/api'
 import { t } from '@/i18n'
 
-// Bilibili 模块化后的 re-export：保持向后兼容
-// 类型与解析偏好
 export type {
   QualityOption,
   ResolvedSource,
@@ -18,7 +16,6 @@ export {
   getBilibiliParseOptions,
   setBilibiliParseOptions,
 } from '@/modules/bilibili/parseOptions'
-// Bilibili API 函数
 export {
   resolveBilibili,
   resolveBilibiliWithOptions,
@@ -182,10 +179,7 @@ export async function resolveAnimeEpisode(
   }
 }
 
-/**
- * 构建番剧源代理 URL，将防盗链 headers 编码到查询参数中。
- * 浏览器无法直接设置 video.src 的 Referer/UA，需走后端代理。
- */
+/** 番剧源代理 URL：防盗链 headers 编码到查询参数，浏览器无法直接设 video.src 的 Referer/UA */
 export function buildAnimeProxyUrl(
   url: string,
   headers?: Record<string, string>
@@ -246,18 +240,13 @@ export function buildBilibiliVideoUrl(bvid: string): string {
   return `https://www.bilibili.com/video/${bvid}`
 }
 
-/**
- * 通过后端免认证代理加载 B站 CDN 图片，绕过浏览器 Referer/CORS 限制。
- */
+/** 走后端免认证代理加载 B站 CDN 图片，绕过 Referer/CORS 限制 */
 export function buildBilibiliImageProxyUrl(originalUrl: string): string {
   if (!originalUrl) return ''
   return `${getApiUrl()}/api/stream/proxy-image?url=${encodeURIComponent(originalUrl)}`
 }
 
-/**
- * 判断 URL 是否为 B站 CDN 图片地址（hdslb.com / bilivideo.com / biliimg.com 等）。
- * 用于决定是否需要走 proxy-image 代理绕过防盗链 / ORB 限制。
- */
+/** 判断是否为 B站 CDN 图片地址，决定是否走 proxy-image 绕过防盗链与 ORB 限制 */
 export function isBilibiliImageUrl(url: string): boolean {
   if (!url) return false
   try {

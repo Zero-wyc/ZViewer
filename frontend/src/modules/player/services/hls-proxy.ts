@@ -18,8 +18,8 @@ export function readHlsProxySource(
     const target = proxy.searchParams.get('url')
     if (!target || !/^https?:$/.test(new URL(target).protocol)) return null
     const parameters: Record<string, string> = {}
-    // Preserve anti-leech headers, including explicitly empty values. Client
-    // authentication belongs to the proxy request and must never reach a CDN.
+    // Preserve anti-leech headers even when explicitly empty.
+    // Client authentication stays on the proxy request and never reaches a CDN.
     for (const key of ['referer', 'userAgent', 'origin', 'cookie']) {
       if (proxy.searchParams.has(key))
         parameters[key] = proxy.searchParams.get(key)!

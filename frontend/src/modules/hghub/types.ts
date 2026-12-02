@@ -1,9 +1,4 @@
-/**
- * HPP（HGhub Plugin Protocol）插件源 — 类型定义。
- *
- * 与后端 internal/hghub 的 JSON 形状一一对应。字段只保留界面用得到的：
- * 内容模型的完整定义在 HGhub 的 docs/plugin-protocol/05-content-model.md。
- */
+/** HPP（HGhub Plugin Protocol）插件源类型定义，与后端 internal/hghub 的 JSON 形状一致 */
 
 import type { MediaFormat } from '@/lib/mediaFormat'
 
@@ -57,10 +52,8 @@ export interface HghubImportItem {
 }
 
 /**
- * 搜索结果（与 ani-subs / kazumi 的行同形，便于复用同一个浏览器组件）。
- *
- * source 是**插件 id**：通用浏览器组件按它路由「详情/选集」，聚合搜索时
- * 同一部作品可能来自多个插件，不能依赖下拉框当前选中项。
+ * 搜索结果，与 ani-subs / kazumi 的行同形，便于复用浏览器组件
+ * source 是插件 id：聚合搜索时同一作品可能来自多个插件，不能依赖下拉当前项
  */
 export interface HghubSearchResult {
   id: string

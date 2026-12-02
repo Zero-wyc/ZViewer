@@ -64,8 +64,8 @@ export function overrideAssFont(source: string, family: string): string {
       return line.slice(0, start) + replacement + line.slice(end)
     }
 
-    // All styles now use the chosen family, so drop inline font changes only.
-    // The closing ')' of a transform must survive, as must literal dialogue.
+    // Styles use the chosen family; drop inline \fn changes only
+    // The transform's closing ')' and literal dialogue must survive
     return (
       line.slice(0, start) +
       line

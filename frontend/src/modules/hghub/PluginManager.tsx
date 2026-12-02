@@ -25,19 +25,14 @@ import {
 import type { HghubImportItem, HghubPlugin, HghubSettingField } from './types'
 
 /**
- * HGhub 插件管理（HPP 插件包）。
- *
- * 与三个内置库的「地址列表」不同：这里的单位是插件包，导入的是第三方 JS。
- * 所以界面重点不是配置，而是「装了哪些、有没有跑起来、要不要停用」——
- * 停用后该插件的搜片与解析立刻从来源库里消失，不需要卸载。
- *
- * 安全口径：插件能发任意网络请求，这个弹窗只在管理端（桌面控制台或管理员）
- * 出现，普通观众看不到入口。
+ * HGhub 插件管理（HPP 插件包）
+ * 管理单位是插件包，停用后该插件的搜片与解析立刻从来源库消失
+ * 插件能发任意网络请求，入口只在管理端出现
  */
 export interface HghubPluginManagerProps {
   open: boolean
   onClose: () => void
-  /** 插件增删改后通知外部刷新来源库计数。 */
+  /** 插件增删改后通知外部刷新来源库计数 */
   onChanged?: () => void
 }
 
@@ -47,14 +42,12 @@ const textareaClass =
   'text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] ' +
   'focus:border-[var(--md-sys-color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--md-sys-color-primary)]'
 
-/** 「全部导入」在忙态里占用的标记，与单个插件的 id 区分开。 */
+/** 「全部导入」在忙态里占用的标记，与单个插件的 id 区分开 */
 const RECOMMEND_ALL = '__all__'
 
 /**
- * 导入一个推荐源：先走 GitHub 原站，失败再换 jsDelivr 镜像。
- *
- * 国内直连 raw.githubusercontent.com 时好时坏，让用户自己判断该用哪个域名
- * 不现实；两边是同一份文件，重试一次的成本远低于一次失败后的困惑。
+ * 导入一个推荐源：先走 GitHub 原站，失败再换 jsDelivr 镜像
+ * 国内直连 raw.githubusercontent.com 不稳定，两端同一份文件，重试一次
  */
 async function importRecommendedSource(id: string) {
   const { primary, mirror } = recommendedSourceUrl(id)
@@ -64,7 +57,7 @@ async function importRecommendedSource(id: string) {
     try {
       return await importHghubPlugin({ url: mirror })
     } catch {
-      // 两个域名都失败时抛原始错误：镜像只是备胎，主链路的原因更有诊断价值。
+      // 都失败时抛原始错误，主链路的原因更有诊断价值
       throw primaryError
     }
   }
@@ -84,7 +77,7 @@ export function HghubPluginManager({
   const [importUrl, setImportUrl] = useState('')
   const [importCode, setImportCode] = useState('')
   const [importing, setImporting] = useState(false)
-  /** 正在导入的推荐源 id（批量为 RECOMMEND_ALL）。 */
+  /** 正在导入的推荐源 id，批量为 RECOMMEND_ALL */
   const [recommendBusy, setRecommendBusy] = useState('')
   const [batchProgress, setBatchProgress] = useState<{
     done: number
@@ -119,7 +112,7 @@ export function HghubPluginManager({
     void load()
   }, [load, open])
 
-  /** 汇报一次导入的结果：手动地址与推荐源共用同一套提示口径。 */
+  /** 汇报导入结果，手动地址与推荐源共用 */
   const reportImport = useCallback((imported: HghubImportItem[]) => {
     const failed = imported.filter((item) => item.error)
     const warned = imported.filter(
@@ -168,10 +161,7 @@ export function HghubPluginManager({
     [load, onChanged, reportImport]
   )
 
-  /**
-   * 导入推荐源：单个是「点一下就装」，批量的「全部导入」逐个走，
-   * 一个个报错而不是整批失败——六个源里挂一个不该把其余五个也丢掉。
-   */
+  /** 导入推荐源：逐个执行并逐个报错，避免一个失败拖垮整批 */
   const runRecommended = useCallback(
     async (sources: HghubRecommendedSource[]) => {
       if (sources.length === 0) return
@@ -657,7 +647,7 @@ export function HghubPluginManager({
   )
 }
 
-/** SettingRow 渲染一项插件设置（类型由插件声明，宿主只负责显示与收集值）。 */
+/** 渲染一项插件设置，类型由插件声明，宿主只负责显示与收集值 */
 function SettingRow({
   field,
   value,

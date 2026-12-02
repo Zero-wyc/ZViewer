@@ -1,28 +1,12 @@
 /**
- * Direct 引擎：直接设置 video.src 播放原生支持的格式（mp4/webm/mov/mkv）。
+ * Direct 引擎：video.src 直接播放原生支持的格式（mp4/webm/mov/mkv）
  *
- * 无需 MSE / hls.js / flv.js，浏览器原生解码。
- * Chrome 91+ 支持 MKV 容器（需 H.264/AAC 编码）。
- *
- * 代理策略由 url-proxy.ts 统一控制（分离式架构）：
- * - B站 DASH m4s / 带防盗链 headers 的源走服务器代理
- * - 其他源（B站 MP4 直链 / webdav / ftp / 用户直链）直连
- * - 直连失败时（跨域防盗链 / CORS / 403），自动回退到服务器代理重试；
- *   挂载直链模式（noProxyFallback）不回退，直接抛可读错误
- *
- * 链接获取层（URL 决策 / 前置校验 / 降级与代理备选 / 时长探测）抽离至
- * direct-route.ts，与 videojs10 引擎共享；本引擎保留原生执行层：
- * video.src / video.load() / metadata 等待。
- *
- * attach 在 metadata 就绪后 resolve。metadata 等待带超时保护：网络挂起
- * （连接 hang 住不返回也不报错）时 reject 兜底，避免永久 pending 卡死
- * 上层的串行操作队列（换源 / 重载全部排队等待）。
- *
- * 对于转码流（fragmented MP4），video.duration 可能为 Infinity。
- * HEAD 时长探测采用惰性策略：普通源 99% 没有 X-Content-Duration header，
- * 无条件探测属于浪费请求；仅在检测到 Infinity 后对最终加载 URL（回退
- * 代理后为 proxyUrl）补发 HEAD，结果写入 video.dataset.serverDuration
- * 供 useVideoDuration 回退使用。
+ * 不经 MSE / hls.js / flv.js。Chrome 91+ 原生支持 MKV 容器（H.264/AAC）。
+ * 代理策略由 url-proxy.ts 决定：B站 DASH m4s 与带防盗链 headers 的源走服务器代理，
+ * 其余直连；直连失败（防盗链 / CORS / 403）自动回退代理，noProxyFallback 模式不回退。
+ * attach 在 metadata 就绪后 resolve；等待带超时，否则网络挂起会卡住上层串行队列。
+ * 转码流（fragmented MP4）的 duration 可能为 Infinity，此时才对最终 URL 补发 HEAD，
+ * 结果写入 video.dataset.serverDuration。
  */
 import type { PlayerEngine, PlayerSource, EngineAttachResult } from '../types'
 import { resetVideoElement } from '../utils'
@@ -43,11 +27,9 @@ export const directEngine: PlayerEngine = {
     source: PlayerSource
   ): Promise<EngineAttachResult> {
     resetVideoElement(video)
-    // 链接获取：URL 决策 + 前置校验 + http 降级备选（见 direct-route.ts）
     const plan = resolveDirectLoadPlan(source)
     const targetUrl = plan.targetUrl
 
-    // 原生执行层：设置 src 并等待 metadata（直连失败时换 URL 重试）
     const loadOnce = async (url: string): Promise<void> => {
       video.src = url
       video.load()
@@ -57,8 +39,7 @@ export const directEngine: PlayerEngine = {
     try {
       await loadOnce(targetUrl)
     } catch (err) {
-      // MKV 原生直连超时：极大概率是编码不被浏览器原生支持而非源站无
-      // 响应，命中时短路后续降级 / 回退，直接给出可操作指引
+      // MKV 原生直连超时多半是编码不被支持，不再降级
       const mkvErr = normalizeMkvTimeoutError(err, source)
       if (mkvErr) {
         throw mkvErr
@@ -105,8 +86,7 @@ export const directEngine: PlayerEngine = {
       try {
         await loadOnce(buildProxyUrl(source.url))
       } catch (proxyErr) {
-        // 包装两次失败上下文：cause 挂回退代理的错误（symptom 因果），
-        // 首次直连错误已由上方 console.warn 记录
+        // cause 只挂代理错误，直连错误已在上文 warn
         throw new Error(
           t('直连失败且回退代理仍失败：{{value}}', {
             value:
@@ -117,9 +97,7 @@ export const directEngine: PlayerEngine = {
       }
     }
 
-    // 惰性时长探测：仅当原生时长不可用（转码流 duration=Infinity）时补发
-    // HEAD；对最终加载的 URL（video.src 解析后的绝对地址）探测，普通源
-    // 不发任何额外请求
+    // 仅在原生时长不可用（转码流为 Infinity）时对最终 URL 补发 HEAD
     if (!Number.isFinite(video.duration) || video.duration === Infinity) {
       await probeContentDuration(video.src, video)
     }

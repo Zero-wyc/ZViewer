@@ -164,14 +164,7 @@ export async function resolveServerFile(
   }
 }
 
-/**
- * 构建服务器文件代理播放 URL（供 MoviePushPanel 直接拼装，免去 resolve 请求）。
- *
- * 使用相对路径而非 getApiUrl() 绝对地址：影片 URL 会随记录广播给所有观众，
- * 绝对地址依赖添加者的 API 部署地址，跨域/内外网观众拿到的是无法访问的地址；
- * 相对路径在任何客户端都解析到「该客户端自己可达」的同源后端
- * （dev 由 vite proxy 转发，生产由后端同源托管）。
- */
+/** 构建代理播放 URL：用相对路径，观众按各自可达的同源后端解析，避免广播他人 API 地址 */
 export function buildServerFileProxyUrl(
   path: string,
   movieId?: number
@@ -181,13 +174,8 @@ export function buildServerFileProxyUrl(
   return `/api/server-files/proxy?path=${encodeURIComponent(path)}`
 }
 
-// ============ 根目录管理 ============
 
-/**
- * 浏览服务器文件系统任意目录（仅返回子目录）。
- * 用于"添加自定义根目录"时选取路径，不受已注册根目录限制。
- * 不提供 absPath 时返回系统根（Windows 盘符 / Unix 根目录）。
- */
+/** 浏览系统任意目录（仅子目录），供添加自定义根目录选路径；无 absPath 时返回系统根 */
 export async function browseSystemDirs(
   absPath?: string
 ): Promise<SystemDirBrowseResult> {
@@ -265,42 +253,26 @@ export async function deleteServerRoot(key: string): Promise<void> {
   }
 }
 
-/**
- * 从前缀式路径提取根 key。
- * 'uploads:/x' → 'uploads'，'custom:3:/x' → 'custom:3'，'/x' → 'uploads'。
- */
+/** 提取根 key：uploads:/x → uploads，custom:3:/x → custom:3 */
 export function extractRootKey(path: string | undefined): string {
   if (!path) return 'uploads'
   const m = path.match(/^(uploads|custom:\d+):/)
   return m ? m[1] : 'uploads'
 }
 
-/**
- * 替换路径中的根 key（用于切换根时构造新路径）。
- */
+/** 切换根 key 并回到该根根目录 */
 export function withRootKey(rootKey: string): string {
   // 切换根时总是回到该根的根目录
   return `${rootKey}:/`
 }
 
-// ============ B站视频下载 ============
 
-/** B站下载整体超时兜底（毫秒）：覆盖解析 + 任意大小文件下载。 */
+/** B站下载整体超时（毫秒）：覆盖解析与任意大小文件下载 */
 const BILIBILI_DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000
 
 /**
- * 下载 B站 视频到服务器指定目录。
- *
- * 后端以 NDJSON 流式响应推送进度：
- *   - `parsing` 阶段：调用 `onParsing(step, message)`
- *   - `downloading` 阶段：调用 `onDownloading(phase, received, total, percent)`
- *   - `done` 阶段：resolve 出文件信息
- *   - `error` 阶段：reject 错误
- *
- * 仅 MP4 单文件直链模式（最高 720P）。高画质请使用 CLI 模式下载。
- *
- * 与 `resolveBilibili` 一样采用先 `res.text()` 再按行解析的方式，
- * 避免部分浏览器在流式读取时记录 `net::ERR_ABORTED`。
+ * 下载 B站 视频到服务器：NDJSON 流式回调 parsing/downloading/done/error。
+ * 仅 MP4 单文件（最高 720P）；先 res.text() 再逐行解析，避免流式读取报 net::ERR_ABORTED
  */
 export async function downloadBilibiliVideo(
   params: {
@@ -328,7 +300,7 @@ export async function downloadBilibiliVideo(
 
     const contentType = res.headers.get('content-type') || ''
     if (!contentType.includes('application/x-ndjson')) {
-      // 兼容直接返回 JSON 错误的情况
+      // 兼容直接返回 JSON 错误
       const data = (await res.json().catch(() => null)) as {
         success?: boolean
         message?: string

@@ -47,12 +47,7 @@ export interface DanmakuEpisode {
   id: string
   title: string
   episodeNumber: number
-  /**
-   * 源特定回放参数（如弹弹play 的 animeId/episodeId）。
-   * 由 getDanmakuEpisodes 返回，fetchDanmaku 时原样回传给后端，
-   * 后端 provider 据此调用对应接口。
-   * 前端不解读此字段内容，仅做透传。
-   */
+  /** 源特定回放参数（如弹弹play 的 animeId/episodeId），fetchDanmaku 时原样回传后端，前端不解读 */
   playbackParams: Record<string, unknown>
 }
 

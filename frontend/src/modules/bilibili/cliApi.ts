@@ -7,21 +7,14 @@ export { registerCliCandidates } from './cliCandidates'
 
 const BV_REGEX = /BV[0-9A-Za-z]{10}/
 
-/**
- * 从 B站 完整 URL 或 BV 号字符串中提取 BV 号。
- */
+/** 从完整 URL 或 BV 号字符串中提取 BV 号 */
 export function extractBvid(url: string): string | null {
   if (!url) return null
   const match = url.match(BV_REGEX)
   return match ? match[0] : null
 }
 
-/**
- * 从 B站 链接中提取已指定的分 P 序号（`?p=3` / `&page=3`）。
- *
- * 链接里带 p 说明用户在搜索弹窗或外部链接里已经选过集，
- * 解析时应直接取该 P，不再二次弹分集选择。
- */
+/** 提取链接里已选的分 P（?p=3 / &page=3），避免二次弹分集选择 */
 export function extractBilibiliPage(url: string): number | undefined {
   if (!url) return undefined
   const match = url.match(/[?&](?:p|page)=(\d+)/i)
@@ -30,12 +23,7 @@ export function extractBilibiliPage(url: string): number | undefined {
   return Number.isSafeInteger(page) && page > 0 ? page : undefined
 }
 
-/**
- * 从任意输入提取番剧/影视（PGC）标识：ep 集号或 ss 季号。
- *
- * 与后端 resolver.extractBangumiId 语义一致：显式 /bangumi/play/ 路径直接命中；
- * 裸 ep(\d+)/ss(\d+) 仅在无 BV/av 上下文、且 ep/ss 前非字母数字时认定。
- */
+/** 提取 PGC 标识（ep/ss）；裸 ep/ss 仅在无 BV/av 上下文且前面非字母数字时认定 */
 export function extractBangumiId(
   input: string
 ): { epId?: number; seasonId?: number } | null {
@@ -55,14 +43,8 @@ export function extractBangumiId(
 }
 
 /**
- * 将任意 URL 包装为 CLI 本地代理 URL。
- * CLI 代理会注入正确的 Referer/Origin/User-Agent 头，绕过 B站 CDN 防盗链。
- *
- * 若 targetUrl 本身已是该 CLI 代理地址，则直接返回避免双重包装。
- *
- * @param options.live 直播流：附 `ref=live`，让 CLI 用 live.bilibili.com 的
- *   Referer/Origin（与点播是两套防盗链口径，用错必然 403），并改用不带
- *   总超时的长连接客户端（否则每 60 秒被代理掐断一次）。
+ * 把 URL 包成 CLI 代理地址，由 CLI 注入防盗链请求头；已是代理地址则原样返回。
+ * @param options.live 直播加 ref=live 并用 live.bilibili.com 口径，且关总超时避免 60s 掐断
  */
 export function buildCliProxyUrl(
   proxyUrl: string,
@@ -78,16 +60,7 @@ export function buildCliProxyUrl(
   return options?.live ? `${wrapped}&ref=live` : wrapped
 }
 
-/**
- * 将解析结果中的 B站 CDN URL 全部重写为 CLI 代理 URL。
- *
- * 重写后：
- * - 视频流（videoUrl）走本地 CLI 代理
- * - 音频流（audioUrl）走本地 CLI 代理
- * - 播放器/下载器无需感知代理细节，直接请求 localhost 即可
- *
- * 同时把候选 CDN 地址登记给 CLI（见 registerCliCandidates），代理才有换节点能力。
- */
+/** 把解析结果里的视频/音频 URL 重写为 CLI 代理地址，并登记候选 CDN */
 export function wrapResolvedSourceWithCliProxy(
   proxyUrl: string,
   resolved: ResolvedSource
@@ -161,12 +134,7 @@ export class CliResolveError extends Error {
   }
 }
 
-/**
- * CLI 解析前置查询失败（拿不到首个分 P 的 cid，无法向 CLI 发起解析）。
- *
- * 这一层失败与 CLI 本身是否可用无关，调用方应按「静默回退服务器端」处理，
- * 不要弹「CLI 解析失败」打扰用户。
- */
+/** CLI 前置查询失败：与 CLI 可用性无关，调用方应静默回退服务器端 */
 export class CliPrecheckError extends Error {
   constructor(message: string) {
     super(message)
@@ -174,22 +142,12 @@ export class CliPrecheckError extends Error {
   }
 }
 
-/**
- * `${bvid}#${page}` → 该分 P 的 cid 缓存。
- *
- * 同一 bvid 的 cid 不会变化，多 P 视频按分 P 调用时上游已带 cid，只有首次解析会用到缓存。
- */
+/** 分 P → cid 缓存；同一 bvid 的 cid 不变 */
 const pageCidCache = new Map<string, number>()
 
 /**
- * 取指定分 P（缺省第一 P）的 cid。
- *
- * CLI 的 `/resolve` 对 UGC（bvid）分支强制要求 cid：只有 bvid 时直接返回
- * 400 `{"error":"缺少 bvid 或 cid"}`。而刚粘贴链接做首次解析时前端还没有 cid，
- * 不补这一步就会每次先失败一次：前端抛 CliResolveError → 弹「…已回退到服务器端解析」
- * → 最终走服务器端解析，CLI 高画质在首解析上永远不生效。
- *
- * 因此这里借后端 view 接口（匿名可查）补目标 P 的 cid 再发起 CLI 解析。
+ * 取分 P 的 cid：CLI /resolve 对 UGC 强制要求 cid，首次解析前端还没有，
+ * 借后端 view 接口（匿名可查）补齐，避免首解析必然失败一次
  */
 async function resolvePageCid(bvid: string, page = 1): Promise<number> {
   const key = `${bvid}#${page}`
@@ -218,21 +176,10 @@ async function resolvePageCid(bvid: string, page = 1): Promise<number> {
 }
 
 /**
- * 通过本地 CLI 代理解析 B站 视频。
- *
- * CLI 使用用户自己的 Cookie 向后端 /api/cli/resolve 请求，可获取大会员等高画质地址。
- * 解析成功后，本函数将返回的 CDN URL 重写为 CLI 代理 URL，浏览器直接请求本地即可播放。
- *
- * 失败时抛出 CliConnectionError（网络不可达）或 CliResolveError（解析失败），
- * 调用方可据此决定是否回退到服务器端解析。
- *
- * @param proxyUrl CLI 本地代理地址，例如 http://127.0.0.1:9333
- * @param bvid BV 号
- * @param cid 视频分 P 的 cid（可选，缺省时先经 view 接口补第一 P 的 cid）
- * @param qn 清晰度 qn（可选）
- * @param preferMp4 是否优先 MP4（可选，默认 false）
- * @param forceDash 是否强制使用 DASH 并禁用 MP4 降级（CLI 代理已连接时使用）
- * @param page 目标分 P 序号（可选，仅在没有 cid 时用于补齐 cid）
+ * 通过本地 CLI 代理解析 B站 视频，用用户 Cookie 取高画质地址；成功后把 CDN URL 重写为代理地址。
+ * 失败抛 CliConnectionError（网络不可达）或 CliResolveError（解析失败）。
+ * @param proxyUrl 本地代理地址  @param bvid BV 号  @param cid 分 P cid  @param qn 清晰度
+ * @param preferMp4 优先 MP4  @param forceDash 强制 DASH  @param page 分 P 序号
  */
 export async function resolveBilibiliViaCli(
   proxyUrl: string,
@@ -244,7 +191,7 @@ export async function resolveBilibiliViaCli(
   page?: number
 ): Promise<ResolvedSource> {
   const base = proxyUrl.replace(/\/$/, '')
-  // CLI 缺 cid 会直接 400，首次解析（刚粘贴链接）先补目标 P 的 cid。
+  // CLI 缺 cid 会直接 400，首次解析（刚粘贴链接）先补目标 P 的 cid
   const effectiveCid =
     cid != null && Number.isFinite(cid)
       ? cid
@@ -315,16 +262,11 @@ export async function resolveBilibiliViaCli(
     preview: data.preview,
   }
 
-  // CLI /resolve 已返回代理 URL，但本地包装可确保旧版 CLI 与兜底场景也走代理。
+  // 本地再包一层，确保旧版 CLI 也走代理
   return wrapResolvedSourceWithCliProxy(proxyUrl, resolved)
 }
 
-/**
- * 通过本地 CLI 代理解析 B站 番剧/影视（PGC ep/ss）。
- *
- * 与 resolveBilibiliViaCli 的差异仅在于标识参数：epId（+ 可选 cid）替代 bvid。
- * CLI 侧（Go）使用用户自己的 Cookie 调 pgc/player/web/playurl 获取播放地址。
- */
+/** 通过 CLI 解析 PGC（ep/ss），用 epId 替代 bvid；CLI 侧用用户 Cookie 调 playurl */
 export async function resolveBangumiViaCli(
   proxyUrl: string,
   epId: number,
