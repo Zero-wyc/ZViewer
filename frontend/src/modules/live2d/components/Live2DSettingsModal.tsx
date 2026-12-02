@@ -19,29 +19,13 @@ import { Live2DModelPicker } from './Live2DModelPicker'
 import { ModelThumb } from './ModelThumb'
 import { Panel } from './Panel'
 
-// 角色设置：**唯一**的设置入口（右键菜单只留快捷动作，模型选择都指到这里）。
-//
-// 分两页，两页对所有人可见——区别只在于能不能改：
-//   - 我的角色：每个人都能改，只影响「我这一个」；
-//   - 房间设置：房主可改，作用于全房间；成员只读，但能看到房间现在是什么规矩。
-//
-// 以前房间页签只给房主渲染，结果"为什么我不能换模型""为什么动捕开关是灰的"
-// 只能靠猜：限制发生了，但被限制的人看不到规则本身。只读展示比隐藏更省事。
-//
-// 版式是「两列卡片」而不是一列长表单：设置项本来就是四组（模型 / 外观 /
-// 表情动作 / 动捕），塞进一条 512px 的窄列后必须一路往下滚，组与组之间只靠
-// 12px 的灰色小标题分隔，看起来像一张没分行的表格。现在每组分一张卡片，
-// 宽屏两列平铺、窄屏自动落回一列，一屏之内把该看的都看完。
+// 角色设置唯一入口：我的角色（每人可改，本机生效）与房间设置（房主可改，全员可见）
+// 成员只读展示房间规矩，不隐藏
+// 两列卡片布局，宽屏平铺、窄屏单列
 
 type Tab = 'me' | 'room'
 
-/**
- * 模型大小的快捷档。
- *
- * 「半身像」取 2.2：模型高度按视口 42% 缩放（LIVE2D_MODEL_HEIGHT_RATIO），
- * 2.2 倍约等于 92%，而模型是**底部对齐**向上生长的——脚下那一截自然被画面
- * 裁掉，观感正好停在腰以上。想微调再用上面的滑杆。
- */
+/** 大小快捷档：2.2 约为视口 92%，模型底部对齐向上生长，脚下被裁切 */
 const SCALE_PRESETS = [
   { label: '小', value: 0.7 },
   { label: '标准', value: 1 },
@@ -51,16 +35,9 @@ const SCALE_PRESETS = [
 export interface Live2DSettingsModalProps {
   open: boolean
   onClose: () => void
-  /**
-   * 挂载容器。原生全屏时只有全屏子树会被渲染，所以这里传的是宿主里的
-   * canvas 容器（它总在全屏子树里），而不是默认的 document.body。
-   */
+  /** 挂载容器：原生全屏时传 canvas 容器（在全屏子树内） */
   container?: HTMLElement | null
-  /**
-   * 当前会话的房主（socket 会话角色 = sharer）。房间级策略由服务端的
-   * requireHost 判定，所以这里必须用「会话身份」而不是「房间 owner」——
-   * 否则房间所有者以观众身份进房时会看到一堆点了就被拒的开关。
-   */
+  /** 会话角色是否房主：房间策略按 socket 会话身份判定，不是房间 owner */
   isHost: boolean
   /** 能否往服务端公共模型库里上传（任何登录用户；游客不行） */
   canUploadModels: boolean
@@ -71,13 +48,7 @@ export interface Live2DSettingsModalProps {
   expressions: ModelExpressionEntry[]
   /** 当前模型可用的动作组（已排除待机）；右键菜单里也有一份同样的入口 */
   motions: ModelMotionGroup[]
-  /**
-   * 我自己的选择（不受统一角色/删除影响）。
-   *
-   * 刻意不传「生效模型」：删除时它是空串、统一时它是房间的模型，两种情况下
-   * 拿它给选择器做高亮都会高亮错——一个像"从没选过"，一个像"我选了房间的
-   * 那个模型"。
-   */
+  /** 我自己的模型选择；不用生效模型，避免删除或统一时高亮错 */
   selectedKind: Live2DModelKind
   selectedModelId: string
   /** 我已删除自己的角色 */
@@ -97,42 +68,20 @@ export interface Live2DSettingsModalProps {
   policy: Live2DPolicy
   /** 统一角色当前用的模型显示名（解析不到时给 id） */
   unifiedLabel: string
-  /**
-   * 房主关掉了「对观众显示角色」，此刻我看不到任何角色。
-   *
-   * 这一层被关掉时入口仍然保留（不然被关的人连状态都看不到），但只给一个
-   * 空设置面板等于让人以为功能坏了——必须有一句话解释「你看不到是因为什么」。
-   */
+  /** 房主关闭对观众显示角色；入口保留并说明原因 */
   hiddenByHost: boolean
   /** 模型库清单加载失败的原因（空串 = 正常取到） */
   libraryError: string
-  /**
-   * 我选的模型已经不在服务端模型库里。
-   *
-   * 三种来源都会造成这件事：被别人删了、服务端重启后 uploads 丢了、模型包
-   * 损坏被清理。以前的表现是画面只剩一个占位卡，用户只能重新上传一遍——
-   * 这里要明说"不是你选错了，是它不在了"。
-   */
+  /** 我选的模型已不在服务端库里（被删、重启丢 uploads、包损坏被清理） */
   missingModel: boolean
   /** 重新拉一次模型库清单 */
   onReloadLibrary: () => void
   uploading: boolean
-  /* 我的角色 */
   onSelect: (kind: Live2DModelKind, modelId: string) => void
   onScale: (scale: number) => void
-  /**
-   * 把我的角色放回默认站位（清掉本机记住的站位）。
-   *
-   * 位置不再同步，所以这是角色被拖到画面外之后**唯一**的找回入口：
-   * 那时候右键已经命不中它，右下角这个入口必须一直在。
-   */
+  /** 重置自己的站位；位置不同步，这是角色被拖出画面后唯一的找回入口 */
   onResetPosition: () => void
-  /**
-   * 把所有角色（含别人的）放回默认站位。
-   *
-   * 别人的角色也能拖之后，「把他拖出画面」同样会让右键失效；自己的角色
-   * 万幸也被拖走了，至少还有这一个按钮能把整幅画面恢复原样。
-   */
+  /** 重置所有角色站位，含被拖出画面的别人的角色 */
   onResetAllPositions: () => void
   onExpression: (index: number) => void
   onMotion: (group: string, index: number) => void
@@ -142,22 +91,11 @@ export interface Live2DSettingsModalProps {
   onHead3d: (enabled: boolean) => void
   onEyeTrack: (enabled: boolean) => void
   onRemove: () => void
-  /* 房间设置（房主） */
   onPolicy: (patch: Partial<Live2DPolicy>) => void
   onUpload: (file: File) => void
-  /**
-   * 在房间页上传：传完直接设为统一模型。
-   *
-   * 和 onUpload 分开是因为"传完干什么"不同——个人页是切到自己身上，房间页
-   * 是写进策略。两个回调共用同一段上传逻辑，只有落地动作不一样。
-   */
+  /** 在房间页上传并设为统一模型；与个人页共用上传逻辑，落地动作不同 */
   onUploadUnified: (file: File) => void
-  /**
-   * 从链接导入模型包，返回新模型 id（失败返回空串）。
-   *
-   * 与上传一样，「导入之后干什么」由页面决定：个人页切过去、房间页设为统一，
-   * 所以这里只负责入库，落地动作留在本组件的两个包装函数里。
-   */
+  /** 导入模型包入库并返回 id（失败为空串），落地动作由调用方决定 */
   onImportModel: (url: string) => Promise<string>
   onDeleteModel: (modelId: string) => void
 }
@@ -211,8 +149,7 @@ export function Live2DSettingsModal({
   const [tab, setTab] = useState<Tab>('me')
   const [pendingDelete, setPendingDelete] = useState<string>('')
 
-  // 导入之后直接生效，和上传保持同一套手感：传完就切过去/设为统一，
-  // 否则用户还要在刚变长的列表里再找一次自己刚导入的那个。
+  // 导入后直接生效，与个人页上传保持同一手感
   const importForMe = async (url: string) => {
     const modelId = await onImportModel(url)
     if (!modelId) return false
@@ -228,9 +165,7 @@ export function Live2DSettingsModal({
 
   const unified = policy.unified && Boolean(policy.unifiedId)
   const canUseFace = policy.allowFace
-  // 打开「统一角色」必须指定一个模型。优先级：当前统一模型 → 我选的那个 →
-  // 库里第一个。一个都没有时开关直接禁用——以前是点了发请求、被 `if (!id)`
-  // 静默挡回来，看着像开关坏了。
+  // 开启统一角色必须指定模型：当前统一 → 我选的 → 库里第一个，都没有则禁用
   const fallbackModel: { kind: Live2DModelKind; id: string } | null =
     builtins[0]
       ? { kind: 'builtin', id: builtins[0].id }
@@ -238,8 +173,7 @@ export function Live2DSettingsModal({
         ? { kind: 'room', id: libraryModels[0].id }
         : null
   const canUnify = Boolean(policy.unifiedId || selectedModelId || fallbackModel)
-  // 统一模型的缩略图：只有它确实来自模型库（kind=room）时才可能有图。
-  // 内置模型是随部署包发的，服务端不管，也就没有缩略图。
+  // 只有 kind=room 的模型来自公共库，才可能有缩略图
   const unifiedEntry =
     policy.unifiedKind === 'room'
       ? libraryModels.find((item) => item.id === policy.unifiedId)
@@ -249,8 +183,7 @@ export function Live2DSettingsModal({
       ? libraryModelThumbUrl(unifiedEntry.id)
       : undefined
 
-  // 删除角色：单向动作，放在页脚左下角——它跟「完成」是同一层的收尾动作，
-  // 混在内容里反而会被当成普通开关点掉。
+  // 删除是收尾动作，放页脚左下角，避免被当成普通开关
   const showRemove = !removed && !unified
 
   return (
@@ -262,9 +195,7 @@ export function Live2DSettingsModal({
         title={t('角色设置')}
         className={cn(
           'w-full',
-          // 两页的内容密度差得远：我的角色是模型网格 + 三组设置，房间设置
-          // 只有三个开关。宽度跟着页面走，房间页就不会拖着一块空荡荡的
-          // 896px 面板。
+          // 两页密度不同，宽度跟着页面走
           tab === 'me' ? 'max-w-4xl' : 'max-w-2xl'
         )}
         footer={
@@ -319,8 +250,7 @@ export function Live2DSettingsModal({
                     )}
                   </Note>
                 )}
-                {/* 「拉不到清单」与「库里确实没有模型」必须分开说：前者重试就好，
-                    后者才需要重新上传。混在一起时用户唯一能做的就是重传一遍。 */}
+                {/* 清单失败与库为空分开说：前者重试，后者需上传 */}
                 {libraryError && (
                   <Note
                     tone="error"
@@ -347,9 +277,7 @@ export function Live2DSettingsModal({
                 )}
 
                 {unified ? (
-                  // 统一角色时把「用的是哪个」和「为什么不能换」放进同一块：
-                  // 拆成提示条 + 卡片会出现两块几乎空着的面板，而这一页本来
-                  // 就没别的东西可填。
+                  // 统一角色时把当前模型与不能换的原因放同一块，避免两块空面板
                   <div className="l2d-panel flex items-center gap-3 rounded-[var(--md-sys-shape-corner)] p-3">
                     <ModelThumb
                       label={unifiedLabel}
@@ -381,8 +309,7 @@ export function Live2DSettingsModal({
                       libraryModels={libraryModels}
                       value={{ kind: selectedKind, id: selectedModelId }}
                       onSelect={onSelect}
-                      // 与后端同口径：kind=url 只开给房主（它会让房间里每个人
-                      // 的浏览器都去拉第三方资源）。
+                      // 与后端一致：kind=url 只开给房主
                       allowUrl={isHost}
                       upload={
                         canUploadModels ? { uploading, onUpload } : undefined
@@ -396,9 +323,7 @@ export function Live2DSettingsModal({
                   </>
                 )}
 
-                {/* 模型包的要求（zip、model3.json、体积上限）收进上传按钮的
-                    title：它是"第一次传的时候才需要读"的一次性说明，常驻在
-                    网格下面只会把左列撑出可视高度。 */}
+                {/* 模型包要求收进上传按钮 title */}
                 {(expressions.length > 0 || motions.length > 0) && (
                   <Panel title={t('表情与动作')}>
                     {expressions.length > 0 && (
@@ -410,8 +335,7 @@ export function Live2DSettingsModal({
                           {expressions.map((item) => (
                             <Chip
                               key={item.index}
-                              // 删除角色后服务端名册里没有我，动作会被直接丢掉：
-                              // 能点却没有任何反应比置灰更容易被当成 bug
+                              // 删除角色后动捕无驱动对象，置灰而非可点却无反应
                               disabled={removed && !unified}
                               title={t('所有人都会看到')}
                               onClick={() => onExpression(item.index)}
@@ -433,8 +357,7 @@ export function Live2DSettingsModal({
                             <Chip
                               key={item.group}
                               disabled={removed && !unified}
-                              // 组名是 Cubism 里的原始名字，不翻译：翻错了反而对不上
-                              // 模型作者文档里的说法。
+                              // 组名保留 Cubism 原文，不翻译
                               title={t('所有人都会看到')}
                               onClick={() => onMotion(item.group, 0)}
                             >
@@ -449,10 +372,7 @@ export function Live2DSettingsModal({
               </div>
 
               <div className="flex min-w-0 flex-col gap-3">
-                {/* 大小是**本机**的：不写名册、也不上行。自己的这一档存在本机
-                    偏好里，别人的在右键他的角色时单独调。以前大小跟着房间走，
-                    房主定个模型就顺带决定了别人屏幕上该多大——而每个人的窗口
-                    尺寸、观看距离根本不同。 */}
+                {/* 大小是本机偏好，不写名册、不上行 */}
                 <Panel title={t('外观')}>
                   <div>
                     <Slider
@@ -466,8 +386,7 @@ export function Live2DSettingsModal({
                       valueFormatter={(value) => `${Math.round(value * 100)}%`}
                       aria-label={t('模型大小')}
                     />
-                    {/* 快捷档：滑杆要精确停在"半身像"那一档不太现实，而这是绝大多
-                        数人想一次性要到的效果（放大到下半身被画面裁掉）。 */}
+                    {/* 快捷档：滑杆难精确停在半身像档位 */}
                     <div className="mt-1 flex items-center gap-1.5">
                       {SCALE_PRESETS.map((preset) => (
                         <Chip
@@ -481,9 +400,7 @@ export function Live2DSettingsModal({
                     </div>
                   </div>
 
-                  {/* 位置也是本机的。必须有一个「放回去」的出口：角色可以被拖到
-                      完全看不见的地方（位置不同步，各端互不影响），那时右键命不中
-                      它；别人的角色现在也能拖，所以另给一个「全部」的按钮兜底。 */}
+                  {/* 位置为本机偏好，需提供「放回去」出口 */}
                   <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)] pt-2.5">
                     <span className="min-w-0 flex-1 text-xs text-[var(--md-sys-color-on-surface)]">
                       {t('位置')}
@@ -526,8 +443,7 @@ export function Live2DSettingsModal({
                   >
                     <Switch
                       checked={faceTracking.on}
-                      // 删除角色后开动捕没有任何可驱动的对象（指针上报也跟着
-                      // 停了），让开关能点却毫无反应比直接置灰更让人怀疑坏了
+                      // 删除角色后没有可驱动对象，动捕开关置灰
                       disabled={
                         !canUseFace ||
                         (removed && !unified) ||
@@ -538,9 +454,7 @@ export function Live2DSettingsModal({
                     />
                   </Row>
 
-                  {/* 动捕精度：改变的是「检测多快、看多清、要不要用 3D」。
-                      做成三档而不是四个滑杆，是因为帧率和分辨率必须匹配——单独
-                      拉高帧率只会更抖，单独拉高分辨率只会更卡。 */}
+                  {/* 动捕精度三档：帧率与分辨率需匹配 */}
                   <div>
                     <SegmentedToggle
                       options={[
@@ -564,8 +478,7 @@ export function Live2DSettingsModal({
                     </p>
                   </div>
 
-                  {/* 这两个开关只在这一档之下才有意义，和精度放在同一张卡片里；
-                      散到页面别处会让人以为是和「大小」同级的独立设置。 */}
+                  {/* 这两个开关只在对应精度档下有意义 */}
                   <div className="flex flex-col gap-2.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)] pt-2.5">
                     <Row
                       label={t('3D 头部（6DOF）')}
@@ -591,9 +504,7 @@ export function Live2DSettingsModal({
                     </Row>
                   </div>
 
-                  {/* 语音口型：不需要摄像头也能有嘴型。刻意**不做**成房间策略——
-                      它读的是本机麦克风电平（不上传音频），只影响"我的嘴怎么动"，
-                      和房主管不管摄像头没有关系。 */}
+                  {/* 语音口型读本机麦克风电平，不做成房间策略 */}
                   <div className="border-t border-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)] pt-2.5">
                     <Row
                       label={t('语音口型')}
@@ -607,7 +518,7 @@ export function Live2DSettingsModal({
                     >
                       <Switch
                         checked={voiceLipSync}
-                        // 和动捕开关同一个理由：删除角色后没有可驱动的对象
+                        // 同动捕开关：删除角色后无可驱动对象
                         disabled={removed && !unified}
                         onChange={onToggleVoiceLipSync}
                         aria-label={t('语音口型')}
@@ -650,9 +561,7 @@ export function Live2DSettingsModal({
                 </div>
               </Panel>
 
-              {/* 统一角色：开关在标题右侧，卡片里只放"现在统一成什么"。
-                  以前开关下面挂着一整块模型选择器，不开统一也要占半屏高度；
-                  真正的选择器放到下面跨两列，开了才出现。 */}
+              {/* 开关在标题右侧，选择器放到下方跨两列，开启才出现 */}
               <Panel
                 title={t('统一角色')}
                 action={
@@ -660,9 +569,7 @@ export function Live2DSettingsModal({
                     checked={policy.unified}
                     disabled={!isHost || !canUnify}
                     onChange={(event) => {
-                      // 打开时必须给一个模型：拿当前统一模型，退而用**我自己的
-                      // 选择**（不是生效模型——隐藏时它是空串、统一时它本来就
-                      // 是统一模型，两种都不该作为"统一哪个"的来源）
+                      // 开启统一需指定模型：当前统一 → 我自己的选择，不用生效模型
                       const next = event.target.checked
                       if (!next) {
                         onPolicy({ unified: false })
@@ -725,8 +632,7 @@ export function Live2DSettingsModal({
                     }
                     allowUrl={isHost}
                     disabled={!isHost}
-                    // 统一角色期间「我的角色」页不渲染选择器，上传与删除只能
-                    // 在这里做：传完直接设为统一模型，否则传了也不知道去哪选。
+                    // 统一期间选择器不渲染，上传只能在这里做并直接设为统一
                     upload={
                       canUploadModels && isHost
                         ? { uploading, onUpload: onUploadUnified }
@@ -842,7 +748,7 @@ function Note({
   tone = 'info',
 }: {
   children: React.ReactNode
-  /** 右侧的动作（例如「重试」）：用 div 而不是 p，按钮才不会被浏览器强制闭合 */
+  /** 右侧动作用 div，按钮不会被 p 强制闭合 */
   action?: React.ReactNode
   tone?: 'info' | 'error'
 }) {

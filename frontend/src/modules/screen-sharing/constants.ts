@@ -5,12 +5,7 @@ export const FRAME_RATE_OPTIONS = [
   { label: '60 fps', value: 60 },
 ]
 
-/**
- * 分辨率档位。
- * - 'native'：不约束宽高，跟随采集源本机分辨率
- * - 其余档位以 ideal 语义下发（借鉴 mirotalk/ZViewerAPP 经验：
- *   只缩小不放大、不裁剪，不用 max 硬约束避免严格匹配失败回落）
- */
+/** 分辨率档位：native 跟随采集源宽高；其余按 ideal 语义下发，只缩小不放大、不裁剪 */
 export type ResolutionPreset = 'native' | '720p' | '1080p' | '2k' | '4k'
 
 export const RESOLUTION_PRESETS: ResolutionPreset[] = [
@@ -42,12 +37,7 @@ export const RESOLUTION_OPTIONS: { label: string; value: ResolutionPreset }[] =
     { label: '4K', value: '4k' },
   ]
 
-/**
- * 画面偏好（浏览器在带宽/CPU 不足时牺牲什么）。
- *
- * `maintain-resolution` 保清晰度降帧，`maintain-framerate` 保流畅降分辨率，
- * `balanced` 交给浏览器权衡。它只影响编码器在压力下的选择，不改变上限。
- */
+/** 带宽或 CPU 不足时的画面偏好：保分辨率、保帧率或交给浏览器权衡，不改变上限 */
 export type DegradationPreferenceOption = {
   value: RTCDegradationPreference
   /** 词条 key（中文原文），渲染期走 t() */
@@ -73,7 +63,7 @@ export const DEGRADATION_OPTIONS: DegradationPreferenceOption[] = [
   },
 ]
 
-/** 系统声音的码率档位（与 core/quality 的 SCREEN_AUDIO_BITRATES 同源）。 */
+/** 系统声音码率档位，与 core/quality 的 SCREEN_AUDIO_BITRATES 同源 */
 export const AUDIO_BITRATE_OPTIONS: {
   labelKey: string
   value: number
@@ -85,11 +75,8 @@ export const AUDIO_BITRATE_OPTIONS: {
 ]
 
 /**
- * 一键画质档位。
- *
- * 只描述分辨率与帧率：屏幕共享不设码率上限，带宽由浏览器拥塞控制决定，
- * 档位再带一个 Mbps 数字只会让网络变好之后画质仍被旧上限压着。
- * `labelKey` / `hintKey` 都是词条 key，渲染期走 t()。
+ * 一键画质档位：只描述分辨率与帧率，不设码率上限；
+ * labelKey 与 hintKey 是词条 key，渲染期走 t()
  */
 export type QualityPresetId = 'smooth' | 'hd' | 'high-fps'
 
@@ -125,12 +112,7 @@ export const QUALITY_PRESETS: QualityPresetOption[] = [
   },
 ]
 
-/**
- * 当前设置命中的档位；分辨率与帧率都对不上就是自定义（返回 null）。
- *
- * 只比对档位名与帧率，不比分辨率尺寸：用户把档位从 1080p 改成 2K 时
- * 就是自定义，界面不该继续高亮「高清」。
- */
+/** 命中的画质档位，分辨率与帧率都不匹配时返回 null */
 export function matchQualityPreset(settings: {
   resolutionPreset: ResolutionPreset
   frameRate: number

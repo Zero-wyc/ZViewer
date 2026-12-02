@@ -1,10 +1,4 @@
-/**
- * 窗口化统计与音频段单测。
- *
- * 这一组盯的是「累计值会骗人」：跑了半小时之后，刚才 10 秒丢的包会被摊薄
- * 成看不出问题的小数。窗口值必须只反映最近一次采样的区间，而且计数器回退
- * （换流、浏览器重置）时必须是 `null` 而不是负数或 0。
- */
+/** 窗口统计只反映最近一次采样的区间；计数器回退时窗口值为 null 而非负数或 0 */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { sampleShareStats } from '../core/stats.ts'
@@ -55,7 +49,7 @@ function outbound(
   }
 }
 
-/** 一条音频接收流。 */
+/** 一条音频接收流 */
 function audioIn(
   overrides: Record<string, unknown> = {}
 ): Record<string, unknown> {
@@ -97,7 +91,6 @@ describe('sampleShareStats 窗口化', () => {
         VP8
       )
     )
-    // 累计 100 / 1900 ≈ 5.26%；本窗口 100 / 1000 = 10%
     assert.equal(second.stats.packetLossRate, 100 / 1900)
     assert.equal(second.stats.windowPacketLossRate, 0.1)
   })
@@ -117,8 +110,7 @@ describe('sampleShareStats 窗口化', () => {
         VP8
       )
     )
-    // 丢包率需要「收到的包」作分母，回退后算不出比例 → null；
-    // 字节速率沿用原实现的约定：回退按 0 处理（这一窗口确实没有新数据）。
+    // 计数器回退时丢包率为 null，字节速率按 0 计
     assert.equal(second.stats.windowPacketLossRate, null)
     assert.equal(second.stats.bitrate, 0)
   })
@@ -167,7 +159,6 @@ describe('sampleShareStats 窗口化', () => {
         H264
       )
     )
-    // 本窗口 1 秒编码 30 帧 → 33.3ms/帧
     assert.ok(second.stats.encodeMsPerFrame !== null)
     assert.ok(Math.abs(second.stats.encodeMsPerFrame - 1000 / 30) < 0.01)
   })
@@ -203,7 +194,6 @@ describe('sampleShareStats 窗口化', () => {
         H264
       )
     )
-    // 本窗口增量：none 1s、bandwidth 2s → 33.3% / 66.7%
     const share = second.stats.limitationShare
     assert.ok(share)
     assert.ok(Math.abs(share.none - 100 / 3) < 0.01)
@@ -259,7 +249,6 @@ describe('sampleShareStats 音频', () => {
       )
     )
     assert.ok(second.stats.audio)
-    // 本窗口 1 秒 3000 字节 → 24kbps
     assert.equal(second.stats.audio.bitrate, 24_000)
     assert.equal(second.stats.audio.packetLossRate, 5 / 105)
     assert.equal(second.stats.audio.concealmentRate, 0.1)

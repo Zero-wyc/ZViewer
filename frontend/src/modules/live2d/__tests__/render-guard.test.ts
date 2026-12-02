@@ -2,8 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { guardModelRender, type GuardableModel } from '../core/render-guard.ts'
 
-// 渲染异常必须被挡在模型内部：pixi 的 Ticker 是在监听器之后才排下一帧的，
-// 漏一次异常出去，整个 Live2D 场景就定格、拖也拖不动。
+// 渲染异常必须挡在模型内部：pixi Ticker 在监听器之后才排下一帧，漏一次异常整个场景定格
 
 test('正常渲染原样透传 renderer', () => {
   const seen: unknown[] = []

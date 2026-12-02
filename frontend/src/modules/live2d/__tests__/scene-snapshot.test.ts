@@ -11,11 +11,7 @@ import {
   upsertPeer,
 } from '../core/scene.ts'
 
-// 全量快照重拉时「画面不许瞬移」。
-//
-// 服务端的快照是 clearScene + 逐行重建：新条目的平滑状态全是初值。
-// 重连、live2d-request 补拉都会走这条路，如果不把旧连续量套回去，
-// 所有人的模型会瞬移回默认槽位、表情瞬间归中性。
+// 全量快照是 clearScene 后逐行重建，若不把旧连续量套回去，所有人的模型会瞬移回默认槽位
 
 function peer(sid: string, patch: Partial<Live2DPeer> = {}): Live2DPeer {
   return {
@@ -48,7 +44,7 @@ function peer(sid: string, patch: Partial<Live2DPeer> = {}): Live2DPeer {
   }
 }
 
-/** 模拟一次「快照重放」：capture → clear → 重建 → restore。 */
+/** 模拟一次「快照重放」：capture → clear → 重建 → restore */
 function replay(payload: Live2DPeer[]): void {
   const prev = captureSmooth()
   clearScene()
@@ -66,8 +62,7 @@ test('重拉快照不把本机拖好的位置打回槽位', () => {
   replay([peer('a')])
   const next = getEntry('a')
   assert.ok(next)
-  // 位置是纯本机状态，名册里没有权威值可依，所以当前与目标都要保住：
-  // 只恢复 current 的话，下一帧就会朝 target(0) 平滑回去
+  // 位置是纯本机状态，current 与 target 都要保住，否则下一帧会朝 target(0) 平滑回去
   assert.equal(next.currentDragX, 0.2)
   assert.equal(next.currentDragY, -0.1)
   assert.equal(next.targetDragX, 0.2)

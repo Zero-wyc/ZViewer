@@ -1,14 +1,7 @@
 /**
- * WebRTC 屏幕共享观众端。
- *
- * 与旧实现的区别：连接不由页面建立。观众进房只发 `share.hello`，之后由服务端
- * 下发的候选驱动建连（`ShareViewerSession`）；解出第一帧才算「接上了」，页面
- * 拿到 active 才挂画面。恢复由会话自己做（预算 2 次），耗尽后把刷新按钮交给用户。
- *
- * 页面只负责：绑定 video 元素、把会话状态映到控制栏、以及所有 UI（批注、网页
- * 全屏、画中画）。播放器外壳（舞台、玻璃拟态控制栏、全屏、分屏评论区、自动
- * 隐藏）与 OBS 推流观众端共用 `PlayerChrome`，只把媒体内容换成
- * `RemoteVideoPlayer`，两端界面保持一致。
+ * WebRTC 屏幕共享观众端：进房发 share.hello，由服务端下发候选驱动 ShareViewerSession 建连
+ * 解出首帧才算接上；恢复预算 2 次，耗尽后由用户点刷新
+ * UI 与 OBS 观众端共用 PlayerChrome，媒体内容换成 RemoteVideoPlayer
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -102,11 +95,7 @@ function getConnectionStateColor(
 function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
   const { socket, connected } = useSocket()
 
-  // UI state
-  //
-  // 静音与音量的真相都在 `ViewerAudio` 里（它同时管原生播放与增益），
-  // 页面只持有它回传的快照。**不要**再从 `video.muted` 反推：增益模式下
-  // 那个属性是被强置成 true 的（出声走 GainNode），拿它判断会永远显示「静音中」。
+  // 静音与音量以 ViewerAudio 快照为准：增益模式下 video.muted 被强置为 true，不可反推
   const [audioSnapshot, setAudioSnapshot] = useState<ViewerAudioSnapshot>({
     level: 1,
     muted: false,
@@ -127,16 +116,14 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
   const [annotationColor, setAnnotationColor] = useState('#f76f53')
   const [annotationWidth, setAnnotationWidth] = useState(3)
   const [showAnnotationToolbar, setShowAnnotationToolbar] = useState(false)
-  // 横屏矮窗（手机横屏 / 网页全屏横屏）里批注工具改成横排，避免竖向面板
-  // 从控制栏一直顶到画面上沿
+  // 横屏矮窗批注工具改横排，避免竖向面板顶到画面上沿
   const landscapeShort = useIsLandscapeShort()
   const annotationRef = useRef<{ clear: () => void }>(null)
   const [isWebFullscreen, setIsWebFullscreen] = useState(false)
-  // 手机竖屏非全屏：控制栏「查看全部评论」弹出大评论列表
+  // 手机竖屏非全屏：控制栏「查看全部评论」弹出大列表
   const [commentSheetOpen, setCommentSheetOpen] = useState(false)
 
-  // video ref（使用回调 ref 触发 videoVersion 变化：远端流可能先于元素到达，
-  // 会话需要这个版本号才能在元素就位后补一次 srcObject 绑定）
+  // 回调 ref 触发 videoVersion：远端流可能先于元素到达，元素就位后需补绑 srcObject
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [videoVersion, setVideoVersion] = useState(0)
   const setVideoRef = useCallback((node: HTMLVideoElement | null) => {
@@ -158,23 +145,22 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
     retry,
   } = usePiikShareViewer({ roomId, videoRef, videoVersion })
 
-  // 恢复预算耗尽：明确告诉用户「停下来等你点刷新」，而不是无限重连。
+  // 恢复预算耗尽：提示用户点刷新，不再无限重连
   useEffect(() => {
     if (state.exhausted) message.warning(t('连接已断开，请点击刷新重试'))
   }, [state.exhausted])
 
-  // 卸载时清掉画面，避免下一次进房短暂显示上一场的最后一帧。
+  // 卸载清画面，避免下次进房短暂显示上一场最后一帧
   useEffect(() => {
     return () => {
       if (videoRef.current) videoRef.current.srcObject = null
     }
   }, [])
 
-  // 防息屏：移动/平板观众正在观看共享画面时保持屏幕常亮
-  // （移植自 mirotalk wakeLock；桌面设备与页面不可见时内部自动失效）
+  // 防息屏：移动 / 平板观看时保持常亮，桌面与页面不可见时内部自动失效
   useWakeLock(hasRemoteStream && isPlaying)
 
-  // WebRTC 网页全屏模式下按 ESC 退出
+  // 网页全屏按 ESC 退出
   useEffect(() => {
     if (!isWebFullscreen) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -186,7 +172,7 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
     }
   }, [isWebFullscreen])
 
-  // video 元素 resolution / PiP 监听
+  // 分辨率 / PiP 监听
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
@@ -224,15 +210,14 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
     }
   }, [hasRemoteStream, videoVersion])
 
-  // 音量/静音托管：元素就位时建一个 ViewerAudio（videoVersion 变化 = 元素换了）
+  // 音量托管：videoVersion 变化即元素更换，重建 ViewerAudio
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
     const audio = new ViewerAudio(video, setAudioSnapshot)
     viewerAudioRef.current = audio
     audio.setLevel(loadViewerVolume())
-    // 默认尝试有声播放：被浏览器拦下时 hook 会把元素静音重试，
-    // 那次 volumechange 会回到 ViewerAudio，再由快照驱动「点击开启声音」提示。
+    // 默认尝试有声播放；被浏览器拦下时 hook 静音重试，快照驱动「点击开启声音」提示
     audio.setMuted(false)
     return () => {
       audio.dispose()
@@ -240,23 +225,22 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
     }
   }, [videoVersion])
 
-  // 远端音轨到达/更换时换源：换流只重建源节点，不动增益图与用户设置。
+  // 远端音轨换源只重建源节点，不动增益图与用户设置
   useEffect(() => {
     viewerAudioRef.current?.bind(remoteStream)
   }, [remoteStream, videoVersion])
 
-  // 一键开启声音：自动播放被浏览器强制静音时，画面上方悬浮提示，
-  // 点击后取消静音并恢复播放（用户手势内执行，浏览器放行有声播放）
+  // 浏览器自动静音时点击提示恢复播放（需用户手势）
   const handleUnmute = useCallback(() => {
     const audio = viewerAudioRef.current
     if (!audio) return
-    // 音量被拖到 0 时「取消静音」仍然是没声音，先恢复到原始音量。
+    // 音量 0 时先恢复原音量
     if (audio.snapshot.level === 0) audio.setLevel(1)
     audio.setMuted(false)
     void videoRef.current?.play().catch(() => {})
   }, [])
 
-  // 监听 video play/pause 事件同步 isPlaying 状态
+  // 同步 play / pause 状态
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
@@ -270,7 +254,6 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
     }
   }, [videoVersion])
 
-  // 事件处理
   const handleTogglePictureInPicture = async () => {
     const video = videoRef.current
     if (!video) return
@@ -289,7 +272,7 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
     if (!audio) return
     const { muted, level } = audio.snapshot
     if (muted || level === 0) {
-      // 拖到 0 等同于静音：直接「取消静音」还是没声音，先恢复到原始音量。
+      // 音量 0 时先恢复原音量
       if (level === 0) audio.setLevel(1)
       audio.setMuted(false)
       return
@@ -297,7 +280,7 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
     audio.setMuted(true)
   }, [])
 
-  /** 音量滑杆：0–200%，写入即持久化。 */
+  /** 音量 0–200%，写入即持久化 */
   const handleVolumeChange = useCallback((level: number) => {
     const clamped = Math.max(0, Math.min(VIEWER_VOLUME_MAX, level))
     viewerAudioRef.current?.setLevel(clamped)
@@ -322,7 +305,7 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
     setIsWebFullscreen((prev) => !prev)
   }, [])
 
-  // 控制栏上的连接状态：还没接到画面时要区分「房主没共享」和「正在建连」。
+  // 未接到画面时区分「房主没共享」与「正在建连」
   const displayConnectionState: ConnectionState = hasRemoteStream
     ? connectionState
     : state.recovering
@@ -331,7 +314,7 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
         ? 'connecting'
         : 'new'
 
-  // 状态标签：接到画面后只有「房主暂停」会改变它（暂停时画面冻结在最后一帧）
+  // 接到画面后只有房主暂停会改状态（画面冻结在最后一帧）
   const playerStatus: PlayerChromeStatus = hasRemoteStream
     ? state.paused
       ? 'paused'
@@ -340,20 +323,17 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
       ? 'error'
       : 'connecting'
 
-  // 全屏时可分屏的评论区；与 RoomLayout 的 rightPanel 是同一份内容，
-  // 但 RoomLayout 在（网页/原生）全屏时会隐藏侧栏，分屏里由 PlayerChrome 挂载。
+  // 与 RoomLayout rightPanel 同源；全屏时侧栏隐藏，分屏里由 PlayerChrome 挂载
   const commentPanel = (
     <CommentPanel socket={socket} roomId={roomId} commentsOnly />
   )
 
-  // 播放壳之外的控制项：音量增益滑杆、画中画、批注（PlayerChrome 只管
-  // 播放/静音/全屏/刷新/旋转）。
+  // 播放壳之外的控制项：增益滑杆、画中画、批注
   const extraControls = (
     <>
       {hasRemoteAudio && (
         <div className="flex items-center gap-1.5">
-          {/* 音量：0–200%。系统声往往偏小，超过 100% 的部分靠增益实现，
-              浏览器不支持 Web Audio 时上限退回 100%。 */}
+          {/* 音量 0–200%：超过 100% 靠增益，不支持 Web Audio 时上限 100% */}
           <Slider
             size="sm"
             showValue={false}
@@ -432,8 +412,7 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
       extraControls={extraControls}
       extraStatus={extraStatus}
       overlayOwner="webrtc-watch"
-      // 批注面板贴着控制栏上沿，和控制栏一起显隐：收起控制栏时让位给画面，
-      // 轻点画面唤回控制栏时面板一起回来（批注本身仍然保持激活，可以直接画）。
+      // 批注面板随控制栏显隐；批注本身保持激活
       barPopoverAlign={landscapeShort ? 'center' : 'right'}
       barPopover={
         showAnnotationToolbar ? (
@@ -452,8 +431,7 @@ function WebrtcWatchPage({ roomId }: WebrtcWatchPageProps) {
       }
       overlay={
         <>
-          {/* 画面还在（最后一帧会一直停着），所以 statusTip 不显示；不给提示的话
-              观众只会看到一张卡住的图，分不清是暂停还是自己网络断了。 */}
+          {/* 最后一帧停着且 statusTip 不显示，需提示区分暂停与断网 */}
           {state.paused && hasRemoteStream && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/55">
               <div className="flex flex-col items-center gap-2 text-white">

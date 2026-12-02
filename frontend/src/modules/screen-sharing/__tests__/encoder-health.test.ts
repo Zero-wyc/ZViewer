@@ -1,10 +1,4 @@
-/**
- * 编码健康判定与自动降档单测。
- *
- * 这里是「预检」的核心：判错方向的两个后果都很糟——
- *  - 误判「跟不上」：用户明明能跑 60fps，开播 4 秒就被降到 720p30；
- *  - 漏判：画面卡成 15fps，界面上却写着 60fps。
- */
+/** 编码健康判定与自动降档单测 */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
@@ -39,7 +33,6 @@ describe('encoderSustainsTarget', () => {
   })
 
   it('源出满了但编码跟不上 → false', () => {
-    // 屏幕内容一直在动（源 60 帧/2s），编码只出了 16 帧。
     const result = encoderSustainsTarget(
       sample({ timestamp: 0 }),
       sample({ timestamp: 2_000, framesEncoded: 16, sourceFrames: 60 }),
@@ -89,7 +82,6 @@ describe('encoderSustainsTarget', () => {
   })
 
   it('采集侧自己就只出这么多帧时不算编码的锅', () => {
-    // 目标 30fps，但屏幕内容静止，采集 2 秒只出 10 帧，编码也出了 10 帧
     const result = encoderSustainsTarget(
       sample({ timestamp: 0 }),
       sample({ timestamp: 2_000, framesEncoded: 10, sourceFrames: 10 }),

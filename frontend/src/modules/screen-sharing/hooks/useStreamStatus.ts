@@ -5,12 +5,7 @@ import { useRoomStore, type StreamStatus } from '@/store/roomStore'
 export type { StreamStatus }
 
 /**
- * 订阅 stream-status 事件，同步推流状态到 roomStore。
- *
- * 职责单一：仅监听 NMS 广播的 stream-status 事件并更新全局 store。
- * 房主和观众端均可使用，无角色差异。
- *
- * 从 useStreamPush.ts 中拆分，实现 OBS 推流与子模式切换的职责分离。
+ * 订阅 stream-status 事件并同步推流状态到 roomStore，房主与观众行为一致
  */
 export function useStreamStatus(
   socket: Socket | null,

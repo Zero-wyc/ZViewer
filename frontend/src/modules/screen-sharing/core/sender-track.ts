@@ -1,15 +1,6 @@
 /**
- * 发送端独占的视频轨。
- *
- * 为什么不能直接把采集轨塞进 sender：Chromium 会把编码器的软像素目标
- * 作为**采集硬约束**回灌到原始 track 上。一旦带宽下降导致编码器降分辨率，
- * 采集源本身就被永久改小，之后即使带宽恢复，编码器也拿不回细节——
- * 表现为「切一次分辨率/卡一次之后就一直是糊的」。
- *
- * 解法照搬 Piik `src/client/media/sender-video-track.ts`：sender 用一条
- * 由 MediaStreamTrackProcessor → MediaStreamTrackGenerator 派生的轨道转发
- * 原始帧，采集约束作用在**输入轨**上，输出轨对编码器完全透明（帧不重编码、
- * 不加帧时钟、不改分辨率策略）。
+ * 发送端独占视频轨：用 Processor → Generator 派生轨转发原始帧，隔离编码器回灌的采集约束。
+ * 只有屏幕采集走帧隔离；摄像头与已停止的轨直接 clone
  */
 
 type FrameTrack = MediaStreamTrack & { writable: WritableStream<VideoFrame> }
@@ -28,12 +19,7 @@ const inputs = new WeakMap<
   { track: MediaStreamTrack; abort: AbortController }
 >()
 
-/**
- * 派生一条发送端专用视频轨。
- *
- * 只有屏幕采集（`getSettings().displaySurface` 存在）才走帧隔离；摄像头
- * 与已停止的轨直接 clone——这两种情况编码器不会回灌采集约束。
- */
+/** 派生发送端视频轨：仅屏幕采集走帧隔离，摄像头直接 clone */
 export function cloneSenderVideoTrack(
   source: MediaStreamTrack,
   onEnded: (track: MediaStreamTrack) => void
@@ -67,7 +53,7 @@ export function cloneSenderVideoTrack(
   const abort = new AbortController()
   const track = output
   const frames = readable
-  // 输入轨必须保持 enabled：帧隔离靠 Processor 拉帧，轨道被 disable 就没帧了。
+  // 输入轨必须保持 enabled：帧隔离靠 Processor 拉帧，轨道被 disable 就没帧了
   input.enabled = true
   track.contentHint = input.contentHint
   track.enabled = source.enabled
@@ -90,13 +76,7 @@ export function senderCaptureTrack(track: MediaStreamTrack): MediaStreamTrack {
   return inputs.get(track)?.track ?? track
 }
 
-/**
- * 应用采集约束。
- *
- * 帧隔离轨没有底层采集设备，`applyConstraints` 不会生效；必须透传到输入轨。
- * 同时给帧率加 `min: 1`——Processor 不像 RTC sender 那样会主动请求空闲重绘帧，
- * 没有下限时静态画面会彻底停帧，观众端看起来像断了。
- */
+/** 应用采集约束：透传到输入轨，并补 min:1 避免静态画面停帧 */
 export function applySenderCaptureConstraints(
   track: MediaStreamTrack,
   constraints: MediaTrackConstraints

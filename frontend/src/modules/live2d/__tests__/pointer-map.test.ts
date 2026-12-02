@@ -9,7 +9,7 @@ import {
   smooth,
 } from '../core/pointer-map.ts'
 
-// 这些函数决定了「别人看到的视线方向对不对」，是纯计算，最适合用单测钉住。
+// 纯计算，决定别人看到的视线方向是否正确
 
 describe('normalizePointer', () => {
   it('视口坐标归一化并带出宽高比', () => {

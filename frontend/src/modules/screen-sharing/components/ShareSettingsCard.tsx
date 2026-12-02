@@ -1,16 +1,4 @@
-/**
- * 共享参数卡片（房主侧）。
- *
- * 两处 UI 共用：开始共享前的卡片，以及共享中常驻在下方卡片区的「共享设置」，
- * 参数完全一致（改的是同一份设置）。一切都是受控的：组件不持有设置状态，
- * 也不碰会话，避免两处 UI 各存一份真相（那正是「界面显示 1080P、实际发 720P」
- * 的来源）。
- *
- * 视觉规范与「房间状态」卡一致：小组件用 `glass` 内嵌块，组与组之间用一条
- * 细分隔线（不是各自为政的间距），行式设置项统一「左标签、右控件」。
- * 刻意不用 `SegmentedToggle`：它自带阴影 + 描边 + 光晕，是给工具条用的强调
- * 控件，塞进卡片里会跟其他行打架（之前那版错乱的根因之一）。
- */
+/** 共享参数卡片：开始共享前与共享中共用同一份受控设置 */
 import { useState } from 'react'
 import {
   Camera,
@@ -50,27 +38,22 @@ import type {
 } from '../utils/mediaSettingsStorage'
 import { t } from '@/i18n'
 
-/** 帧率下拉里「自定义」这一项的哨兵值（真实帧率永远是数字）。 */
+/** 帧率下拉「自定义」哨兵值，真实帧率为数字 */
 const FRAME_RATE_CUSTOM = 'custom'
 
 export interface ShareSettingsCardProps {
   settings: WebrtcShareMediaSettings
-  /** 是否正在共享：决定哪些项可以热改。 */
+  /** 共享中可热改的项受限 */
   isSharing: boolean
-  /** 正在热切换分辨率（重新采集中，禁用档位选择防重入）。 */
+  /** 热切换分辨率时禁用档位选择防重入 */
   switchingResolution?: boolean
   /** 正在热切换采集源（屏幕 ↔ 摄像头）。 */
   switchingSource?: boolean
-  /** 可选摄像头（`enumerateDevices` 的结果，未授权时 label 为空）。 */
+  /** 可选摄像头，未授权时 label 为空 */
   cameras?: CaptureDevice[]
-  /** 紧凑间距：放进行高受限的控制卡片区时用，组间留白收一档。 */
+  /** 紧凑间距，用于行高受限的控制卡片区 */
   compact?: boolean
-  /**
-   * 分两栏：左「画面」右「声音」。
-   *
-   * 只给开始共享前的中区卡片用——那里的宽度够摊开，竖排会把整块拉得很长，
-   * 一眼看不到「声音」那组。下方控制卡片区的「共享设置」宽度有限，仍走竖排。
-   */
+  /** 两栏布局（左画面右声音），仅开始共享前的中区使用；窄区仍竖排 */
   split?: boolean
   onPresetChange: (id: QualityPresetId) => void
   onResolutionChange: (preset: ResolutionPreset) => void
@@ -85,15 +68,11 @@ export interface ShareSettingsCardProps {
   onCameraDeviceChange: (deviceId: string) => void
 }
 
-/**
- * 分组用的低对比描边色。
- *
- * 分隔线（横/竖）共用一条：卡片里全是 10–12px 的小字，线条一抢戏就散。
- */
+/** 分组描边色，横竖分隔线共用 */
 const HAIRLINE =
   'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)'
 
-/** 组间分隔线：细分、低对比，只做分区不做强调。 */
+/** 组间低对比分隔线 */
 function Divider(): JSX.Element {
   return (
     <div
@@ -121,12 +100,7 @@ function SectionTitle({
   )
 }
 
-/**
- * 轻量分段控件（M3 segmented 风格）。
- *
- * 与 `SegmentedToggle` 的区别：无阴影/光晕/粗描边，选中项只是「浮起一档」的
- * 表面色，适合卡片内部的密集行。选项 label 允许带图标。
- */
+/** 卡片内轻量分段控件：无阴影光晕，选中项仅抬一档表面色 */
 function MiniSegmented({
   options,
   value,
@@ -219,8 +193,7 @@ export function ShareSettingsCard({
   onCaptureSourceChange,
   onCameraDeviceChange,
 }: ShareSettingsCardProps): JSX.Element {
-  // 细项默认收起：房间里的共享区高度有限，一上来摊开五组控件会把「开始共享」
-  // 挤出可视区。收起时仍显示一行当前参数摘要，信息不丢。
+  // 细项默认收起，收起时仍显示参数摘要，避免挤出「开始共享」
   const [advanced, setAdvanced] = useState(false)
   const activePreset = matchQualityPreset(settings)
   const isCamera = settings.captureSource === 'camera'
@@ -228,7 +201,7 @@ export function ShareSettingsCard({
   const audioOption = AUDIO_BITRATE_OPTIONS.find(
     (option) => option.value === settings.maxAudioBitrate
   )
-  // 未授权时 enumerateDevices 的 label 是空串：用序号占位，别显示成空白项。
+  // 未授权时 label 为空，用序号占位
   const cameraOptions = [
     { label: t('默认摄像头'), value: '' },
     ...cameras.map((device, index) => ({
@@ -238,13 +211,8 @@ export function ShareSettingsCard({
   ]
   const gap = compact ? 'gap-2' : 'gap-2.5'
 
-  // 自定义帧率：下拉里选了「自定义」、或当前值本来就不在预设档里（上次填的
-  // 144 之类）都算。
-  //
-  // 输入框刻意**非受控**：受控就得靠 effect 把 props 同步进草稿，那是级联渲染
-  // （react-hooks 的 set-state-in-effect 也会拦）。改用 key 重挂表达「已提交的
-  // 帧率或提交次数变了 → 草稿作废」，失焦/回车一次性提交，边打字边下发会把
-  // 采集约束按 1→14→144 连改三次。
+  // 非预设帧率（含手填的 144）视为自定义
+  // 输入框非受控：用 key 重挂代替 effect 同步草稿；失焦 / 回车一次性提交，避免逐次改采集约束
   const [customFrameRateOpen, setCustomFrameRateOpen] = useState(false)
   const [frameRateInputNonce, setFrameRateInputNonce] = useState(0)
   const maxFrameRate = maxFramerateForResolution(settings.resolutionPreset)
@@ -262,11 +230,9 @@ export function ShareSettingsCard({
 
   const commitFrameRate = (raw: string) => {
     const next = normalizeFramerateInput(raw, maxFrameRate)
-    // 每次提交都重挂输入框：非受控输入只有重挂才能把「夹到边界的值」和
-    // 「非法草稿」干净地写回显示。
     setFrameRateInputNonce((nonce) => nonce + 1)
     if (next === null) return
-    // 填了个刚好是预设的值（30/60…）就退回预设，下拉不该继续显示「自定义」。
+    // 填到预设值则退回预设下拉
     setCustomFrameRateOpen(!isPresetFramerate(next))
     if (next !== settings.frameRate) onFrameRateChange(next)
   }
@@ -279,8 +245,7 @@ export function ShareSettingsCard({
     { label: t('自定义'), value: FRAME_RATE_CUSTOM },
   ]
 
-  // 四个区块拆成变量：竖排（控制卡片区）与两栏（中区开始前）共用同一份结构，
-  // 复制一份 JSX 早晚会漂移。
+  // 四组 JSX 复用，避免竖排与两栏各维护一份
   const screenGroup = (
     <div className={cn('flex flex-col', gap)}>
       <SectionTitle
@@ -343,8 +308,7 @@ export function ShareSettingsCard({
               key={preset.id}
               type="button"
               onClick={() => {
-                // 点档位等于回到预设帧率：自定义输入框跟着收起，
-                // 否则下拉会一直显示「自定义」而实际已经是 30fps。
+                // 选档位时收起自定义帧率输入，避免下拉仍显示「自定义」
                 setCustomFrameRateOpen(false)
                 onPresetChange(preset.id)
               }}
@@ -354,12 +318,7 @@ export function ShareSettingsCard({
               className={cn(
                 'relative flex flex-col items-center gap-1 rounded-xl border px-2 py-2.5',
                 'transition-colors disabled:opacity-60',
-                // 三档统一白底：卡片本身是半透明玻璃，只有选中项填色时另外两档
-                // 像「画在玻璃上的字」，一排按钮不成形。底色取 surface（与同卡
-                // MiniSegmented 的选中块一致），选中再叠主色描边 + 阴影 + 勾号。
                 'bg-[var(--md-sys-color-surface)]',
-                // 未选中时的 hover 只动描边：底色本来就是最浅的 surface，再加一层
-                // 容器色反而比选中项还重，鼠标一划过就像被选上了。
                 selected
                   ? 'border-[var(--md-sys-color-primary)] shadow-sm'
                   : 'border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-outline)]'
@@ -469,8 +428,7 @@ export function ShareSettingsCard({
                   defaultValue={String(settings.frameRate)}
                   onBlur={(event) => commitFrameRate(event.target.value)}
                   onKeyDown={(event) => {
-                    // 回车即提交：number 输入框失焦才会触发 onBlur，
-                    // 这里主动收焦点，避免用户以为「回车没反应」。
+                    // number 输入框靠 blur 提交，回车主动失焦
                     if (event.key === 'Enter') event.currentTarget.blur()
                   }}
                   aria-label={t('自定义帧率')}
@@ -590,8 +548,7 @@ export function ShareSettingsCard({
     </div>
   )
 
-  // 两栏：左「画面」右「声音」，中间一条竖细线分区。窄屏（sm 以下）退回单栏，
-  // 竖线换成一条横线，避免两列被压成谁也看不清的宽度。
+  // 两栏左画面右声音，窄屏退回单栏
   if (split) {
     return (
       <div className="grid w-full min-w-0 grid-cols-1 gap-x-6 sm:grid-cols-2">

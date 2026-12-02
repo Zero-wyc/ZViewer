@@ -7,20 +7,9 @@ import { clampDragOffset } from '../core/drag'
 import type { Live2DRenderer } from '../core/live2d-renderer'
 import { getEntry, setLocalDrag } from '../core/scene'
 
-// 「拖拽模式」的交互层：给每个可拖的角色套一个贴合包围盒的可抓取框 + 一条提示条。
-//
-// 为什么需要独立一层而不是直接在 canvas 上监听：canvas 是
-// `pointer-events: none` 的（否则房间的拖拽、双击全屏、视频控件全被吃掉）。
-// 这里用和角色同样大小的透明 div 接手势，只有开了拖拽模式才存在，
-// 所以平时一点不影响房间的其它交互。
-//
-// **所有角色都可拖**（2026-11-22）：位置本来就是本机偏好，谁的角色都能按我
-// 的屏幕摆。以前只给本人套框，别人的角色只能改大小；现在每个可见角色都有一
-// 个框，拖谁就写谁的本机偏移。
-//
-// 虚线框的位置每帧重算：待机动作、呼吸、眨眼都会改包围盒，写死一次会很快
-// 和角色错位。写 style 而不是 setState——60fps 的 React 更新没有必要，而且
-// 一个 rAF 循环就能同时喂所有框（每人一个循环是白烧 CPU）。
+// 拖拽模式的透明抓取层：canvas 是 pointer-events:none，用手势 div 接事件
+// 所有可见角色都可拖，位置按人记为本机偏好，不上行
+// 包围盒每帧变化，用 rAF 直写 style，不进 React state
 
 export interface Live2DDragLayerProps {
   renderer: Live2DRenderer | null
@@ -59,7 +48,7 @@ export function Live2DDragLayer({
 
   useEffect(() => {
     let raf = 0
-    // 只在数值真的变了时才写 style：静止的模型不产生任何 DOM 写入。
+    // 只在数值真的变了时才写 style：静止的模型不产生任何 DOM 写入
     const last = new Map<string, string>()
     const tick = () => {
       for (const sid of sids) {
@@ -84,8 +73,7 @@ export function Live2DDragLayer({
     return () => cancelAnimationFrame(raf)
   }, [renderer, sids])
 
-  // ESC 退出：拖拽模式下点击空白处不能退出（那会误触），键盘是唯一的
-  // 无鼠标退路；提示条上的「完成」是另一条。
+  // ESC 退出拖拽模式；提示条上的「完成」是另一条退路
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onExit()
@@ -94,7 +82,7 @@ export function Live2DDragLayer({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onExit])
 
-  /** 手势收尾：无论正常抬起、取消还是丢捕获，都要把终值交出去。 */
+  /** 手势收尾：抬起、取消、丢捕获都要交出终值 */
   const finish = (pointerId: number) => {
     const gesture = gestureRef.current
     if (!gesture || gesture.pointerId !== pointerId) return
@@ -129,8 +117,7 @@ export function Live2DDragLayer({
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const gesture = gestureRef.current
     if (!gesture || gesture.pointerId !== event.pointerId) return
-    // 视口尺寸优先取渲染器的：画布铺满整屏，但它才是位置换算的真口径，
-    // 窗口刚变过而 innerWidth 还没跟上时两边会差一两帧。
+    // 视口尺寸优先取渲染器的，窗口尺寸变化时会差一两帧
     const view = renderer?.viewport() ?? {
       width: window.innerWidth,
       height: window.innerHeight,
@@ -140,9 +127,7 @@ export function Live2DDragLayer({
     const rawY =
       gesture.baseY +
       (event.clientY - gesture.startY) / Math.max(1, view.height)
-    // 位置是本机偏好，所以只挡「荒谬值」，**不把模型夹回画面里**：用户可以把
-    // 角色拖到完全看不见的地方（临时让出画面）。回位靠提示条上的「回到默认」
-    // 或右键菜单里的「回到原位」。
+    // 位置是本机偏好，不夹回画面；回位靠「回到默认」或右键菜单
     const next = renderer
       ? renderer.clampOffset(rawX, rawY)
       : clampDragOffset(rawX, rawY)
@@ -162,7 +147,7 @@ export function Live2DDragLayer({
             else boxesRef.current.delete(sid)
           }}
           role="presentation"
-          // 供冒烟/调试脚本定位（和宿主的 data-live2d-host 同一套用途）
+          // 供冒烟脚本定位
           data-live2d-drag={sid}
           onPointerDown={(event) => onPointerDown(event, sid)}
           onPointerMove={onPointerMove}
@@ -182,8 +167,7 @@ export function Live2DDragLayer({
       ))}
       {createPortal(
         <div
-          // 放**顶部**而不是底部中央：角色就站在画面底部，提示条压在
-          // 身上正好盖住最需要看清和拖动的部位。
+          // 提示条放顶部，避免盖住画面底部的角色
           className="glass-strong fixed top-[84px] left-1/2 z-[120] flex max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full px-3 py-1.5 max-md:top-[72px]"
           style={{
             pointerEvents: 'auto',

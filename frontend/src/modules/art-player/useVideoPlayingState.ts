@@ -1,9 +1,4 @@
-/**
- * 轻量 video 播放状态订阅 Hook。
- *
- * 供 Portal 到 ArtPlayer 控制栏中的 React 组件使用
- * （观众端申请暂停/继续按钮需要感知当前播放状态）。
- */
+/** 订阅 video 播放状态，供 Portal 到 ArtPlayer 控制栏的组件使用（观众端暂停/继续按钮） */
 import { useEffect, useState } from 'react'
 
 export function useVideoPlayingState(video: HTMLVideoElement | null): boolean {

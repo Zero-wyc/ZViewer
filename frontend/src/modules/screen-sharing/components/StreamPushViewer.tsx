@@ -1,12 +1,6 @@
 /**
- * OBS 推流模式观众端查看器。
- *
- * 从 WatchPage.tsx 中拆分，仅处理 stream-push 子模式的观众端：
- * - FLV 拉流播放
- * - 推流状态显示（等待推流 / 主播未推流）
- *
- * 将 flvStats 状态隔离在组件内部，避免 flv.js 每秒统计回调
- * 触发父组件重渲染（导致掉帧和网页卡顿）。
+ * OBS 推流模式观众端：FLV 播放与推流状态显示
+ * flvStats 隔离在组件内部，避免 flv.js 每秒统计回调触发父组件重渲染
  */
 import { useEffect, useMemo, useState } from 'react'
 import { type StreamStatus } from '@/store/roomStore'
@@ -32,7 +26,7 @@ function StreamPushViewer({ roomId, streamStatus }: StreamPushViewerProps) {
   const [commentSheetOpen, setCommentSheetOpen] = useState(false)
   const { url: flvUrl, error: watchError } = useWatchPlayback(roomId)
 
-  // 网页全屏模式下按 ESC 退出
+  // 网页全屏按 ESC 退出
   useEffect(() => {
     if (!isWebFullscreen) return
     const handleKeyDown = (e: KeyboardEvent) => {

@@ -6,32 +6,20 @@ import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
 interface ShareControlsBarProps {
-  /** 是否暂停中（决定显示暂停/恢复按钮） */
   isPaused: boolean
-  /** socket 是否已连接 */
   connected: boolean
-  /** 在线观众数量 */
   viewerCount: number
-  /** PeerConnection 数量 */
   connectionCount: number
-  /** 媒体是否经服务端转发（中转时连接数不代表观众数，额外标一个标签） */
+  /** 中转时连接数不等于观众数 */
   relaying?: boolean
-  /** 是否正在关闭房间（loading 状态） */
   closing: boolean
-  /** 暂停/恢复共享 */
   onTogglePause: () => void
-  /** 复制观看链接 */
   onCopyLink: () => void
-  /** 清空批注 */
   onClearAnnotations: () => void
-  /** 结束共享 */
   onClose: () => void
-  /** 刷新共享（重启采集并重建连接） */
+  /** 重启采集并重建连接 */
   onRefresh: () => void
-  /**
-   * 控制栏是否可见：与 OBS 推流（PlayerChrome）一致，静止 5s 或点播放器画面后收起。
-   * 收起时保留 DOM 只做淡出 + 屏蔽指针，避免按钮在动画中途仍可点。
-   */
+  /** 静止 5s 或点画面后收起；隐藏时保留 DOM，仅淡出并屏蔽指针 */
   visible?: boolean
 }
 

@@ -1,26 +1,9 @@
 /**
- * 房主侧采集与编码档位。
- *
- * 结构与判定顺序照搬 Piik 的 `src/client/media/quality.ts`，只删掉 ZViewer
- * 用不到的部分（编码池 carrier、相机源、质量证据上报）。
- *
- * 三条不能省的行为（Piik 侧每一条都有对应注释与行号）：
- *  1. **启动保护**：开局先按 `maintain-resolution` 编码 5 帧，等编码器把
- *     尺寸坐实再切回用户档位（`quality.ts:25,143-149`）。不这样做，首帧
- *     会在分辨率还没稳定时被 `balanced` 降一档，观众看到的是糊的开场。
- *  2. **setParameters 回读比对**：浏览器可以静默改写帧率/降采样，写完
- *     必须读回来看差在哪（`quality.ts:156-160,400-424`）。
- *  3. **音频上限取协商值**：`maxaveragebitrate` 与 Opus 默认码率都可能比
- *     用户请求的低，超过协商值的 `setParameters` 会被浏览器丢掉
- *     （`quality.ts:461-489`）。
- *
- * **这里刻意不设视频码率上限**：屏幕共享的可用带宽由浏览器自己的拥塞控制
- * 决定（REMB/TWCC + 中继的逐边 pacing），写死一个 `maxBitrate` 只会在网络
- * 变好时把画质压在旧上限上，却挡不住网络变差——那是拥塞控制本来就在做的
- * 事。档位只控制**分辨率与帧率**这两个真正由内容与 CPU 决定的量。
- *
- * 本文件刻意不 import 任何运行时依赖：node --experimental-strip-types 跑
- * 单测时无法解析 `@/` 别名与其它模块的副作用。
+ * 房主侧采集与编码档位；不设视频码率上限，带宽交给浏览器拥塞控制。
+ * 启动先按 maintain-resolution 编码 5 帧坐实尺寸，再切回用户档位。
+ * setParameters 后必须回读比对，浏览器会静默改写帧率/降采样。
+ * 音频上限取协商值与用户请求的较小值。
+ * 无运行时 import，测试用 node --experimental-strip-types 直接加载
  */
 
 /** 启动保护窗口：编码满这么多帧才允许切到用户档位。 */
@@ -28,12 +11,7 @@ export const STARTUP_VIDEO_ENCODED_FRAMES = 5
 
 export const MIN_VIDEO_FRAMERATE = 1
 
-/**
- * 输出边界，与 UI 档位无关。
- *
- * H.264 Level 5.2 同时约束帧面积与宏块率，这里按同一口径设上限，
- * 保证「超宽屏 + 高刷」这类组合不会被静默截断成某个命名档位。
- */
+/** 输出边界：按 H.264 Level 5.2 限制帧面积与宏块率，超宽屏高刷不被截断 */
 export const VIDEO_CAPTURE_LIMITS = {
   maxWidth: 8192,
   maxHeight: 8192,
@@ -63,12 +41,7 @@ export interface QualityResolution {
   height: number
 }
 
-/**
- * 一路共享的采集/编码档位。
- *
- * 与 Piik 的 `QualitySettings` 相比少了 `maxBitrate`：码率交给浏览器的带宽
- * 估计自己定，这里只描述「多大、多快」。`resolution` 为 null 表示不约束宽高。
- */
+/** 采集/编码档位：只描述尺寸与帧率，resolution=null 为 native */
 export interface QualityProfile {
   resolution: QualityResolution | null
   maxFramerate: number
@@ -83,12 +56,7 @@ export const DEFAULT_QUALITY_PROFILE: QualityProfile = {
   maxAudioBitrate: DEFAULT_AUDIO_BITRATE,
 }
 
-/**
- * 从 UI 的媒体设置拼出一个档位。
- *
- * `degradationPreference` 缺省用 `balanced`：这是浏览器默认值，也是「不表态」
- * 最不容易出错的一档。用户显式选「清晰/流畅」时才覆盖。
- */
+/** 从媒体设置拼档位；degradationPreference 缺省 balanced，用户显式选才覆盖 */
 export function profileFromSettings(settings: {
   frameRate: number
   resolution: QualityResolution | null
@@ -103,11 +71,7 @@ export function profileFromSettings(settings: {
   }
 }
 
-/**
- * 给定尺寸下的帧率上限。
- *
- * 返回 0 表示这个尺寸根本不允许（奇数边长、超面积、宏块率不够）。
- */
+/** 给定尺寸的帧率上限；返回 0 表示该尺寸不允许 */
 export function captureFramerateCeiling(
   size: QualityResolution,
   limits = VIDEO_CAPTURE_LIMITS
@@ -150,12 +114,7 @@ export function supportsCaptureProfile(
   )
 }
 
-/**
- * 采集约束。
- *
- * 宽高用 `max` 而不是 `ideal`：这是**上限**语义，不能让采集器为了凑目标
- * 尺寸去裁剪源画面（Piik `quality.ts:241-249`）。native 档位不下发宽高。
- */
+/** 采集约束：宽高用 max 上限语义，native 档位不下发宽高 */
 export function captureConstraints(
   profile: QualityProfile
 ): MediaTrackConstraints {
@@ -181,13 +140,7 @@ export function needsStartupVideoProfile(profile: QualityProfile): boolean {
   return profile.degradationPreference !== 'maintain-resolution'
 }
 
-/**
- * 缺省音频码率。
- *
- * 刻意**不做钳制**：钳制放在 `audioSenderCeiling` 里，因为真正的上限取决于
- * 协商结果。这里悄悄改数值会让 `supportsCaptureProfile` 的越界检查失效，
- * 用户填了 999kbps 却「看起来通过了」。
- */
+/** 缺省音频码率：不在此钳制，上限由 audioSenderCeiling 按协商结果决定 */
 export function screenAudioBitrate(bitrate: number | undefined): number {
   return bitrate ?? DEFAULT_AUDIO_BITRATE
 }
@@ -200,14 +153,7 @@ export function qualityResolutionEqual(
   return left.width === right.width && left.height === right.height
 }
 
-/**
- * 这次档位变更要不要重下发采集约束。
- *
- * **帧率和分辨率一样算采集变更**（Piik `HostPage.tsx:1830-1832` 的
- * `captureChanged`）：采集阶段的 `frameRate: { max }` 是硬上限，开局按 30fps
- * 采集之后，只改编码器 `maxFramerate` 永远调不到 45/60——源本身就只有 30 帧。
- * 反过来只改码率/画面偏好则完全不用碰采集，重下发只会白丢几帧。
- */
+/** 帧率变更也算采集变更：采集阶段 frameRate:{max} 是硬上限，只改编码器调不上去 */
 export function qualityNeedsCaptureUpdate(
   previous: QualityProfile | null,
   next: QualityProfile
@@ -270,12 +216,7 @@ export interface AudioSenderParameterReadback {
   mismatch: boolean
 }
 
-/**
- * 请求的降采样倍数。
- *
- * 只按采集源实际尺寸与档位上限的比例降采样；源本身就比档位小就保持 1，
- * 不做放大（放大只会白烧码率）。
- */
+/** 降采样倍数：按源尺寸与档位上限比值，源小于档位时保持 1 */
 export function requestedScaleResolutionDownBy(
   sender: RTCRtpSender,
   profile: QualityProfile
@@ -340,15 +281,8 @@ export function senderParameterReadback(
 }
 
 /**
- * 给视频 sender 下发帧率/降采样，并回读校验。
- *
- * **不下发 `maxBitrate`**，并显式删掉它：这条 sender 可能被复用，浏览器也
- * 可能自己补一个默认值；留着就等于悄悄把码率钉在某个旧上限上。码率交给
- * 拥塞控制（REMB/TWCC + 中继的逐边 pacing），它比任何写死的数字都更清楚
- * 当前链路能吃多少。
- *
- * Piik 用 `encodings.length - 1` 定位编码层：钉住 simulcast 时编码层按空间
- * 分辨率递增排列，最后一层才是全尺寸（`quality.ts:435-436`）。
+ * 下发视频帧率/降采样并回读；显式删掉 maxBitrate，避免复用 sender 时钉住旧上限。
+ * 用 encodings.length - 1 定位全尺寸编码层
  */
 export async function configureVideoSender(
   sender: RTCRtpSender,
@@ -386,13 +320,7 @@ export async function configureVideoSender(
   return senderParameterReadback(requested, applied)
 }
 
-/**
- * 音频 sender 的实际上限。
- *
- * 三个来源取最小：用户请求、本实现的发送上限、协商出来的 Opus 上限。
- * 协商值缺失时按 libwebrtc 的默认规则推算（`quality.ts:483-486`）——
- * 缺省不能被当成「没有上限」，否则 setParameters 会请求一个对端收不了的码率。
- */
+/** 音频 sender 上限取用户请求、实现上限、协商 Opus 上限三者最小；缺省按 libwebrtc 规则推算 */
 export function audioSenderCeiling(
   current: RTCRtpSendParameters,
   requestedMaxBitrate: number

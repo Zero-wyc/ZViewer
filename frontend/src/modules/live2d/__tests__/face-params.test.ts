@@ -11,20 +11,17 @@ import {
   type ParamSource,
 } from '../core/face-params.ts'
 
-// 参数绑定是「免费模型为什么不动」的核心：这里全部用假对象验，
-// 不需要 pixi、不需要 moc3、不需要 wasm。
+// 全部用假对象验参数绑定，不需要 pixi、moc3 或 wasm
 
-/** 只认识给定参数名的假模型。 */
+/** 只认识给定参数名的假模型 */
 function fakeModel(names: string[]): ParamSource {
   const set = new Set(names)
   return { getIdSafe: (name) => (set.has(name) ? `id:${name}` : undefined) }
 }
 
 /**
- * 按参数名给出行程的假 core。
- *
- * 三个取值方法只能拿到**下标**，所以这里记住最近一次 `getParameterIndex`
- * 的入参，模拟「同一个下标对应同一个参数」。
+ * 按参数名给出行程的假 core
+ * 三个取值方法只能拿到下标，故记录最近一次 getParameterIndex 的入参，模拟同下标同参数
  */
 function fakeCore(
   ranges: Record<string, { min: number; def: number; max: number }>
@@ -115,7 +112,7 @@ test('行程反了（min >= max）时退回标准行程', () => {
   assert.equal(binding.max, 30)
 })
 
-/** 手搓一个绑定：unitEnd 默认落 max（嘴的语义）。 */
+/** 手搓一个绑定：unitEnd 默认落 max（嘴的语义） */
 function bind(
   min: number,
   def: number,

@@ -1,10 +1,4 @@
-/**
- * 多连接统计的汇总口径。
- *
- * 这里断言的不是「求和」，而是每类数字该按哪种方式合并：码率求和、帧率取
- * 最差、受限原因取最严重、中继节点只看入边。这些都是面板上「一句话结论」
- * 的依据，合并错了会得出与现场相反的印象。
- */
+/** 多连接汇总口径：码率求和、帧率与丢包取最差、受限原因取最严重、中继只算入边 */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -64,10 +58,10 @@ test('码率求和，帧率与丢包取最差的一条', () => {
   ])
 
   assert.equal(aggregate.bitrate, 3_000_000)
-  // 一位观众掉到 12 fps，面板就该显示 12 fps——平均值会把它藏起来。
+  // 取最差帧率，不取平均
   assert.equal(aggregate.frameRate, 12)
   assert.equal(aggregate.windowPacketLossRate, 0.04)
-  // 分辨率报源（最大那份），逐条连接里再各自显示自己收到的尺寸。
+  // 分辨率取最大的那份
   assert.deepEqual(aggregate.resolution, { width: 1920, height: 1080 })
   assert.equal(aggregate.connectedCount, 2)
   assert.equal(aggregate.edgeCount, 2)
@@ -85,7 +79,7 @@ test('中继节点同时有进出边时，码率只算入边', () => {
       bitrate: 2_400_000,
     }),
   ])
-  // 同一路流不该被算三遍：入边才是他真正在收的那份。
+  // 同一路流只计入边
   assert.equal(aggregate.bitrate, 2_400_000)
   assert.equal(aggregate.receiving, true)
   assert.equal(aggregate.sending, true)
@@ -102,7 +96,7 @@ test('累计丢包率按总丢包 / 总发包重算，而不是逐边平均', ()
       packetsLost: 1,
     }),
   ])
-  // 逐边平均会得到 (1% + 10%) / 2 = 5.5%，真实值只有 1.1%。
+  // 按总丢包 / 总发包重算，不取逐边平均
   assert.equal(aggregate.packetsReceived, 999)
   assert.equal(aggregate.packetsLost, 11)
   assert.ok(Math.abs((aggregate.packetLossRate ?? 0) - 11 / 1010) < 1e-9)
@@ -120,7 +114,7 @@ test('受限原因取最严重的一档：CPU 压过带宽', () => {
     }),
   ])
   assert.equal(aggregate.qualityLimitationReason, 'cpu')
-  // 编码耗时是单帧成本，多条边取最慢的那条。
+  // 编码耗时取最慢的一条
   assert.equal(aggregate.encodeMsPerFrame, 22)
 })
 

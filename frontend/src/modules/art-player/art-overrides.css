@@ -1,33 +1,18 @@
-/**
- * ArtPlayer 项目级样式覆盖。
- *
- * 命名约定：.zart-stage 为播放器外壳（WatchTogetherPanel / LiveArtPlayer 根节点），
- * 所有覆盖均限定在其内部，避免污染其他 ArtPlayer 实例与全局样式。
- */
+/* ArtPlayer 项目级样式覆盖，全部限定在 .zart-stage 播放器外壳内 */
 
-/* 播放器舞台所在的卡片必须关掉 backdrop-filter。
- *
- * backdrop-filter 会创建 Backdrop Root，并把整棵子树渲染到离屏合成层；
- * Chrome 一旦不再把 <video> 当成独立视频层输出，NVIDIA 驱动就看不到这块
- * 视频平面，RTX 视频增强（VSR / HDR）会静默跳过——表现就是「N 卡增强对
- * ZViewer 不生效」。这和「给播放器加圆角导致 VSR 失效」是同一个机制。
- *
- * 舞台是纯黑底、视频铺满，背后的模糊本来就看不见，去掉没有视觉损失。
- */
+/* 舞台卡片必须关掉 backdrop-filter：它会创建 Backdrop Root 并把子树渲染到离屏合成层，
+   Chrome 不再把 video 当独立视频层输出，NVIDIA 视频增强（VSR / HDR）会静默跳过。
+   舞台是纯黑底、视频铺满，模糊本来就看不见 */
 .zart-stage-host,
 .zart-stage-host.glass-card {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-/* 视频元素本身也不要留滤镜/变换/圆角。
- * 任何一项都会让 Chrome 放弃独立视频层（filter 还会强制走离屏纹理），
- * 驱动级视频后处理随之失效。项目没有镜像/滤镜类功能，这里锁死不会误伤。
- */
+/* 视频元素不要留滤镜/变换/圆角，任何一项都会让 Chrome 放弃独立视频层 */
 .zart-stage video {
   border-radius: 0 !important;
-  /* 前缀在前、标准在后：lightningcss 会把相邻等价声明去重，标准属性在前
-     会被前缀版覆盖而丢失（见 index.css 里 .glass 的同类说明）。 */
+  /* 前缀在前、标准在后：lightningcss 会去重相邻等价声明，标准属性在前会被前缀版覆盖而丢失 */
   -webkit-filter: none !important;
   filter: none !important;
   transform: none !important;
@@ -51,10 +36,7 @@
   object-fit: contain !important;
 }
 
-/* 全屏样式：对 .zart-stage 容器调用 requestFullscreen 后，
-   容器进入 top layer，整条 ArtPlayer 模板链需显式撑满屏幕，
-   否则 video 实际尺寸为 0，显示黑屏。
-   使用 !important 确保覆盖 ArtPlayer 动态注入的默认样式。 */
+/* 全屏时容器进入 top layer，ArtPlayer 模板链需显式撑满，否则 video 尺寸为 0 显示黑屏 */
 .zart-stage:fullscreen,
 .zart-stage:-webkit-full-screen,
 .zart-stage:-moz-full-screen,
@@ -67,9 +49,7 @@
   max-height: none !important;
   background-color: #000 !important;
 }
-/* 视频容器：非全屏时已通过 h-full w-full 填满 .zart-stage，
-   全屏时通过 absolute inset-0 强制撑满整个全屏容器。
-   使用 !important 防止被 ArtPlayer 或 Tailwind 的任意类覆盖。 */
+/* 视频容器全屏时 absolute inset-0 撑满，!important 防被 ArtPlayer 或 Tailwind 类覆盖 */
 .zart-stage:fullscreen .zart-video-container,
 .zart-stage:-webkit-full-screen .zart-video-container,
 .zart-stage:-moz-full-screen .zart-video-container,
@@ -79,9 +59,7 @@
   width: 100% !important;
   height: 100% !important;
 }
-/* 全屏下 ArtPlayer 容器与 video 强制撑满，避免黑屏。
-   不直接对 .zart-stage > * 设置 100% 宽高，以免绝对定位的
-   PlayerControlBar 等 UI 被拉伸覆盖整个屏幕。 */
+/* 全屏下 ArtPlayer 容器与 video 强制撑满；不要对 .zart-stage > * 设 100%，否则绝对定位的控制栏会被拉伸 */
 .zart-stage:fullscreen .art-video-player,
 .zart-stage:-webkit-full-screen .art-video-player,
 .zart-stage:-moz-full-screen .art-video-player,
@@ -100,13 +78,8 @@
   object-fit: contain !important;
 }
 
-/* 网页全屏：必须用 !important 强制 position:fixed。
-   原因：.zart-stage 基础样式中的 position:relative（第 9 行）与 Tailwind
-   的 .fixed 类特异性相同 (0,1,0)，而 art-overrides.css 在 Tailwind utilities
-   之后加载，因此 position:relative 会覆盖 .fixed，导致 .zart-stage 留在文档流中。
-   父级视频容器（aspect-ratio + overflow:hidden）会裁剪 stage 的底部，
-   使控制栏被截断、视频因容器约束而缩小。
-   使用 !important 确保 fixed 生效，使 stage 脱离文档流铺满整个视口。 */
+/* 网页全屏必须用 !important 压过 .zart-stage 的 position:relative：
+   与 Tailwind .fixed 特异性相同且本文件后加载，否则舞台留在文档流被父容器裁剪 */
 .zart-stage.zart-web-fullscreen {
   position: fixed !important;
   inset: 0 !important;
@@ -116,8 +89,7 @@
   overflow: hidden !important;
 }
 
-/* 网页全屏：视频容器与视频元素定位规则，与原生全屏一致，
-   确保 video 使用 absolute inset:0 而非文档流布局。 */
+/* 网页全屏的视频容器与视频定位，与原生全屏一致 */
 .zart-stage.zart-web-fullscreen .zart-video-container {
   position: absolute !important;
   inset: 0 !important;
@@ -136,12 +108,8 @@
   object-fit: contain !important;
 }
 
-/* 强制横屏（CSS 兜底）：iOS Safari 与“网页全屏”都无法用 Screen Orientation API
-   锁定方向，改为把整个舞台旋转 90°，让竖屏设备里的画面呈现为横屏。
-   只在整个视口仍是竖屏时生效——用户把手机转成横屏后媒体查询不再命中，
-   旋转自动撤销，不会出现双重旋转。
-   宽高互换 + translateX(100dvw) 让旋转后的舞台恰好铺满竖屏视口；
-   !important 用于压过 FlvPlayer / WatchTogetherPanel 内联的 100dvw/100dvh。 */
+/* 强制横屏：iOS Safari 与网页全屏都无法锁定方向，改为旋转舞台 90°；仅在视口仍为竖屏时生效，
+   宽高互换 + translateX(100dvw) 铺满竖屏视口，!important 压过内联的 100dvw/100dvh */
 @media (orientation: portrait) {
   .zart-stage.zviewer-force-landscape {
     position: fixed !important;
@@ -159,10 +127,7 @@
   }
 }
 
-/* 强制竖屏（CSS 兜底）：设备物理横屏时把舞台反向旋转 90°，让画面按竖屏
-   呈现（用户报「全屏状态下无法切换竖屏」）。与上面横屏类互补：只在视口仍是
-   横屏时生效，用户把手机转成竖屏后媒体查询不再命中、旋转自动撤销。
-   宽高互换（宽=100dvh、高=100dvw）+ translateY(100dvh) 让旋转后恰好铺满横屏视口。 */
+/* 强制竖屏：与横屏互补，视口仍为横屏时反向旋转 90°；translateY(100dvh) 恰好铺满横屏视口 */
 @media (orientation: landscape) {
   .zart-stage.zviewer-force-portrait {
     position: fixed !important;
@@ -193,8 +158,7 @@
 .zart-stage .art-playback-rate {
   display: none !important;
 }
-/* 全屏按钮单独处理：ArtPlayer 会给 .art-video-player 容器也加上 art-fullscreen 类，
-   必须限定在控制栏内部，否则会误把整个播放器容器隐藏掉导致黑屏。 */
+/* 全屏按钮单独隐藏：ArtPlayer 会给 .art-video-player 也加 art-fullscreen，必须限定在控制栏内 */
 .zart-stage .art-controls .art-fullscreen,
 .zart-stage .art-control.art-fullscreen {
   display: none !important;
@@ -215,11 +179,7 @@
   pointer-events: none;
 }
 
-/* overlay layer（字幕渲染层 / 加载动画的宿主）必须常显。
-   实测该 layer 会在特定时序下被写入 inline display: none
-   （来源未定位，非项目代码与 ArtPlayer 显式调用），
-   导致已提取的内嵌字幕 DOM 存在但不可见。
-   !important 优先级高于 inline 的非 important 声明，确保兜底可见。 */
+/* overlay layer 必须常显：该 layer 会在某些时序被写入 inline display:none，导致内嵌字幕不可见 */
 .zart-stage .art-layer-overlay {
   display: block !important;
 }
@@ -260,19 +220,8 @@
   display: none !important;
 }
 
-/* =====================================================
-   自定义控制栏显隐动画
-   设计原则（与 Header 下拉菜单一致）：
-   - backdrop-filter 和 transform 动画必须在同一个元素上。
-     若分开（外层 transform + 内层 backdrop-filter），外层会变成
-     Backdrop Root，内层 backdrop-filter 采样不到外部背景导致模糊丢失。
-   - 同一元素上，backdrop-filter 先采样元素背后的内容，transform 只
-     移动合成后的结果，因此过渡期间模糊不会丢失。
-   - enter 使用 backwards：动画结束后 transform 回到 none，元素不再是
-     Backdrop Root，backdrop-filter 始终正常工作。
-   - exit 使用 forwards：动画结束后保持隐藏状态（opacity:0），此时
-     不可见，是否为 Backdrop Root 无影响。
-   ===================================================== */
+/* 自定义控制栏显隐动画：backdrop-filter 与 transform 必须同一元素，
+   分开会让外层成为 Backdrop Root 导致模糊丢失；enter 用 backwards、exit 用 forwards */
 
 .zart-controlbar-enter {
   animation: zart-controlbar-enter 0.28s var(--ease-out-expo) backwards;

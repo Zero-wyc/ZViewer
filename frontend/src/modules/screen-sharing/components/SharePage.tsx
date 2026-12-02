@@ -1,17 +1,4 @@
-/**
- * 房主端投屏分发器。
- *
- * 分离式架构：根据 shareMethod 分发到 WebRTC 或 OBS 推流子组件。
- * - webrtc → WebrtcSharePage（本地媒体流 + PeerConnection）
- * - stream-push → StreamPushPage（OBS 推流配置 + FLV 拉流预览）
- *
- * 分发器职责：
- * 1. 子模式切换 UI（SegmentedToggle）
- * 2. join-request 审批通知（两种子模式共用）
- * 3. 切换到 stream-push 时清除 WebRTC 共享状态
- *
- * WebRTC 和 OBS 推流的业务逻辑互不感知，各自在子组件中独立实现。
- */
+/** 房主端投屏分发器：按 shareMethod 分发到 WebRTC 或 OBS 推流，共用加入审批通知 */
 import { useCallback, useEffect, useState } from 'react'
 import { useSocket } from '@/hooks/useSocket'
 import { useRoomStore } from '@/store/roomStore'
@@ -47,7 +34,6 @@ function SharePage({
   const roomId = useRoomStore((state) => state.roomId)
   const currentRoomId = roomId ?? ''
 
-  // 推流子模式状态（房主端独有）
   const { shareMethod, updateShareMethod } = useShareMethod(
     socket,
     currentRoomId,
@@ -58,8 +44,7 @@ function SharePage({
     (value: string) => {
       if (value === shareMethod) return
       const previous = shareMethod
-      // 不再要求房主先手动停止 OBS：后端切换子模式时会直接断开推流端，
-      // 这里只负责在切走 OBS 推流后告诉房主「OBS 已经停了」。
+      // 后端切模式时会断开推流端，这里只负责切回 WebRTC 后的提示
       void updateShareMethod(value as 'webrtc' | 'stream-push').then((res) => {
         if (!res.success) {
           message.error(res.message ?? t('切换子模式失败'))
@@ -73,7 +58,6 @@ function SharePage({
     [shareMethod, updateShareMethod]
   )
 
-  // 观众加入审批（两种子模式共用）
   const [confirmJoin, setConfirmJoin] = useState<{
     viewerSocketId: string
   } | null>(null)
@@ -141,8 +125,7 @@ function SharePage({
     if (id === 'join') setConfirmJoin(null)
   }, [])
 
-  // 切换到 stream-push 子模式时强制标记为非 WebRTC 共享状态。
-  // stream-push 仍使用 aspect-video 布局，由 StreamPushPage 内部滚动承载配置 UI。
+  // 切到 stream-push 时清除 WebRTC 共享状态
   useEffect(() => {
     if (shareMethod === 'stream-push') {
       setIsSharing(false)
@@ -151,7 +134,7 @@ function SharePage({
 
   return (
     <div className="relative h-full w-full">
-      {/* 房主端子模式切换（WebRTC 共享 / OBS 推流） */}
+      
       <div className="absolute left-1/2 top-3 z-20 -translate-x-1/2">
         <SegmentedToggle
           options={[

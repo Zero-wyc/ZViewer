@@ -1,7 +1,5 @@
-// 人脸关键点 → 注视方向。
-//
-// 这里刻意只做几何换算，不碰 MediaPipe 的类型：输入就是一组归一化坐标
-// （0~1，相对画面），这样单测不依赖 wasm，也不会把 ML 包拖进测试进程。
+// 人脸关键点 → 注视方向与头部姿态，只做几何换算；
+// 输入是相对画面的归一化坐标（0~1），不依赖 MediaPipe 类型
 
 export interface FaceLandmark {
   x: number
@@ -24,12 +22,7 @@ export const FACE_LANDMARK = {
   /** 图像右侧眼睛的上/下眼睑 */
   EYE_RIGHT_UPPER: 386,
   EYE_RIGHT_LOWER: 374,
-  /**
-   * 虹膜中心（478 点模型才有）。
-   *
-   * 468 点模型在这里是 undefined——`eyeGazeFromLandmarks` 会先看长度再取，
-   * 老运行时不会因此拿到 NaN。
-   */
+  /** 虹膜中心，仅 478 点模型有；468 点模型取到 undefined 时整条眼球通路关闭 */
   IRIS_LEFT: 468,
   IRIS_RIGHT: 473,
   /** 鼻尖 */
@@ -40,12 +33,7 @@ export const FACE_LANDMARK = {
   GLABELLA: 9,
 } as const
 
-/**
- * 预览窗要描的关键点轮廓（FaceMesh 468 点里的固定下标）。
- *
- * 只描轮廓而不是全画 468 个点：全画在 160px 宽的小窗里糊成一片噪点，
- * 看不出「检测到的是不是我的脸」。这几组是官方示例里最常用的拓扑。
- */
+/** 预览窗要描的关键点轮廓（FaceMesh 468 点里的固定下标） */
 export const FACE_OUTLINE = {
   /** 脸轮廓（从右耳根绕到左耳根） */
   FACE: [
@@ -74,10 +62,7 @@ export interface FaceMetrics {
   scale: number
 }
 
-/**
- * 从关键点算 yaw / vert。人脸太小（离镜头太远）或侧到只剩半张脸时返回 null：
- * 这时的比例全是噪声，喂给模型只会让它抽搐。
- */
+/** 从关键点算 yaw / vert；人脸太小或侧脸时比例为噪声，返回 null */
 export function faceMetrics(
   landmarks: readonly FaceLandmark[]
 ): FaceMetrics | null {
@@ -88,7 +73,7 @@ export function faceMetrics(
   if (![a.x, a.y, b.x, b.y, nose.x, nose.y].every(Number.isFinite)) return null
 
   const eyeDist = Math.abs(b.x - a.x)
-  // 0.02 ≈ 画面宽度 2%。比这更小说明人离得很远，比例已经不可信。
+  // 眼距小于画面宽度 2% 时人离得太远，比例不可信
   if (eyeDist < 0.02) return null
 
   const eyeMidX = (a.x + b.x) / 2
@@ -100,16 +85,14 @@ export function faceMetrics(
   }
 }
 
-/** yaw 一个单位对应多少屏宽。转头 ±0.3 时大致到头像左右边缘。 */
+/** yaw 一个单位对应的屏宽：转头 ±0.3 大致到头像左右边缘 */
 const YAW_GAIN = 1.15
-/** 垂直方向变化幅度小得多（鼻子上下移动有限），所以放大得多一些。 */
+/** 垂直方向幅度小，放大倍数更大 */
 const VERT_GAIN = 2.6
 
 /**
  * 把 metrics 映射成 0~1 的注视点。
- *
- * neutral 是「正对镜头」时的基线（启动后自动标定）：不同人的脸型、坐姿、
- * 摄像头俯仰角差别很大，不减基线的话有人一开就是仰头看天。
+ * neutral 是启动后标定的正对镜头基线，不减基线会因脸型与坐姿差异偏到一侧
  */
 export function gazeFromMetrics(
   metrics: FaceMetrics,
@@ -123,15 +106,9 @@ export function gazeFromMetrics(
   }
 }
 
-// ---------------------------------------------------------------------------
-// 面部表情（blendshape）
-// ---------------------------------------------------------------------------
-
 /**
- * MediaPipe FaceLandmarker 的 blendshape 名字（ARKit 那套 52 组里我们用到的）。
- *
- * 这些是**检测输出**的类别名，不是 Live2D 的参数名；两者在 renderer 里对接
- * （jawOpen → ParamMouthOpenY，eyeBlink* → ParamEyeL/ROpen）。
+ * MediaPipe FaceLandmarker 的 blendshape 名字（ARKit 52 组中用得到的）。
+ * 这是检测输出的类别名，不是 Live2D 参数名；两者的映射在 renderer 里
  */
 export const FACE_BLEND_NAME = {
   JAW_OPEN: 'jawOpen',
@@ -154,30 +131,19 @@ export interface FaceBlend {
   mouth: number
   /** 睁眼程度：0 = 闭眼，1 = 全睁（左右眼的平均值，给只认单通道的老协议用） */
   eyes: number
-  /**
-   * 左右眼各自的睁眼程度。
-   *
-   * 与 eyes 平均值的差别只在单眼眨（wink）时有意义：平均值把 wink 磨成
-   * 半闭，看起来像眯眼；分开写才能真的眨一只。协议里仍然带平均值（`e`），
-   * 两只眼的独立值走扩展姿态数组——老客户端读到平均值也能正常跑。
-   */
+  /** 左右眼各自的睁眼程度；平均值会把 wink 磨成半闭，独立值走扩展姿态数组 */
   eyeLeft: number
   eyeRight: number
 }
 
-/** 闭嘴时 jawOpen 也有 0.02~0.1 的底噪，减掉它才不会一直半张嘴。 */
+/** jawOpen 闭嘴时的底噪约 0.02~0.1 */
 const MOUTH_DEADZONE = 0.08
-/** jawOpen 到 0.58 就算「张到最大」——再往后表情已经变形，继续放大只会穿模。 */
+/** jawOpen 到 0.58 算张到最大，再大表情变形 */
 const MOUTH_SPAN = 0.5
 
 /**
- * 从 blendshape 分数算嘴型/睁眼程度。
- *
- * 一个都没取到就返回 null：说明这一帧检测器没给出表情数据（老版本运行时不支持
- * blendshape），此时调用方应当整帧跳过，而不是把模型按成闭嘴。
- *
- * `eyes` 仍取**平均**（协议与老客户端的兼容口径），另外单独给出左右眼：
- * 渲染器用独立值，wink 才能真的只闭一只。
+ * 从 blendshape 分数算嘴型/睁眼程度；一项都没取到返回 null，调用方整帧跳过。
+ * `eyes` 保留平均值作为兼容口径，另外单独给出左右眼供渲染器处理 wink
  */
 export function faceBlendFromScores(
   scores: Record<string, number | undefined>
@@ -205,39 +171,20 @@ function clampScore(v: number | undefined): number | undefined {
   return v
 }
 
-// ---------------------------------------------------------------------------
-// 侧脸眨眼补偿
-// ---------------------------------------------------------------------------
-
-/**
- * 归一化偏航超过这个值开始补偿（≈18°），超过 `BLINK_OCCLUDE_FULL`（≈36°）完全补偿。
- *
- * 为什么不从 0 就开始：正脸时两侧眼的分都很准，任何插值都是在凭空抹信息——
- * 一个真 wink 会被磨成半闭。
- */
+/** 偏航超过约 18° 开始补偿，超过约 36° 完全补偿；正脸时插值会抹掉真 wink */
 export const BLINK_OCCLUDE_START = 0.45
 export const BLINK_OCCLUDE_FULL = 0.9
 
 /**
- * 侧脸时把**远侧那只眼**的睁眼程度往近侧那只眼拉。
- *
- * 要解决的问题：头转过 35° 之后，靠里那只眼会被鼻梁和脸颊挡住大半，
- * MediaPipe 给出的 `eyeBlink*` 对这只眼就不可信了——最常见的形态是**一直
- * 判成闭着**（模型上一只眼永远闭着），次要形态是随角度抖动（看起来像抽搐）。
- * 检测器层面修不了，但几何上这件事是明摆着的：偏航越大，远侧眼越不可信。
- *
- * **单向**补偿（远侧比近侧闭得更多时才拉），不做无条件覆盖：
- *   - 用户真的在 wink 时远侧未必更闭，此时不动，wink 保留；
- *   - 近侧眼闭（正常眨眼）时远侧跟着闭，符合「眨眼是双侧的」这一先验。
- *
+ * 侧脸时把远侧眼的睁眼程度往近侧眼拉：偏航越大，远侧眼越容易被鼻梁遮挡而误判为闭眼。
+ * 只在远侧比近侧更闭时补偿，避免抹掉真 wink；近侧闭眼时远侧跟随，符合双侧眨眼。
  * @param blend 原始（未平滑）表情
- * @param yaw 归一化头部偏航 -1~1，正值 = 脸朝图像右侧（与 head.x 同向）
+ * @param yaw 归一化偏航 -1~1，正值表示脸朝图像右侧
  */
 export function stabilizeBlinkByYaw(blend: FaceBlend, yaw: number): FaceBlend {
   const weight = occlusionWeight(yaw)
   if (weight <= 0) return blend
-  // 脸朝图像右（yaw > 0）→ 图像左侧那只眼离镜头更远；而图像左侧的眼正是
-  // 被拍者的右眼（镜像），也就是协议里的 eyeRight。
+  // 脸朝图像右时图像左侧的眼离镜头更远；图像左右与协议里的 eyeLeft/eyeRight 镜像
   const faceTowardRight = yaw > 0
   const near = faceTowardRight ? blend.eyeLeft : blend.eyeRight
   const far = faceTowardRight ? blend.eyeRight : blend.eyeLeft
@@ -247,14 +194,14 @@ export function stabilizeBlinkByYaw(blend: FaceBlend, yaw: number): FaceBlend {
   const eyeRight = faceTowardRight ? fixed : near
   return {
     mouth: blend.mouth,
-    // 平均值要跟着改：它单独走协议里的 `e` 通道，不改就会和左右眼对不上
+    // 平均值走协议里的 `e` 通道，需跟随独立值更新
     eyes: clamp01((eyeLeft + eyeRight) / 2),
     eyeLeft: clamp01(eyeLeft),
     eyeRight: clamp01(eyeRight),
   }
 }
 
-/** 偏航 → 补偿权重：0（正脸，不动）~ 1（侧到看不见远侧眼，完全跟随）。 */
+/** 偏航 → 补偿权重：0 为正脸不动，1 为完全跟随近侧眼 */
 function occlusionWeight(yaw: number): number {
   const mag = Math.abs(yaw)
   if (!Number.isFinite(mag)) return 0
@@ -272,27 +219,12 @@ function clamp01(v: number): number {
   return v
 }
 
-// ---------------------------------------------------------------------------
-// 头部姿态：歪头
-// ---------------------------------------------------------------------------
-
-/**
- * 两眼连线达到这个倾角就算「歪到底」。
- *
- * 0.61 rad ≈ 35°：正常人自然歪头在 ±20° 内，35° 已经是很夸张的撒娇姿势。
- * 超过它按满值处理——检测器在侧脸/遮挡时会给出离谱的角度，钳住比放大好。
- */
+/** 两眼连线倾角上限约 35°；超过按满值处理，挡住检测器在遮挡时的离谱角度 */
 const MAX_ROLL_RAD = 0.61
 
 /**
- * 从两眼外眼角连线算歪头角，返回 -1（向左倒）~ 1（向右倒），0 为端正。
- *
- * 为什么不用 FaceMesh 的变换矩阵：那需要 4x4 位姿解算，而**歪头**恰好是
- * 单凭两个点就能稳定拿到的一维量——眼线角度不受嘴、眉、发型影响，也几乎
- * 不受距离影响。把它单独算出来，比让注视点顺便带一点扭转准得多。
- *
- * 图像坐标 y 向下，所以 atan2 的正值是「右侧更低」= 画面里顺时针，也就是
- * 被拍者向左歪头。符号在 renderer 里统一反过来用，这里保持几何直觉。
+ * 从两眼外眼角连线算歪头角：-1 向左倒，1 向右倒，0 为端正。
+ * 图像 y 向下，atan2 正值表示右侧更低，即被拍者向左歪头；符号在 renderer 里反转
  */
 export function headRollFromLandmarks(
   landmarks: readonly FaceLandmark[]
@@ -301,23 +233,15 @@ export function headRollFromLandmarks(
   const b = landmarks[FACE_LANDMARK.EYE_RIGHT_IN_IMAGE]
   if (!a || !b) return null
   if (![a.x, a.y, b.x, b.y].every(Number.isFinite)) return null
-  // 两点重合时角度无意义（检测崩溃的那一帧）
+  // 两点重合时角度无意义
   if (Math.abs(b.x - a.x) < 1e-6 && Math.abs(b.y - a.y) < 1e-6) return null
   const rad = Math.atan2(b.y - a.y, b.x - a.x)
   return clampSigned(rad / MAX_ROLL_RAD)
 }
 
-// ---------------------------------------------------------------------------
-// 表情细节：嘴形（笑/撇嘴）与眉毛（挑眉/皱眉）
-// ---------------------------------------------------------------------------
-
 /**
  * 嘴形与眉毛，各自 -1~1。
- *
- * 与 FaceBlend 分开是因为它们**语义不同**：mouth/eyes 是「器官张开程度」，
- * 直接写 ParamMouthOpenY / ParamEyeOpen；这两个是「表情形状」，写的是
- * ParamMouthForm / ParamBrowLY/RY，中位是 0 而不是「张开」。
- * 混在一个结构里很容易在 renderer 里把 0.5 当成「半张嘴」。
+ * 与 FaceBlend 分开：这里写 ParamMouthForm / ParamBrowLY/RY，0 是中位而非闭合
  */
 export interface FaceExtras {
   /** 嘴形：-1 撇嘴、0 中性、1 笑 */
@@ -326,17 +250,12 @@ export interface FaceExtras {
   brow: number
 }
 
-/** 笑/撇嘴、挑眉/皱眉各自超过这个分数才算「真的在做表情」。 */
+/** 表情分数的底噪，低于它视为中性 */
 const EXPRESSION_DEADZONE = 0.12
-/** 归一化除数：分数 0.5 就基本做满（检测器的 1.0 很少出现）。 */
+/** 分数约 0.5 即可做满表情，检测器很少给出 1.0 */
 const EXPRESSION_SPAN = 0.38
 
-/**
- * 从 blendshape 分数算嘴形与眉毛。
- *
- * 全都没读到返回 null：与 faceBlendFromScores 同一条约定，调用方整帧跳过，
- * 不能把「没数据」当成「中性表情」——那会在断流时把笑脸抹平。
- */
+/** 从 blendshape 分数算嘴形与眉毛；全都没读到返回 null，调用方整帧跳过 */
 export function faceExtrasFromScores(
   scores: Record<string, number | undefined>
 ): FaceExtras | null {
@@ -400,35 +319,19 @@ function clampSigned(v: number): number {
   return v
 }
 
-// ---------------------------------------------------------------------------
-// 眼球跟随：虹膜相对眼窝的位置
-// ---------------------------------------------------------------------------
-
 /** 一只眼睛的方向，-1（图像左/下）~ 1（图像右/上）。 */
 export interface EyeDirection {
   x: number
   y: number
 }
 
-/**
- * 虹膜在眼窝里的归一化位置映射成 -1~1 的增益。
- *
- * 虹膜自然活动范围只占眼窝宽度的中间约 40%（`0.3~0.7`），不放大就永远
- * 走不到 Cubism 的 ±1，模型看着像"眼睛不动"；2.2 倍刚好把常见范围铺满，
- * 再大就会让急促的扫视瞬间撞到钳制边界。
- */
+/** 虹膜自然活动范围只占眼窝中间约 40%，放大 2.2 倍铺满 Cubism 的 ±1 */
 const EYE_GAZE_GAIN = 2.2
 
 /**
- * 从虹膜关键点算双眼指向（图像坐标系，x 右为正、y **下**为正）。
- *
- * 返回 null 的三种情况都要区分清楚：
- *   - 关键点不足 478 个 → 运行时没给虹膜（老模型/老运行时），整条通路关掉；
- *   - 眼宽不足 → 人离得太远，比例全是噪声；
- *   - 数值非有限 → 这一帧检测崩了。
- *
- * 两眼的水平/垂直比例各自算完再平均：单眼被头发遮住时，另一只眼还能撑住
- * 画面，而不是整只模型的眼睛突然停住。
+ * 从虹膜关键点算双眼指向（图像坐标系，x 右为正、y 下为正）。
+ * 关键点不足 478 个、眼宽不足或数值非有限时返回 null；两眼各自算完再平均，
+ * 单眼被遮挡时另一只眼仍能撑住
  */
 export function eyeGazeFromLandmarks(
   landmarks: readonly FaceLandmark[]
@@ -460,12 +363,7 @@ export function eyeGazeFromLandmarks(
   }
 }
 
-/**
- * 单眼：虹膜中心在「内外眼角 / 上下眼睑」之间的比例。
- *
- * 用 min/max 而不是固定"外→内"的顺序：左右眼的索引方向相反，靠坐标排序
- * 取范围就不必在下标上做特判（写反了会得到一只眼睛反着转的经典 bug）。
- */
+/** 单眼：虹膜中心在内外眼角、上下眼睑之间的比例；用 min/max 规避左右眼索引方向相反 */
 function eyeRatio(
   landmarks: readonly FaceLandmark[],
   irisIdx: number,
@@ -489,31 +387,27 @@ function eyeRatio(
   const yMax = Math.max(up.y, down.y)
   const eyeW = xMax - xMin
   const eyeH = yMax - yMin
-  // 眼宽不足 0.4% 屏宽 ≈ 人已经退到镜头外；高度太小说明闭着眼（虹膜被压住）
+  // 眼宽不足 0.4% 屏宽说明人离得太远；高度太小说明闭着眼
   if (eyeW < 0.004 || eyeH < 0.002) return null
 
   const tx = (iris.x - xMin) / eyeW
   const ty = (iris.y - yMin) / eyeH
   return {
     x: clampSigned((tx - 0.5) * 2 * EYE_GAZE_GAIN),
-    // 图像 y 向下：虹膜偏下 = 往下看。这里保持几何直觉，渲染时再翻符号。
+    // 图像 y 向下，虹膜偏下即往下看；渲染时再翻符号
     y: clampSigned((ty - 0.5) * 2 * EYE_GAZE_GAIN),
   }
 }
 
-// ---------------------------------------------------------------------------
-// 头部姿态：4x4 位姿矩阵 → 偏航/俯仰/滚转 + 三轴平移（6DOF）
-// ---------------------------------------------------------------------------
-
-/** 位姿矩阵解出来的原始量（未减基线、未归一化）。 */
+/** 位姿矩阵解出的原始量（未减基线、未归一化） */
 export interface RawHeadPose {
-  /** 偏航（绕 Y 轴），弧度，正负由具体运行时的坐标系决定 */
+  /** 偏航（绕 Y 轴），弧度，符号由运行时的坐标系决定 */
   yaw: number
   /** 俯仰（绕 X 轴），弧度 */
   pitch: number
   /** 滚转（绕 Z 轴），弧度 */
   roll: number
-  /** 平移（与规范人脸模型同单位，量级约等于"离镜头多少厘米"） */
+  /** 平移，量级约等于离镜头多少厘米 */
   tx: number
   ty: number
   tz: number
@@ -521,11 +415,7 @@ export interface RawHeadPose {
 
 /**
  * 从 MediaPipe 的 `facialTransformationMatrixes[0].data` 解出 6DOF 姿态。
- *
- * **布局要自己判**：同一个 `Matrix` 结构在不同运行时里既有按列存（OpenGL
- * 惯例）也有按行存的。旋转部分两种解释都"合法"（转置仍是旋转矩阵），所以
- * 不能靠正交性区分；能区分的是**平移**——旋转项绝对值 ≤1，而人脸离镜头
- * 几十厘米，平移项量级是 10~100。取两者中平移模长更大的那种解释。
+ * 运行时可能按行或按列存矩阵，旋转部分无法区分；取平移模长更大的那种解释
  */
 export function headPoseFromMatrix(
   data: readonly number[] | null | undefined
@@ -537,7 +427,7 @@ export function headPoseFromMatrix(
   const row = readMatrix(data, false)
   const m = magnitude(row) > magnitude(col) ? row : col
 
-  // tz 是"脸到相机的距离"，为 0 或负数时后面的比例全无意义
+  // tz 是脸到相机的距离，为 0 时后续比例无意义
   if (!(Math.abs(m.tz) > 1e-6)) return null
 
   const pitch = Math.asin(clampNum(-m.r12, -1, 1))
@@ -557,12 +447,7 @@ interface MatrixPart {
   tz: number
 }
 
-/**
- * 按指定布局读出需要的六个旋转项与平移。
- *
- * 只取计算用得到的分量：4x4 里我们不需要透视行，也不需要完整的 9 个
- * 旋转项——少读几个数字，热路径上少一次索引换算。
- */
+/** 按指定布局读出计算所需的旋转项与平移，跳过透视行 */
 function readMatrix(data: readonly number[], columnMajor: boolean): MatrixPart {
   const at = (r: number, c: number) =>
     columnMajor ? data[c * 4 + r] : data[r * 4 + c]
@@ -582,7 +467,7 @@ function magnitude(m: MatrixPart): number {
   return Math.hypot(m.tx, m.ty, m.tz)
 }
 
-/** 归一化后的头部姿态，全部 -1~1（0 = 正对镜头）。 */
+/** 归一化后的头部姿态，全部 -1~1，0 为正对镜头 */
 export interface HeadPoseSample {
   yaw: number
   pitch: number
@@ -595,12 +480,12 @@ export interface HeadPoseSample {
   depth: number
 }
 
-/** 偏航 ±40°、俯仰 ±30° 就算"转到头"；滚转复用上面的 MAX_ROLL_RAD（±35°）。 */
+/** 偏航 ±40°、俯仰 ±30° 为转到头；滚转复用 MAX_ROLL_RAD */
 const MAX_YAW_RAD = 0.698
 const MAX_PITCH_RAD = 0.524
-/** 平移用「位移 / 距离」的比值归一化：换个人坐得远近不同，比例才对得上。 */
+/** 平移按位移 / 距离归一化，与坐姿远近无关 */
 const OFFSET_SPAN = 0.3
-/** 深度用相对变化量归一化：前后挪 30% 距离算"到头"。 */
+/** 深度按相对变化量归一化，前后挪 30% 距离算到头 */
 const DEPTH_SPAN = 0.3
 
 /** 标定基线：正对镜头时各项的原始值。 */
@@ -616,11 +501,7 @@ export interface HeadPoseNeutral {
 
 /**
  * 原始姿态 → -1~1。
- *
- * `signs` 是三个 ±1：不同运行时的坐标系朝向不一致（有的把"向左转"记为正），
- * 靠标定期与几何量做相关自动对齐（见 face-tracker 的 alignSigns），这里只负责
- * 乘上去。把它做成参数而不是三个 if，是因为符号错一次就会让"点头变成摇头"，
- * 必须有单测锁住。
+ * `signs` 是标定期对齐出的三个 ±1（见 face-tracker 的 alignSigns），这里只负责乘上去
  */
 export function headPoseFromRaw(
   raw: RawHeadPose,
@@ -647,13 +528,8 @@ export function headPoseFromRaw(
 }
 
 /**
- * 由标定样本与几何量的乘积和判断符号。
- *
- * 为什么能用乘积：标定期间用户基本正对镜头，微小的自然晃动里，几何量与
- * 矩阵量测的是同一件事——同向则乘积为正，反向则乘积为负。12 个样本的
- * 和足以压过噪声，又不需要用户刻意配合。
- *
- * 和为 0（几乎没动）时按 +1：这是"没有证据"而不是"证据指向反向"。
+ * 由标定样本与几何量的乘积和判断符号：同向为正，反向为负。
+ * 和为 0（几乎没动）时按 +1
  */
 export function alignSign(samples: ReadonlyArray<[number, number]>): number {
   let sum = 0

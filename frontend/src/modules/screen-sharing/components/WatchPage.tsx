@@ -1,18 +1,4 @@
-/**
- * 观众端分发器。
- *
- * 分离式架构：根据 roomMode + shareMethod 分发到不同子组件。
- * - watch-together → RoomLayout + WatchTogetherPanel（一起看模式）
- * - screen-share + stream-push → StreamPushViewer（OBS 推流拉流）
- * - screen-share + webrtc → WebrtcWatchPage（WebRTC 接收）
- *
- * 分发器职责：
- * 1. 加入房间流程（useJoinRoom）
- * 2. 子模式状态订阅（useStreamStatus / useShareMethod）
- * 3. 未加入时的 JoinRoomForm / 加载动画
- *
- * WebRTC 和 OBS 推流的业务逻辑互不感知，各自在子组件中独立实现。
- */
+/** 观众端分发器：按 roomMode 与 shareMethod 分发到不同页面，并负责加入流程与未加入时的 UI */
 import { useState } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { message } from '@/components/ui/message'
@@ -49,12 +35,10 @@ function WatchPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { socket, connected } = useSocket()
-  // 一起看「允许成员点片」权限：进房拉取一次 + 跟随 movie:permission-changed 实时更新
+  // 进房拉取一次，并跟随 movie:permission-changed 更新
   useRoomMoviePermission(socket, roomId)
 
-  // 从房间列表进入时携带的 state：{ fromList, hasPassword, name }
-  // - hasPassword=true：显示密码输入框，不自动 requestJoin（避免空密码触发"密码错误"）
-  // - hasPassword=false：显示加载动画，useJoinRoom 自动 requestJoin
+  // 从列表进入且房间有密码时不自动加入，避免空密码触发密码错误
   const navState = location.state as {
     fromList?: boolean
     hasPassword?: boolean
@@ -66,10 +50,7 @@ function WatchPage() {
 
   const [isWebFullscreen, setIsWebFullscreen] = useState(false)
 
-  // 1. 加入房间 hook
-  // 分离式架构下不再需要 onApprovedScreenShare / onRoomModeChanged 创建 PC：
-  // WebrtcWatchPage 挂载时自动 create PC，卸载时自动 cleanup PC。
-  // room-closed 由 RoomPage 统一响应（停媒体流 + 提示 + 退房），此处不重复处理。
+  // PC 由 WebrtcWatchPage 挂载时创建、卸载时清理；room-closed 由 RoomPage 统一处理
   const { joinStatus, roomMode, requestJoin } = useJoinRoom({
     socket,
     roomId,
@@ -77,7 +58,6 @@ function WatchPage() {
     autoJoin: !(fromList && listHasPassword),
   })
 
-  // 2. 推流子模式状态（仅 screen-share + stream-push 时使用）
   const streamStatus = useStreamStatus(socket, roomId ?? '')
   const { shareMethod } = useShareMethod(socket, roomId ?? '', false)
   const streamKey = useRoomStore((state) => state.streamKey)
@@ -88,17 +68,16 @@ function WatchPage() {
   const role = useAuthStore((state) => state.user?.role)
   const matrix = useSystemSettingsStore((state) => state.roomPermissionMatrix)
   const username = useAuthStore((state) => state.user?.username)
-  // 房管观众：可管理影片与成员（含语音）。登录用户按 userId、游客按 socketId。
+  // 登录用户按 userId、游客按 socketId 判定房管
   const isModerator =
     (currentUserId != null && moderators.includes(Number(currentUserId))) ||
     (!!socket?.id && guestModerators.includes(socket.id))
-  // 权限矩阵 UI 门控（与后端 canViewerPerform 同语义）：普通用户勾选后
-  // 也能见到对应的影片/队列按钮；真正的校验仍由后端执行
+  // 仅做 UI 门控，真正的校验在后端 canViewerPerform
   const movieOpts = { isHost: false, isModerator, role }
   const canManageMovie = canRoomViewerPerform(matrix, 'manageMovie', movieOpts)
-  // 点片能力 = 全局矩阵 addMovie/房管 放行，或房主在房间内单独授权（总开关/名单）
+  // 点片能力：全局矩阵放行或房主单独授权
   const moviePermission = useRoomStore((state) => state.moviePermission)
-  // 游客没有 userId，白/黑名单按 guestId 记账：从成员快照里找自己的那条
+  // 游客按 guestId 记账，从成员快照里取
   const myGuestId = useRoomStore((state) => {
     const sid = socket?.id
     if (!sid) return undefined
@@ -115,12 +94,11 @@ function WatchPage() {
     })
   const canManageQueue = canRoomViewerPerform(matrix, 'musicQueue', movieOpts)
 
-  // 切换影片时强制整个播放器重挂载（与房主端一致，跨引擎切换彻底清理）
+  // 切换影片时重挂载播放器，彻底清理跨引擎状态
   const playerRemountKey = usePlayerRemountKey()
 
-  // 一起听底板无返回按钮：退出入口由悬浮的全局 Header（横条触发显示）承担
+  // 一起听底板无返回按钮，退出入口在全局 Header
 
-  // 3.1 已加入且 roomMode === 'watch-together'：观众使用与房主统一的 RoomLayout
   if (joinStatus === 'approved' && roomMode === 'watch-together') {
     return (
       <RoomLayout
@@ -158,11 +136,10 @@ function WatchPage() {
     )
   }
 
-  // 3.1b 已加入且 roomMode === 'listen-together'：一起听（默认可用，无需 Beta 开关）
+  // 一起听默认可用，无需 Beta 开关
   if (joinStatus === 'approved' && roomMode === 'listen-together') {
     return (
-      // 一起听：Hydrogen 应用框架作为整页底板，不再套 RoomLayout 外框；
-      // Provider 包裹底板与完整播放器覆盖层，共享同一音频引擎
+      // 不套 RoomLayout，Provider 包裹底板与播放器覆盖层共享音频引擎
       <MusicPlayerProvider
         socket={socket}
         roomId={roomId}
@@ -174,16 +151,15 @@ function WatchPage() {
           roomId={roomId ?? ''}
           isHost={false}
           username={username}
-          // 有队列管理权限的观众可添加/删除歌曲，其他观众仅浏览
+          // 有队列管理权限才可增删歌曲
           canManage={canManageQueue}
-          // 观众：账户菜单内只读展示当前房间模式（切换由房主控制）
+          // 观众只读展示房间模式，切换由房主控制
           roomModeMenu={{ isHost: false }}
         />
       </MusicPlayerProvider>
     )
   }
 
-  // 3.2 已加入且 roomMode === 'screen-share' + stream-push：OBS 推流拉流
   if (
     joinStatus === 'approved' &&
     roomMode === 'screen-share' &&
@@ -198,7 +174,6 @@ function WatchPage() {
     )
   }
 
-  // 3.3 已加入且 roomMode === 'screen-share' + webrtc：WebRTC 接收
   if (
     joinStatus === 'approved' &&
     roomMode === 'screen-share' &&
@@ -207,10 +182,7 @@ function WatchPage() {
     return <WebrtcWatchPage roomId={roomId ?? ''} />
   }
 
-  // 4. 未加入或加入失败：根据入口来源渲染不同 UI
-  // - 从房间列表进入的无密码房间：显示加载动画（useJoinRoom 正在自动加入）
-  // - 从房间列表进入的有密码房间：显示密码输入框（隐藏房间号）
-  // - 其他情况（直接访问 URL）：显示完整的 JoinRoomForm
+  // 未加入时按入口来源渲染：列表进入无密码显示加载，有密码显示密码表单，直接访问显示完整表单
   if (
     fromList &&
     !listHasPassword &&

@@ -1,23 +1,8 @@
 /**
- * 观众端播放音量。
- *
- * 移植自 Piik `src/client/media/viewer-audio.ts`（MIT），行为逐条对齐：
- *
- *  1. **用户没动过音量就完全不接 Web Audio**。100% 走原生播放——`<video>`
- *     直接出声，后台标签页、画中画、系统音量键全都不受影响。一旦套上
- *     `MediaElementAudioSourceNode`，音频就改由 AudioContext 播放，后台被
- *     节流时整段静音（一起听那边踩过这个坑，所以默认路径绝不能接图）。
- *     首次调离 100% 时才建图，之后保持接管直到卸载——来回建图会反复抢
- *     音频时钟，比一直走图更容易出杂音。
- *  2. **0–200%**。屏幕共享录的是系统声，浏览器标签页音频往往小到听不清，
- *     而 `video.volume` 上限就是 1，所以超过 100% 必须靠增益节点。
- *  3. **原生与增益互斥**：增益模式下 `video.muted` 恒为 true，出声只走
- *     GainNode，否则同一路声音会被播放两次（响度翻倍且失真）。
- *  4. **失败即降级**：AudioContext 起不来 / 音轨接不上，就把上限压回 100%
- *     退回原生控制，绝不留下「UI 显示 150% 但一点声音都没有」的状态。
- *
- * 静音的真相也放在这里：接管期间 `video.muted` 是被我们强置为 true 的，
- * 界面不能再拿它当「用户是否静音」判断（那是 Piik 的 `snapshot` 存在的原因）。
+ * 观众端播放音量：用户没动过音量时完全不接 Web Audio，走原生播放。
+ * 首次偏离 100% 才建图，增益模式 0–200%，元素 muted 恒为 true 避免双份播放。
+ * AudioContext 起不来就退回 100% 原生控制。
+ * 接管期间不能用 video.muted 判断用户是否静音
  */
 
 export interface ViewerAudioSnapshot {
@@ -92,7 +77,7 @@ export class ViewerAudio {
       0,
       Math.min(this.boostAvailable ? this.maxLevel : 1, level)
     )
-    // 只有真正偏离 100% 时才建图：默认路径必须保持原生播放。
+    // 真正偏离 100% 时才建图，默认路径保持原生播放
     if (this.level !== 1 && this.boostAvailable && !this.context) {
       try {
         this.context = this.createContext
@@ -115,7 +100,7 @@ export class ViewerAudio {
   setMuted(muted: boolean): void {
     if (this.disposed) return
     this.muted = muted
-    // 取消静音本身就是用户手势，顺手把被挂起的上下文拉起来。
+    // 取消静音是用户手势，借此恢复被挂起的上下文
     if (!muted) this.resume()
     this.sync()
     this.onChange(this.snapshot)
@@ -152,8 +137,7 @@ export class ViewerAudio {
     this.source = null
     if (!this.context || !this.gain || !this.track) return
     try {
-      // createMediaStreamSource 会记住当时那条轨：换流必须重建源节点，
-      // 只换 MediaStream 里的 track 不会生效。
+      // 换流必须重建源节点，只换 MediaStream 里的 track 不生效
       this.source = this.context.createMediaStreamSource(
         new MediaStream([this.track])
       )
@@ -174,7 +158,7 @@ export class ViewerAudio {
           : 0
     }
     this.video.volume = Math.min(this.level, 1)
-    // 增益模式下必须让元素本身静音，否则同一路声音会播两次。
+    // 增益模式下元素必须静音，否则同一路声音播两次
     this.video.muted = this.muted || this.level === 0 || boosted
   }
 
@@ -183,16 +167,11 @@ export class ViewerAudio {
     this.sync()
   }
 
-  /**
-   * 原生静音/音量被外部改掉（自动播放策略回退、系统音量键、画中画控件）。
-   *
-   * 增益模式下这些变化必须忽略：那里的 `muted` 是我们自己置的 true，
-   * 当真去同步会立刻把用户意图改成「静音」。
-   */
+  /** 外部改原生音量/静音时：增益模式下忽略，避免覆盖用户意图 */
   private readonly onNativeVolume = (): void => {
     if (this.disposed || this.context) return
     const { volume, muted } = this.video
-    // sync() 自己也会写零音量，它排队的 volumechange 不算用户操作。
+    // sync() 排队的 volumechange 不算用户操作
     if (this.level === volume && (this.muted || this.level === 0) === muted) {
       return
     }

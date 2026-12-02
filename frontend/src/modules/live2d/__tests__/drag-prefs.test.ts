@@ -11,7 +11,7 @@ import {
 } from '../core/drag-prefs.ts'
 import { LIVE2D_DRAG_LIMIT } from '../core/drag.ts'
 
-// 内存版存储：单测跑在 node 里，没有 localStorage。
+// 内存版存储：单测跑在 node 里，没有 localStorage
 function memStorage(seed?: string): DragPrefStorage & { dump: () => string } {
   const map = new Map<string, string>()
   if (seed !== undefined) map.set('zviewer.live2d.drag-prefs', seed)
@@ -66,8 +66,7 @@ test('保存时也夹一次（防上游传来非有限值）', () => {
   assert.equal(got.y, LIVE2D_DRAG_LIMIT)
 })
 
-// 位置按人记账：别人和自己的角色都能拖，同一个人用不同模型不该互相搬家，
-// 但两个人即使选了同一个模型也必须各记一份。
+// 位置按人记账：同一人换模型不搬家，两人同模型也各记一份
 test('不同的人互不影响（哪怕用同一个模型）', () => {
   const storage = memStorage()
   saveDragPref('小明', 's1', 0.1, 0, '', storage)
@@ -146,10 +145,6 @@ test('条目超过上限时淘汰最久没写过的', () => {
   saveDragPref('人66', 's66', 0.03, 0, '', storage)
   assert.ok(loadDragPref('人2', 's2', '', storage))
 })
-
-// ---------------------------------------------------------------------------
-// 老版本按模型记账的记录（`kind:modelId`）
-// ---------------------------------------------------------------------------
 
 test('老记录会迁移到按人记账，读完删掉老键', () => {
   const storage = memStorage(

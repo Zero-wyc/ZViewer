@@ -34,38 +34,23 @@ import {
 } from './face-params'
 import { t as translate } from '@/i18n'
 
-// PIXI 渲染封装。React 完全不参与这里：宿主组件只负责创建/销毁，
-// 每帧的平滑与 focus 都在 ticker 里做。
+// PIXI 渲染封装，React 不参与：宿主只负责创建与销毁，每帧的平滑与 focus 都在 ticker 里做
 //
-// 一个 Application 承载所有模型（单 WebGL 上下文）：浏览器对同时存在的
-// 上下文有上限（通常 8~16 个），每个模型一个 Application 很快会把上下文
-// 用光，而且每个上下文都有固定显存开销。
-//
-// ---- 贴图是**跨模型共享**的（实测结论，别再"优化"一遍）----
-//
-// 引擎的 `createTexture` 走的是 `Assets.load({ src, parser: 'texture' })`，
-// 而 Pixi 的 Loader 按**绝对 URL** 缓存 promise（`promiseCache[url]`），
-// 所以同一个 model3.json 被两个人加载时，得到的贴图是**同一个 Texture
-// 实例、同一份 GPU 纹理**——「同 URL 复用纹理以省显存」这件事不需要我们
-// 再做一遍，做了反而会绕开引擎的 LOD/翻转设置。
-//
-// 但这个共享有个必须自己兜的副作用：`model.destroy({ texture: true })` 会
-// 把 Texture 和它的 source 一起销毁。两个人用同一个模型时，其中一个人换
-// 模型/离开房间，另一个人当场变白（source 已销毁）。所以下面所有释放路径
-// 都走 `disposeModel()`，按引用计数决定"最后一个人走的时候才真正释放"。
+// 一个 Application 承载所有模型：浏览器同时存在的 WebGL 上下文有上限（通常 8~16 个），每个还有固定显存开销
+// 贴图跨模型共享：引擎走 Assets.load，Pixi 按绝对 URL 缓存 promise，同 URL 得到同一个 Texture 与 GPU 纹理
+// 但 model.destroy({ texture: true }) 会连 source 一起销毁，所以所有释放路径都走 disposeModel 按引用计数
 
-// 面部参数绑定全部在 face-params（纯函数、可单测）：候选名、模型行程、
-// 语义量 → 参数值。这里只保留「什么时候写」的判断。
+// 面部参数绑定全在 face-params（纯函数、可单测）：候选名、模型行程、语义量转参数值
+// 这里只保留「什么时候写」的判断
 
-/** 引擎内部对象的最小可用面（只声明我们真的会碰的几个成员）。 */
+/** 引擎内部对象的最小可用面，只声明会碰到的成员 */
 interface InternalModelLike {
   coreModel: {
     setParameterValueById(id: unknown, value: number, weight?: number): void
     /**
-     * 参数行程的读取（Cubism 标准接口，按**下标**取）。
+     * 参数行程读取（Cubism 标准接口，按下标取）
      *
-     * 声明成可选：不同引擎版本的暴露情况未必一致，缺了就退回
-     * `NOMINAL_RANGE`，不能因为读不到范围就整条面部通路不工作。
+     * 声明为可选：不同引擎版本的暴露情况未必一致，缺了就退回 NOMINAL_RANGE
      */
     getParameterIndex?(id: unknown): number
     getParameterMinimumValue?(index: number): number
@@ -80,10 +65,9 @@ interface InternalModelLike {
       shouldRequestIdleMotion?: () => boolean
     }
     /**
-     * 这个模型有哪些动作组（组名 → 动作数组）。
+     * 模型有哪些动作组（组名 → 动作数组），引擎从 model3.json 解析好的原始分组
      *
-     * 引擎从 model3.json 里解析好的原始分组，用来给「戳一下」挑一个真的
-     * 存在的组——写死 tap_body 在没导出该组的模型上等于什么都没做。
+     * 用来给「戳一下」挑一个真实存在的组，写死 tap_body 在没导出该组的模型上等于没反应
      */
     definitions?: Record<string, unknown>
   }
@@ -91,49 +75,45 @@ interface InternalModelLike {
 
 interface LoadedModel {
   model: Live2DModelInstance
-  /** 加载用的模型地址，用来判断「换模型才需要重载」 */
+  /** 加载用的模型地址，用来判断换模型才需要重载 */
   url: string
-  /** 首次布局是否已经做过（避免每帧算一次 baseScale） */
+  /** 首次布局是否已经做过，避免每帧算一次 baseScale */
   baseScale: number
   /**
-   * 面部参数绑定（句柄 + 该模型自己的行程）。
+   * 面部参数绑定（句柄与该模型自己的行程）
    *
-   * 模型里没有某个参数时对应槽位是 null，写入无副作用——给不存在的 id
-   * 写值在 Cubism 核里会抛错并中断整帧，所以必须提前判掉。
+   * 模型缺某个参数时对应槽位是 null，给不存在的 id 写值会在 Cubism 核里抛错并中断整帧
    */
   params: FaceParamBindings | null
   /**
-   * 上一帧看到的动作（`group#index`），用来发现「切换了」。
-   * 空串表示当前没有动作在播（动作之间的空档）。
+   * 上一帧看到的动作（`group#index`），用来发现切换
+   * 空串表示当前没有动作在播（动作之间的空档）
    */
   motionKey: string
   /**
-   * 被我们覆盖掉的原生 shouldRequestIdleMotion（可还原）。
-   * 只有「按当前 localSid 判定为旁观者」的模型才有值。
+   * 被覆盖掉的原生 shouldRequestIdleMotion，可还原
+   * 只有按当前 localSid 判定为旁观者的模型才有值
    */
   originalIdleRequest?: () => boolean
   /**
-   * 未缩放时的包围盒尺寸（加载时取一次）。
+   * 未缩放时的包围盒尺寸，加载时取一次
    *
-   * 不用每帧 getBounds()：那是遍历所有 drawable 求并集，6 个模型 × 60fps
-   * 是白扔的 CPU；贴图在呼吸/动作里只会上下浮动几个百分点，边界留这个精度
-   * 足够，反正约束只是「别整只跑出画面」。
+   * 每帧 getBounds() 要遍历所有 drawable，6 个模型 60fps 的代价不值，精度也够用
    */
   localW: number
   localH: number
-  /** 最近一次渲染的「无偏移锚点」（槽位基准）与像素尺寸；dragOf 用它反算偏移 */
+  /** 最近一次渲染的无偏移锚点（槽位基准）与像素尺寸，dragOf 用它反算偏移 */
   baseX: number
   baseY: number
   boxW: number
   boxH: number
-  /** 实际画出来的锚点（含偏移、不含被戳抖动），DOM 标签跟随它 */
+  /** 实际画出来的锚点（含偏移、不含戳抖），DOM 标签跟随它 */
   px: number
   py: number
   /**
-   * 被戳的时刻（Date.now()）。
+   * 被戳的时刻（Date.now()）
    *
-   * 纯本地动画：poke 事件各端都会收到，抖动由各自算、不进协议也不进场景。
-   * 它没有"当前值"，只是一个瞬时反应，所以不该占用名册的那种状态位。
+   * 纯本地动画：poke 事件各端都会收到，抖动各自算，不进协议也不进场景
    */
   pokeAt: number
 }
@@ -144,20 +124,18 @@ export interface RendererOptions {
   /** 模型加载失败时通知宿主（宿主渲染占位卡） */
   onModelError?: (sid: string, reason: string) => void
   /**
-   * 模型进入/离开加载态时通知宿主。
+   * 模型进入或离开加载态时通知宿主
    *
-   * 加载最长可以等 45 秒（4K 素材），期间画面上只有名字——用户无从判断是
-   * 「在加载」还是「坏了」。这条回调让宿主能给出「加载中」这个中间态。
-   * 排队等待也算加载态：那是用户唯一能感知的等待，而从队列里取出来的时间
-   * 点他看不见。
+   * 加载最长可等 45 秒，期间画面上只有名字；排队等待也算加载态
    */
   onLoadingChange?: (sid: string, loading: boolean) => void
   /**
-   * 本机 socket id。只有本人的模型保留「自动挑 idle 动作」的行为，
-   * 并在切换时通过 onLocalMotion 广播；别人的模型一律等人喂动作。
+   * 本机 socket id
+   *
+   * 只有本人的模型自动挑 idle 动作并经 onLocalMotion 广播，别人的模型一律等人喂动作
    */
   localSid?: string
-  /** 本人模型切换了动作（动捕/待机）：宿主负责广播给房间。 */
+  /** 本人模型切换了动作，宿主负责广播给房间 */
   onLocalMotion?: (group: string, index: number) => void
 }
 
@@ -168,13 +146,12 @@ export class Live2DRenderer {
   private models = new Map<string, LoadedModel>()
   private loading = new Set<string>()
   private failed = new Map<string, number>()
-  /** 每个 sid 上次上报渲染异常的时刻（节流用） */
+  /** 每个 sid 上次上报渲染异常的时刻，节流用 */
   private renderErrorAt = new Map<string, number>()
   /**
-   * 每个 sid 最近一次要加载的地址。
+   * 每个 sid 最近一次要加载的地址
    *
-   * 加载失败后队列里那一条已经被取走，再想重试就只能靠这里记着地址；
-   * 否则「重新加载」按钮无从知道该拉什么。
+   * 失败后队列里那一条已被取走，重新加载只能靠这里记着地址
    */
   private lastUrl = new Map<string, string>()
   private queue: Array<{ sid: string; url: string }> = []
@@ -186,18 +163,14 @@ export class Live2DRenderer {
   private onModelError?: (sid: string, reason: string) => void
   private onLocalMotion?: (group: string, index: number) => void
   private onLoadingChange?: (sid: string, loading: boolean) => void
-  /** 已经通告为「加载中」的 sid（去重，避免同一状态重复推给 React） */
+  /** 已通告为加载中的 sid，避免同一状态重复推给 React */
   private announcedLoading = new Set<string>()
-  /**
-   * 贴图引用计数：同一个 Texture 可能被多个模型共用（同一 URL 的第二个人
-   * 拿到的是同一个实例，见文件头）。只有计数归零才真正释放显存。
-   */
+  /** 贴图引用计数，同 URL 的模型共用同一 Texture，计数归零才真正释放显存 */
   private textureRefs = new Map<Texture, number>()
   /**
-   * 本人模型的缩放（本机偏好，不同步给任何人）。
+   * 本人模型的缩放（本机偏好，不同步）
    *
-   * 由宿主从 store 里推进来：`myScale` 是持久化的本机设置，滑杆拖动期间宿主
-   * 会直接调 `setSelfScale` 让画面跟手，停手后再写回 store。
+   * 由宿主从 store 推进来，滑杆拖动期间直接调 setSelfScale 跟手，停手后再写回
    */
   private selfScale = 1
 
@@ -217,20 +190,14 @@ export class Live2DRenderer {
       antialias: false,
       preference: 'webgl',
       autoDensity: true,
-      // 画布按「总像素预算」超采样，而不是跟着 devicePixelRatio 走。
-      //
-      // Live2D 本质是「把一张贴图用网格变形后画出来」：模型被放大到 42% 视口高
-      // 之后，边缘质量完全取决于采样密度。dpr=1 的显示器上按 1x 渲染，4096 的
-      // 贴图会被压成一层柔光——用户看到的就是「精度太低」。给到约 400 万像素
-      // （1440×900 → 1.8x，1080p → 1.4x）在几乎不涨显存的前提下把这类损失补回来；
-      // 上限 2x 兜住大视口，免得 4K 窗口把填充率吃穿。
+      // 画布按总像素预算超采样，不跟 devicePixelRatio 走：dpr=1 屏上 1x 渲染会把 4096 贴图压成柔光
+      // 上限 2x 控制大视口填充率
       resolution: resolutionForViewport(window.innerWidth, window.innerHeight),
       autoStart: true,
-      // 不传 resizeTo：画布尺寸由宿主显式给（全屏时会换父节点，
-      // 自动跟随窗口会在一瞬间算出 0 尺寸）。
+      // 不传 resizeTo：画布尺寸由宿主显式给，全屏换父节点时会瞬间算出 0 尺寸
     })
     opts.mount.appendChild(app.canvas)
-    // 渲染管道全局只需注册一次；重复 add 是幂等的。
+    // 渲染管道全局只注册一次，重复 add 是幂等的
     extensions.add(opts.engine.Live2DPlugin)
 
     const renderer = new Live2DRenderer(opts.engine, app)
@@ -241,22 +208,20 @@ export class Live2DRenderer {
     return renderer
   }
 
-  /** socket 重连后 id 会变，本机模型的判定要跟着换。 */
+  /** socket 重连后 id 会变，本机模型的判定要跟着换 */
   setLocalSid(sid: string): void {
     if (this.localSid === sid) return
     this.localSid = sid
-    // 判定变了就得重新分配「谁自己挑动作」：否则重连后自己的模型被当成别人的，
-    // 既不广播动作、也不再自己动，整个房间会僵住。
+    // 判定变了要重新分配谁自己挑动作，否则重连后自己的模型被当成别人的，不再广播动作也不再自己动
     for (const [modelSid, loaded] of this.models) {
       this.applyMotionPolicy(modelSid, loaded)
     }
   }
 
   /**
-   * 改本人模型的大小（本地生效，不外发）。
+   * 改本人模型的大小，本地生效不外发
    *
-   * 滑杆每动一档就调一次：这里只改一个数字，下一帧 `scaleOf` 就会用上，
-   * 不碰网络也不碰名册——所以「拖一下滑杆触发全房间广播」那条老问题从根上没了。
+   * 滑杆每动一档调一次，只改一个数字，下一帧 scaleOf 就用上，不碰网络也不碰名册
    */
   setSelfScale(scale: number): void {
     if (!(scale > 0)) return
@@ -268,18 +233,12 @@ export class Live2DRenderer {
     const w = Math.max(1, Math.round(width))
     const h = Math.max(1, Math.round(height))
     if (w === this.width && h === this.height) return
-    // 模型尺寸是「视口高的固定比例」，视口一变就必须重算。只在首次算过一次
-    // 的话，从全屏退回小窗后模型仍按大窗的尺寸绘制：相对变大、贴图被拉糊，
-    // 而且会比视口还高——用户这时往上拖就会看到「只剩一个头」。
+    // 模型尺寸是视口高的固定比例，视口一变必须重算，否则仍按大窗尺寸绘制，比视口还高
     for (const loaded of this.models.values()) loaded.baseScale = 0
     this.width = w
     this.height = h
-    // 渲染倍率也要跟着重算：它是「按总像素预算超采样」算出来的（见 create），
-    // 只在小窗口创建时算一次的话，把小窗拉到 4K 屏上采样密度就固定在小窗的
-    // 水平，模型边缘依旧是糊的——正是用户说的「精度太低」。
-    //
-    // 跨过 0.25 档才改：改倍率会重建 framebuffer（一次全屏清空 + 重新分配），
-    // 窗口拖动过程中每像素都改一次等于每秒重建几十次。
+    // 渲染倍率同样要重算，只在小窗创建时算一次的话，拉到 4K 屏上边缘依旧糊
+    // 跨过 0.25 档才改：改倍率会重建 framebuffer
     const next = resolutionForViewport(w, h)
     if (shouldUpdateResolution(this.app.renderer.resolution, next)) {
       this.app.renderer.resolution = next
@@ -287,16 +246,15 @@ export class Live2DRenderer {
     this.app.renderer.resize(w, h)
   }
 
-  /** 画布尺寸（= 视口尺寸，固定铺满整屏）。拖拽层用它换算比例。 */
+  /** 画布尺寸（等于视口尺寸，铺满整屏），拖拽层用它换算比例 */
   viewport(): { width: number; height: number } {
     return { width: this.width, height: this.height }
   }
 
   /**
-   * 模型**实际**画出来的拖拽偏移（已含可见性约束）。
+   * 模型实际画出来的拖拽偏移（已含可见性约束）
    *
-   * 名字标签是 DOM、位置由槽位 + 偏移算，必须跟这个值而不是场景里的原始
-   * 偏移：模型贴边被夹住时，原始值还在涨，标签会自己飘出画面。
+   * 名字标签是 DOM，位置由槽位加偏移算出，必须用这个值；模型贴边被夹住时原始偏移还在涨
    */
   dragOf(sid: string): DragOffset | null {
     const loaded = this.models.get(sid)
@@ -323,8 +281,7 @@ export class Live2DRenderer {
     const url = this.lastUrl.get(sid)
     if (!url) return false
     if (this.models.has(sid) || this.loading.has(sid)) return false
-    // 失败缓存本来就是"别在 60 秒内反复拉一个挂掉的地址"，但**用户主动重试**
-    // 是明确的"现在再试一次"，必须把它清掉，否则点了没反应，看着像按钮坏了。
+    // 失败缓存是为了不在 60 秒内反复拉一个挂掉的地址，用户主动重试时要清掉，否则点了没反应
     for (const key of [...this.failed.keys()]) {
       if (key.startsWith(`${sid}|`)) this.failed.delete(key)
     }
@@ -333,7 +290,7 @@ export class Live2DRenderer {
     return true
   }
 
-  /** 重试所有失败过的地址（页面重新可见时用）。返回真正排进队列的数量。 */
+  /** 重试所有失败过的地址（页面重新可见时用），返回真正排进队列的数量 */
   retryFailed(): number {
     if (this.destroyed) return 0
     let count = 0
@@ -344,7 +301,7 @@ export class Live2DRenderer {
     return count
   }
 
-  /** 声明一个模型；同一 sid 换模型会替换，同一个模型不重复加载。 */
+  /** 声明一个模型，同一 sid 换模型会替换，同一个模型不重复加载 */
   sync(sid: string, url: string): void {
     if (this.destroyed) return
     this.lastUrl.set(sid, url)
@@ -374,7 +331,7 @@ export class Live2DRenderer {
     this.disposeModel(loaded.model, true)
   }
 
-  /** 单只模型的渲染异常：控制台每 5 秒最多刷一条，别把日志冲掉。 */
+  /** 单只模型的渲染异常，控制台每 5 秒最多刷一条 */
   private reportRenderError(sid: string, error: unknown): void {
     const now = Date.now()
     if (now - (this.renderErrorAt.get(sid) ?? 0) < 5000) return
@@ -383,37 +340,30 @@ export class Live2DRenderer {
   }
 
   /**
-   * 销毁一个模型实例，贴图按引用计数释放。
+   * 销毁一个模型实例，贴图按引用计数释放
    *
-   * **不能**直接 `destroy({ texture: true })`：贴图是跨模型共享的，一个人
-   * 换模型会把别人的贴图一起销毁（画面上就是"忽然变白"）。
-   *
-   * registered 表示这份模型有没有走过 `retainTextures`：加载成功的都有，
-   * 超时之后迟到的那一份没有——那一份的贴图所有权可能整个在别人手里，
-   * 不能凭它去减计数。
+   * 不能直接 destroy({ texture: true })：贴图跨模型共享，会连别人的一起销毁
+   * registered 表示这份模型走过 retainTextures，超时后迟到的那一份没有，其贴图所有权可能在别人手里
    */
   private disposeModel(model: Live2DModelInstance, registered: boolean): void {
     // destroy 会清空实例自己的 textures 数组，引用要先取出来
     const textures = (model.textures ?? []).slice()
     model.destroy({ children: true })
-    // 计数与「该不该释放」的判定在 core/texture-refs（有单测）：这里只负责
-    // 把判定结果真的执行掉。
+    // 计数与是否释放的判定在 core/texture-refs，这里只执行结果
     const free = releaseTextureRefs(this.textureRefs, textures, registered)
     for (const texture of free) this.destroyTexture(texture)
   }
 
-  /** 登记一次使用；加载成功后调用，与 disposeModel 里的释放配对。 */
+  /** 登记一次使用，与 disposeModel 里的释放配对 */
   private retainTextures(model: Live2DModelInstance): void {
     retainTextureRefs(this.textureRefs, model.textures ?? [])
   }
 
   /**
-   * 释放一张贴图。
+   * 释放一张贴图
    *
-   * 走 `Assets.unload` 而不是 `texture.destroy`：前者会同时清掉 Loader 的
-   * promiseCache 与全局 Cache（下次同 URL 重新解码），后者会让 Pixi 刷一串
-   * "managed by Assets was destroyed instead of unloaded" 的警告，还在缓存
-   * 里留一个已销毁的对象。
+   * 走 Assets.unload 而不是 texture.destroy：前者会清掉 Loader 的 promiseCache 与全局 Cache
+   * 后者会让 Pixi 刷一串 managed by Assets 警告，并在缓存里留下已销毁的对象
    */
   private destroyTexture(texture: Texture): void {
     const url = texture.label
@@ -426,7 +376,7 @@ export class Live2DRenderer {
     if (!texture.destroyed) texture.destroy(true)
   }
 
-  /** 加载态只通告变化，宿主不必为「同一个人又排了一次队」重渲染。 */
+  /** 加载态只通告变化，宿主不必为同一个人重复排队而重渲染 */
   private notifyLoading(sid: string, loading: boolean): void {
     if (loading === this.announcedLoading.has(sid)) return
     if (loading) this.announcedLoading.add(sid)
@@ -435,12 +385,10 @@ export class Live2DRenderer {
   }
 
   /**
-   * 这个成员此刻该用的大小。
+   * 这个成员此刻该用的大小
    *
-   * 自己的来自 store（`myScale` 推进来），别人的来自本机偏好（core/peer-scale，
-   * 按显示名记账）；名册里的 `peer.scale` 已经不用了——大小不同步。
-   *
-   * 没调过的人一律 1：这是模型的「原始比例」，也是每个人眼里的默认观感。
+   * 自己的来自 store，别人的来自本机偏好（core/peer-scale，按显示名记账），名册里的 peer.scale 已不用
+   * 没调过的人一律 1，即模型的原始比例
    */
   private scaleOf(entry: SceneEntry): number {
     if (entry.peer.sid === this.localSid) return this.selfScale
@@ -448,79 +396,66 @@ export class Live2DRenderer {
   }
 
   /**
-   * 播放某个成员模型的表情。
+   * 播放某个成员模型的表情
    *
-   * 用下标而不是表情名：同一份 model3.json 在各端解析出的顺序相同，
-   * 而表情名在导出时经常是空串或重名（官方素材也这样），不可靠。
-   * 模型还没加载完就丢弃——表情是瞬时动作，补播反而更怪。
+   * 用下标而不是表情名：各端解析顺序相同，而导出时表情名常是空串或重名
+   * 模型还没加载完就丢弃，表情是瞬时动作，补播反而更怪
    */
   playExpression(sid: string, index: number): void {
     if (this.destroyed) return
     const loaded = this.models.get(sid)
     if (!loaded || !Number.isInteger(index) || index < 0) return
     void loaded.model.expression(index).catch(() => {
-      // 模型没这个下标的表情 / 正被动作覆盖：静默忽略，不值得报错
+      // 模型没有这个下标的表情，或正被动作覆盖，静默忽略
     })
   }
 
   /**
-   * 播放某个成员模型的动作（motion）。
+   * 播放某个成员模型的动作
    *
-   * 为什么用 FORCE 优先级：引擎在 `priority <= currentPriority` 时**拒绝**启动
-   * （见 MotionState.start），而所有同步动作都是同一优先级；用 NORMAL 的话
-   * 第二次同步就会被丢掉，画面从此停在上一个动作上。这里的选择是权威的
-   * ——「本人决定，其他人跟随」，所以强制切换是对的。
-   *
-   * 组名/下标不可用（模型没有这个动作）时 `motion()` 会 resolve 成 false，
-   * 静默失败即可：不值得为一个可选动作报错。
+   * 必须用 FORCE 优先级：引擎在 priority <= currentPriority 时拒绝启动，而所有同步动作同优先级，NORMAL 会让第二次同步被丢弃
+   * 组名或下标不可用时 motion() resolve 成 false，静默失败
    */
   playMotion(sid: string, group: string, index: number): void {
     if (this.destroyed) return
     const loaded = this.models.get(sid)
     if (!loaded || !group) return
     if (!Number.isInteger(index) || index < 0) return
-    // 本人的模型是动作的**源头**，收到的是自己那条回声：本地已经在播了，
-    // 再 start 一次会让动作从头跳一下（而且回声还可能晚于下一次切换到达）。
+    // 本人的模型是动作源头，收到的是自己的回声，本地已在播，再 start 会让动作跳回第一帧
     if (sid === this.localSid) return
-    // 已经在播同一个动作就别重来：服务端不做去重，重复 start 会让它跳到第一帧。
-    // 这里不能按「上一条收到的动作」去重——同一个动作播完之后再播一次是正常的
-    // （只有一个 idle 动作的模型就是这样循环的）。
+    // 已经在播同一个动作就别重来，服务端不去重，重复 start 会跳到第一帧
+    // 不能按上一条收到的动作去重：同一个动作播完再播一次是正常的（只有一个 idle 的模型就这样循环）
     const state = (loaded.model.internalModel as unknown as InternalModelLike)
       .motionManager?.state
     if (state?.currentGroup === group && state.currentIndex === index) return
     void loaded.model.motion(group, index, MOTION_PRIORITY_FORCE).catch(() => {
-      // 同上：模型没有这个动作组/下标，忽略
+      // 模型没有这个动作组或下标，忽略
     })
   }
 
   /**
-   * 戳一下某个角色：本地抖一下，再播一个该模型**真的有**的动作。
+   * 戳一下某个角色：本地抖一下，再播一个该模型真的有的动作
    *
-   * 抖动是模型无关的（所有模型都有位置），动作组则要看导出：以前写死
-   * `tap_body`，没导出这个组的模型被戳时只有抖动，看着像没反应。现在按
-   * tap → flick → 任意非待机组 挑一个（见 core/motion-pick）。
+   * 抖动与模型无关，动作组要看导出，按 tap → flick → 任意非待机组挑（见 core/motion-pick）
    */
   poke(sid: string): void {
     if (this.destroyed) return
     const loaded = this.models.get(sid)
     if (!loaded) return
     loaded.pokeAt = Date.now()
-    // 绕过 playMotion 的"本人模型不重播"判定：被戳的人自己也要看到反应
+    // 绕过 playMotion 的本人模型不重播判定，被戳的人自己也要看到反应
     const group = pickPokeGroup(this.motionDefinitions(loaded))
     if (!group) return
     void loaded.model.motion(group, 0, MOTION_PRIORITY_FORCE).catch(() => {
-      // 动作数据缺失时静默：抖动已经足够表达"被戳到了"
+      // 动作数据缺失时静默，抖动已足够表达被戳到
     })
   }
 
   /**
-   * 本地触发一个动作（右键菜单里的动作按钮）。
+   * 本地触发一个动作（右键菜单里的动作按钮）
    *
-   * 只在本机播，广播交给 pollLocalMotion：那条路本来就把「本人的动作变了」
-   * 上报给房间，两者共用才不会出现"本地播了但别人没看到"。
-   *
-   * 清掉 motionKey 是为了让「同一个动作再点一次」也能被认成变化——否则
-   * 连点两下时第二下只有本机看到，别人还停在上一轮。
+   * 只在本机播，广播交给 pollLocalMotion，那条路本来就把本人动作变化上报给房间
+   * 清掉 motionKey 是为了让同一个动作再点一次也被认成变化
    */
   playLocalMotion(group: string, index: number): void {
     if (this.destroyed) return
@@ -529,11 +464,11 @@ export class Live2DRenderer {
     if (!Number.isInteger(index) || index < 0) return
     loaded.motionKey = ''
     void loaded.model.motion(group, index, MOTION_PRIORITY_FORCE).catch(() => {
-      // 模型没这个组/下标：静默（面板上的清单来自 model3.json，理论上不会错）
+      // 模型没这个组或下标时静默，面板清单来自 model3.json，理论上不会错
     })
   }
 
-  /** 模型的动作组；引擎还没解析出来时返回 undefined。 */
+  /** 模型的动作组，引擎还没解析出来时返回 undefined */
   private motionDefinitions(
     loaded: LoadedModel
   ): Record<string, unknown> | undefined {
@@ -542,26 +477,21 @@ export class Live2DRenderer {
   }
 
   /**
-   * 光标下是哪个角色（右键菜单用）。返回 null 表示点在空白处。
+   * 光标下是哪个角色（右键菜单用），返回 null 表示点在空白处
    *
-   * 用渲染器自己的包围盒而不是在 canvas 上挂监听：canvas 是
-   * `pointer-events: none` 的（否则房间的拖拽、双击全屏、视频控件全被吃掉），
-   * 所以命中判定只能由知道每个模型摆在哪的一方来做。
-   *
-   * 包围盒来自 drawable（可见图形）而不是 canvas，但它含透明边距，所以判定
-   * 比贴图本身略宽松——右键这种低频操作宁可好点一些。
+   * canvas 是 pointer-events: none（否则房间拖拽、双击全屏、视频控件全被吃掉），命中只能由渲染器算
+   * 包围盒来自 drawable，含透明边距，判定比贴图略宽松
    */
   pick(clientX: number, clientY: number): string | null {
     if (this.destroyed) return null
-    // 与 update() 用同一个裁剪口径（pickVisiblePeers）：两边不一致时会出现
-    // 「标签在这、模型在那」或者「看到模型却右键不到」
+    // 与 update() 用同一个裁剪口径，否则会出现标签在这、模型在那
     const visible = pickVisiblePeers(
       listEntries(),
       this.localSid,
       LIVE2D_MAX_RENDERED,
       (e) => e.peer.sid
     )
-    // 反向：后画的在上层，点到重叠区应该命中眼睛看到的那一个
+    // 反向遍历：后画的在上层，重叠区应命中眼睛看到的那个
     for (let i = visible.length - 1; i >= 0; i -= 1) {
       const sid = visible[i].peer.sid
       const box = this.boundsOf(sid)
@@ -579,10 +509,9 @@ export class Live2DRenderer {
   }
 
   /**
-   * 某个模型当前的包围盒（canvas 坐标 = 视口坐标，画布铺满视口）。
+   * 某个模型当前的包围盒（canvas 坐标等于视口坐标）
    *
-   * 拖拽模式用它画虚线框，也用它判断"我点到的到底是不是自己"：`pick`
-   * 只返回最上层那一个，两个人重叠时按它判断会把自己的拖拽拦下来。
+   * 拖拽模式用它画虚线框，也用它判断点到的到底是不是自己；pick 只返回最上层那一个
    */
   boundsOf(sid: string): {
     x: number
@@ -598,12 +527,12 @@ export class Live2DRenderer {
     return { x: box.x, y: box.y, width: box.width, height: box.height }
   }
 
-  /** 同步移除场景里已经不存在的模型。 */
+  /** 同步移除场景里已经不存在的模型 */
   prune(alive: Set<string>): void {
     for (const sid of [...this.models.keys()]) {
       if (!alive.has(sid)) this.remove(sid)
     }
-    // 离场的人不必留着"上次拉的是哪个地址"：那是为了重试，人都不在了没人点。
+    // 离场的人不必留着上次拉的地址，那是为了重试
     for (const sid of [...this.lastUrl.keys()]) {
       if (!alive.has(sid)) this.lastUrl.delete(sid)
     }
@@ -613,14 +542,11 @@ export class Live2DRenderer {
     if (this.destroyed) return
     this.destroyed = true
     this.queue = []
-    // 逐个走 disposeModel 而不是把 stage 整棵扔给 app.destroy：后者会连带
-    // 销毁共享贴图（并在控制台刷一串 Assets 警告），也会让引用计数失效。
+    // 逐个走 disposeModel 而不是 app.destroy：后者会连带销毁共享贴图并刷 Assets 警告，引用计数也会失效
     for (const sid of [...this.models.keys()]) this.remove(sid)
     this.textureRefs.clear()
     this.app.destroy(true)
   }
-
-  // -------------------------------------------------------------------------
 
   private pump(): void {
     const MAX_IN_FLIGHT = 2
@@ -644,22 +570,18 @@ export class Live2DRenderer {
     this.loading.add(sid)
     try {
       const pending = this.engine.Live2DModel.from(url, {
-        // 关掉引擎自带的交互系统：它会在 canvas 上挂全局指针监听，
-        // 把房间的拖拽/双击全屏全吃掉。注视由我们自己 focus()。
+        // 关掉引擎自带的交互系统：它会在 canvas 上挂全局指针监听，把房间的拖拽与双击全屏全吃掉，注视由我们 focus()
         autoInteract: false,
-        // 'single-auto' 会在「屏显尺度 < 0.5」时把 4096 贴图压成 1/2、1/4 的
-        // 降采样图集再画——模型看着像被磨过一层（这正是"精度太低"的主因：
-        // 有的模型画布尺寸小，算出来的世界缩放就小于阈值，整只被降级）。
-        // 'full' 只生成 mipmap 链，用来做缩小采样的抗锯齿，不降纹理尺寸。
+        // 'single-auto' 在屏显尺度小于 0.5 时把 4096 贴图降采样再画，模型看着像被磨过一层
+        // 'full' 只生成 mipmap 链做缩小采样的抗锯齿，不降纹理尺寸
         textureOptions: { lod: 'full' },
       })
       let model: Live2DModelInstance
       try {
         model = await withTimeout(pending, LIVE2D_LOAD_TIMEOUT_MS)
       } catch (err) {
-        // 超时只是「我们不等了」，底层加载还在跑。等它落地就销毁，否则贴图与
-        // WebGL 纹理全漏在显存里——4K 素材一次能漏掉几百 MB。
-        // 走 disposeModel：这一份的贴图可能正被别人用着（同 URL 共享）。
+        // 超时只是我们不等了，底层加载还在跑；等它落地就销毁，否则贴图与 WebGL 纹理全漏在显存里
+        // 走 disposeModel：这一份的贴图可能正被别人用着（同 URL 共享）
         void pending
           .then((late) => this.disposeModel(late, false))
           .catch(() => {})
@@ -671,9 +593,9 @@ export class Live2DRenderer {
       }
       model.anchor.set(0.5, 1)
       this.root.addChild(model)
-      // 登记贴图使用：与 disposeModel 里的 releaseTexture 配对
+      // 登记贴图使用，与 disposeModel 里的释放配对
       this.retainTextures(model)
-      // 本地包围盒（未缩放）：宽高要在约束里用，取一次就够
+      // 本地包围盒（未缩放），取一次就够
       const lb = model.getLocalBounds()
       const entry: LoadedModel = {
         model,
@@ -691,8 +613,7 @@ export class Live2DRenderer {
         py: 0,
         pokeAt: 0,
       }
-      // 渲染异常不能冒到 pixi 的 Ticker 上（它会让下一帧永远排不上，整个场景
-      // 定格）。包一层之后，坏的那只模型只丢一帧，其余照常动。
+      // 渲染异常不能冒到 pixi Ticker 上，否则下一帧永远排不上，整个场景定格
       guardModelRender(model as unknown as GuardableModel, (error) => {
         this.reportRenderError(sid, error)
       })
@@ -710,7 +631,7 @@ export class Live2DRenderer {
     }
   }
 
-  /** 每帧：排位 → 平滑 → focus → 动作状态。 */
+  /** 每帧：排位、平滑、focus、动作状态 */
   private update(): void {
     if (this.destroyed) return
     const entries = listEntries()
@@ -728,9 +649,9 @@ export class Live2DRenderer {
     const faceAlpha = alphaForDelta(0.5, delta)
     // 拖拽位置只在别人拖的时候需要平滑（本人拖的时候目标与当前一起写）
     const dragAlpha = alphaForDelta(0.35, delta)
-    // 歪头比表情更慢：头部有物理惯性，跟得太紧会像抽搐
+    // 歪头比表情更慢，头部有物理惯性，跟得太紧会像抽搐
     const rollAlpha = alphaForDelta(0.22, delta)
-    // 偏航/俯仰在两者之间：用户主动转头时希望跟手，静止时又要压住抖动
+    // 偏航俯仰在两者之间：主动转头要跟手，静止时要压住抖动
     const headAlpha = alphaForDelta(0.32, delta)
 
     for (let i = 0; i < visible.length; i += 1) {
@@ -739,7 +660,7 @@ export class Live2DRenderer {
       if (!loaded) continue
       const { model } = loaded
 
-      // 槽位：按 ord 排好的顺序等距站开（各端一致），再加上本人的拖拽偏移
+      // 槽位按 ord 等距站开（各端一致），再叠加本机拖拽偏移
       entry.currentDragX = smooth(
         entry.currentDragX,
         entry.targetDragX,
@@ -753,9 +674,7 @@ export class Live2DRenderer {
       const baseX = slotX(i, visible.length) * this.width
       const baseY = this.height
 
-      // 本地尺寸的兜底：模型刚 add 进来时 getLocalBounds() 可能还是空的
-      // （引擎还没算过 drawable 包围盒），拿 0 去算 scale 会把模型画成
-      // 原始尺寸——一整个屏幕都装不下。
+      // 模型刚 add 进来时 getLocalBounds() 可能为空，拿 0 算 scale 会画成原始尺寸，一屏装不下
       if (!(loaded.localW > 0) || !(loaded.localH > 0)) {
         const lb = model.getLocalBounds()
         const w0 = lb.width > 0 ? lb.width : model.width
@@ -766,12 +685,10 @@ export class Live2DRenderer {
 
       if (loaded.baseScale <= 0) {
         const targetH = this.height * LIVE2D_MODEL_HEIGHT_RATIO
-        // 用**本地**高度算，不能用 model.height：后者已含当前 scale，
-        // 窗口变化后重算时会把上一帧的缩放再乘一遍，模型瞬间缩成一个小点。
+        // 用本地高度算，不能用 model.height：后者已含当前 scale，窗口变化后重算会再乘一遍
         loaded.baseScale = loaded.localH > 0 ? targetH / loaded.localH : 1
       }
-      // 6DOF 的"前后"用很小的缩放表达：真人前后晃 5cm，画面里就是几个百分点的
-      // 大小变化；再大就会看着像"整个角色在呼吸式缩放"，反而不像头在动。
+      // 6DOF 的前后用很小的缩放表达，再大就像整个角色在呼吸式缩放，不像头在动
       const headFresh = isHeadFresh(entry)
       const depthScale = headFresh
         ? 1 + (entry.currentDepth - 0.5) * 2 * LIVE2D_DEPTH_SCALE
@@ -779,8 +696,7 @@ export class Live2DRenderer {
       const scale = loaded.baseScale * this.scaleOf(entry) * depthScale
       model.scale.set(scale)
 
-      // 像素尺寸与锚点位置都要按当前缩放算：约束是「包围盒至少留多少在画面里」，
-      // 拿旧尺寸算会在缩放/窗口变化后失效。
+      // 像素尺寸与锚点按当前缩放算：约束是包围盒至少留多少在画面里，用旧尺寸会失效
       const boxW = loaded.localW > 0 ? loaded.localW * scale : model.width
       const boxH = loaded.localH > 0 ? loaded.localH * scale : model.height
       loaded.baseX = baseX
@@ -788,14 +704,10 @@ export class Live2DRenderer {
       loaded.boxW = boxW
       loaded.boxH = boxH
 
-      // 位置完全由本机决定：不再按包围盒夹回可见区，允许把角色整只拖出画面
-      // （临时让出画面是很自然的需求）。代价是拖出去之后右键命不中，回位靠
-      // 「角色设置 → 重置模型位置」——这条路径必须有，否则角色就找不回来了。
-      //
-      // px 记的是**不含抖动**的锚点：名字标签跟着它，被戳时不该跟着抖。
-      //
-      // 6DOF 平移只画在模型上（`parallax`），不进 px/py：头部左右晃时名字标签
-      // 跟着飘会非常晕，而且标签是 DOM，1px 的对不上都会被看成"错位"。
+      // 位置完全由本机决定，不按包围盒夹回可见区，允许把角色整只拖出画面
+      // 代价是拖出去后右键命不中，回位靠「角色设置 → 重置模型位置」
+      // px 记的是不含抖动的锚点，名字标签跟着它
+      // 6DOF 平移只画在模型上，不进 px/py，否则标签跟着飘会非常晕
       const anchorX = baseX + entry.currentDragX * this.width
       const anchorY = baseY + entry.currentDragY * this.height
       const parallaxX = headFresh
@@ -826,8 +738,7 @@ export class Live2DRenderer {
         entry.targetEyeRight,
         faceAlpha
       )
-      // 语音嘴型单独平滑：它不跟动捕那组一起被接管，但要和嘴一样连续，
-      // 否则 15Hz 的响度读数会变成一开一合的"打点"。
+      // 语音嘴型单独平滑：不跟动捕那组一起被接管，但要和嘴一样连续，否则 15Hz 的响度会变成一开一合
       entry.currentVoiceMouth = smooth(
         entry.currentVoiceMouth,
         entry.targetVoiceMouth,
@@ -835,9 +746,9 @@ export class Live2DRenderer {
       )
       entry.currentForm = smooth(entry.currentForm, entry.targetForm, faceAlpha)
       entry.currentBrow = smooth(entry.currentBrow, entry.targetBrow, faceAlpha)
-      // 歪头是慢动作（颈椎有惯性），用更慢的系数才自然
+      // 歪头是慢动作，颈椎有惯性，用更慢的系数才自然
       entry.currentRoll = smooth(entry.currentRoll, entry.targetRoll, rollAlpha)
-      // 3D 头部同理但稍快一点：偏航/俯仰是用户主动做的动作，跟手比"稳"重要
+      // 3D 头部稍快：偏航俯仰是主动动作，跟手比稳重要
       entry.currentHeadX = smooth(
         entry.currentHeadX,
         entry.targetHeadX,
@@ -848,7 +759,7 @@ export class Live2DRenderer {
         entry.targetHeadY,
         headAlpha
       )
-      // 平移视差跟着头走，用同一个系数，避免"头转了但影子没跟上"的割裂感
+      // 平移视差跟着头走，用同一个系数，避免头转了影子没跟上
       entry.currentOffX = smooth(entry.currentOffX, entry.targetOffX, headAlpha)
       entry.currentOffY = smooth(entry.currentOffY, entry.targetOffY, headAlpha)
       entry.currentDepth = smooth(
@@ -856,7 +767,7 @@ export class Live2DRenderer {
         entry.targetDepth,
         headAlpha
       )
-      // 眼球最快：扫视是 30~80ms 级，和表情同档
+      // 眼球最快，扫视是 30~80ms 级，与表情同档
       entry.currentGazeX = smooth(
         entry.currentGazeX,
         entry.targetGazeX,
@@ -867,14 +778,14 @@ export class Live2DRenderer {
         entry.targetGazeY,
         faceAlpha
       )
-      // focus 用的是画布坐标：canvas 铺满视口，所以归一化 × 画布尺寸即可
+      // focus 用画布坐标：canvas 铺满视口，归一化乘画布尺寸即可
       model.focus(entry.currentX * this.width, entry.currentY * this.height)
 
-      // 本人的模型是「动作的源头」：换了动作就广播出去
+      // 本人的模型是动作源头，换了动作就广播出去
       if (entry.peer.sid === this.localSid) this.pollLocalMotion(loaded)
     }
 
-    // 超出渲染上限的模型先隐藏（保留已加载状态，人数降下来立刻回来）
+    // 超出渲染上限的模型先隐藏，保留已加载状态，人数降下来立刻回来
     const visibleIds = new Set(visible.map((e) => e.peer.sid))
     for (const [sid, loaded] of this.models) {
       loaded.model.visible = visibleIds.has(sid)
@@ -882,17 +793,11 @@ export class Live2DRenderer {
   }
 
   /**
-   * 把嘴型/睁眼/表情细节接到 Cubism 参数上。
+   * 把嘴型、睁眼、表情细节接到 Cubism 参数上
    *
-   * 时机是关键：`beforeModelUpdate` 在动作、眨眼、呼吸都写完之后、`coreModel.update()`
-   * 之前触发，所以在这里写入才是「最终值」，不会被引擎覆盖掉。
-   *
-   * 只在数据新鲜时接管（见 LIVE2D_FACE_TTL_MS）：对方关掉动捕、或者干脆断流了，
-   * 就把这些参数还给引擎自己的眨眼与表情，不会永远停在最后一帧的怪表情上。
-   *
-   * 绑定期做两件事：**按候选名找参数**（模型不一定用标准名），**读它的行程**
-   * （见 ParamRange 的说明）。写入时一律交给 `unitToParam` / `signedToParam`
-   * 换算，不再出现硬编码的 ±30 与 0~1。
+   * 时机是关键：beforeModelUpdate 在动作、眨眼、呼吸都写完之后、coreModel.update() 之前触发，这时写才是最终值
+   * 只在数据新鲜时接管（见 LIVE2D_FACE_TTL_MS），否则参数还给引擎自己的眨眼与表情
+   * 绑定期按候选名找参数并读模型行程，写入时一律交给 unitToParam / signedToParam 换算
    */
   private bindFaceParams(sid: string, loaded: LoadedModel): void {
     const im = loaded.model.internalModel as unknown as InternalModelLike
@@ -909,10 +814,8 @@ export class Live2DRenderer {
     loaded.model.internalModel.on('beforeModelUpdate', () => {
       const entry = getEntry(sid)
       if (!entry) return
-      // 两条通路共用嘴这个参数，但**不能互相顶替**：
-      //   - 动捕新鲜 → 整脸接管（嘴/眼/表情/歪头全写）；
-      //   - 只有语音新鲜 → 只写嘴，其余留给引擎自己的眨眼与小动作。
-      // 以前只按 faceAt 判定，语音如果借用面部通路，模型在整段说话里都不眨眼。
+      // 两条通路共用嘴这个参数，但不能互相顶替：动捕新鲜时整脸接管，只有语音新鲜时只写嘴
+      // 只按 faceAt 判定的话，语音会让模型在整段说话里都不眨眼
       const faceFresh = isFaceFresh(entry)
       const voiceFresh = isVoiceFresh(entry)
       if (!faceFresh && !voiceFresh) return
@@ -922,29 +825,26 @@ export class Live2DRenderer {
         faceFresh ? entry.currentMouth : entry.currentVoiceMouth
       )
       if (!faceFresh) return
-      // 左右眼分开写：wink 才能真的只闭一只。老服务端只给平均值时，两个
-      // 目标值都是那个平均值，效果与改造前完全一致。
+      // 左右眼分开写，wink 才能真的只闭一只；老服务端只给平均值时两个目标值相同
       setUnitParam(core, bindings.eyeL, entry.currentEyeLeft)
       setUnitParam(core, bindings.eyeR, entry.currentEyeRight)
-      // 协议里是 0~1 编码，Cubism 的嘴形/眉毛是 -1~1，中位 0
+      // 协议里是 0~1 编码，Cubism 的嘴形与眉毛是 -1~1，中位 0
       setSignedParam(core, bindings.mouthForm, (entry.currentForm - 0.5) * 2)
       const brow = (entry.currentBrow - 0.5) * 2
       setSignedParam(core, bindings.browL, brow)
       setSignedParam(core, bindings.browR, brow)
-      // 滚转：0~1 编码 → -1~1 语义量。几何上 roll 正值是「画面里顺时针
-      // （被拍者向左歪）」，而 ParamAngleZ 正值让模型向左倒——同向，直接映射。
+      // 滚转：0~1 转 -1~1，roll 正值是画面里顺时针（被拍者向左歪），与 ParamAngleZ 正值同向
       setSignedParam(core, bindings.angleZ, (entry.currentRoll - 0.5) * 2)
-      // 偏航/俯仰只在**真的收到过 3D 数据**时写。没收到（对方关着 3D、或者是
-      // 老客户端）就让引擎的 focus() 继续按注视点带动头部——无条件写 0 会把
-      // 头部钉死在正前方，看着像"头不会动"。
+      // 偏航俯仰只在真的收到过 3D 数据时写，否则交给引擎的 focus 按注视点带动头部
+      // 无条件写 0 会把头钉死在正前方，看着像头不会动
       if (isHeadFresh(entry)) {
         setSignedParam(core, bindings.angleX, (entry.currentHeadX - 0.5) * 2)
         setSignedParam(core, bindings.angleY, (entry.currentHeadY - 0.5) * 2)
       }
-      // 眼球同理：没有虹膜数据的成员，眼球仍由 focus 驱动。
+      // 眼球同理：没有虹膜数据的成员，眼球仍由 focus 驱动
       if (isEyeFresh(entry)) {
         setSignedParam(core, bindings.eyeBallX, (entry.currentGazeX - 0.5) * 2)
-        // 协议里 gazeY 已经翻成"向上为正"，与 ParamEyeBallY 同向
+        // 协议里 gazeY 已经翻成向上为正，与 ParamEyeBallY 同向
         setSignedParam(core, bindings.eyeBallY, (entry.currentGazeY - 0.5) * 2)
       }
     })
@@ -957,10 +857,7 @@ export class Live2DRenderer {
    * 别人的模型一律关掉自动挑动作，等 live2d-action 下发——否则每个人各挑各的，
    * 同一幕里两个人做的是不同动作。
    *
-   * 引擎这条逻辑是每帧检查、且没有开关（`shouldRequestIdleMotion` 是公开方法），
-   * 所以直接覆盖它；覆盖是**可还原**的，重连换 sid 时要还回去。
-   * 为什么不用「把 idleMotionGroup 指到一个不存在的组」：那样每帧都会走一次
-   * startRandomMotion 的异步路径，白白创建 Promise。
+   * 引擎每帧检查这段逻辑且没有开关，直接覆盖它；覆盖可还原，换 sid 时还回去
    */
   private applyMotionPolicy(sid: string, loaded: LoadedModel): void {
     const state = (loaded.model.internalModel as unknown as InternalModelLike)

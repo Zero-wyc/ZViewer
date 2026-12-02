@@ -1,6 +1,6 @@
 /**
- * @deprecated 已拆分为 useStreamStatus.ts 和 useShareMethod.ts。
- * 本文件仅为向后兼容保留 re-export，请直接从拆分后的文件导入。
+ * @deprecated 已拆分为 useStreamStatus.ts 与 useShareMethod.ts
+ * 这里仅保留 re-export 以兼容旧导入
  */
 export { useStreamStatus } from './useStreamStatus'
 export type { StreamStatus } from './useStreamStatus'

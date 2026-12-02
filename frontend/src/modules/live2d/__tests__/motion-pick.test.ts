@@ -2,10 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseMotionGroups, pickPokeGroup } from '../core/motion-pick.ts'
 
-// 「戳一下」该播哪个动作组。
-//
-// 这条规则以前写死成 tap_body：模型没导出这个组时，被戳的人只有本地抖动，
-// 看着像"戳了没反应"。挑选顺序是 tap → flick → 任意非待机组。
+// 挑「戳一下」播的动作组，顺序 tap → flick → 任意非待机组
+// 模型没导出 tap 组时不能只剩本地抖动
 
 test('优先 tap 语义的组', () => {
   assert.equal(
@@ -40,8 +38,6 @@ test('模型还没加载 / 引擎没暴露 definitions 时返回空串', () => {
   assert.equal(pickPokeGroup(undefined), '')
   assert.equal(pickPokeGroup({}), '')
 })
-
-// ==================== 动作清单（右键菜单里的按钮） ====================
 
 test('列出非待机动作组，保留原始组名与条数', () => {
   const groups = parseMotionGroups({

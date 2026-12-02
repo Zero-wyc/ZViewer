@@ -15,9 +15,9 @@ import {
   FACE_LANDMARK,
 } from '../core/face-pose.ts'
 
-// 人脸关键点 → 注视点：这里是纯几何，可以在没有摄像头、没有 wasm 的环境里验。
+// 纯几何，无需摄像头或 wasm 即可验证
 
-/** 造一组最小关键点：只有三个下标会被读到，其余留空。 */
+/** 造一组最小关键点：只有三个下标会被读到，其余留空 */
 function marks(opts: {
   leftEyeX?: number
   rightEyeX?: number
@@ -81,7 +81,7 @@ test('没人脸/脸太小/关键点缺失时返回 null', () => {
   assert.equal(faceMetrics(broken), null)
 })
 
-// ---- blendshape → 嘴型/睁眼程度 ----
+// 嘴型与睁眼程度
 
 test('闭嘴的底噪不会让模型一直半张嘴', () => {
   const idle = faceBlendFromScores({
@@ -135,9 +135,9 @@ test('越界与 NaN 分数被夹住/忽略', () => {
   assert.equal(weird.eyes, 0.5)
 })
 
-// ---- 歪头 ----
+// 歪头
 
-/** 造一组只有两个眼角的关键点。 */
+/** 造一组只有两个眼角的关键点 */
 function eyeMarks(leftY: number, rightY: number) {
   const list: Array<{ x: number; y: number }> = []
   list[FACE_LANDMARK.EYE_LEFT_IN_IMAGE] = { x: 0.4, y: leftY }
@@ -175,7 +175,7 @@ test('关键点缺失或坐标非法时返回 null', () => {
   assert.equal(headRollFromLandmarks(broken), null)
 })
 
-// ---- 嘴形 / 眉毛 ----
+// 嘴形与眉毛
 
 test('微笑时嘴形为正，撇嘴时为负', () => {
   const smile = faceExtrasFromScores({
@@ -232,13 +232,11 @@ test('嘴形与眉毛互不影响（一侧缺数据不拖累另一侧）', () =>
   assert.equal(onlySmile.brow, 0)
 })
 
-// ---- 3D 头部 / 6DOF ----
+// 3D 头部与 6DOF
 
 /**
- * 造一个 4x4 位姿：绕 Y 轴转 yaw，再平移 t。
- *
- * `columnMajor` 控制铺开顺序——同一份姿态按两种布局各铺一遍，用来验证
- * headPoseFromMatrix 的布局自动判定（真实运行时确实两种都存在）。
+ * 造一个 4x4 位姿：绕 Y 轴转 yaw 再平移 t
+ * columnMajor 控制铺开顺序，用于验证布局自动判定
  */
 function poseMatrix(
   yawRad: number,
@@ -360,9 +358,9 @@ test('符号对齐：同向为 +1，反向为 -1，样本为空时按 +1', () =>
   )
 })
 
-// ---- 眼球（虹膜） ----
+// 眼球（虹膜）
 
-/** 造 478 个点，只填两只眼与虹膜，其余堆在原点。 */
+/** 造 478 个点，只填两只眼与虹膜，其余堆在原点 */
 function irisMarks(shiftX = 0, shiftY = 0) {
   const list = new Array(478).fill(null).map(() => ({ x: 0, y: 0 }))
   // 图像左侧眼睛：外眼角 0.40 → 内眼角 0.46，眼高 0.48~0.52
@@ -413,11 +411,9 @@ test('没有虹膜（468 点模型）或眼睛太小/闭眼时返回 null', () =
   assert.equal(eyeGazeFromLandmarks(tiny), null)
 })
 
-// ---------------------------------------------------------------------------
 // 侧脸眨眼补偿
-// ---------------------------------------------------------------------------
 
-/** 造一组表情：mouth 固定，只关心两眼。 */
+/** 造一组表情：mouth 固定，只关心两眼 */
 function blend(eyeLeft: number, eyeRight: number) {
   return {
     mouth: 0.3,

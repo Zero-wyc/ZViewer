@@ -1,6 +1,4 @@
-/**
- * 推流模式（OBS RTMP + HTTP-FLV）API 层
- */
+/** 推流模式（OBS RTMP + HTTP-FLV）的 API 层 */
 
 import { useEffect, useState } from 'react'
 import { apiFetch, getApiUrl, getRtmpHost, getRtmpPort } from '@/lib/api'
@@ -55,11 +53,7 @@ export function useWatchPlayback(
   return state.room === roomId && enabled ? state : { url: '', error: '' }
 }
 
-/**
- * 构建推流地址（仅用于显示）。
- * 主机名从自定义后端地址提取（getRtmpHost），未自定义时回退到当前页面 hostname。
- * 端口来自 RTMP_PORT（支持用户自定义或环境变量 VITE_RTMP_PORT，默认 3334）。
- */
+/** 推流地址仅用于显示：主机取自 getRtmpHost，端口取自 RTMP_PORT（默认 3334） */
 export function getRtmpPushUrl(): string {
   return `rtmp://${getRtmpHost()}:${getRtmpPort()}/live`
 }
@@ -82,10 +76,7 @@ export async function getPublishConfiguration(
   return { server: settings.server, key: settings.key }
 }
 
-/**
- * 下载 OBS 场景集合配置文件。
- * 后端返回 JSON 文件，浏览器直接下载。
- */
+/** 把后端返回的 OBS 场景配置 JSON 交给浏览器下载 */
 export async function downloadObsConfig(roomId: string): Promise<void> {
   const url = `/api/stream-push/obs-config/${encodeURIComponent(roomId)}`
   const response = await apiFetch(url)
@@ -106,6 +97,5 @@ export async function downloadObsConfig(roomId: string): Promise<void> {
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
-  // 释放 object URL
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
 }

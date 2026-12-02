@@ -1,16 +1,9 @@
-// 「戳一下」要播哪个动作组。
-//
-// 由来：戳一戳以前写死播 `tap_body`，而这个名字只有一部分模型导出过——
-// 没导出的模型被戳时只剩本地抖动，看着像"戳了没反应"。这里按可用组挑一个：
-//
-// 顺序是 tap 语义 → flick（很多模型的"被点"就叫这个）→ 任意非待机组。
-// 待机组必须排除：Idle 是呼吸循环，被人戳一下却开始待机等于什么都没发生。
+// 「戳一下」播哪个动作组，按 tap → flick → 任意非待机组的顺序挑
+// Idle 是呼吸循环，被戳时播待机等于什么都没发生
 
 /**
- * 判定「这是待机组」。
- *
- * 各家的导出命名不统一（Idle / idle / Idle_01 / idle2），前缀匹配就够；
- * 反而不能用词边界——"Idle_01" 里 e 和 _ 都算词字符，`\b` 不成立。
+ * 判定待机组，各家导出命名不统一（Idle / idle / Idle_01 / idle2），前缀匹配即可
+ * 不能用词边界，Idle_01 里 e 和 _ 都算词字符
  */
 function isIdleGroup(group: string): boolean {
   return /^idle/i.test(group)
@@ -21,10 +14,9 @@ function hasMotions(list: unknown): boolean {
 }
 
 /**
- * 从引擎的 motionManager.definitions 里挑一个用于「戳」的组。
+ * 从引擎的 motionManager.definitions 挑一个用于戳的组
  *
- * 入参允许 undefined（模型还没加载完 / 引擎没暴露 definitions），此时返回
- * 空串——调用方只做抖动，不做无意义的重试。
+ * 入参可为 undefined（模型未加载完或引擎未暴露 definitions），此时返回空串，调用方只做抖动
  */
 export function pickPokeGroup(
   definitions: Record<string, unknown> | undefined
@@ -41,17 +33,14 @@ export function pickPokeGroup(
   return groups[0]
 }
 
-/**
- * 从 model3.json 的动作清单里挑出「值得做成按钮」的组。
- *
- * 与 pickPokeGroup 的取舍不同：这里是给用户看的列表，排除待机即可，
- * 不做语义猜测——名字原样显示，猜错名字比显示英文更糟。
- */
+/** 用户可点播的动作组，组名原样显示 */
 export interface ModelMotionGroup {
   group: string
-  /** 这个组里有几条动作（界面只播第 1 条，数量用于提示） */
+  /** 组内动作条数，界面只播第 1 条，数量用于提示 */
   count: number
 }
+
+/** 从 model3.json 挑出值得做成按钮的组，只排除待机，不做语义猜测 */
 
 export function parseMotionGroups(json: unknown): ModelMotionGroup[] {
   const refs = (json as { FileReferences?: { Motions?: unknown } } | null)

@@ -29,25 +29,23 @@ import { resolveModelUrl } from '../core/model-url'
 import { useLive2DStore } from '../store/live2dStore'
 import type { Live2DRenderer } from '../core/live2d-renderer'
 
-// 房间通道：接收快照/增量 → 写场景 + 通知渲染器；同时维护低频名册。
+// 房间通道：接收快照与增量 → 写场景并通知渲染器，同时维护低频名册
 //
-// 这里刻意**不把坐标写进 React**：进来的是 10Hz 的指针增量，写 state 会让
-// 整个房间页每秒重渲染十次。名册只在「有人加入/离开/换模型」时才更新。
+// 指针坐标刻意不写进 React：进来的是 10Hz 增量，写 state 会让房间页每秒重渲染十次
 
 export interface UseLive2DSyncOptions {
   socket: Socket | null
   roomId: string
   renderer: Live2DRenderer | null
   /**
-   * 公共库模型被删掉了（房间里有人的角色因此消失）。
+   * 公共库模型被删除，房间里有人的角色因此消失
    *
-   * 由宿主处理「换回默认模型 + 说明原因」：钩子这边拿不到内置模型清单，
-   * 也不该知道 UI 该提示什么。
+   * 宿主负责换回默认模型并说明原因：钩子拿不到内置模型清单，也不该决定提示文案
    */
   onModelRemoved?: (modelId: string) => void
 }
 
-/** 可选数值：缺项返回 undefined（让场景保持上一帧），有值才转成数字。 */
+/** 可选数值：缺项返回 undefined，让场景保持上一帧 */
 function optional(value: number | undefined): number | undefined {
   return value === undefined || value === null ? undefined : Number(value)
 }
@@ -64,22 +62,20 @@ export function useLive2DSync({
   renderer,
   onModelRemoved,
 }: UseLive2DSyncOptions): void {
-  // 回调用 ref 转一手：它每次渲染都可能换身份（依赖我的模型选择），直接进
-  // 依赖表会让整条订阅在每次换模型时重建——那会连带重发 live2d-request，
-  // 快照回来又要 clearScene，画面上就是一次无谓的重载。
+  // 回调用 ref 转一手：它依赖我的模型选择，直接进依赖表会让订阅每次换模型都
+  // 重建，连带重发 live2d-request，快照回来又要 clearScene，画面白重载一次
   const removedSinkRef = useRef(onModelRemoved)
   useEffect(() => {
     removedSinkRef.current = onModelRemoved
   }, [onModelRemoved])
 
-  // 渲染器晚于 hook 就绪（引擎异步加载），所以它进依赖表：就绪时会重订阅一次
-  // 并重新拉快照，代价可忽略，换来的是不在 render 期写 ref。
+  // 渲染器异步就绪，晚于本 hook，所以进依赖表：就绪时重订阅并重新拉快照
   useEffect(() => {
     if (!socket || !roomId) return
     const setPeers = useLive2DStore.getState().setPeers
     const setPolicy = useLive2DStore.getState().setPolicy
 
-    // 名册变化后同步一次渲染器：新增的加载、消失的移除、名册写回 store（低频）
+    // 名册变化后同步渲染器：新增的加载、消失的移除，名册写回 store
     const syncRenderer = () => {
       const entries = listEntries()
       const alive = new Set(entries.map((e) => e.peer.sid))
@@ -94,8 +90,7 @@ export function useLive2DSync({
 
     const applyPolicy = (raw?: Partial<Live2DPolicy>) => {
       if (!raw) return
-      // 服务端只会发合法的零值/布尔；这里补默认值，缺字段按「不限制」处理，
-      // 免得某个字段没下发就把所有人的角色藏了。
+      // 缺字段按「不限制」处理，免得某个字段没下发就把所有人的角色藏了
       setPolicy({
         ...LIVE2D_DEFAULT_POLICY,
         ...raw,
@@ -107,8 +102,7 @@ export function useLive2DSync({
 
     const onSnapshot = (payload: Live2DSnapshotPayload) => {
       if (!payload || payload.roomId !== roomId) return
-      // 先留一份连续量：快照重建出来的条目是初值，直接换掉会让画面上所有人
-      // 瞬移回默认槽位、表情瞬间归中性（重连补拉、换设备刷新都会看到）。
+      // 先留一份连续量：快照条目是初值，直接换会让所有人瞬移回默认槽位、表情归中性
       const prev = captureSmooth()
       clearScene()
       for (const row of payload.models ?? []) {
@@ -157,18 +151,16 @@ export function useLive2DSync({
           )
           const mouth = row[4]
           const eyes = row[5]
-          // 行长区分三种状态（见 live2dStateRow）：4 = 只有视线；
-          // 5 = 语音口型（只有嘴）；9 = 整脸动捕；19 = 整脸 + 3D + 眼球 + 掩码。
+          // 行长区分状态（见 live2dStateRow）：4 只有视线，5 语音口型（只有嘴），
+          // 9 整脸动捕，19 整脸 + 3D + 眼球 + 掩码
           if (mouth !== undefined && eyes === undefined) {
-            // 只写嘴：语音没有睁眼/表情的对应物，动到那些参数就等于宣称
-            // 对方的眼和眉毛也归我们管，模型会整段说话都不眨眼。
+            // 只写嘴：语音没有睁眼与表情的对应物，动了就等于宣称对方的眼眉归我管
             setVoiceMouth(sid, Number(mouth))
           } else if (mouth !== undefined && eyes !== undefined) {
-            // 表情细节/歪头是**必填的老字段**：老服务端只发 m/e，这时按「中性」
-            // 处理而不是保持上一帧——否则对方一说笑，旧端会永远停在笑脸上。
+            // form/brow/roll 是必填老字段，缺省按中性，否则旧端会永远停在笑脸上
             //
-            // 3D 头部/眼球是**可选的新字段**：缺了必须保持上一帧（undefined），
-            // 不能填中性。填中性等于"这一帧他正对镜头"，头部会每收一包归位一次。
+            // 3D 与眼球是可选新字段，缺了必须保持上一帧（undefined），填中性
+            // 等于宣称这一帧正对镜头，头部会每收一包归位一次
             setFace(sid, Number(mouth), Number(eyes), {
               form: row[6] === undefined ? 0.5 : Number(row[6]),
               brow: row[7] === undefined ? 0.5 : Number(row[7]),
@@ -182,8 +174,8 @@ export function useLive2DSync({
               gazeY: optional(row[15]),
               eyeLeft: optional(row[16]),
               eyeRight: optional(row[17]),
-              // 最后一位是位掩码：只有真正开着 3D/眼球跟随的发送端才会置位。
-              // 缺这一位（老服务端）时按"没带"处理，头部继续交给 focus。
+              // 末位位掩码：只有真正开着 3D/眼球跟随的发送端才置位；
+              // 缺位（老服务端）时头部继续交给 focus
               headActive: (Number(row[18] ?? 0) & LIVE2D_POSE_FLAG.HEAD) !== 0,
               eyeActive: (Number(row[18] ?? 0) & LIVE2D_POSE_FLAG.EYE) !== 0,
             })
@@ -191,14 +183,13 @@ export function useLive2DSync({
         }
       }
 
-      // payload.d（拖拽偏移）**刻意忽略**：位置已经改成本机偏好，谁也不能替
-      // 别人决定他的角色摆在哪。老客户端还会发 live2d-drag、服务端也照旧转发，
-      // 这里直接丢掉——写回场景的话，别人的手一抖我的画面就会跟着动。
+      // payload.d 刻意忽略：位置是本机偏好，写回场景后别人一拖我的画面就跟着动。
+      // 老客户端仍发 live2d-drag，服务端也照旧转发，这里直接丢掉
 
       if (membershipChanged) syncRenderer()
     }
 
-    // 表情与动作都是瞬时事件：不进名册、不进场景，直接交给渲染器播。
+    // 表情与动作都是瞬时事件，不进名册也不进场景，直接交给渲染器
     const onAction = (payload: Live2DActionPayload) => {
       if (!payload || payload.roomId !== roomId) return
       if (!payload.sid) return
@@ -209,15 +200,13 @@ export function useLive2DSync({
       renderer?.playExpression(payload.sid, Number(payload.e))
     }
 
-    // 模型被删：名册已经由同一批 rem 行清干净了，这里只把「选择失效」这件事
-    // 交回给宿主（它知道内置模型清单，也知道该说什么）。
+    // 名册已由同一批 rem 行清干净，这里只把「选择失效」交回宿主
     const onModelRemoved = (payload: Live2DModelRemovedPayload) => {
       if (!payload || payload.roomId !== roomId || !payload.modelId) return
       removedSinkRef.current?.(payload.modelId)
     }
 
-    // 戳一下：各端都把**被戳的那个**角色抖一下。响应是纯本地的动画，
-    // 不进名册也不进场景状态——它没有"当前值"，只是一个瞬时反应。
+    // 戳一下：各端把被戳的角色抖一下，纯本地动画，不进名册与场景
     const onPoke = (payload: Live2DPokePayload) => {
       if (!payload || payload.roomId !== roomId || !payload.target) return
       renderer?.poke(payload.target)
@@ -243,8 +232,8 @@ export function useLive2DSync({
     }
   }, [socket, roomId, renderer])
 
-  // 换房/卸载时清空：场景是模块级的，不清会串房；策略也一样，
-  // 否则进下一个房间会先按上一个房间的规矩渲染一帧。
+  // 换房或卸载时清空：场景是模块级的，不清会串房；策略同理，否则下一房间
+  // 会先按上一个房间的规矩渲染一帧
   useEffect(() => {
     return () => {
       clearScene()
@@ -255,7 +244,7 @@ export function useLive2DSync({
   }, [roomId])
 }
 
-/** 声明/清空自己的模型；ack 里带回服务端应用后的全量名册。 */
+/** 声明或清空自己的模型，ack 带回服务端应用后的全量名册 */
 export function emitLive2DConfig(
   socket: Socket | null,
   roomId: string,
@@ -264,9 +253,9 @@ export function emitLive2DConfig(
     kind?: string
     modelId?: string
     /**
-     * 已废弃：大小改成本机偏好，不再上行。
+     * 已废弃：大小改成本机偏好，不再上行
      *
-     * 字段留着只是因为服务端仍接受它（老客户端会带）；新代码不要再传。
+     * 保留只因服务端仍接受这个字段（老客户端会带），新代码不要再传
      */
     scale?: number
   },
@@ -282,7 +271,7 @@ export function emitLive2DConfig(
   )
 }
 
-/** 触发表情：服务端会广播给整个房间（含自己），所以本地不做乐观应用。 */
+/** 触发表情，服务端广播给整个房间（含自己），本地不做乐观应用 */
 export function emitLive2DAction(
   socket: Socket | null,
   roomId: string,
@@ -294,11 +283,10 @@ export function emitLive2DAction(
 }
 
 /**
- * 戳一下某个人的角色。
+ * 戳一下某个人的角色
  *
- * 不做本地乐观应用：响应由服务端广播回来再触发，这样"我看到的"和"别人看到的"
- * 是同一次事件。戳失败（太快、对方刚离开）静默——这是玩笑性质的动作，
- * 弹一条错误提示只会显得一本正经。
+ * 不做本地乐观应用，响应由服务端广播回来触发，我看到的和别人看到的是同一次事件。
+ * 戳失败（太快、对方刚离开）静默
  */
 export function emitLive2DPoke(
   socket: Socket | null,
@@ -310,10 +298,9 @@ export function emitLive2DPoke(
 }
 
 /**
- * 广播本人的动作（motion）。
+ * 广播本人的动作
  *
- * 和表情一样不做本地乐观应用——本人的模型本来就已经在播这个动作了，
- * 服务端的回声会被渲染器按 `lastMotion` 丢掉。
+ * 不做本地乐观应用：本人模型已在播这个动作，服务端回声会被渲染器按 lastMotion 丢掉
  */ export function emitLive2DMotion(
   socket: Socket | null,
   roomId: string,
@@ -326,10 +313,9 @@ export function emitLive2DPoke(
 }
 
 /**
- * 房主修改房间级策略：只发要改的字段（服务端按增量合并并广播给全房间）。
+ * 房主修改房间级策略，只发要改的字段，服务端按增量合并并广播
  *
- * 不走本地乐观更新：策略影响的是所有人，等回执/广播再落地才不会出现
- * 「开关先跳一下又弹回来」。
+ * 不做本地乐观更新：策略影响所有人，等广播落地，避免开关先跳一下又弹回来
  */
 export function emitLive2DPolicy(
   socket: Socket | null,

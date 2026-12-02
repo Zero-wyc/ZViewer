@@ -17,7 +17,6 @@ import type { FlvStatistics } from './FlvPlayer'
 import { t } from '@/i18n'
 
 interface StreamStatusPanelProps {
-  /** 推流状态 */
   streamStatus: StreamStatus
   /** flv.js 拉流统计信息 */
   statistics?: FlvStatistics | null
@@ -76,7 +75,6 @@ function getStatusIcon(status: StreamStatus) {
   }
 }
 
-/** 计算丢帧率百分比 */
 function calcDropRate(stats: FlvStatistics | null | undefined): string {
   if (!stats || stats.decodedFrames === 0) return '0.0%'
   const total = stats.decodedFrames + stats.droppedFrames
@@ -84,7 +82,6 @@ function calcDropRate(stats: FlvStatistics | null | undefined): string {
   return ((stats.droppedFrames / total) * 100).toFixed(1) + '%'
 }
 
-/** 统计卡片 */
 function StatCard({
   icon,
   label,
@@ -116,12 +113,7 @@ function StatCard({
   )
 }
 
-/**
- * 推流状态面板（stream-push 子模式使用）。
- *
- * 显示 OBS 推流状态和 flv.js 拉流实时统计（码率、帧率、丢帧等）。
- * 使用 React.memo 优化：statistics 每秒更新时仅重渲染本组件，不影响父组件。
- */
+/** 推流状态面板（stream-push 子模式）：OBS 推流状态与 flv.js 实时统计 */
 export const StreamStatusPanel = memo(function StreamStatusPanel({
   streamStatus,
   statistics,
@@ -131,7 +123,7 @@ export const StreamStatusPanel = memo(function StreamStatusPanel({
 
   return (
     <Card className="w-full p-4 text-left">
-      {/* 卡片头部 */}
+      {/* 状态 */}
       <div className="mb-3 flex items-center gap-2">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[var(--md-sys-color-primary)] to-[var(--md-sys-color-tertiary)]">
           <MonitorPlay className="h-4.5 w-4.5 text-white" />
@@ -150,7 +142,7 @@ export const StreamStatusPanel = memo(function StreamStatusPanel({
         </div>
       </div>
 
-      {/* 统计网格 */}
+      {/* 统计 */}
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4">
         <StatCard
           icon={
@@ -210,7 +202,7 @@ export const StreamStatusPanel = memo(function StreamStatusPanel({
         />
       </div>
 
-      {/* 提示信息 */}
+      {/* 提示 */}
       <div className="glass mt-3 rounded-lg px-3 py-2">
         <div className="flex items-center gap-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
           <Gauge className="h-3.5 w-3.5 flex-shrink-0" />

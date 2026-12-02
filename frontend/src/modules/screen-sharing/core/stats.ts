@@ -1,19 +1,7 @@
 /**
- * WebRTC 统计采样。
- *
- * 纯函数：给一份 `RTCStatsReport` 和上一次的基线，算出「这一窗口内」的速率
- * 与当前状态。没有 DOM 依赖（`RTCStatsReport` 就是个 Map），可以直接在 node
- * 测试里构造假报告。
- *
- * 为什么不用 stats 里的 `framesPerSecond` / `bitrate` 之类的现成字段：
- * 那些是浏览器自己的瞬时估算，各家算法不同，和 `chrome://webrtc-internals`
- * 显示的「区间平均」对不上。这里统一用累计计数器做差，和 internals 同口径。
- *
- * **累计值 vs 窗口值**（Piik `webrtc/stats.ts` 的核心教训）：
- * 丢包、冻结、编码耗时、受限原因这些字段在报告里都是**累计**的。直接展示
- * 累计值会骗人——跑了半小时之后，刚才 10 秒丢 5% 的包会被摊成 0.1%，
- * 「现在卡不卡」永远看不出来。所以凡是能差分的都再算一份窗口值，
- * 字段名带 `Window` / `MsPerFrame` / `Share` 后缀。
+ * WebRTC 统计采样：纯函数，给 RTCStatsReport 与上次基线算窗口速率与当前状态。
+ * 用累计计数器差分与 chrome://webrtc-internals 同口径，不用浏览器瞬时估算。
+ * 丢包、冻结、耗时等累计字段都要再算一份窗口值，字段名带 Window/MsPerFrame/Share
  */
 
 /** 视频受限原因。Chrome 只在 outbound-rtp 上给这个字段。 */
@@ -27,12 +15,7 @@ export interface QualityLimitationDurations {
   other: number
 }
 
-/**
- * 音频（系统声）统计。
- *
- * 屏幕共享的音画不同步、观众说「声音断断续续」，靠视频那一路看不出来：
- * 得单独看音频的丢包、抖动缓冲与丢包隐藏比例。
- */
+/** 音频统计：单独看丢包、抖动缓冲与丢包隐藏，判断「声音断断续续」 */
 export interface ShareAudioStats {
   receiving: boolean
   sending: boolean
@@ -257,12 +240,7 @@ function isActive(row: unknown): boolean {
   return (row as { active?: boolean }).active !== false
 }
 
-/**
- * 挑出唯一一条活跃的流。
- *
- * 一个 PC 只承载一路视频，但换源/重协商的瞬间可能短暂出现两条；取码流最大
- * 的那条，避免刚好读到还没出字节的新流而让速率掉成 0。
- */
+/** 挑唯一活跃流：重协商瞬间可能两条，取码流最大的避免速率掉成 0 */
 function pickActive<T>(rows: T[], bytesOf: (row: T) => number): T | undefined {
   const active = rows.filter(isActive)
   if (active.length <= 1) return active[0]
@@ -301,11 +279,7 @@ function limitationReason(
   }
 }
 
-/**
- * 受限期时长（秒）。
- *
- * 四个键缺一个就整份丢掉：缺项时没法算占比，硬凑会把「不知道」显示成 0%。
- */
+/** 受限期时长（秒）：四个键缺一就整份丢掉，不把「不知道」显示成 0% */
 function limitationDurations(
   value: Record<string, unknown> | undefined
 ): QualityLimitationDurations | null {
@@ -415,12 +389,7 @@ function audioCountersOf(
   }
 }
 
-/**
- * 从一份统计报告里读出状态，并与上次基线做差得出速率。
- *
- * 返回新的基线：调用方必须把它存下来喂给下一次采样，否则帧率/码率永远是
- * `null`（第一次采样没有可比对象，这是正确的，不是漏算）。
- */
+/** 读统计并与基线做差；返回新基线供下次采样，首次采样窗口值为 null */
 export function sampleShareStats(
   previous: StatsBaseline | null,
   report: RTCStatsReport
@@ -449,7 +418,7 @@ export function sampleShareStats(
         return
       case 'candidate-pair': {
         const candidate = row as unknown as RTCIceCandidatePairStats
-        // 只有被提名的候选对才是真正在跑的那条路径，它的 RTT 才有意义。
+        // 只有被提名的候选对才是真正在跑的那条路径，它的 RTT 才有意义
         if (!candidate.nominated && candidate.state !== 'succeeded') return
         if (!pair || (candidate.nominated && !pair.nominated)) pair = candidate
         return
@@ -492,8 +461,7 @@ export function sampleShareStats(
     if (typeof inbound.jitter === 'number') {
       stats.jitterMs = Math.round(inbound.jitter * 1000)
     }
-    // 抖动缓冲用「累计延迟 / 累计播出帧数」的比值：这就是 internals 里
-    // jitterBufferDelay 那一行括号里的平均值，直接读瞬时值并不存在。
+    // 抖动缓冲用累计延迟/累计播出帧数，internals 里也是这个平均值
     const emitted = inbound.jitterBufferEmittedCount ?? 0
     if (emitted > 0 && typeof inbound.jitterBufferDelay === 'number') {
       stats.jitterBufferMs = Math.round(
@@ -552,22 +520,14 @@ export function sampleShareStats(
     applyWindowMetrics(previous, stats, baseline, inbound, outbound)
     stats.audio = audioStats(previous, baseline, audioIn, audioOut)
   } else if (audioIn || audioOut) {
-    // 第一次采样：窗口值算不出来，但「有没有音频」「电平多少」已经可用。
+    // 第一次采样：窗口值算不出来，但「有没有音频」「电平多少」已经可用
     stats.audio = audioStats(null, baseline, audioIn, audioOut)
   }
 
   return { stats, baseline }
 }
 
-/**
- * 把累计计数器差分成速率，直接写进 `stats`。
- *
- * 三条硬规则：
- *  - `id` 变了就不算：换源/重协商会让计数器归零，拿新旧的差会得出负数或
- *    一个荒谬的大值；
- *  - 时间戳不前进就不算：同一毫秒内的两次采样没有窗口；
- *  - 计数器回退（浏览器重置）按 `null` 处理，不能把负数当速率。
- */
+/** 累计计数器差分成速率：换流、时间戳不前进、计数器回退都不算 */
 function applyRates(
   previous: StatsBaseline | null,
   stats: ShareStats,
@@ -604,14 +564,7 @@ function applyRates(
   stats.frameRate = Math.max(0, frames - prevFrames) / seconds
 }
 
-/**
- * 窗口化指标：丢包、冻结、耗时、受限占比。
- *
- * 与 `applyRates` 分开是因为它要读的计数器多得多，而且每个计数器都要单独
- * 判「id 是否还是同一条流」。Piik 把这一步做成 `createStatsAccumulator`
- * 的 30 多个 previous 字段，这里等价地收进 `InboundCounters` /
- * `OutboundCounters` 两组，语义一致、可读性更好。
- */
+/** 窗口化指标：丢包、冻结、耗时、受限占比，逐计数器判是否同一条流 */
 function applyWindowMetrics(
   previous: StatsBaseline,
   stats: ShareStats,
@@ -655,12 +608,7 @@ function applyWindowMetrics(
   }
 }
 
-/**
- * 音频窗口统计。
- *
- * 只做三件事：本窗口码率、本窗口丢包率、丢包隐藏占比。三者的分母都用
- * 「同一个窗口」的增量——混用累计与窗口会让比例超过 100%。
- */
+/** 音频窗口统计：码率、丢包率、丢包隐藏占比，分母统一用同窗口增量 */
 function audioStats(
   previous: StatsBaseline | null,
   baseline: StatsBaseline,
@@ -690,7 +638,7 @@ function audioStats(
     const level = numberValue(inbound, 'audioLevel')
     if (level !== null) audio.level = Math.max(0, Math.min(1, level))
 
-    // 抖动缓冲平均驻留：累计比值，不需要窗口。
+    // 抖动缓冲平均驻留：累计比值，不需要窗口
     const emitted = counters.jitterBufferEmitted ?? 0
     if (emitted > 0 && counters.jitterBufferDelay !== null) {
       audio.jitterBufferMs = Math.round(
@@ -722,7 +670,7 @@ function audioStats(
         before.concealedSamples
       )
       if (samples !== null && concealed !== null && samples > 0) {
-        // 隐藏采样可能包含预取的静音，比例按 min(1) 收口。
+        // 隐藏采样含预取静音，比例按 min(1) 收口
         audio.concealmentRate = Math.min(1, concealed / samples)
       }
     }

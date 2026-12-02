@@ -2,11 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pickVisiblePeers, resolveEffectiveModel } from '../core/visibility.ts'
 
-// 这一组用例锁的是「删除 / 统一角色 / 同屏裁剪」三者的口径。
-//
-// 它们之所以值得单独测：这套判断先后把"没有角色"表达成 `myModelId=''`、
-// 带 roomId 的隐藏记录，于是出现「恢复了回不到原模型」「进别的房间也没有
-// 角色」「房主一切统一角色隐藏标记还阴魂不散」。纯函数 + 用例是最省事的回归网。
+// 锁「删除、统一角色、同屏裁剪」三者的口径
 
 const base = {
   unified: false,
@@ -44,8 +40,7 @@ test('统一角色压过删除', () => {
   assert.equal(eff.modelId, 'unified-1')
   assert.equal(eff.kind, 'room')
   assert.equal(eff.unified, true)
-  // removed 必须是 false：统一角色期间模型由房主决定，我不该因为自己删过
-  // 角色就在统一角色里缺席。删除标记本身不动，关掉统一后我仍然没有角色。
+  // 统一期间模型由房主决定，removed 为 false；删除标记本身不动，关掉统一后仍没有角色
   assert.equal(eff.removed, false)
 })
 
@@ -54,7 +49,7 @@ test('统一开着但没给模型时退回个人选择（旧客户端/半成品�
   assert.equal(eff.modelId, 'hiyori')
   assert.equal(eff.unified, false)
 
-  // 同一条兜底路径对「已删除」同样成立：不会因为房主开了个空策略就冒出角色
+  // 已删除走同一条回退路径：房主开个空策略也不会冒出角色
   const removedEff = resolveEffectiveModel({
     ...base,
     unified: true,
@@ -74,13 +69,8 @@ test('统一角色没有 kind 时按内置处理', () => {
   assert.equal(eff.kind, 'builtin')
 })
 
-// ---- 同屏裁剪 ----
-//
-// 名册能到 12 人，但只画 6 个。裁剪规则若只看 ord，排第 7 的人就彻底看不到
-// 自己——画面上没有任何东西能说明"你的角色在，只是没画出来"。
-//
-// 另一个口径是**一个用户在一屏上只能有一个角色**：名册按 socket 唯一，但
-// 重连窗口里同一人会有两条记录，画出来就是"同一个人站在两个位置"。
+// 同屏裁剪：名册可达 12 人只画 6 个，自己排在裁剪外也要出现在画面里
+// 一个用户一屏只有一个角色：重连窗口里同一人会有两条记录
 
 const sidOf = <T extends { sid: string }>(p: T) => p.sid
 const roster = (n: number) =>

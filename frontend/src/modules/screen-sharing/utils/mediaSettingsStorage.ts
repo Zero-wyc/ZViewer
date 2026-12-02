@@ -11,13 +11,8 @@ import {
 } from './frame-rate'
 
 /**
- * WebRTC 屏幕共享媒体设置的 localStorage 持久化。
- *
- * 借鉴 mirotalk 的 lsSettings（screen_fps / screen_quality）：用户上次的
- * 帧率/分辨率/音频选择在下次进房时自动恢复，而不是每次重置默认值。
- *
- * 不含码率：屏幕共享不设 `maxBitrate`（交给浏览器拥塞控制），老版本存下的
- * `maxBitrateMbps` 字段读取时直接忽略。
+ * 屏幕共享媒体设置的 localStorage 持久化：上次的帧率、分辨率、音频选择下次进房恢复
+ * 不存码率（交给浏览器拥塞控制），旧字段 maxBitrateMbps 读取时忽略
  */
 
 const STORAGE_KEY = 'zviewer.webrtc-share.settings.v1'
@@ -27,13 +22,13 @@ export interface WebrtcShareMediaSettings {
   shareSystemAudio: boolean
   shareMicrophone: boolean
   resolutionPreset: ResolutionPreset
-  /** 画面偏好：带宽不足时保清晰度还是保流畅。 */
+  /** 画面偏好：带宽不足时保清晰度还是保流畅 */
   degradationPreference: RTCDegradationPreference
-  /** 系统声音码率（bps）。 */
+  /** 系统声音码率（bps） */
   maxAudioBitrate: number
-  /** 采集源：共享屏幕，还是共享摄像头。 */
+  /** 采集源：屏幕或摄像头 */
   captureSource: CaptureSource
-  /** 摄像头设备 id；空串表示让浏览器选默认。 */
+  /** 摄像头设备 id，空串表示由浏览器选默认 */
   cameraDeviceId: string
 }
 
@@ -50,7 +45,7 @@ const DEFAULTS: WebrtcShareMediaSettings = {
   cameraDeviceId: '',
 }
 
-/** 帧率合法性：1~240 的整数（自定义档位可以填任意值，不止预设那四档）。 */
+/** 帧率合法性：1~240 的整数，自定义档位不受预设限制 */
 function isValidFrameRate(value: unknown): value is number {
   return (
     typeof value === 'number' &&
@@ -75,10 +70,7 @@ export function loadMediaSettings(): WebrtcShareMediaSettings {
       ? parsed.frameRate
       : DEFAULTS.frameRate
     return {
-      // 帧率可以是任意整数（自定义档位），不再只认预设那几档；范围与
-      // core/quality 的采集上限一致，越界的旧值直接回默认。还要按分辨率再
-      // 夹一次：4K 只到 64fps，存着「4K + 144」这种组合的话开局采集会被直接
-      // 拒绝，而用户只看到「开始共享失败」。
+      // 帧率再按分辨率夹一次：4K 上限 64fps，超出的存储值会让采集被直接拒绝
       frameRate: Math.min(
         storedFrameRate,
         maxFramerateForResolution(resolutionPreset)
@@ -92,7 +84,7 @@ export function loadMediaSettings(): WebrtcShareMediaSettings {
           ? parsed.shareMicrophone
           : DEFAULTS.shareMicrophone,
       resolutionPreset,
-      // 老版本存下的设置没有这两个字段：逐字段回退，不要整份丢掉。
+      // 旧设置缺少这两个字段时逐字段回默认
       degradationPreference: DEGRADATION_OPTIONS.some(
         (option) => option.value === parsed.degradationPreference
       )
@@ -103,7 +95,7 @@ export function loadMediaSettings(): WebrtcShareMediaSettings {
       )
         ? (parsed.maxAudioBitrate as number)
         : DEFAULTS.maxAudioBitrate,
-      // 老版本没有采集源字段：默认共享屏幕，别让升级后莫名其妙开摄像头。
+      // 采集源缺省为共享屏幕
       captureSource:
         parsed.captureSource === 'camera' ? 'camera' : DEFAULTS.captureSource,
       cameraDeviceId:
@@ -116,7 +108,7 @@ export function loadMediaSettings(): WebrtcShareMediaSettings {
   }
 }
 
-/** 保存设置（静默失败：隐私模式等场景 localStorage 可能不可用） */
+/** 保存设置，localStorage 不可用时静默失败 */
 export function saveMediaSettings(settings: WebrtcShareMediaSettings): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
@@ -126,16 +118,14 @@ export function saveMediaSettings(settings: WebrtcShareMediaSettings): void {
 }
 
 /**
- * 观众端音量的独立存储。
- *
- * 与房主设置分开：同一个浏览器可能既当房主又当观众，两边的音量语义不同
- * （房主调的是自己麦克风的增益，观众调的是别人画面里的系统声）。
+ * 观众音量独立存储：同一浏览器可同时当房主与观众，两边音量语义不同
+ * 房主调麦克风增益，观众调画面里的系统声
  */
 const VIEWER_VOLUME_KEY = 'zviewer.webrtc-share.viewerVolume.v1'
 
 export const VIEWER_VOLUME_MAX = 2
 
-/** 读取上次的观众音量；越界/损坏一律回 1（原始音量）。 */
+/** 读取上次的观众音量，越界或损坏时回 1（原始音量） */
 export function loadViewerVolume(): number {
   try {
     const raw = localStorage.getItem(VIEWER_VOLUME_KEY)

@@ -19,13 +19,7 @@ interface StreamPushPageProps {
   style?: React.CSSProperties
 }
 
-/**
- * 房主端 OBS 推流子模式页面。
- * - 显示推流地址与流密钥
- * - 提供一键下载 OBS 配置文件
- * - 拉流预览（房主自检推流是否成功）
- * - 显示推流状态（从 roomStore 读取，单一数据源）
- */
+/** 房主端 OBS 推流页：展示推流地址与密钥、下载 OBS 配置、拉流自检预览 */
 export function StreamPushPage({
   roomId,
   className,

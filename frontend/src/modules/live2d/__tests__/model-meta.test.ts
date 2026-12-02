@@ -2,10 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseExpressions } from '../core/model-meta.ts'
 
-// 表情清单的解析：这里只测纯函数，网络与缓存由调用方负责。
-//
-// 关键约定是「按下标寻址」——名字可以空、可以重名，下标必须稳定，
-// 否则各端播的就不是同一个表情。
+// 按下标寻址：名字可空可重名，下标必须稳定，否则各端播的不是同一个表情
 
 test('按 model3.json 的顺序给出下标', () => {
   const list = parseExpressions({
@@ -18,7 +15,7 @@ test('按 model3.json 的顺序给出下标', () => {
     [0, 1, 2]
   )
   assert.equal(list[0].name, '笑')
-  // 空名字原样返回空串，显示兜底交给渲染期
+  // 空名字原样返回空串，显示回退交给渲染期
   assert.equal(list[2].name, '')
 })
 

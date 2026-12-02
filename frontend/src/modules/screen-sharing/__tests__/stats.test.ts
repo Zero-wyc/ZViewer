@@ -6,14 +6,12 @@ import {
   type StatsBaseline,
 } from '../core/stats.ts'
 
-/** 造一份统计报告。`RTCStatsReport` 本来就是 Map，测试里直接构造即可。 */
 function reportOf(...rows: Array<Record<string, unknown>>): RTCStatsReport {
   const map = new Map<string, unknown>()
   for (const row of rows) map.set(String(row.id), row)
   return map as unknown as RTCStatsReport
 }
 
-/** 一条活跃的视频接收流。 */
 function inbound(
   overrides: Record<string, unknown> = {}
 ): Record<string, unknown> {
@@ -35,7 +33,6 @@ function inbound(
   }
 }
 
-/** 一条活跃的视频发送流。 */
 function outbound(
   overrides: Record<string, unknown> = {}
 ): Record<string, unknown> {
@@ -74,7 +71,7 @@ describe('sampleShareStats', () => {
     assert.equal(stats.receiving, true)
     assert.deepEqual(stats.resolution, { width: 1920, height: 1080 })
     assert.equal(stats.codec, 'VP8')
-    // 没有可比对象，速率必然是 null（不是漏算）。
+    // 无基线时速率为 null
     assert.equal(stats.frameRate, null)
     assert.equal(stats.bitrate, null)
     assert.equal(baseline.inboundId, 'IN-1')
@@ -91,7 +88,6 @@ describe('sampleShareStats', () => {
     }
     const { stats } = sampleShareStats(
       baseline,
-      // 2 秒窗口：多收了 500KB、多解了 60 帧
       reportOf(
         inbound({
           timestamp: 4_000,
@@ -183,7 +179,6 @@ describe('sampleShareStats', () => {
         VP8
       )
     )
-    // 3.6s / 120 帧 = 30ms
     assert.equal(stats.jitterBufferMs, 30)
   })
 

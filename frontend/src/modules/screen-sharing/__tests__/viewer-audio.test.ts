@@ -1,20 +1,13 @@
 /**
- * 观众端音量控制的纯逻辑测试。
- *
- * 只钉住四条「错了就会静音/双响」的不变量：
- *  1. 用户没动过音量时不接 Web Audio（默认路径必须保持原生播放）；
- *  2. 接管期间 `video.muted` 恒为 true（否则同一路声音播两次）；
- *  3. 静音 / 暂停时增益归零（不能"静音了但还在响"）；
- *  4. 上下文起不来时降级回原生 0–100%，不留「UI 显示 200% 但没声音」。
- *
- * 用假 video / 假 AudioContext，不碰真实媒体栈。
+ * 观众端音量控制：默认走原生播放，接管后元素静音且靠增益调音量，避免双响
+ * 静音/暂停时增益归零；AudioContext 起不来就退回原生 0–100%
+ * 用假 video / 假 AudioContext，不碰真实媒体栈
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { ViewerAudio, type ViewerAudioSnapshot } from '../core/viewer-audio.ts'
 
-// node 没有 MediaStream：`createMediaStreamSource` 需要一个容器对象，
-// 这里补一个最小实现（只被原样传进假 AudioContext，不会被读取）。
+// node 没有 MediaStream，补一个最小容器供假 AudioContext 接收
 ;(globalThis as unknown as { MediaStream: unknown }).MediaStream = class {
   tracks: unknown[]
   constructor(tracks: unknown[]) {
@@ -37,8 +30,7 @@ interface FakeGain {
 
 function fakeContext(options: { resumeFails?: boolean } = {}) {
   const gains: FakeGain[] = []
-  // 真实浏览器里，没有用户手势时新建的 AudioContext 就是 suspended，
-  // resume() 才会被拒绝——这里照这个初始值模拟。
+  // 浏览器无用户手势时新建的 AudioContext 为 suspended，resume() 被拒绝
   const state = {
     current: (options.resumeFails
       ? 'suspended'
@@ -198,7 +190,7 @@ describe('ViewerAudio', () => {
     )
     audio.bind(streamOf(track()))
     audio.setLevel(2)
-    // resume 的失败回调是异步的，等一个微任务。
+    // resume 失败回调是异步的，等一个微任务
     return Promise.resolve().then(() => {
       assert.equal(
         audio.snapshot.boostAvailable,

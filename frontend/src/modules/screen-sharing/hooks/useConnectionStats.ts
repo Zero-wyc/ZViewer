@@ -8,10 +8,10 @@ import {
 } from '../core/stats'
 
 export type ConnectionMode = 'direct' | 'server' | 'unknown'
-/** 媒体走向：direct = 浏览器直连（服务端只转发信令），relay = 经服务端 SFU 转发。 */
+/** 媒体走向：direct 为浏览器直连，relay 为经服务端 SFU 转发 */
 export type SharingMode = 'direct' | 'relay'
 
-/** 采样周期。2 秒和 `chrome://webrtc-internals` 的默认窗口接近，便于对照。 */
+/** 采样周期，2 秒与 chrome://webrtc-internals 的默认窗口接近，便于对照 */
 export const STATS_SAMPLE_INTERVAL_MS = 2000
 
 export type ConnectionStats = ShareStats & {
@@ -35,18 +35,15 @@ export function formatPacketLoss(rate: number | null): string {
   return rate === null ? '-' : `${(rate * 100).toFixed(2)}%`
 }
 
-/** 每帧处理耗时。小于 10ms 保留一位小数，否则取整——读数要比位数重要。 */
+/** 每帧处理耗时：小于 10ms 保留一位小数，否则取整 */
 export function formatMsPerFrame(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '-'
   return value < 10 ? `${value.toFixed(1)} ms` : `${Math.round(value)} ms`
 }
 
 /**
- * 按固定周期采样 WebRTC 统计。
- *
- * 采样与计算都在 `core/stats` 里（纯函数，可单测）；这个 hook 只负责定时器
- * 与基线存取。基线必须跟着 PC 一起重置：换 PC 后计数器从 0 开始，拿旧基线
- * 做差会得出负数速率。
+ * 按固定周期采样 WebRTC 统计，采样与计算在 core/stats 里
+ * 基线随 PC 重置：换 PC 后计数器从 0 开始，用旧基线做差会得出负数速率
  */
 export function useConnectionStats(
   pc: RTCPeerConnection | null,
@@ -66,12 +63,12 @@ export function useConnectionStats(
         .then((report) => {
           if (cancelled) return
           const sample = sampleShareStats(baselineRef.current, report)
-          // 第一次采样只建立基线：速率必然是 null，但状态字段已经可用。
+          // 第一次采样只建立基线，速率必为 null，状态字段已可用
           baselineRef.current = sample.baseline
           setStats(sample.stats)
         })
         .catch(() => {
-          // 连接正在关闭时 getStats 会抛；保留上一次的值，别把面板清成一片横线。
+          // 连接关闭时 getStats 会抛，保留上一次的值，别把面板清成横线
         })
     }, STATS_SAMPLE_INTERVAL_MS)
 

@@ -1,13 +1,6 @@
 /**
- * WebRTC 屏幕共享房主端。
- *
- * 三件事：采集与混音（`ShareHostSession`）、本地预览、控制栏。
- * 多观众不再由本页管理——服务端为每个观众下发一条候选，会话按候选建发布端，
- * 页面只读会话暴露的计数。
- *
- * 共享中的「共享设置」不在这里渲染：它常驻在下方控制卡片区
- * （RoomPage → RoomLayout），本页把「当前设置 + 状态 + 动作」发布到
- * `useShareSettingsBridge` 供那张卡片消费。
+ * WebRTC 屏幕共享房主端：采集混音、本地预览、控制栏
+ * 设置卡片渲染在 RoomPage 控制区，本页通过 useShareSettingsBridge 发布状态与动作
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Monitor, Copy, ExternalLink } from 'lucide-react'
@@ -52,16 +45,8 @@ import type { RoomModeChangedPayload } from '../types'
 import { t } from '@/i18n'
 
 /**
- * 「开始共享」那张卡的白色底衬。
- *
- * 卡片站在房间中区的黑色舞台上。只靠 `--glass-bg` 的话，玻璃透明度被调到
- * 30% 以下时卡片会塌成一块黑——里面的白底档位按钮、浅色描边全被吞掉，
- * 卡片边缘也糊进舞台。这里再垫一层固定浓度的 surface-container：两层叠加后
- * 不透明度恒 ≥ 85%，玻璃调高仍照常更白，调低也不会变黑。
- *
- * 用 `background-image` 而不是把浓度算进背景色，是因为 `rgba()` 的 legacy
- * 语法里塞不进 `max()`；`linear-gradient` 在这里只是纯色填充的载体，
- * 两层同色、不产生任何渐变。
+ * 开始共享卡片的底衬：玻璃透明度调低时垫一层固定浓度的 surface-container
+ * 用 background-image 承载纯色，因为 rgba() 的 legacy 语法放不进 max()
  */
 const STAGE_CARD_BASE_WASH = `linear-gradient(rgba(var(--md-sys-color-surface-container-rgb), 0.85), rgba(var(--md-sys-color-surface-container-rgb), 0.85))`
 
@@ -71,7 +56,7 @@ interface WebrtcSharePageProps {
   onStatsEdgesChange?: (edges: ShareEdgeStats[]) => void
   /** 采集实测帧率变化回调，提升到 RoomPage 供 SharingStatusPanel 显示 */
   onCaptureFpsChange?: (fps: number | null) => void
-  /** 媒体走向变化回调（直连 / 服务端转发），供统计面板标注。 */
+  /** 媒体走向变化回调（直连 / 服务端转发），供统计面板标注 */
   onSharingModeChange?: (mode: 'direct' | 'relay') => void
 }
 
@@ -88,12 +73,8 @@ function WebrtcSharePage({
   const roomId = useRoomStore((state) => state.roomId)
   const currentRoomId = roomId ?? ''
 
-  // 媒体设置持久化（借鉴 mirotalk lsSettings）：进房时恢复上次选择，
-  // 变化时写回 localStorage。
-  //
-  // 所有参数放在**一个** state 对象里：拆成七个 useState 时，任何一次
-  // 「档位一次性改三项」都会读到彼此的旧值（settingsRef 要等下一次渲染才
-  // 更新），于是界面显示 1080P/60fps 而实际下发的还是旧组合。
+  // 媒体设置进房恢复、变更写回；所有参数放在一个 state 对象里，
+  // 避免档位一次改多项时从 ref 读到旧值
   const [savedSettings] = useState(loadMediaSettings)
   const copy = useCopyToClipboard()
   const [settings, setSettings] =
@@ -104,11 +85,7 @@ function WebrtcSharePage({
     saveMediaSettings(settings)
   }, [settings])
 
-  /**
-   * 改设置并**同步**返回合并后的结果。
-   *
-   * ref 立刻更新（事件处理里紧接着要把新值交给会话），state 只负责渲染。
-   */
+  /** 改设置并同步返回合并结果：ref 立即更新给会话，state 只负责渲染 */
   const commitSettings = useCallback(
     (patch: Partial<WebrtcShareMediaSettings>): WebrtcShareMediaSettings => {
       const next = { ...settingsRef.current, ...patch }
@@ -124,7 +101,7 @@ function WebrtcSharePage({
   const [starting, setStarting] = useState(false)
   const [switchingResolution, setSwitchingResolution] = useState(false)
   const [switchingSource, setSwitchingSource] = useState(false)
-  /** 可选摄像头（`enumerateDevices` 的结果，未授权时 label 为空）。 */
+  /** 可选摄像头（enumerateDevices 的结果，未授权时 label 为空） */
   const [cameras, setCameras] = useState<CaptureDevice[]>([])
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
@@ -167,18 +144,10 @@ function WebrtcSharePage({
 
   const handleStreamEnded = useCallback(() => {
     const source = settingsRef.current.captureSource
-    // 采集被系统级停掉：用户点了浏览器原生悬浮条的「停止共享」、关掉被共享的
-    // 窗口、或摄像头被拔掉/被抢占。这条日志是现场唯一能解释「共享为什么突然停了」
-    // 的线索。
+    // 采集被系统级停止（原生悬浮条、窗口关闭、摄像头断开），留日志供排障
     console.warn('[share] capture ended', { source })
     stopSharing()
-    // 只停共享，**绝不关房间**。
-    //
-    // 以前这里对屏幕共享直接 `close-room`：点一下浏览器悬浮条的「停止共享」，
-    // 观众被踢出、房主也被带回首页——和本页确认框写的「房间仍会保留，
-    // 您可以重新开始共享或切换到一起看模式」正好相反。
-    // 房间在屏幕共享模式下同样可能挂着一起看/一起听的会话，不该被一次
-    // 采集结束清场；房主停共享后本页会回到「开始共享」，可以直接再点。
+    // 只停共享，不关房间：房间内可能还挂着一起看/一起听会话
     message.warning(
       source === 'camera'
         ? t('摄像头已断开，共享已停止')
@@ -191,8 +160,7 @@ function WebrtcSharePage({
   }, [handleStreamEnded])
 
   const handleRoomClosed = useCallback(() => {
-    // 提示与退房导航由 RoomPage 统一处理（避免与页面级 room-closed
-    // 响应重复弹 toast / 导航冲突）；这里只做本组件的即时清理。
+    // 提示与退房导航由 RoomPage 统一处理，这里只做即时清理
     setClosing(true)
     stopSharing()
   }, [stopSharing])
@@ -205,8 +173,7 @@ function WebrtcSharePage({
     [setMode, stopSharing]
   )
 
-  // 房间生命周期只订这两个事件：信令已经全部走 `share` 单一通道，
-  // 旧 signal-* / viewer-* 事件前端不再收发。
+  // 房间生命周期只订 room-closed 与 room-mode-changed，信令走 share 单一通道
   useEffect(() => {
     if (!socket) return
     socket.on('room-closed', handleRoomClosed)
@@ -279,12 +246,9 @@ function WebrtcSharePage({
     await handleStart()
   }, [stopSharing, handleStart])
 
-  // 分辨率切换：未共享时只记录档位（下次 start 生效）；共享中重新下发采集
-  // 约束并热替换 sender track——PC 全程存活、观众无感。采集失败时回滚档位，
-  // 否则界面显示的档位和实际画面不一致。
-  //
-  // 分辨率会锁死可用帧率上限（2K=144 / 4K=64，宏块率预算），切换时先夹帧率：
-  // 否则「4K + 144fps」这种组合会被采集直接拒绝，用户只看到共享起不来。
+  // 分辨率切换：未共享时只记录，共享中重下发采集约束并热替换 sender track
+  // 分辨率锁死帧率上限（2K=144 / 4K=64），切换时先夹帧率，否则采集被拒绝
+  // 失败时回滚档位
   const handleResolutionChange = useCallback(
     async (next: ResolutionPreset) => {
       if (next === settingsRef.current.resolutionPreset) return
@@ -314,7 +278,7 @@ function WebrtcSharePage({
     [isSharing, switchResolution, commitSettings]
   )
 
-  // 帧率热更新：改的是编码参数，不重采集、不重协商。
+  // 帧率热更新：改的是编码参数，不重采集、不重协商
   const handleFrameRateSettingChange = useCallback(
     (next: number) => {
       const pending = commitSettings({ frameRate: next })
@@ -323,7 +287,7 @@ function WebrtcSharePage({
     [isSharing, applyProfile, commitSettings]
   )
 
-  // 画面偏好与音频码率都只改编码参数：不重采集、不重协商，共享中即时生效。
+  // 画面偏好与音频码率都只改编码参数：不重采集、不重协商，共享中即时生效
   const handleDegradationChange = useCallback(
     (preference: RTCDegradationPreference) => {
       const pending = commitSettings({ degradationPreference: preference })
@@ -340,13 +304,12 @@ function WebrtcSharePage({
     [isSharing, applyProfile, commitSettings]
   )
 
-  // 一键档位：分辨率变了要重采集，只变帧率则改编码参数。
+  // 一键档位：分辨率变了要重采集，只变帧率则改编码参数
   const handlePresetChange = useCallback(
     async (id: QualityPresetId) => {
       const preset = QUALITY_PRESETS.find((item) => item.id === id)
       if (!preset || switchingResolution) return
       if (preset.resolutionPreset !== settingsRef.current.resolutionPreset) {
-        // 先把帧率写进去，切分辨率时一并下发。
         commitSettings({ frameRate: preset.frameRate })
         await handleResolutionChange(preset.resolutionPreset)
         return
@@ -366,7 +329,7 @@ function WebrtcSharePage({
     ]
   )
 
-  // 麦克风是混进同一条音轨的，共享中可以直接开关；系统声必须重新采集。
+  // 麦克风是混进同一条音轨的，共享中可以直接开关；系统声必须重新采集
   const handleMicrophoneChange = useCallback(
     (enabled: boolean) => {
       commitSettings({ shareMicrophone: enabled })
@@ -382,8 +345,7 @@ function WebrtcSharePage({
     [commitSettings]
   )
 
-  // 摄像头列表：只在选「摄像头」时枚举。enumerateDevices 不触发权限，
-  // 但未授权时 label 是空串，面板会用序号占位。
+  // 只在选摄像头时枚举：enumerateDevices 不触发权限，未授权时 label 是空串
   useEffect(() => {
     if (settings.captureSource !== 'camera') return
     let cancelled = false
@@ -400,11 +362,8 @@ function WebrtcSharePage({
   }, [settings.captureSource])
 
   /**
-   * 换采集源 / 换摄像头。
-   *
-   * 共享中走 `switchSource`：采集新流 → `replaceTrack`，PC 不重协商、观众端
-   * 无感。失败（摄像头被别的程序占着等）要回滚设置，否则界面显示「摄像头」
-   * 而画面还是屏幕，比直接报错更让人困惑。
+   * 换采集源 / 摄像头：共享中走 switchSource 替换 track，不重协商
+   * 失败时回滚设置，避免界面与实际画面不一致
    */
   const applyCaptureSource = useCallback(
     async (patch: Partial<WebrtcShareMediaSettings>, failureText: string) => {
@@ -451,9 +410,8 @@ function WebrtcSharePage({
     onStatsEdgesChange?.(statsEdges)
   }, [statsEdges, onStatsEdgesChange])
 
-  // 采集实测帧率计：MediaStreamTrackProcessor 纯数帧，近零开销。
-  // 与观众 PC 的 outbound-rtp 发送帧率分离展示，用于定位瓶颈
-  // （采集低=捕获问题；采集高发送低=编码丢帧；码率上不去=网络）。
+  // 采集实测帧率：MediaStreamTrackProcessor 纯数帧，与观众端发送帧率分开显示
+  // 采集低是捕获问题，采集高发送低是编码丢帧
   const [captureFps, setCaptureFps] = useState<number | null>(null)
   useEffect(() => {
     if (!previewStream) return
@@ -468,7 +426,7 @@ function WebrtcSharePage({
     return () => {
       window.clearInterval(timer)
       meter.stop()
-      // 共享流停止时同步清零，避免面板残留最后一次采样值
+      // 流停止时清零采样值
       setCaptureFps(null)
     }
   }, [previewStream])
@@ -477,8 +435,7 @@ function WebrtcSharePage({
     onCaptureFpsChange?.(captureFps)
   }, [captureFps, onCaptureFpsChange])
 
-  // 编码跟不上自动降档：同一次降档只提示一遍（state 里是纯数据，
-  // 每 2 秒采样都会带上同一个值，没有去重会刷屏）。
+  // 同一次自动降档只提示一遍，state 采样每 2 秒会重复同一个值
   const notifiedDowngradeRef = useRef('')
   useEffect(() => {
     if (!autoDowngrade) return
@@ -497,9 +454,7 @@ function WebrtcSharePage({
     onSharingModeChange?.(sharingMode)
   }, [sharingMode, onSharingModeChange])
 
-  // 共享中的错误必须浮出来：未共享时错误渲染在开始卡片上方，一旦开始共享，
-  // 那块 UI 就不在了——服务端拒绝 share.start（或路由耗尽）会变成「界面显示
-  // 共享中、观众什么都没有」，而且没有任何提示。
+  // 共享中的错误要浮出来：开始卡片已不在，share.start 被拒会变成无声失败
   useEffect(() => {
     if (!isSharing || !error) return
     message.error(error ?? t('共享出错，请重新开始共享'))
@@ -509,10 +464,8 @@ function WebrtcSharePage({
     setIsSharing(isSharing)
   }, [isSharing, setIsSharing])
 
-  // ── 把设置发布给下方的「共享设置」卡片 ─────────────────────
-  // 卡片渲染在 RoomPage 的控制卡片区，不是本组件的子节点，只能经桥共享。
-  // 动作集合的引用保持恒定（内部转发到最新一次渲染的处理器），否则每次渲染
-  // 都会向 store 发布一份新 binding，卡片跟着白重渲染——包括每秒的统计刷新。
+  // 设置卡片在 RoomPage 控制区渲染，经桥共享；动作集合引用保持恒定，
+  // 避免统计刷新时向 store 发布新 binding 触发卡片重渲染
   const actionsRef = useRef({
     handlePresetChange,
     handleResolutionChange,
@@ -606,7 +559,7 @@ function WebrtcSharePage({
     shareSettingsActions,
   ])
 
-  // 卸载即撤下绑定：切到观众端/一起看后，卡片不能还拿着上一场共享的会话动作。
+  // 卸载时撤下绑定，避免卡片保留上一场共享的动作
   useEffect(() => () => clearShareSettings(), [clearShareSettings])
 
   const errorText = error
@@ -730,14 +683,7 @@ function WebrtcSharePage({
             </div>
           )}
 
-          {/* 卡片自己限高：设置区滚动，「开始共享」永远贴在卡片底部。
-              房间里的共享区高度有限，把主操作挤到折叠线以下等于藏起它。
-              设置区分两栏（左画面 / 右声音），所以卡片放开到 2xl——竖排的
-              单列在宽屏上会拉成一条又长又窄的条，声音那组永远在折叠线外。
-
-              展开「详细参数」时这块一定会溢出，但滚动条**不显示**：玻璃卡里
-              一条灰色滚动槽会把左右两栏的中缝推歪，也给不出多少信息量。
-              `hide-scrollbar` 保留滚轮/触控板滚动，只是不画那条槽。 */}
+          {/* 卡片限高，设置区滚动，保证「开始共享」始终可见；滚动条隐藏但滚轮可用 */}
           <div
             className="glass-card flex max-h-full w-full max-w-2xl flex-col rounded-2xl border p-6 shadow-sm"
             style={{

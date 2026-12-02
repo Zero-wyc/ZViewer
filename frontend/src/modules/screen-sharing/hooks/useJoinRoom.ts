@@ -31,9 +31,8 @@ interface UseJoinRoomOptions {
   onRoomModeChanged?: (data: RoomModeChangedPayload) => void
   /** 房间名称更新回调 */
   onRoomNameUpdated?: (data: { roomId: string; name: string }) => void
-  /** 是否在 roomId 变化时自动 requestJoin（默认 true）。
-   *  从房间列表进入有密码的房间时传 false，避免空密码触发"密码错误"提示，
-   *  等待用户输入密码后手动调用 requestJoin。 */
+  /** 是否在 roomId 变化时自动 requestJoin，默认 true
+   *  有密码的房间传 false，等用户输入密码后手动调用，避免空密码触发密码错误 */
   autoJoin?: boolean
 }
 
@@ -49,13 +48,10 @@ interface UseJoinRoomResult {
 }
 
 /**
- * 观众端加入房间流程 hook：
- * - 维护 joinStatus / roomMode 状态机
- * - 自动监听 roomId 变化触发 requestJoin
- * - 处理 socket 重连后重新加入
- * - 订阅 join-approved / join-rejected / room-closed / room-name-updated / room-mode-changed 事件
- *
- * 不包含 WebRTC / video srcObject 逻辑，相关副作用由调用方在回调中处理。
+ * 观众端加入房间：维护 joinStatus 与 roomMode 状态机，roomId 变化或重连时自动
+ * 重新加入，并订阅 join-approved、join-rejected、room-closed、room-name-updated、
+ * room-mode-changed
+ * 不含 WebRTC 逻辑，相关副作用由调用方在回调中处理
  */
 export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
   const {
@@ -81,13 +77,11 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
   const requestedRoomIdRef = useRef<string | null>(null)
   const hasJoinedRef = useRef(false)
   const pendingPasswordRef = useRef<string>('')
-  /** ALREADY_IN_ROOM 重试计数：刷新/快速重进时旧 session 的 socket 在
-   *  服务端的断开判定有延迟（轮询传输最长约 25s ping 超时），期间新加入
-   *  会被拒——旧 socket 断开后 session 即被清理，重试即可成功 */
+  /** ALREADY_IN_ROOM 重试计数：刷新或快速重进时，旧 session 的 socket 在服务端
+   *  断开判定有延迟（轮询传输 ping 超时最长约 25s），旧 socket 断开后重试即可成功 */
   const alreadyInRoomRetriesRef = useRef(0)
-  /** requestJoin 的 ref 镜像：ALREADY_IN_ROOM 重试回调在其 useCallback
-   *  内部需要再次调用 requestJoin（声明前访问，react-hooks/immutability
-   *  禁止）——经 ref 调用最新实现断开循环 */
+  /** requestJoin 的 ref 镜像：ALREADY_IN_ROOM 的重试回调需在其 useCallback 内部
+   *  再次调用 requestJoin，声明前访问不允许，经 ref 调用最新实现 */
   const requestJoinRef = useRef<
     (targetRoomId: string, password: string) => void
   >(() => {})
@@ -133,8 +127,8 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
 
       hasJoinedRef.current = false
       setJoinStatus('joining')
-      // 房间内显示名：登录用户默认账号名，游客默认「游客XXXX」。
-      // 一并发出，保证第一条 viewer-joined 广播就带正确昵称。
+      // 房间内显示名：登录用户用账号名，游客用「游客XXXX」
+      // 随首条 request-join 一起发出，保证第一条 viewer-joined 广播就带正确昵称
       const currentUser = useAuthStore.getState().user
       const displayName = ensureRoomDisplayName(
         targetRoomId,
@@ -149,16 +143,15 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
           if (response.success) {
             // 加入成功：重置 ALREADY_IN_ROOM 重试计数
             alreadyInRoomRetriesRef.current = 0
-            // 房主身份恢复：后端检测到当前用户是房间 owner，已自动恢复房主身份。
-            // 写入 sessionStorage 标记并刷新页面，让 RoomPage 重新以房主身份渲染。
+            // 后端识别出当前用户是房间 owner 时会恢复房主身份：
+            // 写入 sessionStorage 标记后刷新页面，让 RoomPage 以房主身份渲染
             if (response.data?.isHost) {
               try {
                 sessionStorage.setItem('zcontrol-host-room', targetRoomId)
               } catch {
-                // ignore
+                // sessionStorage 不可用时忽略
               }
               message.success(t('已恢复房主身份'))
-              // 刷新页面，触发 RoomPage 以房主身份重新渲染
               window.location.reload()
               return
             }
@@ -167,7 +160,7 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
             const mode = response.data?.mode ?? 'screen-share'
             setRoomMode(mode)
             setStoreMode(mode)
-            // 同步子模式与推流密钥（stream-push 子模式使用）
+            // 同步子模式与推流密钥
             if (response.data?.shareMethod) {
               setShareMethod(response.data.shareMethod)
             }
@@ -200,10 +193,9 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
               requestedRoomIdRef.current = null
               message.error(t('密码错误，请重新输入'))
             } else if (response.code === 'ALREADY_IN_ROOM') {
-              // 同一账户旧 session 的 socket 尚未被服务端判定断开
-              // （刷新/快速重进时轮询传输的断开检测有延迟）——延迟重试
-              // 而非立即弹回主页：旧 socket 断开后（通常 1~2s 内）session
-              // 被清理，重试即成功。重试耗尽才回主页（真实的多标签页场景）
+              // 同一账户旧 session 的 socket 尚未被服务端判定断开（刷新或快速重进时
+              // 轮询传输的断开检测有延迟），延迟重试而非立刻回主页；旧 socket 断开后
+              // session 即清理，通常 1~2s 内重试成功。重试耗尽才视为多标签页场景
               alreadyInRoomRetriesRef.current += 1
               if (alreadyInRoomRetriesRef.current <= 3) {
                 message.info(t('检测到账户已在房间内，正在重新加入…'))
@@ -243,8 +235,8 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
     if (!socket || !connected || !roomId) return
     if (requestedRoomIdRef.current === roomId) return
 
-    // Bug #15 修复：roomId 变化（切换房间）时重置 roomStore 与本地状态，
-    // 避免上一个房间的 watchTogether.sourceUrl / movies 残留导致短暂黑屏
+    // 切换房间时重置 roomStore 与本地状态，避免上一个房间的
+    // watchTogether.sourceUrl 与 movies 残留造成短暂黑屏
     if (
       requestedRoomIdRef.current !== null &&
       requestedRoomIdRef.current !== roomId
@@ -259,9 +251,8 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
     requestJoin(roomId, password)
   }, [socket, connected, roomId, requestJoin, resetRoomStore, autoJoin])
 
-  // Bug #3 修复：socket 断线重连后服务端分配新 socket.id，新 socket 不在任何房间内。
-  // 监听 'connect' 事件重置 requestedRoomIdRef，触发上面的 effect 重新 requestJoin。
-  // 同时重置 hasJoinedRef，让 join-approved 流程重新走完整。
+  // 重连后服务端会分配新 socket.id，新 socket 不在任何房间内
+  // 重置 requestedRoomIdRef 触发上面的 effect 重新 requestJoin，并重置 hasJoinedRef
   useEffect(() => {
     if (!socket) return
     const handleReconnect = () => {
@@ -277,15 +268,13 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
     }
   }, [socket, roomId])
 
-  // 事件订阅
   useEffect(() => {
     if (!socket) return
 
     const handleJoinApproved = (data: JoinApprovedPayload) => {
       if (data.name) {
-        // 直接写入 store：房间名必须在观众端可见（Issue #16）。
-        // 仅转发 onRoomNameUpdated 回调不够——调用方（WatchPage 等）未传该
-        // 回调时名字被丢弃，观众端 RoomInfoPanel 会一直显示"未命名房间"。
+        // 必须直接写 store：调用方未传 onRoomNameUpdated 时名字会被丢弃，
+        // 观众端 RoomInfoPanel 会一直显示「未命名房间」
         useRoomStore.getState().setRoomName(data.name)
         callbacksRef.current.onRoomNameUpdated?.({
           roomId: data.roomId,
@@ -295,7 +284,7 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
       const mode = data.mode ?? roomMode ?? 'screen-share'
       setRoomMode(mode)
       setStoreMode(mode)
-      // 同步子模式与推流密钥（stream-push 子模式使用）
+      // 同步子模式与推流密钥
       if (data.shareMethod) {
         setShareMethod(data.shareMethod)
       }
@@ -333,7 +322,7 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
     }
 
     const handleRoomNameUpdated = (data: { roomId: string; name: string }) => {
-      // 房主改名后所有成员（含观众）实时同步房间名（Issue #16）
+      // 房主改名后实时同步给房间内所有成员
       if (data.roomId === roomId) {
         useRoomStore.getState().setRoomName(data.name)
       }

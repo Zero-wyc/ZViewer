@@ -1,8 +1,7 @@
 /**
- * ArtPlayer 控制栏通用图标按钮。
+ * ArtPlayer 控制栏通用图标按钮
  *
- * 视觉对齐 ArtPlayer 内置控件（透明白色图标、悬停高亮），
- * 通过 Portal 挂载到控制栏插槽中使用。
+ * 视觉对齐 ArtPlayer 内置控件（透明白色图标、悬停高亮），经 Portal 挂到控制栏插槽。
  */
 import type { ReactNode } from 'react'
 

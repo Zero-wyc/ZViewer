@@ -1,12 +1,8 @@
-// 从 model3.json 里读表情与动作清单。
+// 从 model3.json 读表情与动作清单
 //
-// 为什么要单独读一次 JSON，而不是问渲染引擎：引擎要等 Cubism Core 加载完、
-// 模型实例建好才有 internalModel，而面板需要在「模型还在加载」时就能显示
-// 可点的表情/动作按钮。model3.json 本身很小（几 KB），带缓存，代价可以忽略。
-//
-// 表情按**下标**寻址：同一份 model3.json 在各端解析出的顺序一致，而
-// 表情名在导出时经常是空串或重名（官方素材也这样）。动作按**组名+下标**
-// 寻址，组名由 Cubism 引擎使用，必须原样传回去。
+// 引擎要等 Cubism Core 加载完、模型实例建好才有 internalModel，而面板在加载期间就要显示按钮
+// 表情按下标寻址：同一份 JSON 在各端解析顺序一致，而导出时表情名常是空串或重名
+// 动作按组名加下标寻址，组名由 Cubism 引擎使用，必须原样传回
 
 import { parseMotionGroups, type ModelMotionGroup } from './motion-pick.ts'
 
@@ -14,7 +10,7 @@ export type { ModelMotionGroup }
 
 export interface ModelExpressionEntry {
   index: number
-  /** 模型声明的名字，可能是空串（官方素材常见）；显示时由调用方兜底 */
+  /** 模型声明的名字，可能是空串（官方素材常见），显示文案由调用方补 */
   name: string
 }
 
@@ -30,9 +26,9 @@ const cache = new Map<string, ModelMeta>()
 const pending = new Map<string, Promise<ModelMeta>>()
 
 /**
- * 读一次模型清单（表情 + 动作，共用同一次请求）。
+ * 读一次模型清单，表情与动作共用同一次请求
  *
- * 读不到就返回空清单（不抛）：没有表情/动作的模型是常态，不该阻塞面板。
+ * 读不到返回空清单，不抛：没有表情或动作的模型是常态，不该阻塞面板
  */
 export function loadModelMeta(url: string): Promise<ModelMeta> {
   if (!url) return Promise.resolve(EMPTY)
@@ -52,7 +48,7 @@ export function loadModelMeta(url: string): Promise<ModelMeta> {
       return meta
     })
     .catch(() => {
-      // 失败也缓存：地址坏掉时反复重试只会刷控制台
+      // 失败也缓存，地址坏掉时反复重试只会刷控制台
       cache.set(url, EMPTY)
       return EMPTY
     })
@@ -63,7 +59,7 @@ export function loadModelMeta(url: string): Promise<ModelMeta> {
   return task
 }
 
-/** 只要表情时的薄封装（历史调用点用）。 */
+/** 只取表情 */
 export function loadModelExpressions(
   url: string
 ): Promise<ModelExpressionEntry[]> {
@@ -71,8 +67,8 @@ export function loadModelExpressions(
 }
 
 /**
- * 解析表情清单。导出出来是为了单测：这一段是纯函数，不碰网络也不碰 i18n
- * （「表情 N」的兜底文案放在渲染期，见 Live2DContextMenu）。
+ * 解析表情清单，导出供单测；纯函数，不碰网络与 i18n
+ * 「表情 N」的兜底文案在渲染期生成（见 Live2DContextMenu）
  */
 export function parseExpressions(json: unknown): ModelExpressionEntry[] {
   const refs = (json as { FileReferences?: { Expressions?: unknown } } | null)
@@ -88,7 +84,7 @@ export function parseExpressions(json: unknown): ModelExpressionEntry[] {
   return out
 }
 
-/** 测试/热更新用：清掉缓存。 */
+/** 清掉缓存，供测试与热更新使用 */
 export function resetModelExpressionsCache(): void {
   cache.clear()
   pending.clear()

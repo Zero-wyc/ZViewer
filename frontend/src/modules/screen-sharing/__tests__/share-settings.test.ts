@@ -1,9 +1,4 @@
-/**
- * 共享参数卡片的纯逻辑测试。
- *
- * 档位匹配是最容易出错的一处：用户改了一项就不再是那个档位，但界面很容易
- * 继续高亮旧档位——那会让人以为「点了没生效」。这里把判定钉死。
- */
+/** 档位匹配：改了任一参数就不再命中原档位 */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
@@ -30,7 +25,6 @@ describe('matchQualityPreset', () => {
 
   it('改到没有档位的组合就不再命中', () => {
     const hd = QUALITY_PRESETS.find((item) => item.id === 'hd')!
-    // 1080p@60 正好是「高帧」档，不算自定义——这里要一个表里没有的组合。
     assert.equal(matchQualityPreset({ ...settingsOf(hd), frameRate: 15 }), null)
     assert.equal(
       matchQualityPreset({ ...settingsOf(hd), resolutionPreset: '2k' }),
@@ -51,8 +45,7 @@ describe('matchQualityPreset', () => {
 })
 
 describe('QUALITY_PRESETS', () => {
-  // 档位是「分辨率 + 帧率」一整套：屏幕共享不设码率上限（带宽交给浏览器
-  // 拥塞控制），所以档位表里也不该再出现 Mbps 字段。
+  // 屏幕共享把带宽交给浏览器拥塞控制，档位表不设码率上限
   it('档位不含码率，避免重新引入上限', () => {
     for (const preset of QUALITY_PRESETS) {
       assert.equal(

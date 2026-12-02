@@ -16,19 +16,9 @@ import {
 import type { Live2DModelKind } from '../types'
 import { Panel } from './Panel'
 
-// 模型来源选择：本服模型（随包 + 服务端上传库）、自定义地址，两段平铺。
-//
-// 为什么把「内置模型」和「模型库」合成一段：从用户角度看，这两者都是"这个
-// 服务器上能选的角色"，区别只在于谁把文件放进来的（部署时随包 vs 有人上传）。
-// 分成两个列表会让人以为它们是两种东西，而实际上选哪个效果完全一样——协议里
-// 的 kind 仍然分成 builtin/room，那只是数据出处，不该漏到界面上。
-//
-// 为什么是立绘卡片而不是一行行 chip：模型认得出来靠的是画面，不是名字。
-// 26px 的小方块只够看出配色，选模型还得逐个点开试。卡片给到 4:5 的竖幅，
-// 名字压在底部渐变上，五六个模型一屏放得下，扫一眼就挑完了。
-//
-// 上传/导入/管理放在标题右侧的图标按钮里：它们是低频动作，用文字会和"选哪个
-// 模型"这件正事抢注意力；配额之类的一次性说明放 title，不占版面。
+// 模型来源：本服模型（随包 + 上传库）与自定义地址；kind 只用于数据出处
+// 立绘卡片按 4:5 展示，名字压在底部渐变上
+// 上传/导入/管理放标题右侧图标按钮
 
 export interface ModelPickerValue {
   kind: Live2DModelKind
@@ -47,10 +37,7 @@ export interface Live2DModelPickerProps {
   title?: string
   /** 上传入口：只有登录用户能传，不传这个 prop 就不显示按钮 */
   upload?: { uploading: boolean; onUpload: (file: File) => void }
-  /**
-   * 从链接导入：由服务端去下载，成功后模型进库（不是直接切过去）。
-   * 返回 true 表示已入库，行会收起来。
-   */
+  /** 从链接导入由服务端下载入库，返回 true 表示已入库 */
   urlImport?: { onImport: (url: string) => Promise<boolean> }
   /** 当前用户有权删除的模型 id（服务端下发的 deletable）；为空则没有管理入口 */
   removableIds?: string[]
@@ -70,10 +57,9 @@ export function Live2DModelPicker({
   removableIds,
   onDeleteModel,
 }: Live2DModelPickerProps) {
-  // 管理态是纯本机的临时视图，不进任何 store：它只决定"能不能删"，与选了
-  // 哪个模型无关。
+  // 管理态是本机临时视图，不进 store
   const [managing, setManaging] = useState(false)
-  // 导入行同理，展开与否不影响房间里的任何状态。
+  // 导入行展开状态不影响房间状态
   const [importOpen, setImportOpen] = useState(false)
   const removable = new Set(removableIds ?? [])
   const canManage = removable.size > 0 && Boolean(onDeleteModel)
@@ -86,8 +72,7 @@ export function Live2DModelPicker({
       label: item.label,
       removable: false,
       bytes: 0,
-      // 内置模型是随部署包发的静态资源，服务端不接管它们，缩略图只能由
-      // 部署方在清单里登记（可选），没有就画首字。
+      // 内置模型缩略图由部署方在清单里登记，没有则画首字
       thumb: item.thumb,
     })),
     ...libraryModels.map((item) => ({
@@ -119,10 +104,7 @@ export function Live2DModelPicker({
             <UploadButton
               uploading={upload.uploading}
               onUpload={upload.onUpload}
-              // 配额只在 title 里说：真正超了由服务端拒绝并给出具体原因，
-              // 界面上常驻一行"每人 8 个"只会占地方。
-              // 配额与模型包要求只在这里说：真正超了/包不对由服务端拒绝并给出
-              // 具体原因，界面上常驻两行说明只会把左列撑出可视高度。
+              // 配额与包要求只放 title，超限由服务端给出具体原因
               title={`${t('每人最多 {{perOwner}} 个，全库最多 {{total}} 个', {
                 perOwner: LIVE2D_LIBRARY_MAX_PER_OWNER,
                 total: LIVE2D_LIBRARY_MAX_TOTAL,
@@ -145,8 +127,7 @@ export function Live2DModelPicker({
         </>
       }
     >
-      {/* 列数跟着容器宽度自适应：宽屏是两列布局（左列 ~500px），房间页是
-          通栏（~640px），固定 3 列会让后者每张卡大得离谱。 */}
+      {/* 列数按容器宽度自适应 */}
       {items.length > 0 ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
           {items.map((item) => (
@@ -167,8 +148,7 @@ export function Live2DModelPicker({
         </div>
       ) : (
         <p className="py-6 text-center text-[11px] leading-relaxed opacity-50">
-          {/* 只说现状，不给做不到的承诺：游客不能上传，能不能传由传不传
-              upload 这个 prop 决定（真的能传时按钮就在标题右边）。 */}
+          {/* 只说现状：游客不能上传，能否上传由 upload prop 决定 */}
           {upload
             ? t('还没有可用的模型，上传一个模型包就能开始')
             : t('还没有可用的模型，等房主或别人上传一个')}
@@ -257,8 +237,7 @@ function UploadButton({
   onUpload: (file: File) => void
   title?: string
 }) {
-  // input 无法美化，藏起来由 label 触发；value 每次都要清空，否则同一个文件
-  // 连选两次不会触发 change。
+  // input 隐藏由 label 触发；value 每次清空，否则同一文件连选不触发 change
   return (
     <label
       title={title}
@@ -318,10 +297,7 @@ function ToolButton({
   )
 }
 
-// 从链接导入：填一个 zip 直链，服务端去下。
-//
-// 这里不校验 URL 形态：能下不能下、是不是 zip、包全不全，全在服务端判，
-// 前端提前拦一遍只会出现「前端说可以、后端说不行」和相反的假承诺。
+// 从链接导入 zip 直链，由服务端下载；URL 形态与包内容都交给服务端判定
 function ImportRow({
   onImport,
   onClose,
@@ -396,12 +372,7 @@ interface TileItem {
   thumb?: string
 }
 
-/**
- * 一张立绘卡。
- *
- * 名字压在底部渐变上而不是排在卡片下面：卡片是 4:5 竖幅，图说完一切，
- * 多一行文字只会把网格撑高。渐变同时保证任何底色上白字都读得清。
- */
+/** 立绘卡：4:5 竖幅，名字压在底部渐变上保证可读 */
 function ModelTile({
   item,
   active,
@@ -417,7 +388,7 @@ function ModelTile({
   onSelect: () => void
   onDelete?: () => void
 }) {
-  // 清单可能比磁盘旧（模型刚被删、缩略图生成失败），加载失败就退回首字。
+  // 清单可能比磁盘旧（模型刚被删、缩略图生成失败），加载失败就退回首字
   const [broken, setBroken] = useState(false)
   const initial = Array.from(item.label)[0] ?? '?'
   const showThumb = Boolean(item.thumb) && !broken
@@ -457,8 +428,7 @@ function ModelTile({
         )}
 
         <span className="absolute inset-x-0 bottom-0 flex flex-col bg-gradient-to-t from-black/70 via-black/35 to-transparent px-2 pb-1.5 pt-5">
-          {/* 管理态多一行体积：这一段就是为「哪个模型占地方、要不要删」服务的，
-              和名字挤在同一行会把名字截成三四个字。 */}
+          {/* 管理态多一行体积，避免名字被截短 */}
           {deleting && item.bytes > 0 && (
             <span className="text-[9px] leading-tight tabular-nums text-white/60">
               {formatFileSize(item.bytes)}

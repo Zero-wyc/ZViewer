@@ -10,8 +10,7 @@ import {
   type PeerScaleStorage,
 } from '../core/peer-scale.ts'
 
-// 「别人的角色多大」= 本机偏好。这里钉住三件事：按名字记账、越界被夹住、
-// 坏数据不会把模型画成 0 或无穷大。
+// 别人角色的缩放是本机偏好：按名字记账、越界被夹、坏数据不会画成 0 或无穷大
 
 function fakeStorage(seed: Record<string, string> = {}): PeerScaleStorage & {
   dump(): Record<string, string>
@@ -63,7 +62,7 @@ describe('peerScaleOf / setPeerScale', () => {
     assert.equal(peerScaleOf('大', 'a', storage), PEER_SCALE_MAX)
     assert.equal(peerScaleOf('小', 'b', storage), PEER_SCALE_MIN)
 
-    // 盘上的坏数据（手改、旧版本）：读取时按 1 兜底而不是崩掉
+    // 盘上坏数据（手改、旧版本）读取时按 1 处理而不是崩掉
     const dirty = fakeStorage({
       'zviewer.live2d.peer-scales': JSON.stringify({
         坏: 'big',

@@ -9,19 +9,16 @@ import type { JoinStatus, JoinFormValues } from '../types'
 import { t } from '@/i18n'
 
 interface JoinRoomFormProps {
-  /** 初始房间号（来自 URL） */
+  /** 来自 URL 的房间号 */
   initialRoomId: string
-  /** 当前加入状态 */
   joinStatus: JoinStatus
-  /** 提交表单（房间号 + 密码） */
   onSubmit: (values: JoinFormValues) => void
-  /** 返回上一页 */
   onBack: () => void
-  /** 隐藏房间号输入框（从房间列表进入，房间号已确定） */
+  /** 从房间列表进入时隐藏房间号输入框 */
   hideRoomId?: boolean
-  /** 房间名称（hideRoomId 模式下展示） */
+  /** hideRoomId 时展示的房间名 */
   roomName?: string
-  /** 强制密码模式：从房间列表进入且房间有密码时，密码框变为必填 */
+  /** 房间有密码时密码框必填 */
   passwordRequired?: boolean
 }
 

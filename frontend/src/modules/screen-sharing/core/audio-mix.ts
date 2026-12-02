@@ -1,14 +1,7 @@
 /**
- * 房主侧音频混流：系统声 + 可选麦克风 → 一条稳定的输出音轨。
- *
- * 为什么必须合成一条：Piik 之前 ZViewer 是把系统声与麦克风当两条独立音轨
- * 加进 PC。双音轨在浏览器侧是两条独立 RTP 流，观众端要自己混，音量平衡、
- * 静音、暂停三处都要分别处理，而且任一条轨换设备就要重协商。
- *
- * 现在的结构照搬 Piik `media/host-audio.ts`：
- *  - 一条 MediaStreamAudioDestination 输出轨，输入可以是系统声、麦克风或两者；
- *  - 输入变化（换源、开关麦克风）只改音频图内部连线，**不替换传输用的输出轨**；
- *  - 音频图起不来是可接受的降级：退回原始流的音轨，画面照常共享。
+ * 房主侧音频混流：系统声 + 可选麦克风 → 一条输出音轨。
+ * 输入变化只改音频图内部连线，不替换传输用输出轨，避免重协商。
+ * 音频图起不来时退回原始流音轨，画面照常共享
  */
 
 import { audioInputConstraints } from './capture-options'
@@ -20,12 +13,7 @@ export interface CommentaryInput {
   voiceProcessing: boolean
 }
 
-/**
- * 把一路麦克风接到音频图里，并给它独立的增益。
- *
- * 单独成类是因为「换设备」要做的是拆掉这一路、重建这一路，而不是重建
- * 整个音频图——输出轨必须保持不变。
- */
+/** 一路麦克风输入：换设备只重建这一路，输出轨保持不变 */
 class MicrophoneInput {
   readonly stream: MediaStream
   private readonly captured: MediaStream
@@ -73,12 +61,7 @@ class MicrophoneInput {
   }
 }
 
-/**
- * 音频混流器。
- *
- * 生命周期：`start()` 建图并返回输出流，之后 `attach()` 换源、
- * `setMicrophone()` 开关麦、`dispose()` 全拆。任何时刻只有一个输出音轨。
- */
+/** 音频混流器：start 建图返回输出流，attach 换源，setMicrophone 开关麦，dispose 全拆 */
 export class HostAudio {
   private context: AudioContext | null = null
   private destination: MediaStreamAudioDestinationNode | null = null
@@ -132,12 +115,7 @@ export class HostAudio {
     ])
   }
 
-  /**
-   * 建图并返回输出流。
-   *
-   * 即使选中的画面没有声音也要先装一条音轨：传输上的音轨集合一旦确定，
-   * 中途「突然有声音了」就必须重协商，而观众端会把它当成一次新连接。
-   */
+  /** 建图并返回输出流；无系统声时也先装一条音轨，避免中途重协商 */
   async start(): Promise<MediaStream> {
     try {
       const context = new AudioContext()
@@ -151,7 +129,7 @@ export class HostAudio {
       this.connectSource()
       await context.resume()
     } catch {
-      // 音频图起不来是可降级故障：保留原始流的音轨，画面继续共享。
+      // 音频图起不来是可降级故障：保留原始流的音轨，画面继续共享
       this.closeGraph()
     }
     if (this.closed) throw new Error('shared audio stopped')

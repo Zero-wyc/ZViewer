@@ -1,14 +1,6 @@
 /**
- * 单条观众连接的质量采样。
- *
- * 房主这一侧其实**不需要观众上报**就能知道对方卡不卡：浏览器原生就提供
- * `remote-inbound-rtp`——那是观众用自己的 RTCP 回传的接收报告（丢包、抖动、
- * RTT）。Piik 的 viewer-quality-evidence 之所以要回传，是因为它的观众可能是
- * 多跳中继、父节点看不到孙节点；ZViewer 是单层星形，房主直连每个观众，
- * 这份数据本来就在手里。
- *
- * 所以这里只做一件事：把 outbound-rtp 与 remote-inbound-rtp 的**累计计数器
- * 差分成窗口值**，口径与 `core/stats.ts` 一致（回退/换流一律 null）。
+ * 单条观众连接的质量采样：单层星形下房主可直接读 remote-inbound-rtp，无需观众回传。
+ * 只把累计计数器差分成窗口值；回退或换流一律 null
  */
 import type { QualityLimitationReason } from './stats'
 
@@ -107,12 +99,7 @@ function delta(current: number, previous: number): number | null {
   return current - previous
 }
 
-/**
- * 从一份 PC 统计报告里读出这条观众连接的质量。
- *
- * 一次报告里可能有多个 outbound-rtp（视频/音频）：只认 video，且取码流
- * 最大的那条，避免刚建出来的那条（还没发字节）把速率压成 0。
- */
+/** 读这条观众连接的质量：只认 video 且取码流最大的 outbound-rtp */
 export function samplePeerQuality(
   previous: PeerQualityBaseline | null,
   report: RTCStatsReport
@@ -171,7 +158,7 @@ export function samplePeerQuality(
     return { quality, baseline }
   }
 
-  // 换了一条流（新增/重建观众连接）就不做窗口差分：计数器归零，差值无意义。
+  // 换了一条流（新增/重建观众连接）就不做窗口差分：计数器归零，差值无意义
   if (
     previous.outboundId !== baseline.outboundId ||
     (previous.remoteId !== null &&
@@ -194,8 +181,7 @@ export function samplePeerQuality(
     quality.frameRate = frames / seconds
   }
 
-  // 观众侧丢包率：自身回传的累计丢包 ÷ (本窗口发出的包 + 新增丢包)。
-  // 分母用「发送数」而不是「接收数」——发送数在本机是准的，接收数要靠对端报。
+  // 观众侧丢包率：累计丢包 ÷ (本窗口发包 + 新增丢包)，分母用发送数
   const lost = delta(baseline.packetsLost, previous.packetsLost)
   const sent = delta(baseline.packetsSent, previous.packetsSent)
   if (lost !== null && sent !== null && sent + lost > 0) {
@@ -205,12 +191,7 @@ export function samplePeerQuality(
   return { quality, baseline }
 }
 
-/**
- * 两份质量是否「看起来一样」。
- *
- * 帧率/码率是浮点，每 2 秒必然小幅变化；用严格相等会让房主页面每 2 秒
- * 重渲染一次（观众越多越明显）。这里给 5% 的容差，只报「看得出变化」。
- */
+/** 质量是否看起来一样：帧率/码率给 5% 容差，避免每 2 秒重渲染 */
 export function peerQualityEqual(
   left: PeerQuality,
   right: PeerQuality
@@ -234,13 +215,8 @@ export function peerQualityEqual(
 }
 
 /**
- * 一位观众的质量等级。
- *
- * 只报**最严重的那一项**：一屏里塞「丢包 3% / RTT 120ms / 40fps」没人读得
- * 下去，房主要的是「谁在卡、卡在哪」。阈值是经验值，改之前先说清楚依据：
- *  - 丢包 > 5%：Opus 还能靠 FEC 撑住，视频已经开始花屏/跳帧；
- *  - RTT > 300ms：屏幕共享的交互感明显变差（但广播场景可以忍）；
- *  - 编码受限带宽/CPU：这不是网络问题，房主该降档位/降分辨率。
+ * 观众质量等级只报最严重的一项：丢包 > 5%、RTT > 300ms、编码受限带宽/CPU。
+ * 阈值是经验值；编码受限不是网络问题，应降档位
  */
 export type PeerQualitySeverity =
   'offline' | 'loss' | 'latency' | 'bandwidth' | 'cpu' | 'good'

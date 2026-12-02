@@ -1,9 +1,6 @@
 /**
- * 观众连接质量采样单测。
- *
- * 房主不需要观众上报：`remote-inbound-rtp` 就是观众回传的接收报告。
- * 这里钉住三件事：窗口差分口径、`localId` 关联、以及计数器回退时必须
- * 给 `null` 而不是 0（否则「刚重置」会被显示成「完美」）。
+ * 观众连接质量采样单测：remote-inbound-rtp 即观众接收报告，无需观众上报
+ * 覆盖窗口差分、localId 关联，以及计数器回退返回 null 而非 0
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
@@ -91,7 +88,7 @@ describe('samplePeerQuality', () => {
         remoteIn({ packetsLost: 10 })
       )
     )
-    // 1 秒 250KB → 2Mbps；30 帧 → 30fps；丢 10 / 发 100+10 ≈ 9.1%
+    // 1 秒 250KB → 2Mbps；30 帧 → 30fps
     assert.equal(second.quality.bitrate, 2_000_000)
     assert.equal(second.quality.frameRate, 30)
     assert.ok(Math.abs(second.quality.packetLossRate - 10 / 110) < 1e-9)

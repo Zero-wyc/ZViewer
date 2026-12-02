@@ -1,9 +1,4 @@
-/**
- * 采集/编码档位单测。
- *
- * 这里只测纯逻辑（约束拼装、上限推导、回读比对），不碰真实浏览器 API：
- * 真假 sender 已经足够覆盖「参数被浏览器改写」这条判定。
- */
+/** 采集 / 编码档位纯逻辑单测：约束拼装、上限推导、回读比对；不碰真实浏览器 API */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
@@ -30,7 +25,7 @@ import {
 
 const profile: QualityProfile = { ...DEFAULT_QUALITY_PROFILE }
 
-/** 拼一份完整的 RTCRtpSendParameters（DOM 类型要求 headerExtensions/rtcp 齐全）。 */
+/** 拼完整 RTCRtpSendParameters：DOM 类型要求 headerExtensions / rtcp 齐全 */
 function sendParameters(
   encodings: RTCRtpEncodingParameters[],
   codecs: RTCRtpCodecParameters[] = []
@@ -44,7 +39,7 @@ function sendParameters(
   } as unknown as RTCRtpSendParameters
 }
 
-/** 一路 Opus 编码定义。 */
+/** 一路 Opus 编码定义 */
 function opus(sdpFmtpLine: string): RTCRtpCodecParameters {
   return {
     payloadType: 111,
@@ -55,7 +50,7 @@ function opus(sdpFmtpLine: string): RTCRtpCodecParameters {
   } as RTCRtpCodecParameters
 }
 
-/** 假 sender：`setParameters` 之后立刻能读回，可选择性地改写参数模拟浏览器行为。 */
+/** 假 sender：可改写参数模拟浏览器行为 */
 function fakeSender(
   rewrite?: (parameters: RTCRtpSendParameters) => void,
   codecs: RTCRtpCodecParameters[] = []
@@ -81,7 +76,7 @@ describe('captureConstraints', () => {
       resolution: { width: 1920, height: 1080 },
       maxFramerate: 60,
     })
-    // 用 ideal 会让采集器裁剪画面去凑尺寸，必须只有 max。
+    // ideal 会让采集器裁剪画面凑尺寸，只能用 max
     assert.deepEqual(constraints.width, { max: 1920 })
     assert.deepEqual(constraints.height, { max: 1080 })
     assert.deepEqual(constraints.frameRate, { ideal: 60, max: 60 })
@@ -117,7 +112,7 @@ describe('supportsCaptureProfile', () => {
     assert.equal(
       supportsCaptureProfile({
         ...profile,
-        // 老调用方可能还带着这个字段：不该因此被拒。
+        // 老调用方仍可能带这个字段，不应因此被拒
         ...({ maxBitrate: 10_000 } as Record<string, number>),
       }),
       true
@@ -196,7 +191,7 @@ describe('audioSenderCeiling', () => {
 
   it('没写 maxaveragebitrate 时按 libwebrtc 默认推导，而不是当成无上限', () => {
     const codecs = [opus('')]
-    // 48kHz 单声道默认 32kbps。
+    // 48kHz 单声道默认 32kbps
     assert.equal(
       audioSenderCeiling(sendParameters([{}], codecs), 128_000),
       32_000
@@ -227,8 +222,7 @@ describe('configureVideoSender', () => {
 
   it('不下发码率上限：sender 上残留的 maxBitrate 也被清掉', async () => {
     const sender = fakeSender()
-    // 模拟 sender 复用：上一次设置留下的上限必须被删掉。
-    // 固定返回同一个对象——configure 直接改它，再交给 setParameters。
+    // 模拟 sender 复用：固定返回同一对象，残留上限必须被清掉
     const stale = sendParameters([{ maxBitrate: 4_000_000 }])
     ;(
       sender as unknown as { getParameters: () => RTCRtpSendParameters }
@@ -239,7 +233,7 @@ describe('configureVideoSender', () => {
 
   it('浏览器改写参数时能被读回发现', async () => {
     const sender = fakeSender((parameters) => {
-      // 模拟浏览器把帧率改回去。
+      // 模拟浏览器改回帧率
       parameters.encodings[0]!.maxFramerate = 15
     })
     const readback = await configureVideoSender(sender, profile)
@@ -253,7 +247,7 @@ describe('configureVideoSender', () => {
     ).getParameters = () => sendParameters([{ maxBitrate: 100_000 }, {}])
     const readback = await configureVideoSender(sender, profile)
     assert.equal(readback.requested.maxFramerate, profile.maxFramerate)
-    // 单层才设 scaleResolutionDownBy；两层时不该出现在请求里。
+    // scaleResolutionDownBy 只在单层时设
     assert.equal(readback.requested.scaleResolutionDownBy, null)
   })
 
@@ -274,7 +268,7 @@ describe('qualityNeedsCaptureUpdate', () => {
   })
 
   it('只改帧率也要重下发采集约束', () => {
-    // 采集阶段的 frameRate.max 是硬上限：不算进来就永远调不到更高帧率。
+    // frameRate.max 是硬上限，不参与比较就调不到更高帧率
     assert.equal(
       qualityNeedsCaptureUpdate(base, { ...base, maxFramerate: 60 }),
       true
@@ -323,7 +317,7 @@ describe('configureAudioSender', () => {
     )
     assert.equal(readback.appliedMaxBitrate, MAX_AUDIO_SEND_BITRATE)
     assert.equal(readback.requestedMaxBitrate, MAX_AUDIO_SEND_BITRATE + 100_000)
-    // 请求值与实际值不同即视为浏览器改写，必须回报。
+    // 请求值与实际值不同即视为浏览器改写
     assert.equal(readback.mismatch, true)
   })
 })

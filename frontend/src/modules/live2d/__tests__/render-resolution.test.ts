@@ -7,7 +7,7 @@ import {
   shouldUpdateResolution,
 } from '../core/render-resolution.ts'
 
-// 画布超采样倍率：渲染器本身要 WebGL，没法在这里跑，把这段判定抽出来单独钉住。
+// 画布超采样倍率判定，渲染器需要 WebGL，这里只测纯函数
 
 describe('resolutionForViewport', () => {
   it('按像素预算给倍率：小窗口多采、大窗口少采', () => {

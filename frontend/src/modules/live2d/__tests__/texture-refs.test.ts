@@ -6,9 +6,7 @@ import {
   type RefCountedTexture,
 } from '../core/texture-refs.ts'
 
-// 贴图跨模型共享：同 URL 的第二个模型拿到的是同一个 Texture 实例
-// （Pixi 的 Assets 按绝对 URL 缓存）。共享本身是引擎做好的事，这里的
-// 责任只有一个 —— **别把别人的贴图销毁掉**，也别永远不释放。
+// 贴图跨模型共享（Pixi Assets 按绝对 URL 缓存），这里只负责别人的贴图不销毁、也不永不释放
 
 interface FakeTexture extends RefCountedTexture {
   id: string
@@ -58,8 +56,7 @@ test('超时迟到的模型不能减别人的计数', () => {
   // 别人已经加载完了
   retainTextureRefs(refs, [shared])
 
-  // 我这份从没登记过（加载超时，之后才落地）→ 释放时既不能减计数，
-  // 也不能销毁这张图
+  // 我这份从未登记（加载超时后才落地），释放时既不能减计数也不能销毁
   assert.deepEqual(releaseTextureRefs(refs, [shared], false), [])
   assert.equal(refs.get(shared), 1)
 })

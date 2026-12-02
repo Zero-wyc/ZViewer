@@ -1,16 +1,6 @@
 /**
- * 多连接（边）统计的汇总。
- *
- * Piik 链路没有「唯一一条 PC」：房主对每位观众各开一条出边，观众之间互助时
- * 一个人还可能同时有入边和出边。面板要给的是**这次共享**的整体状况，所以
- * 先把每条边的 `ShareStats` 汇总成一份，再照旧渲染。
- *
- * 汇总不是简单求和：
- *  - 码率求和（每条边都真占一份上行带宽），但中继节点优先看入边，否则同一
- *    路流在入边和出边上会被算两遍；
- *  - 帧率/丢包取**最差的一条**——面板回答的是「现在卡不卡」，某位观众掉帧
- *    就该显示掉帧，平均值会把问题抹平；
- *  - 受限原因取最严重的一档（CPU 优先），处置方式不由平均值决定。
+ * 多连接（边）统计汇总：房主对每位观众一条出边，观众可能同时有入边与出边。
+ * 码率求和但中继优先看入边，帧率/丢包取最差的一条，受限原因取最严重档
  */
 import type { PeerQuality } from './peer-quality.ts'
 import {
@@ -26,10 +16,7 @@ export interface ShareEdgeStats {
   direction: 'inbound' | 'outbound'
   state: RTCPeerConnectionState
   stats: ShareStats
-  /**
-   * 观众侧回传的质量（`remote-inbound-rtp`），只有房主的出边有。
-   * 丢包、RTT、抖动这些数在出边上本来就看不到，得靠对方回传。
-   */
+  /** 观众侧回传的质量（remote-inbound-rtp），仅房主出边有 */
   quality?: PeerQuality
 }
 
@@ -50,12 +37,7 @@ const LIMITATION_RANK: Record<QualityLimitationReason, number> = {
   cpu: 3,
 }
 
-/**
- * 连接状态的严重程度。
- *
- * `failed` 排最前：一位观众断了不该被其余正常连接掩盖。`disconnected` 是
- * 可恢复的抖动，但面板也得如实说「现在不通」。
- */
+/** 连接状态严重程度：failed 优先，disconnected 是抖动但也要如实报告 */
 const STATE_RANK: Record<RTCPeerConnectionState, number> = {
   failed: 6,
   disconnected: 5,
@@ -135,7 +117,7 @@ export function aggregateEdgeStats(
   if (edges.length === 0) return result
 
   const views = edges.map((edge) => edge.stats)
-  // 中继节点既有入边也有出边，同一路流会被算两遍：优先报入边（他真正在看的）。
+  // 中继同一路流会被算两遍，优先报入边
   const outbound = edges.filter((edge) => edge.direction === 'outbound')
   const inbound = edges.filter((edge) => edge.direction === 'inbound')
   const rateSource = inbound.length > 0 ? inbound : outbound
@@ -159,8 +141,7 @@ export function aggregateEdgeStats(
   result.packetsReceived = sumOf(views.map((view) => view.packetsReceived))
   result.packetsSent = sumOf(views.map((view) => view.packetsSent))
   result.packetsLost = sumOf(views.map((view) => view.packetsLost))
-  // 累计丢包率按「总丢包 / 总发包」重算，比逐边取平均更接近真实；窗口丢包率
-  // 没有原始包数可加权，取最差的一条（面板说的是「现在卡不卡」）。
+  // 累计丢包率按总丢包/总发包重算；窗口丢包率取最差一条
   const received = result.packetsReceived ?? 0
   const lost = result.packetsLost
   result.packetLossRate =
@@ -190,15 +171,14 @@ export function aggregateEdgeStats(
   result.framesDroppedWindow = sumOf(
     views.map((view) => view.framesDroppedWindow)
   )
-  // 编码/解码耗时是「单帧成本」，多条边各编一次就取最慢的那条。
+  // 编解码耗时是单帧成本，取最慢的一条
   result.encodeMsPerFrame = maxOf(views.map((view) => view.encodeMsPerFrame))
   result.decodeMsPerFrame = maxOf(views.map((view) => view.decodeMsPerFrame))
 
-  // 音频在每条边上都是同一路混音，取一条就够了——相加会得出「音量翻倍」的假象。
+  // 每条边都是同一路混音，取一条即可
   result.audio = views.find((view) => view.audio !== null)?.audio ?? null
 
-  // 出边看不到入向丢包与抖动（发送端没有 inbound-rtp），退回观众回传的那份：
-  // 房主判断「观众卡不卡」靠的就是它。
+  // 出边看不到入向丢包与抖动，退回观众回传的那份
   const peerQualities = edges
     .map((edge) => edge.quality ?? null)
     .filter((quality): quality is PeerQuality => quality !== null)

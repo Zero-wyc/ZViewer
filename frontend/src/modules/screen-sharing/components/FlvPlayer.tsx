@@ -1,15 +1,4 @@
-/**
- * FlvPlayer —— HTTP-FLV 拉流播放器（ArtPlayer 壳 + 统一引擎路由版）。
- *
- * - ArtPlayer 只承担视频元素与解封装渲染；舞台、玻璃拟态控制栏、全屏
- *   与分屏评论区统一由 PlayerChrome 提供（与 WebRTC 观众端同一套外壳）
- * - 拉流与 flv.js 实例管理走引擎层统一路由（selectEngine → flv-engine
- *   isLive 模式）：重连（指数退避 5 次）、延迟追赶、统计上报由引擎
- *   提供，本组件只消费 FlvRuntimeEvents 驱动连接状态机与统计展示
- * - 保留：自动播放静音重试、卡死自动恢复（waiting 兜底跳帧 +
- *   stalled 定时器检测）、刷新重建
- * - props 契约与重构前完全一致（WatchPage / StreamPushPage 无需改动）
- */
+/** HTTP-FLV 拉流播放器：ArtPlayer 提供视频元素，外壳与控制栏由 PlayerChrome 提供；拉流与重连走统一引擎路由 */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Artplayer from 'artplayer'
 import type { Option } from 'artplayer'
@@ -20,19 +9,13 @@ import { PlayerChrome, type PlayerChromeStatus } from './PlayerChrome'
 import '@/modules/art-player/art-overrides.css'
 import { t } from '@/i18n'
 
-/** flv.js 统计信息
- *
- * 注意：flv.js 的 STATISTICS_INFO 事件只提供网络层统计，
- * 不提供 videoDataRate/audioDataRate 等编码层信息。
- * 帧率通过 decodedFrames 差值自行计算，
- * 总码率近似为 speed（下载速度 KB/s）× 8。
- */
+/** flv.js 统计：STATISTICS_INFO 只给网络层数据；fps 由 decodedFrames 差值计算，总码率约为 speed × 8 */
 export interface FlvStatistics {
-  /** 网络下载速度 (KB/s) */
+  /** 下载速度，KB/s */
   speed: number
-  /** 当前近似总码率 (Kbps)，由 speed × 8 计算得出 */
+  /** 近似总码率，Kbps = speed × 8 */
   totalDataRate: number
-  /** 当前帧率（fps），由 decodedFrames 差值 / 时间差计算） */
+  /** 帧率，fps，由 decodedFrames 差值计算 */
   fps: number
   /** 已解码帧数 */
   decodedFrames: number
@@ -41,29 +24,22 @@ export interface FlvStatistics {
 }
 
 interface FlvPlayerProps {
-  /** 拉流地址（HTTP-FLV），例如 /live/xxxx.flv?ticket=…（与页面同源同端口） */
+  /** HTTP-FLV 地址，与页面同源同端口 */
   src: string
-  /** 是否自动播放 */
   autoPlay?: boolean
-  /** 是否静音（默认 true，处理浏览器自动播放策略） */
+  /** 默认静音以绕过自动播放策略 */
   muted?: boolean
-  /** 附加 className */
   className?: string
-  /** 拉流出错时回调 */
   onError?: (error: Error) => void
-  /** 状态变化回调 */
   onStatusChange?: (
     status: 'connecting' | 'playing' | 'error' | 'stopped'
   ) => void
-  /** 统计信息回调（每秒触发） */
+  /** 每秒触发 */
   onStatistics?: (stats: FlvStatistics) => void
-  /** 网页全屏状态（受控） */
   isWebFullscreen?: boolean
-  /** 切换网页全屏 */
   onToggleWebFullscreen?: () => void
-  /** 全屏时可分屏显示的评论区 */
   commentPanel?: ReactNode
-  /** 手机竖屏非全屏时「查看全部评论」入口 */
+  /** 手机竖屏非全屏时的评论入口 */
   onOpenCommentSheet?: () => void
 }
 
@@ -91,7 +67,7 @@ export function FlvPlayer({
   const [isMuted, setIsMuted] = useState(muted)
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('connecting')
 
-  // 用 ref 存储回调，避免内联函数引用变化导致 useEffect 重新执行（播放器闪烁）
+  // 回调存 ref，避免内联函数引用变化触发 effect 重建
   const onErrorRef = useRef(onError)
   const onStatusChangeRef = useRef(onStatusChange)
   const onStatisticsRef = useRef(onStatistics)
@@ -106,16 +82,14 @@ export function FlvPlayer({
     autoPlayRef.current = autoPlay
   }, [onError, onStatusChange, onStatistics, muted, autoPlay])
 
-  // 统一引擎路由：attach / cleanup 由 usePlayerSource 管理（串行队列、
-  // video 级会话互斥、活跃引擎登记）。直播错误由 flv-engine 内部退避
-  // 重连并经 flvRuntimeEvents 上报，不经 onPlaybackError 全局提示。
+  // attach / cleanup 由 usePlayerSource 管理；直播错误由引擎退避重连并经 flvRuntimeEvents 上报，不走全局提示
   const { attachSource, cleanup } = usePlayerSource({ videoRef })
 
-  // 统计帧率计算状态（flv.js STATISTICS_INFO 不直接提供 fps）
+  // STATISTICS_INFO 不含 fps，按 decodedFrames 差值计算
   const lastStatsTimeRef = useRef(0)
   const lastDecodedFramesRef = useRef(0)
 
-  // 创建 ArtPlayer + 引擎 attach（src 变化 / 手动刷新时重建）
+  // src 变化或手动刷新时重建
   useEffect(() => {
     const container = containerRef.current
     if (!container || !src) return
@@ -129,7 +103,7 @@ export function FlvPlayer({
     lastStatsTimeRef.current = 0
     lastDecodedFramesRef.current = 0
 
-    // ── ArtPlayer 实例（isLive 隐藏进度条与时间显示）────────────
+    // isLive 隐藏进度条与时间显示
     const art = new Artplayer({
       container,
       url: '',
@@ -137,7 +111,7 @@ export function FlvPlayer({
       isLive: true,
       muted: mutedRef.current,
       autoplay: false,
-      // 禁用单击视频区域暂停：共享画面通过控制栏按钮控制
+      // 暂停交给控制栏，禁用单击视频
       click: false,
       hotkey: false,
       pip: false,
@@ -147,7 +121,7 @@ export function FlvPlayer({
       flip: false,
       playbackRate: false,
       aspectRatio: false,
-      // 禁用 ArtPlayer 原生全屏和控制栏；由自定义控制栏接管
+      // 原生全屏与控制栏由自定义控制栏接管
       fullscreen: false,
       fullscreenWeb: false,
       subtitleOffset: false,
@@ -159,10 +133,9 @@ export function FlvPlayer({
       moreVideoAttr: {
         playsInline: true,
       },
-      // 禁用 ArtPlayer 原生控制栏
       controls: [],
     } as Option)
-    // 空 url 初始化会让 ArtPlayer 一直显示 loading，延迟隐藏
+    // 空 url 会一直显示 loading，延迟隐藏
     const hideLoadingTimer = setTimeout(() => {
       art.loading.show = false
     }, 100)
@@ -171,7 +144,7 @@ export function FlvPlayer({
     video.muted = mutedRef.current
     videoRef.current = video
 
-    // ── video 事件监听：同步播放/静音状态到自定义控制栏 ──────
+    // 同步播放与静音状态到控制栏
     const handlePlay = () => setIsPlaying(true)
     const handlePause = () => setIsPlaying(false)
     const handleVolumeChange = () => setIsMuted(video.muted)
@@ -179,9 +152,7 @@ export function FlvPlayer({
     video.addEventListener('pause', handlePause)
     video.addEventListener('volumechange', handleVolumeChange)
 
-    // ── 阻止点击视频画面暂停/播放：由控制栏按钮控制 ──────────
-    // ArtPlayer 的 click:false 可能不完全阻止点击暂停，
-    // 在 capture 阶段拦截 click/dblclick 确保 video 点击不触发任何操作
+    // click:false 未必挡住点击暂停，在 capture 阶段拦截 click/dblclick
     const blockVideoClick = (e: Event) => {
       if (e.target === video) {
         e.stopImmediatePropagation()
@@ -191,8 +162,7 @@ export function FlvPlayer({
     video.addEventListener('click', blockVideoClick, true)
     video.addEventListener('dblclick', blockVideoClick, true)
 
-    // ── 源挂载：走统一引擎路由（selectEngine → flv-engine isLive）──
-    // 事件经 ref 转发，引擎闭包持有的回调稳定不随渲染变化。
+    // 事件经 ref 转发，引擎闭包持有的回调稳定
     const runtimeEvents: FlvRuntimeEvents = {
       onRetrying: (attempt, max) => {
         console.log(`[FlvPlayer] retrying ${attempt}/${max}`)
@@ -249,13 +219,13 @@ export function FlvPlayer({
 
     void attachSource(video, source)
       .then(() => {
-        // metadata 就绪：关闭 loading（部分流 MEDIA_INFO 早于 resolve 已触发）
+        // 部分流的 MEDIA_INFO 早于 resolve 到达，这里再关一次 loading
         setLoading(false)
         setErrorMsg(null)
         setStreamStatus('playing')
         onStatusChangeRef.current?.('playing')
 
-        // 自动播放（静音重试处理浏览器自动播放策略）
+        // 自动播放失败时静音重试
         if (autoPlayRef.current) {
           const tryPlay = async () => {
             try {
@@ -285,7 +255,7 @@ export function FlvPlayer({
         }
       })
       .catch((err: unknown) => {
-        // attach 失败（waitForMetadata 30s 超时 / flv.js 不可用等）
+        // attach 失败：metadata 超时或 flv.js 不可用
         const message = err instanceof Error ? err.message : t('直播流连接失败')
         console.error('[FlvPlayer] attach failed:', err)
         setErrorMsg(message)
@@ -294,7 +264,7 @@ export function FlvPlayer({
         onStatusChangeRef.current?.('error')
       })
 
-    // 卡死自动恢复：当视频暂停但 buffered 有数据时，向前跳过一小段恢复播放
+    // buffered 有数据但播放卡死时，向前跳转恢复
     const handleWaiting = () => {
       if (video.readyState < 3) {
         const buffered = video.buffered
@@ -312,7 +282,7 @@ export function FlvPlayer({
     }
     video.addEventListener('waiting', handleWaiting)
 
-    // 兜底：video 播放卡住但未触发 waiting 时，通过定时器检测 stalled 状态
+    // 未触发 waiting 的卡死由定时器检测
     const stallCheckTimer = setInterval(() => {
       if (!video.paused && video.readyState < 3) {
         const buffered = video.buffered
@@ -348,7 +318,6 @@ export function FlvPlayer({
     }
   }, [src, reloadVersion, attachSource, cleanup])
 
-  // ── 控制栏操作 ─────────────────────────────────────────
   const handleTogglePlayPause = useCallback(() => {
     const video = videoRef.current
     if (!video) return

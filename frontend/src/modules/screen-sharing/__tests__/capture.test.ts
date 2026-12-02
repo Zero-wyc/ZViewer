@@ -1,9 +1,6 @@
 /**
- * 采集选项的纯函数部分。
- *
- * 只测 `displayMediaOptions`：它决定了「不共享系统声」时到底向浏览器要什么，
- * 而这个选择一旦要求了音频再丢掉，浏览器的共享选择器仍会显示声音开关，
- * 用户会以为自己勾上了。
+ * 只测 displayMediaOptions：不共享系统声时不能请求音频，
+ * 否则浏览器共享选择器仍会显示声音开关
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
@@ -21,7 +18,6 @@ describe('displayMediaOptions', () => {
     assert.equal(audio.echoCancellation, false)
     assert.equal(audio.noiseSuppression, false)
     assert.equal(audio.autoGainControl, false)
-    // 音乐/系统声要立体声，单声道会被下混。
     assert.deepEqual(audio.channelCount, { ideal: 2 })
   })
 

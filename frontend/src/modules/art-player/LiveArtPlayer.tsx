@@ -1,13 +1,6 @@
 /**
- * LiveArtPlayer —— 直播 / WebRTC 场景的 ArtPlayer 统一封装。
- *
- * 适用场景：
- * - WebRTC 远程流观看（RemoteVideoPlayer / DirectWatchPage）：父组件通过
- *   onVideoReady 拿到 art.video 后自行绑定 srcObject
- * - 本地采集预览（DirectSharePage / SharePage）：同上
- * - HTTP-FLV 直播由 FlvPlayer 单独封装（带重试与统计），不经过本组件
- *
- * isLive 模式下 ArtPlayer 自动隐藏进度条与时间显示，仅保留播放/音量/全屏。
+ * 直播 / WebRTC 场景的 ArtPlayer 封装：父组件通过 onVideoReady 拿到 video 后自行绑定 srcObject
+ * HTTP-FLV 直播由 FlvPlayer 单独封装；isLive 模式隐藏进度条与时间显示
  */
 import { useEffect, useRef } from 'react'
 import { useArtPlayer } from './useArtPlayer'
@@ -21,12 +14,9 @@ export interface LiveArtPlayerProps {
   /** 初始静音（默认 true，规避浏览器自动播放限制） */
   muted?: boolean
   /**
-   * 静音交由外部托管。
-   *
-   * 观众端用 `ViewerAudio` 统一管理「静音 + 增益」：增益模式下它会把
-   * `video.muted` 强置为 true（出声改走 GainNode），此时播放器再按 React
-   * 的 `muted` 回写元素，同一路声音就会播两次。为 true 时本组件只在挂载时
-   * 应用一次初始值，之后不再改写。
+   * 静音交由外部托管
+   * 观众端 ViewerAudio 在增益模式下会把 video.muted 强置为 true 并改走 GainNode，
+   * 播放器若再按 React 的 muted 回写就会播两次；为 true 时只在挂载时应用一次
    */
   managedMuted?: boolean
   /** 是否显示控制栏（本地预览场景可传 false 完全隐藏） */
@@ -86,8 +76,7 @@ export function LiveArtPlayer({
     return () => clearTimeout(timer)
   }, [art])
 
-  // 控制栏整体显隐
-  // React Compiler 误报：直接操作 ArtPlayer 内部 DOM 是必要行为。
+  // React Compiler 误报，直接操作 ArtPlayer 内部 DOM 是必要的
   /* eslint-disable react-hooks/immutability */
   useEffect(() => {
     if (!art) return
@@ -107,9 +96,7 @@ export function LiveArtPlayer({
     }
   }, [video])
 
-  // ── 阻止点击视频画面暂停/播放：由控制栏按钮控制 ──────────
-  // ArtPlayer 的 click:false 可能不完全阻止点击暂停，
-  // 在 capture 阶段拦截 click/dblclick 确保 video 点击不触发任何操作
+  // click:false 不能完全阻止点击暂停，在 capture 阶段拦截 click/dblclick
   useEffect(() => {
     if (!video) return
     const blockVideoClick = (e: Event) => {
@@ -126,7 +113,7 @@ export function LiveArtPlayer({
     }
   }, [video])
 
-  // muted 变更同步（托管模式下由 ViewerAudio 独占，见 managedMuted 注释）
+  // muted 变更同步；托管模式下由 ViewerAudio 独占
   useEffect(() => {
     if (managedMuted) return
     if (video) {

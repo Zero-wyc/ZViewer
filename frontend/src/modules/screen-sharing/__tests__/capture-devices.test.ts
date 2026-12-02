@@ -1,10 +1,6 @@
 /**
- * 摄像头采集约束单测。
- *
- * 这里钉的是三条「错了就没画面或者换错设备」的规则：
- *  1. 尺寸用 `ideal`（摄像头的固定格式列表匹配 `max` 容易回落到最差档）；
- *  2. 二次下发（换档位）**不能**带 deviceId / facingMode——那等于换设备；
- *  3. `resizeMode: exact 'none'` 失败时要有去掉它的降级路径。
+ * 摄像头采集约束单测：尺寸用 ideal（max 易回落到最差档），换档位不带设备选择
+ * resizeMode: exact 'none' 失败时走去掉它的降级路径
  */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'

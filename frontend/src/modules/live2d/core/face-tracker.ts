@@ -23,56 +23,34 @@ import {
 } from './face-pose'
 import { supportsWasmSimd } from './wasm-simd'
 
-// 摄像头动捕：本地人脸检测 → 归一化注视点 + 面部表情 + 头部 6DOF，交给上行链路。
-//
-// 几条硬约束：
-//   - **画面不出本机**：getUserMedia 的流只喂给离屏 <video>，检测在本机跑，
-//     不发网络、不落盘。上行链路只发算出来的 0~1 坐标与角度。
-//   - **按需加载**：MediaPipe 的 JS 与 11MB wasm 只有在用户点开开关时才拉，
-//     而且用动态 import 单独切块，不进房间页的主链路。
-//   - **失败要能说清**：权限拒绝 / 没有摄像头 / 被占用是三种完全不同的处理，
-//     统一报「打开失败」用户只会反复点开关。
+// 摄像头动捕：本地人脸检测 → 归一化注视点 + 表情 + 头部 6DOF，交给上行链路。
+// 画面不出本机：getUserMedia 的流只喂给离屏 video，不发文不落盘，上行只发算出的坐标与角度。
+// MediaPipe JS 与 11MB wasm 按需动态 import，不进房间页主链路；
+// 权限拒绝、无摄像头、被占用分开报错
 
 const WASM_BASE = '/live2d/face/wasm'
 const MODEL_URL = '/live2d/face/face_landmarker.task'
 
-// ---------------------------------------------------------------------------
-// 精度档位
-// ---------------------------------------------------------------------------
-
 export type Live2DFaceQuality = 'smooth' | 'standard' | 'precise'
 
-/**
- * 一档精度对应的全部参数。
- *
- * 为什么是"档位"而不是把四个数字都做成滑杆：这四个量互相牵制——帧率提上去
- * 但分辨率不提，关键点精度不会变好，只会更抖；分辨率提上去但帧率不降，低端
- * 机器直接掉到 5fps，看起来比低精度还差。预设把互相匹配的组合钉死，用户只选
- * 一次"要流畅还是要准"。
- */
+/** 一档精度对应的全部参数；帧率、分辨率与平滑系数互相牵制，按档位固定组合 */
 interface QualityPreset {
   /** 两次检测之间的最小间隔 */
   intervalMs: number
-  /** 请求的摄像头分辨率（ideal，设备不支持会自动降到最近的档） */
+  /** 摄像头分辨率 ideal 值，设备不支持时自动降级 */
   width: number
   height: number
   /** 注视点平滑系数 */
   gazeAlpha: number
   /** 表情/嘴眼的平滑系数 */
   blendAlpha: number
-  /** 头部旋转的平滑系数（颈椎有惯性，比表情慢） */
+  /** 头部旋转平滑系数，比表情慢 */
   headAlpha: number
 }
 
-/**
- * 三档。
- *
- * 分辨率的收益是**平方**级的：脸在 320×240 里只有 ~90px 宽，关键点误差 2~3px
- * 就是 3% 的眼距；640×480 下同样的绝对误差只剩 1.5%。这就是"提升精度"最
- * 实在的一刀，比任何滤波都有效。代价是每帧多几毫秒的上传/采样。
- */
+/** 分辨率直接影响关键点相对误差：320×240 下 2~3px 约为眼距的 3%，640×480 下约 1.5% */
 export const FACE_QUALITY_PRESET: Record<Live2DFaceQuality, QualityPreset> = {
-  // 低端机 / 只想"能动能眨眼"：10fps，最小分辨率，平滑最重
+  // 低端机：10fps，最小分辨率，平滑最重
   smooth: {
     intervalMs: 100,
     width: 320,
@@ -81,7 +59,7 @@ export const FACE_QUALITY_PRESET: Record<Live2DFaceQuality, QualityPreset> = {
     blendAlpha: 0.5,
     headAlpha: 0.3,
   },
-  // 默认：15fps，480×360，和改造前的开销基本持平
+  // 默认：15fps，480×360
   standard: {
     intervalMs: 66,
     width: 480,
@@ -90,7 +68,7 @@ export const FACE_QUALITY_PRESET: Record<Live2DFaceQuality, QualityPreset> = {
     blendAlpha: 0.55,
     headAlpha: 0.4,
   },
-  // 高精度：30fps，640×480。GPU 委托下 20~40ms/帧，30fps 基本吃满一个核
+  // 高精度：30fps，640×480，GPU 委托下 20~40ms/帧
   precise: {
     intervalMs: 33,
     width: 640,
@@ -101,17 +79,15 @@ export const FACE_QUALITY_PRESET: Record<Live2DFaceQuality, QualityPreset> = {
   },
 }
 
-/** 动捕的运行时配置。改任意一项都不需要重开摄像头（见 setConfig）。 */
+/** 动捕的运行时配置，改任意一项都不需要重开摄像头 */
 export interface FaceTrackerConfig {
   quality: Live2DFaceQuality
   /**
-   * 3D 头部：用位姿矩阵解 3 轴旋转，并把平移做成视差（6DOF）。
-   *
-   * 关掉时退回"眼线算滚转 + 鼻尖算偏航"的 2D 估计，也就是改造前的行为。
-   * 需要重建检测器（矩阵是构建选项，不是每帧参数）。
+   * 3D 头部：用位姿矩阵解 3 轴旋转与平移视差（6DOF）。
+   * 关掉退回 2D 估计；切换需重建检测器，矩阵是构建选项
    */
   head3d: boolean
-  /** 眼球跟随：虹膜相对眼窝的位置。不需要重建检测器，只是不写对应参数。 */
+  /** 眼球跟随：虹膜相对眼窝的位置；切换不重建检测器 */
   eyeTrack: boolean
 }
 
@@ -121,26 +97,20 @@ export const FACE_TRACKER_DEFAULTS: FaceTrackerConfig = {
   eyeTrack: true,
 }
 
-/** 标定采样数：约 0.8 秒（按 15fps 算），让用户刚打开时不用刻意静止太久。 */
+/** 标定采样数，约 0.8 秒（15fps） */
 const NEUTRAL_SAMPLES = 12
-/** 多久没检测到人脸就放弃接管（交回鼠标）。 */
+/** 丢脸多久后交回鼠标控制 */
 const FACE_LOST_MS = 1200
-/** detectForVideo 连续抛错多少次（≈0.5s）就触发降级重建。 */
+/** detectForVideo 连续抛错达到该次数约 0.5s 后重建 */
 const DETECT_FAIL_LIMIT = 8
-/** 曾经见过脸之后持续丢脸多久，才认定是 GPU graph 半死并降级（区别于低头看键盘）。 */
+/** 见过脸后持续丢脸多久判定为 GPU graph 半死 */
 const NO_FACE_DEGRADE_MS = 8000
-/** 两次重建之间的最小间隔，防止反复重建来回抖动。 */
+/** 两次重建的最小间隔 */
 const REBUILD_COOLDOWN_MS = 30000
 
 export type FaceTrackerStatus = 'starting' | 'tracking' | 'no-face'
 
-/**
- * 一帧动捕的完整结果。
- *
- * 把原来分散的 gaze / blend 收进一个结构：调用方（上行链路）需要的是
- * 「这一帧能驱动什么」，而不是三个各自可能为 null 的 getter——分开取时
- * 很容易在某个为 null 的分支上把模型按成奇怪的表情。
- */
+/** 一帧动捕的完整结果，供上行链路按帧消费 */
 export interface FacePose {
   /** 0~1 注视点 */
   gaze: { x: number; y: number }
@@ -166,22 +136,20 @@ export interface FacePose {
   /** 眼球指向 -1~1（y 已翻成"向上为正"）；关掉眼球跟随或没有虹膜时为 0 */
   eye: { x: number; y: number }
   /**
-   * head/offset/depth 这三个量这一帧是否**有效**。
+   * head/offset/depth 这一帧是否有效
    *
-   * 为什么不能只看数值：关掉 3D 时它们是 0（编码后 0.5），和"正对镜头"完全
-   * 同形。接收端若照写，就会把引擎按注视点带动的头部钉死在正前方——这正是
-   * 老客户端"头不会动"的来源。所以可用性必须显式传，而不是猜。
+   * 关掉 3D 时这些量是 0（编码后 0.5），与"正对镜头"同形，所以可用性必须显式传
    */
   headActive: boolean
-  /** eye 这一帧是否有效（同上：关掉眼球跟随或运行时没给虹膜）。 */
+  /** eye 这一帧是否有效；关掉跟随或没有虹膜时为 false */
   eyeActive: boolean
 }
 
 /** 监视窗要画的东西：原始画面 + 最近一帧的关键点。 */
 export interface FacePreviewFrame {
-  /** 离屏 video（调用方只读，不要持有） */
+  /** 离屏 video，调用方只读 */
   video: HTMLVideoElement | null
-  /** 最近一帧的 468 个关键点（归一化坐标，可能为 null） */
+  /** 最近一帧的 468 个关键点，归一化坐标 */
   landmarks: readonly FaceLandmark[] | null
   /** 检测器当前有没有跟上人脸 */
   hasFace: boolean
@@ -189,7 +157,7 @@ export interface FacePreviewFrame {
   calibrating: boolean
 }
 
-/** 带用户可读原因的失败：调用方直接展示 message。 */
+/** 带用户可读原因的失败，调用方直接展示 message */
 export class FaceTrackError extends Error {}
 
 export class FaceTracker {
@@ -210,21 +178,17 @@ export class FaceTracker {
   private blend: FaceBlend = { mouth: 0, eyes: 1, eyeLeft: 1, eyeRight: 1 }
   /** 表情细节（嘴形/眉毛），-1~1，平滑后 */
   private extras: FaceExtras = { form: 0, brow: 0 }
-  /** 滚转，-1~1，已减掉标定基线（3D 可用时来自位姿矩阵，否则来自眼线） */
+  /** 滚转 -1~1，已减标定基线；3D 可用时来自矩阵，否则来自眼线 */
   private roll = 0
-  /** 标定期的滚转基线：用户本来歪着头坐，模型不该跟着歪 */
+  /** 标定期滚转基线，用户本来歪头时模型不该跟着歪 */
   private neutralRoll: number | null = null
   private neutralRollSum = 0
   private neutralRollCount = 0
 
-  // ---- 3D 头部（6DOF）----
   private head: { x: number; y: number } = { x: 0, y: 0 }
   /**
-   * 上一帧的**未平滑**偏航目标（-1~1）。
-   *
-   * 单独存一份是因为眨眼的侧脸补偿要用它，而补偿发生在 `trackBlend` 里、
-   * 早于本帧的 `trackHead`。用未平滑值而不是 `head.x`：快速转头时平滑值
-   * 落后两三帧，补偿会明显来迟——那恰好是远侧眼最不可信的瞬间。
+   * 上一帧未平滑的偏航目标（-1~1）。
+   * 侧脸补偿在 trackBlend 里早于 trackHead，平滑值在快速转头时会落后
    */
   private headYawTarget = 0
   private offset: { x: number; y: number } = { x: 0, y: 0 }
@@ -232,13 +196,7 @@ export class FaceTracker {
   private neutralHead: HeadPoseNeutral | null = null
   private neutralHeadSum: HeadPoseNeutral | null = null
   private neutralHeadCount = 0
-  /**
-   * 坐标系符号（±1）。
-   *
-   * 不同运行时对"向左转头"给出的正负号并不统一，而符号错了的表现是
-   * "我向左看、模型向右看"——用户只会说"动捕坏了"。这里在标定期用几何量
-   * （鼻尖偏移 / 眼线角度）与矩阵量做相关，自动定出符号。
-   */
+  /** 坐标系符号 ±1，标定期由几何量与矩阵量做相关自动定出 */
   private signs = { yaw: 1, pitch: 1, roll: 1 }
   private signSamples: {
     yaw: Array<[number, number]>
@@ -246,23 +204,22 @@ export class FaceTracker {
     roll: Array<[number, number]>
   } = { yaw: [], pitch: [], roll: [] }
 
-  // ---- 眼球跟随 ----
   private eye: { x: number; y: number } = { x: 0, y: 0 }
   private neutralEye: { x: number; y: number } | null = null
   private neutralEyeSum = { x: 0, y: 0, count: 0 }
 
-  /** 最近一帧的关键点，只给监视窗画轮廓用（不参与上行） */
+  /** 最近一帧关键点，只供监视窗绘制，不参与上行 */
   private lastLandmarks: readonly FaceLandmark[] | null = null
   private onStatus?: (status: FaceTrackerStatus) => void
-  /** 当前 landmarker 用的委托。GPU 创建成功 ≠ 运行时能用，降级时要记住从哪退。 */
+  /** 当前 landmarker 的委托；GPU 创建成功不代表运行时可用 */
   private delegate: 'GPU' | 'CPU' = 'GPU'
-  /** detectForVideo 连续抛错的次数（成功一帧即清零） */
+  /** detectForVideo 连续抛错次数，成功一帧清零 */
   private detectFailures = 0
-  /** GPU 模式下是否已经降级过 CPU（只降一次，避免反复重建抖动） */
+  /** GPU 模式下是否已降级过 CPU，只降一次 */
   private gpuRetried = false
-  /** 是否正在重建 landmarker（防并发） */
+  /** 是否正在重建 landmarker，防并发 */
   private rebuilding = false
-  /** 上次重建完成的时间戳（Date.now 口径，用于冷却） */
+  /** 上次重建完成时间，Date.now 口径 */
   private lastRebuildAt = 0
 
   // erasableSyntaxOnly：不能用参数属性，状态回调显式赋值
@@ -285,17 +242,14 @@ export class FaceTracker {
     return tracker
   }
 
-  /** 是否有「刚检测到」的人脸。false 时调用方应交回鼠标。 */
+  /** 是否有刚检测到的人脸；false 时调用方交回鼠标 */
   hasFace(): boolean {
     return this.lastSeenAt > 0 && Date.now() - this.lastSeenAt < FACE_LOST_MS
   }
 
   /**
-   * 当前这一帧能驱动的全部量。没人脸时返回 null（调用方交回鼠标）。
-   *
-   * 注意「有脸但这一帧没给 blendshape」和「根本没脸」是两件事：前者仍然返回
-   * 姿态（视线可用），嘴/眼/表情沿用上一帧的平滑值，不会因为一帧缺数据就
-   * 整脸僵一下；后者返回 null，让调用方停发上行、把控制权交回鼠标。
+   * 当前帧能驱动的全部量；没脸时返回 null，调用方交回鼠标。
+   * 有脸但这一帧缺 blendshape 时仍返回姿态，嘴眼表情沿用上一帧
    */
   getPose(): FacePose | null {
     if (!this.hasFace()) return null
@@ -385,7 +339,7 @@ export class FaceTracker {
       this.resetHeadCalibration()
       if (!merged.head3d) {
         // 关掉 3D 时把滚转基线也清掉：接下来的几何角度要重新标定，
-        // 否则会拿矩阵时代的基线去减几何量，歪头角度整段偏掉。
+        // 否则会拿矩阵时代的基线去减几何量，歪头角度整段偏掉
         this.neutralRoll = null
         this.neutralRollSum = 0
         this.neutralRollCount = 0
@@ -395,7 +349,7 @@ export class FaceTracker {
 
     if (merged.quality !== prev.quality) await this.applyCapture()
     // 帧率/矩阵开关都只有重建检测器才生效；矩阵没变时重建也不是白干——
-    // intervalMs 在循环里读的是 this.preset，不需要重建。
+    // intervalMs 在循环里读的是 this.preset，不需要重建
     if (merged.head3d !== prev.head3d) await this.recreateLandmarker()
   }
 
@@ -417,21 +371,20 @@ export class FaceTracker {
     this.lastLandmarks = null
   }
 
-  // -------------------------------------------------------------------------
 
   private async prepare(): Promise<void> {
     // 1) wasm SIMD 探测。我们只分发 SIMD 版运行时（见 prepare-live2d-face.mjs），
-    //    老浏览器上与其加载出一堆 magic word 报错，不如直接说清楚。
+    //    老浏览器上与其加载出一堆 magic word 报错，不如直接说清楚
     if (!supportsWasmSimd()) {
       throw new FaceTrackError(t('浏览器不支持摄像头动捕'))
     }
     // 非安全上下文（局域网 http://192.168.x.x）下 getUserMedia 根本不存在，
-    // 报「权限被拒绝」会让人去翻浏览器设置。这里先把话说清楚。
+    // 报「权限被拒绝」会让人去翻浏览器设置。这里先把话说清楚
     if (!window.isSecureContext) {
       throw new FaceTrackError(t('摄像头动捕需要在本机或 HTTPS 下使用'))
     }
 
-    // 2) 摄像头。分辨率跟着精度档位走：脸占的像素越多，关键点越准。
+    // 2) 摄像头。分辨率跟着精度档位走：脸占的像素越多，关键点越准
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -460,7 +413,7 @@ export class FaceTracker {
       throw new FaceTrackError(t('摄像头打开失败'))
     }
 
-    // 3) 检测器。GPU 委托在部分老显卡/虚拟机上建不起来，失败后退回 CPU。
+    // 3) 检测器。GPU 委托在部分老显卡/虚拟机上建不起来，失败后退回 CPU
     try {
       const vision = await import('@mediapipe/tasks-vision')
       const fileset = await vision.FilesetResolver.forVisionTasks(WASM_BASE)
@@ -492,9 +445,9 @@ export class FaceTracker {
       runningMode: 'VIDEO',
       numFaces: 1,
       // 嘴型/眨眼要靠 blendshape 分数：关掉它就只能拿到关键点，
-      // 而关键点算张嘴幅度非常不稳（嘴唇厚度因人而异）。
+      // 而关键点算张嘴幅度非常不稳（嘴唇厚度因人而异）
       outputFaceBlendshapes: true,
-      // 3D 头部的唯一来源。关掉时矩阵字段是空数组，循环里自然会退回几何估计。
+      // 3D 头部的唯一来源。关掉时矩阵字段是空数组，循环里自然会退回几何估计
       outputFacialTransformationMatrixes: this.config.head3d,
     })
   }
@@ -556,7 +509,7 @@ export class FaceTracker {
       return
     }
     this.rebuilding = true
-    // 重建一律退到 CPU：CPU 委托没有 WebGL context 依赖，是最稳的兜底。
+    // 重建一律退到 CPU：CPU 委托没有 WebGL context 依赖，是最稳的兜底
     const from = this.delegate
     const to: 'GPU' | 'CPU' = 'CPU'
     if (from === 'GPU') this.gpuRetried = true
@@ -598,7 +551,7 @@ export class FaceTracker {
     } catch (err) {
       // GPU 委托的经典故障形态：创建成功、能跑几秒，随后 WebGL context 失效，
       // detectForVideo 开始每帧抛错。不计数不降级的话，用户就卡死在
-      // 「画面正常但永远未检测到人脸」。连续失败到阈值就重建（GPU → CPU）。
+      // 「画面正常但永远未检测到人脸」。连续失败到阈值就重建（GPU → CPU）
       this.detectFailures += 1
       if (this.detectFailures === 1) {
         console.warn('[live2d] 人脸检测开始抛错', err)
@@ -613,14 +566,14 @@ export class FaceTracker {
     const marks = result.faceLandmarks?.[0] as FaceLandmark[] | undefined
     const metrics = marks ? faceMetrics(marks) : null
     // 有脸但比例不可信（侧到只剩半张脸）时也不更新关键点：监视窗宁可停在
-    // 上一帧，也不要画一个明显错位的骨架。
+    // 上一帧，也不要画一个明显错位的骨架
     if (!metrics || !marks) {
       // 短暂丢失（低头看键盘）不该立刻把模型打回鼠标控制
       if (this.lastSeenAt && Date.now() - this.lastSeenAt >= FACE_LOST_MS) {
         this.onStatus?.('no-face')
       }
       // 另一种 GPU 失效形态：不抛错，但结果恒为空（graph 半死）。
-      // 曾经见过脸、丢脸超过阈值，且还没降级过 → 重建到 CPU 试一次。
+      // 曾经见过脸、丢脸超过阈值，且还没降级过 → 重建到 CPU 试一次
       if (
         this.delegate === 'GPU' &&
         !this.gpuRetried &&
@@ -666,7 +619,7 @@ export class FaceTracker {
     const raw = faceBlendFromScores(scores)
     if (!raw) return
     // 侧脸补偿放在平滑**之前**：补偿量本身要跟着平滑，否则偏航跨过阈值那
-    // 一帧会跳一下。偏航取上一帧的未平滑目标（见 headYawTarget 的注释）。
+    // 一帧会跳一下。偏航取上一帧的未平滑目标（见 headYawTarget 的注释）
     const target = stabilizeBlinkByYaw(raw, this.headYawTarget)
     const a = this.preset.blendAlpha
     this.blend = {
@@ -708,7 +661,7 @@ export class FaceTracker {
       scale: sum.scale / this.neutralCount,
     }
     // 一帧歪头角度都没拿到（运行时缺关键点）就按 0 处理：宁可跟着原始角度走，
-    // 也不要拿一个 null 去参与减法。
+    // 也不要拿一个 null 去参与减法
     this.neutralRoll =
       this.neutralRollCount > 0
         ? this.neutralRollSum / this.neutralRollCount
@@ -792,7 +745,7 @@ export class FaceTracker {
     const baseRoll = this.neutralRoll ?? 0
 
     // 3D 刚打开（或整体标定期间没拿到矩阵）时，头部基线还是空的：
-    // 先攒够样本再说，这段时间不动头，而不是用一个凭空的正对角度去减。
+    // 先攒够样本再说，这段时间不动头，而不是用一个凭空的正对角度去减
     if (rawHead && !this.neutralHead) {
       this.accumulateHead(rawHead, geometricRoll, metrics)
       return

@@ -1,14 +1,4 @@
-/**
- * 采集侧实测帧率计（借鉴 ZViewerAPP screenShareFrameMeter.ts）。
- *
- * 通过 MediaStreamTrackProcessor 读取 track 的 clone 流并纯计数帧，
- * 不重新编码、不碰发送中的 track，几乎零开销。
- *
- * 与 outbound-rtp 的发送帧率（framesPerSecond，混入编码+网络因素）不同，
- * 本帧率计测的是「捕获源真实产出帧率」，用于定位瓶颈：
- * - 采集帧率低 → 捕获源/机器问题，调发送参数无效；
- * - 采集帧率高、发送帧率低 → 编码器在丢帧（CPU 过载或带宽不足）。
- */
+/** 采集侧实测帧率：clone track 计数帧，不重新编码；与 outbound-rtp 发送帧率区分，用于定位瓶颈 */
 
 interface FrameProcessor {
   readable: ReadableStream<{ close(): void }>
@@ -30,7 +20,7 @@ export function createCaptureFrameMeter(
       }) => FrameProcessor
     }
   ).MediaStreamTrackProcessor
-  // 不支持 MediaStreamTrackProcessor 的环境（如 Firefox 旧版）静默降级，不影响共享
+  // 不支持 MediaStreamTrackProcessor 时静默降级
   if (!Processor) return undefined
 
   const clone = track.clone()
@@ -68,7 +58,7 @@ export function createCaptureFrameMeter(
         }
       }
     } catch {
-      /* 帧率计任何异常都不允许中断采集 */
+      /* 帧率计异常不影响采集 */
     } finally {
       stop()
     }

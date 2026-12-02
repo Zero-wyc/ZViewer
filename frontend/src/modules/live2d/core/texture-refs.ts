@@ -1,20 +1,15 @@
-// 贴图引用计数。
+// 贴图引用计数
 //
-// 为什么需要：Live2D 引擎的贴图加载走 Pixi 的 `Assets.load`，而 Pixi 按**绝对
-// URL** 缓存 promise —— 同一个 model3.json 被两个人加载时，拿到的是同一个
-// Texture 实例、同一份 GPU 纹理。也就是说"同 URL 复用纹理"是引擎与 Pixi 已经
-// 做好的事，我们唯一要补的是**释放**：`model.destroy({ texture: true })` 会把
-// Texture 和它的 source 一起销毁，一个人换模型，另一个人当场变白。
-//
-// 这里只做计数与判定，具体怎么释放（Assets.unload / texture.destroy）留给
-// 调用方 —— 那是渲染器的知识，也不该让这个文件依赖 pixi，否则跑不进单测。
+// Pixi 按绝对 URL 缓存 Assets.load 的 promise，同 URL 的模型共用同一份 Texture 与 GPU 纹理
+// model.destroy({ texture: true }) 会连 Texture 和 source 一起销毁，一人换模型另一人当场变白
+// 这里只做计数与判定，具体释放留给调用方，不依赖 pixi 以便单测
 
-/** 只需要 destroyed 这一个字段：pixi 的 Texture 与任何贴图对象都满足。 */
+/** 只需要 destroyed 字段，pixi 的 Texture 与任何贴图对象都满足 */
 export interface RefCountedTexture {
   destroyed: boolean
 }
 
-/** 登记一次使用。已销毁的贴图直接跳过（销毁的复原不了，计数也没意义）。 */
+/** 登记一次使用，已销毁的贴图跳过 */
 export function retainTextureRefs<T extends RefCountedTexture>(
   refs: Map<T, number>,
   textures: readonly T[]
@@ -26,12 +21,9 @@ export function retainTextureRefs<T extends RefCountedTexture>(
 }
 
 /**
- * 撤销一次使用，返回**真正该释放**的贴图。
+ * 撤销一次使用，返回真正该释放的贴图
  *
- * registered 是这件事的关键，写错就是"释放了别人的贴图"或"永远不释放"：
- *   - true：这份模型登记过，计数减一，减到 0 才该释放；
- *   - false：这份模型从没登记过（加载超时之后迟到的那一份），贴图所有权
- *     完全可能在别人手里，所以只在「谁都没登记过」时才释放。
+ * registered 为 false 表示这份模型从未登记（加载超时后迟到的那份），贴图所有权可能在别人手里，只在计数为 0 时释放
  */
 export function releaseTextureRefs<T extends RefCountedTexture>(
   refs: Map<T, number>,

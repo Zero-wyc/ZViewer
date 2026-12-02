@@ -5,20 +5,9 @@ import { cn } from '@/lib/utils'
 import { FACE_OUTLINE, type FaceLandmark } from '../core/face-pose'
 import type { FacePreviewFrame, FaceTracker } from '../core/face-tracker'
 
-// 摄像头动捕的监视窗。
-//
-// 为什么需要它：动捕是**看不见的输入**。用户开了开关之后，唯一的反馈是
-// 「模型跟着动了」——而模型可能在画面外、可能被别的浮层挡住、可能是模型本身
-// 对这些参数没绑定。这时用户无法区分「摄像头没拍到我」和「功能坏了」，
-// 只能反复开关。这里把检测器算出的**面部骨架**（脸/眉/眼/嘴轮廓 + 注视点）
-// 以及每一路通道的当前值直接摆出来，一眼就能定位是哪一段断了。
-//
-// 为什么不画摄像头画面：画面只对本机有意义，还让窗口变得像「在拍我」；
-// 骨架已经携带全部动捕信息（头朝向、张闭眼、嘴型、眉毛），少一路视频
-// 解码到 canvas 的开销，也更不侵犯隐私感。
-//
-// 性能约束：这一层每帧都在跑（摄像头 15Hz、绘制 60Hz），**不能进 React state**。
-// 画面与数值条都用 ref 直接写 DOM，只有「状态文案」这种低频变化才 setState。
+// 动捕监视窗：显示面部骨架与各通道值，用于定位是哪一段断了
+// 不画摄像头画面：骨架已含全部动捕信息，也省去视频解码开销
+// 每帧更新走 ref 直写 DOM，只有状态文案才进 state
 
 export interface Live2DFaceMonitorProps {
   tracker: FaceTracker
@@ -74,7 +63,7 @@ export function Live2DFaceMonitor({
         ctx.restore()
         return
       }
-      // 坐标一律镜像：和照镜子一致，用户抬左手，骨架也是左边动
+      // 坐标镜像，与照镜子一致
       ctx.lineWidth = Math.max(1.5, w / 132)
       ctx.strokeStyle = 'rgba(126, 240, 190, 0.95)'
       ctx.beginPath()
@@ -89,7 +78,7 @@ export function Live2DFaceMonitor({
         tracePolyline(ctx, marks, group, w, h)
       }
       ctx.stroke()
-      // 鼻尖画一个小十字，注视方向直接看鼻尖相对两眼的位置
+      // 鼻尖十字用于看出注视方向
       const nose = marks[1]
       if (nose) {
         const x = (1 - nose.x) * w
@@ -104,7 +93,7 @@ export function Live2DFaceMonitor({
         ctx.lineTo(x, y + r)
         ctx.stroke()
       }
-      // 两眼中心加亮一点，与鼻尖一起构成「检测器认为我在看哪」的三角
+      // 两眼中心加亮，与鼻尖构成注视三角
       ctx.fillStyle = 'rgba(255, 214, 102, 0.95)'
       for (const index of [33, 263]) {
         const mark = marks[index]
@@ -119,8 +108,7 @@ export function Live2DFaceMonitor({
       raf = requestAnimationFrame(tick)
       const frame = tracker.getPreview()
       const now = performance.now()
-      // 画面跟着检测频率走（~15fps）就够了：摄像头本身也只有这么多新帧，
-      // 用 60fps 重绘同一张图只是白烧 GPU
+      // 按摄像头检测频率（约 15fps）重绘即可
       if (now - lastPainted >= 60) {
         lastPainted = now
         paint(frame)
@@ -203,8 +191,7 @@ export function Live2DFaceMonitor({
             <div
               className="h-1 flex-1 overflow-hidden rounded-full"
               style={{
-                // 轨道用中性半透明灰：主题里的 surface 系偏蓝，和 primary 填充
-                // 只差一个色阶，有人脸时一眼分不清哪里是"已填充"
+                // 轨道用中性灰，避免与 primary 只差一个色阶难以区分
                 background: 'rgba(128, 128, 128, 0.22)',
               }}
             >
@@ -268,12 +255,7 @@ function tracePolyline(
   }
 }
 
-/**
- * 把当前姿态写进数值条。
- *
- * 用 scaleX 而不是 width：改 width 会触发布局（每帧 5 条 × 60fps），
- * transform 只在合成层做，代价可以忽略。
- */
+/** 数值条用 scaleX 而非 width，避免每帧触发布局 */
 function writeBars(
   bars: Map<ChannelKey, HTMLDivElement>,
   pose: {
@@ -284,8 +266,7 @@ function writeBars(
     roll: number
   } | null
 ): void {
-  // 没人脸时全部清零：条子停在最后一位的姿态比空着更让人困惑，
-  // 「五条全空」是一眼就能读懂的「没有信号」。
+  // 没人脸时清零，五条全空表示没有信号
   const values: Record<ChannelKey, number> = pose
     ? {
         mouth: pose.mouth,
