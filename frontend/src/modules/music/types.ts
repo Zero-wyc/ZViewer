@@ -1,73 +1,59 @@
 /**
- * 一起听（Listen Together）模块共享类型。
+ * 一起听模块共享类型
  *
- * 与后端约定的事件契约（Task 3 MusicSyncHandler / MusicBroadcasterService）：
- * - `music:sync-state`：房主广播 MusicSyncState（换曲/播放暂停/进度/播放模式；
- *   低延迟操作通道）
- * - `music:host-heartbeat`：房主每 2s 心跳，携带完整 MusicSyncState（服务器
- *   基线更新通道；观众仅在服务器心跳失联时 fallback 消费）
- * - `music:sync-heartbeat`：服务器每 2s 广播推算状态（source='server'），
- *   观众进度唯一权威来源
- * - `music:check-status`：观众每 10s 主动自检（±10s 容差），ack 下发权威状态
- * - `music:queue-changed`：队列变更后全房间广播完整队列（items: MusicQueueItem[]）
- * - `music:control-request` / `music:control-response`：观众申请制控制
+ * 事件契约：music:sync-state 房主离散操作；music:host-heartbeat 房主 2s 心跳
+ * （服务器基线更新，观众仅在失联时消费）；music:sync-heartbeat 服务器 2s 广播推算状态，
+ * 是观众进度的唯一权威来源；music:check-status 观众 10s 自检（±10s 容差）；
+ * music:queue-changed 全房间队列广播；music:control-request/response 申请制控制
  */
 
 /** 网易云歌曲（搜索结果条目） */
 export interface NcmSong {
   /** 网易云歌曲 ID */
   songId: number
-  /** 歌曲名 */
   name: string
-  /** 艺术家（多人拼接字符串，如「周杰伦 / 费玉清」） */
+  /** 艺术家，多人用 / 拼接 */
   artist: string
-  /** 专辑名 */
   album: string
-  /** 封面图 URL */
   cover: string
   /** 时长（毫秒） */
   durationMs: number
-  /** 是否 VIP 歌曲（未登录时不可播放） */
+  /** 未登录时不可播放 */
   vip: boolean
 }
 
 /** 房间播放队列条目（与后端 MusicQueueItemPayload 对齐） */
 export interface MusicQueueItem {
-  /** 队列条目 ID（后端实体主键，队列内唯一） */
+  /** 队列条目 ID（后端实体主键） */
   id: number
   /** 所属房间 ID */
   roomId: string
   /** 网易云歌曲 ID */
   songId: number
-  /** 歌曲名 */
   name: string
-  /** 艺术家（拼接字符串） */
+  /** 艺术家，多人用 / 拼接 */
   artist: string
-  /** 专辑名 */
   album: string
-  /** 封面图 URL */
   cover: string
   /** 时长（毫秒） */
   durationMs: number
-  /** 是否 VIP 歌曲（未登录时不可播放） */
+  /** 未登录时不可播放 */
   vip: boolean
-  /** 队列内排序序号（小在前） */
+  /** 队列内排序序号，小的在前 */
   order: number
   /** 添加者用户名 */
   addedBy: string
-  /** B站 视频条目专用：BV 号（songId 恒为 0，不入房间队列、仅本地播放） */
+  /** B站 条目的 BV 号，此时 songId 恒为 0 */
   biliBvid?: string
-  /** B站 视频条目专用：分 P cid */
+  /** B站 条目的分 P cid */
   biliCid?: number
-  /** B站 播放列表推荐标记：由相关推荐自动追加的条目（列表中显示「推荐」tag；
-   *  与后端 MusicQueueItemPayload.recommended 字段对齐，随队列持久化） */
+  /** 相关推荐自动追加的标记，显示「推荐」tag，与后端 recommended 字段对齐 */
   recommended?: boolean
 }
 
 /**
- * 播放模式：sequence 顺序循环 / order 按顺序播放（不循环，播完末尾停止；
- * B站 推荐连播仅在此模式启用）/ repeat-one 单曲循环 / shuffle 随机
- * （Fisher-Yates 洗牌）
+ * 播放模式：sequence 顺序循环、order 按顺序播放播完即停（B站 推荐连播仅此模式启用）、
+ * repeat-one 单曲循环、shuffle 随机洗牌
  */
 export type PlayMode = 'sequence' | 'order' | 'repeat-one' | 'shuffle'
 
@@ -76,8 +62,8 @@ export interface MusicSyncState {
   /** 当前曲目 songId（null 表示未在播放；B站 曲目恒为 null） */
   trackSongId: number | null
   /**
-   * 当前曲目完整 key（`ncm:<songId>` / `bili:<bvid>:<cid>`；null 表示未播放）。
-   * B站 播放列表并入房间队列后的同步权威字段（trackSongId 仅为兼容保留）
+   * 当前曲目完整 key（ncm:<songId> / bili:<bvid>:<cid>），同步的权威字段
+   * trackSongId 仅为兼容保留
    */
   trackKey?: string | null
   /** 是否正在播放 */
@@ -97,9 +83,8 @@ export interface MusicSyncHeartbeatPayload {
   /** 服务器推算的权威状态（positionSec 已按服务器时间轴外推到当前时刻） */
   state: MusicSyncState
   /**
-   * 房主在线状态（后端随心跳持续下发）。观众端据此持续校正 hostOffline
-   * （自主控制模式标记）——覆盖观众在房主离线后才加入/刷新/socket 重连
-   * 而错过 host-disconnected 事件、get-state hostOnline 又已过期的场景。
+   * 房主在线状态，观众据此持续校正 hostOffline
+   * 覆盖观众在房主离线后才加入或刷新、错过 host-disconnected 且 get-state 已过期的情况
    */
   hostOnline?: boolean
 }
@@ -115,7 +100,7 @@ export interface MusicCheckStatusPayload {
   clientTs?: number
 }
 
-/** 观众自检 ack 应答数据（与一起看 CheckStatusAckData 同构） */
+/** 观众自检 ack 应答数据，与一起看 CheckStatusAckData 同构 */
 export interface MusicCheckStatusAckData {
   needsSync: boolean
   /** 服务器当前时间（毫秒） */
@@ -127,11 +112,9 @@ export interface MusicCheckStatusAckData {
 /** 观众控制申请（观众 → 房主） */
 export interface MusicControlRequest {
   /**
-   * 申请的动作；addQueue = 观众申请添加音频到播放队列（房主端按
-   * 「自动通过」开关决定代理入队或拒绝）；seek = 观众申请调节播放
-   * 进度（自动通过时房主端直接执行并应答，否则走审批）；playItem =
-   * 观众从播放列表申请切换到指定条目（载荷同 addQueue 的 item，
-   * 房主端按 key 匹配房间队列后代理切歌）
+   * 申请的动作：addQueue 添加音频到队列（按房主「自动通过」开关决定代理入队或拒绝）；
+   * seek 调节进度；playItem 切换到指定条目（载荷同 addQueue 的 item，房主按 key 匹配后代理切歌）；
+   * pause/play/next/prev 为直接控制
    */
   action: 'pause' | 'play' | 'next' | 'prev' | 'addQueue' | 'seek' | 'playItem'
   /** seek 申请的目标进度（秒） */
@@ -202,8 +185,6 @@ export interface NcmLikelistResponse {
   ids?: number[]
 }
 
-// ==================== 页面数据类型（Hydrogen 首页各区块） ====================
-
 /** 首页轮播图条目（GET /api/music/ncm/banner → banners[]） */
 export interface NcmBannerItem {
   /** 轮播图（ipad 端为 pic，部分端为 imageUrl） */
@@ -240,7 +221,7 @@ export interface NcmAlbumCard {
   artist?: { name?: string }
 }
 
-/** 排行榜卡片（GET /toplist → list[]，取 Hydrogen 同款索引 0,3,8,11,15） */
+/** 排行榜卡片（GET /toplist → list[]，取索引 0、3、8、11、15） */
 export interface NcmToplistCard {
   id: number
   name: string

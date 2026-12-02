@@ -1,19 +1,6 @@
-/**
- * 音频可视化（Hydrogen components/AudioVisualizer.vue 的 React 复刻）。
- *
- * 规格对齐 Hydrogen：
- * - 57 根 3px 竖条（DOM，scaleY 渲染），FFT 128、smoothing 0.8、
- *   静态基线 0.08、Uint8 归一化；低频 bins 取模复用
- * - 连接：captureStream() + 独立 AudioContext 旁路 tap（Hydrogen
- *   getMediaStreamAnalyser 同思路）——不创建 MediaElementSource，
- *   不劫持主播放链的输出，与 audio.volume/预载升格完全解耦
- * - attach 失败重试（250ms × 16）、停滞重连（连续 72 全空帧 + 1.2s 冷却）、
- *   暂停缓动收尾（*0.42 衰减到基线后自停 rAF）、主元素替换自动重连
- * - 卸载关闭自建 AudioContext 防泄漏
- */
+/** 音频可视化：captureStream 旁路 analyser，不劫持主播放输出；卸载关闭自建 AudioContext */
 import { useEffect, useRef, useState } from 'react'
 
-/** 条数 / 分析器参数（与 Hydrogen 常量一致） */
 const BAR_COUNT = 57
 const BAR_WIDTH = 3
 const DEFAULT_BAR_GAP = 2
@@ -21,7 +8,6 @@ const ANALYSER_FFT_SIZE = 128
 const ANALYSER_SMOOTHING = 0.8
 const FLAT_LEVEL = 0.08
 const FREQUENCY_VALUE_SCALE = 256
-/** 空帧重连参数（Hydrogen 同值） */
 const EMPTY_ANALYSER_FRAME_LIMIT = 72
 const ANALYSER_REATTACH_COOLDOWN_MS = 1200
 
@@ -45,9 +31,8 @@ export function AudioVisualizer({
   playing,
   className,
 }: {
-  /** 获取当前主音频元素（预载升格时会被替换，按元素感知重连） */
+  // 预载升格会替换主音频元素，按元素感知重连
   getAudio: () => HTMLAudioElement | null
-  /** 是否正在播放（暂停时缓动收尾到基线） */
   playing: boolean
   className?: string
 }) {
@@ -58,7 +43,7 @@ export function AudioVisualizer({
   const playingRef = useRef(playing)
   const getAudioRef = useRef(getAudio)
 
-  // prop → ref 同步（在 effect 中更新，避免渲染期写 ref）
+  // 在 effect 中同步 ref，避免渲染期写 ref
   useEffect(() => {
     playingRef.current = playing
   }, [playing])
@@ -66,7 +51,6 @@ export function AudioVisualizer({
     getAudioRef.current = getAudio
   }, [getAudio])
 
-  // 主引擎（挂载一次）：rAF 循环 + analyser 生命周期全在 effect 作用域内
   useEffect(() => {
     let raf = 0
     let attachTimer: ReturnType<typeof setTimeout> | null = null
@@ -76,14 +60,12 @@ export function AudioVisualizer({
     let lastReattachAt = 0
     let latestLevels: number[] = createFlatLevels()
 
-    /** 断开当前 rig（ analyser/element；AudioContext 停用后复用） */
     const resetRig = () => {
       rig = null
       attachedElement = null
       emptyFrames = 0
     }
 
-    /** attach 失败重试（Hydrogen 同参数） */
     const scheduleRetryAttach = () => {
       if (attachTimer) return
       attachTimer = setTimeout(() => {
@@ -92,7 +74,7 @@ export function AudioVisualizer({
       }, 250)
     }
 
-    /** captureStream 旁路 tap：当前主元素 → 独立 AudioContext → analyser */
+    // captureStream 旁路 tap：主元素 → 独立 AudioContext → analyser
     const resumeCtx = () => {
       if (rig && rig.ctx.state === 'suspended') {
         void rig.ctx.resume().catch(() => {})
@@ -139,7 +121,7 @@ export function AudioVisualizer({
             analyser,
             data: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
           }
-          // 新建后同样唤醒（无手势上下文创建时会挂起，静音数据主因）
+          // 无手势创建的 AudioContext 会挂起，需 resume
           resumeCtx()
         } catch {
           scheduleRetryAttach()
@@ -149,7 +131,6 @@ export function AudioVisualizer({
       attachedElement = el
     }
 
-    /** 从 analyser 构建 57 条电平（全空判定 null → 停滞重连） */
     const buildLevels = (): number[] | null => {
       if (!rig) return null
       try {
@@ -170,7 +151,6 @@ export function AudioVisualizer({
       return next
     }
 
-    /** 停滞重连（Hydrogen reattachStaleAnalyser） */
     const maybeReattachStale = (): boolean => {
       if (!playingRef.current) {
         emptyFrames = 0
@@ -186,7 +166,7 @@ export function AudioVisualizer({
       return true
     }
 
-    /** 暂停缓动收尾（Hydrogen settleFlat：*0.42 衰减回基线） */
+    /** 暂停后按 *0.42 衰减回基线 */
     const settleFlat = (): boolean => {
       let stillSettling = false
       const next = latestLevels.map((level) => {
@@ -211,13 +191,13 @@ export function AudioVisualizer({
         }
         return
       }
-      // 主元素被替换（预载升格）→ 重挂；无 analyser → 尝试 attach
+      // 主元素被替换时重挂 analyser
       const el = getAudioRef.current()
       if (el && el !== attachedElement) {
         resetRig()
         attachAnalyser()
       }
-      // 持续唤醒兜底（resume 需用户手势上下文；播放本身即手势驱动）
+      // 无手势上下文需持续 resume
       resumeCtx()
       const next = buildLevels()
       if (next) {
@@ -231,7 +211,6 @@ export function AudioVisualizer({
       raf = requestAnimationFrame(drawFrame)
     }
 
-    // 容器宽 → 条间距（ResizeObserver，Hydrogen updateBarGap）
     const ro = new ResizeObserver(() => {
       const el = rootRef.current
       if (!el) return

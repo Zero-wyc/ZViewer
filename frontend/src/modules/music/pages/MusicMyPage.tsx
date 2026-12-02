@@ -1,41 +1,7 @@
 /**
- * 我的音乐页（Hydrogen MyMusic + LibraryDetail 1:1 复刻）。
- *
- * 布局架构（Hydrogen 同款「页面不滚、分区内部滚动」——左栏抖动根修）：
- * 页面根 h-full 填满 main 可用高度（main 自带 pb-[118px] 底部让位），
- * 左栏与右区各自 flex-1 min-h-0 内部滚动。旧版「整页滚动 + 左栏 sticky
- * 追随」会因 sticky 阈值（top-16）与初始位置（pt-6=24px）不匹配，滚动
- * 经过阈值瞬间左栏从流内位置跳到吸附位置产生抖动；内滚架构下页面永不
- * 滚动，左栏完全静态。
- *
- * 左侧栏（Hydrogen LibraryType/LibraryList 复刻）：
- * - 双层 Tab（高 50px）：一级 2 项「歌单 / 收藏」，
- *   16px 加粗字，激活变黑 + 文字下方 3px 黑色条（width 展开动画），
- *   底部 0.5px 细分隔线；二级子 Tab 12px 随一级切换
- * - 列表条目：50px 方图（0.5px 边框）+ 15px 名称 + 11px 副信息，
- *   padding 8px；hover/选中为「背景层从左滑入」动画
- *   （translateX(-100%)→0，1s cubic-bezier(0.22,0.61,0.36,1)，hover 延迟
- *   0.2s；背景层 will-change 合成层化，避免大面积重绘卡顿）
- * - 数据：歌单 = /user/playlist（按 /user/subcount 的创建/收藏数量切两段）；
- *   收藏 = /album/sublist、/artist/sublist、/mv/sublist、/dj/sublist；
- *   下载管理 / 本地管理为桌面端专属，已移除
- * - 默认详情：登录且无跨页跳转目标时自动打开「我喜欢的音乐」歌单（红心
- *   数量经 /likelist 覆盖 trackCount），左栏首批数据就绪即在 effect 内触发
- *
- * 右侧内容区（Hydrogen LibraryDetail 1:1）：
- * - 前进/后退双箭头（32px，实心 chevron，无历史 opacity-45）
- * - 歌单头：150px 大封面（0.5px 边框 + 弥散阴影）+ 右侧信息列
- *   （名称 22px 加粗两行截断 / 创建者 12px / 「共N首」11px）
- * - 右上角列（130px）：创建时间描边框（10px）+ 「查看详情」黑底白字按钮
- *   （点击弹出 700×400 毛玻璃描述面板，metro 先宽后高展开动画 + 四角
- *   白点闪烁）+ SEARCH 歌曲过滤框
- * - 「播放全部」分隔行：描边三角 + 12px 文字 + 0.5px 延伸线 + PLAYALL 小字
- * - 歌曲列表：SongRow（歌名前 40px 封面缩略图，与搜索/每日推荐/云盘页
- *   一致传 cover，网易云 CDN 80x80 裁剪），双击行 = 插入当前队列并立即播放
- *   （queue-upsert + playSong，与 FM 页同范式），歌单详情缓加载：首屏
- *   PLAYLIST_PAGE_SIZE（100）首，滚动到底再追加下一页——「我喜欢的音乐」
- *   走 likelist 红心 id 片段 + song/detail 分批（红心回退路径），普通歌单
- *   走 offset 分页，不做后台并发水合；容器 scrollbar-gutter stable 保持宽度稳定
+ * 我的音乐页：左栏歌单 / 收藏列表，右侧详情。
+ * 页面不滚，左右两区各自内滚；手机端切换为库列表 / 详情全宽视图。
+ * 歌单详情首屏 100 首，滚动到底追加下一页。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ListMusic } from 'lucide-react'
@@ -61,16 +27,16 @@ export interface MusicMyPageProps {
   canManage: boolean
 }
 
-/** 一级 Tab（Hydrogen type-one）。下载管理/本地管理为桌面端专属，Web 环境已移除 */
+/** 一级 Tab：歌单 / 收藏 */
 const TYPE_ONE = ['歌单', '收藏'] as const
 
-/** 二级子 Tab（Hydrogen type-two，随一级切换） */
+/** 二级子 Tab，随一级切换 */
 const TYPE_TWO: Record<number, string[]> = {
   0: ['我创建的', '我收藏的'],
   1: ['专辑', '歌手', 'MV', '电台'],
 }
 
-/** 详情弹窗 metro 展开动画 + 四角白点闪烁（Hydrogen introduce-detail 同款） */
+/** 详情弹窗展开动画与四角白点闪烁 */
 const INTRODUCE_STYLE = `
 @keyframes zen-introduce-in {
   0% { width: 0; height: 0; padding: 0; }
@@ -96,7 +62,7 @@ const INTRODUCE_STYLE = `
 }
 `
 
-/** 网易云 CDN 图片：http 升级 https + 尺寸参数 */
+/** CDN 图片：http 升级 https 并加尺寸参数 */
 function cdnImg(url: string | undefined, size = 128): string {
   if (!url) return ''
   const https = url.replace('http://', 'https://')
@@ -160,10 +126,10 @@ interface SubRadioItem {
   dj?: { nickname?: string }
 }
 
-/** 歌单详情单页大小（Hydrogen PLAYLIST_PAGE_SIZE 同名同值：100） */
+/** 歌单详情单页大小：100 */
 const PLAYLIST_PAGE_SIZE = 100
 
-/** /playlist/track/all、/album、/artists 的歌曲条目（cloudsearch 同构） */
+/** /playlist/track/all、/album、/artists 返回的歌曲条目 */
 interface PlaylistTrackItem {
   id: number
   name: string
@@ -173,8 +139,7 @@ interface PlaylistTrackItem {
   fee?: number
 }
 
-/** 网易云歌曲 → NcmSong（PlaylistTrackItem 形态） */
-/** 按给定 id 顺序重排 song/detail 响应（批内返回顺序不保证与请求一致） */
+/** 按请求 id 顺序重排 song/detail 响应（返回顺序不保证一致） */
 function orderByIds(
   ids: number[],
   songs: PlaylistTrackItem[]
@@ -186,7 +151,6 @@ function orderByIds(
   return ordered
 }
 
-/** PlaylistTrackItem → NcmSong */
 function mapTrack(song: PlaylistTrackItem): NcmSong {
   return {
     songId: song.id,
@@ -212,7 +176,7 @@ interface DetailState {
   info?: string
 }
 
-/** 详情元信息（歌单 /album/artist 响应中的附加展示数据） */
+/** 详情附加展示数据 */
 interface DetailMeta {
   /** 右上时间标签（「创建时间 2020-08-12」/「发行时间 …」） */
   timeLabel?: string
@@ -226,15 +190,12 @@ interface DetailMeta {
 
 export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
   const loginStatus = useMusicStore((s) => s.loginStatus)
-  // 手机端：双栏改「库列表 ↔ 详情」两视图切换（左栏 262px + 详情在
-  // 393px 视口下必然互相挤压溢出）
+  // 手机端改为库列表 / 详情两视图切换，避免 262px 左栏挤压详情
   const isMobile = useIsMobile()
 
-  // ===== 左侧栏状态机（Hydrogen listType1/listType2） =====
   const [listType1, setListType1] = useState(0)
   const [listType2, setListType2] = useState(0)
 
-  // ===== 歌单数据（登录后拉取；按创建/收藏数量切两段） =====
   const [createdPlaylists, setCreatedPlaylists] = useState<UserPlaylistItem[]>(
     []
   )
@@ -242,16 +203,15 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     UserPlaylistItem[]
   >([])
   const [playlistsLoading, setPlaylistsLoading] = useState(false)
-  /** 登录后待默认打开的「我喜欢的音乐」歌单（由数据 effect 写入、详情区消费打开） */
+  /** 登录后待打开的「我喜欢的音乐」歌单 */
   const [favoritePlaylist, setFavoritePlaylist] =
     useState<UserPlaylistItem | null>(null)
-  /** 挂载时是否存在跨页跳转目标（存在则默认详情让位给跳转目标，只判定挂载时刻） */
+  /** 仅判定挂载时刻的跨页跳转目标，存在时默认详情让位 */
   const hasPendingOnMountRef = useRef(
     !!useMusicStore.getState().pendingMyDetail ||
       !!useMusicStore.getState().pendingAlbumDetail
   )
 
-  // ===== 收藏数据（切到收藏 Tab 时按需拉取并缓存） =====
   const [subAlbums, setSubAlbums] = useState<SubAlbumItem[]>([])
   const [subArtists, setSubArtists] = useState<SubArtistItem[]>([])
   const [subMvs, setSubMvs] = useState<SubMvItem[]>([])
@@ -259,51 +219,38 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
   const [subLoading, setSubLoading] = useState(false)
   const subLoadedRef = useRef(false)
 
-  // ===== 右侧详情 =====
   const [detail, setDetail] = useState<DetailState | null>(null)
   const [detailMeta, setDetailMeta] = useState<DetailMeta | null>(null)
   const [detailSongs, setDetailSongs] = useState<NcmSong[]>([])
   const [detailLoading, setDetailLoading] = useState(false)
-  // ===== 歌单详情分页与后台水合（Hydrogen playlistHydration 等价：
-  //       首屏 PLAYLIST_PAGE_SIZE=100，其余分页 4 并发后台补齐全量） =====
-  /** 是否还有更多分页（歌单详情用） */
   const [detailHasMore, setDetailHasMore] = useState(false)
-  /** 追加分页加载中 */
   const [detailLoadingMore, setDetailLoadingMore] = useState(false)
   /** 追加加载防重入（IntersectionObserver 可能多次触发） */
   const loadingMoreRef = useRef(false)
-  /** 歌单详情水合进度（Hydrogen playlistHydration 同名语义） */
   const [detailHydration, setDetailHydration] = useState<{
     total: number
     loaded: number
     status: 'idle' | 'loading' | 'completed' | 'failed'
   }>({ total: 0, loaded: 0, status: 'idle' })
-  /** 详情代际令牌（切换详情时作废旧水合 worker，Hydrogen playlistHydrationToken 等价） */
+  /** 详情代际令牌：切换详情时作废旧请求的结果 */
   const detailTokenRef = useRef(0)
-  /** 「我喜欢的音乐」红心 id 全量缓存（缓加载：滚动到底取下一批 song/detail） */
+  /** 红心歌单的 likelist id 缓存，原生分页受限时按批取 song/detail */
   const likedIdsRef = useRef<{ id: number; ids: number[] } | null>(null)
-  /** 滚动到底部的哨兵元素（进入视口即触发下一页） */
+  /** 滚动哨兵：进入视口追加下一页 */
   const sentinelRef = useRef<HTMLDivElement>(null)
-  /** 右侧歌曲列表滚动容器（切详情时归零） */
   const listScrollRef = useRef<HTMLDivElement>(null)
 
-  // ===== 详情历史导航（Hydrogen view-control 前进/后退） =====
   const [history, setHistory] = useState<{
     list: DetailState[]
     index: number
   }>({ list: [], index: -1 })
 
-  // ===== 歌曲过滤（Hydrogen SongFilterInput SEARCH 框） =====
   const [filterKeyword, setFilterKeyword] = useState('')
-
-  // ===== 查看详情弹窗 =====
   const [introOpen, setIntroOpen] = useState(false)
 
   const { add } = useQueueAdd(socket, roomId, canManage)
   const { playSong } = useMusicPlayer()
 
-  /** 序号按钮「立即播放」：queue-upsert 入队 → playSong 立即播放
-   *  （与 FM 页播放同范式；无控制权/未连房间时静默降级） */
   const handlePlayNow = (song: NcmSong) => {
     if (song.vip && !loginStatus.loggedIn) return
     if (!roomId) {
@@ -326,8 +273,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     })
   }
 
-  // 登录后：/user/account 拿 uid → /user/playlist + /user/subcount + /likelist
-  /** 网易云 uid 缓存（「我喜欢的音乐」红心回退路径复用） */
+  /** 登录 uid 缓存，红心歌单回退路径复用 */
   const userUidRef = useRef<number | null>(null)
   useEffect(() => {
     if (!loginStatus.loggedIn) return
@@ -356,11 +302,10 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
         ])
         if (cancelled) return
         const all = Array.isArray(pl.data?.playlist) ? pl.data.playlist : []
-        // 按顺序切「我创建的 / 我收藏的」两段（Hydrogen libraryStore 同策略）
         const createdCount = sub.data?.createdPlaylistCount ?? all.length
         const created = all.slice(0, createdCount)
         const subscribed = all.slice(createdCount)
-        // 「我喜欢的音乐」（specialType===5 或同名）：trackCount 用红心列表长度覆盖
+        // specialType 为 5 或同名歌单的 trackCount 用 likelist 长度覆盖
         const likeCount = Array.isArray(like.data?.ids)
           ? like.data.ids.length
           : null
@@ -373,8 +318,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           )
         setCreatedPlaylists(markFavorite(created))
         setSubscribedPlaylists(markFavorite(subscribed))
-        // 默认打开「我喜欢的音乐」歌单详情（跨页跳转目标存在时让位，
-        //仅在尚无详情时打开，避免覆盖用户当前浏览的详情）
+        // 挂载时无跨页跳转目标才设默认歌单
         const favorite =
           markFavorite(created).find(
             (p) => p.specialType === 5 || p.name === '我喜欢的音乐'
@@ -399,7 +343,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     }
   }, [loginStatus.loggedIn])
 
-  /** 切一级 Tab：重置二级并按需加载收藏数据（Hydrogen changeTracker） */
+  /** 切一级 Tab 时重置二级并按需加载收藏 */
   const handleType1 = useCallback((type: number) => {
     setListType1(type)
     setListType2(0)
@@ -441,11 +385,10 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     }
   }, [])
 
-  /** 加载详情（歌曲列表 + 元信息）；歌单首屏 PLAYLIST_PAGE_SIZE，
-   *  其余分页由后台水合并发补齐（Hydrogen hydratePlaylistRemaining 等价） */
+  /** 加载详情：歌单首屏 100 首，后续滚动追加 */
   const loadDetail = useCallback(
     (d: DetailState) => {
-      // 代际令牌推进：作废上一详情仍在跑的后台水合（Hydrogen token 同语义）
+      // 推进代际令牌，作废旧详情的异步请求结果
       const token = ++detailTokenRef.current
       setDetail(d)
       setDetailMeta(null)
@@ -489,8 +432,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               .map(mapTrack)
               .filter((s) => s.songId > 0)
             setDetailSongs(songs)
-            // total 取自并行请求的 /playlist/detail 的 trackCount
-            //（/playlist/track/all 底层是 song/detail 响应，没有 total 字段）
+            // total 取 /playlist/detail 的 trackCount；/playlist/track/all 无 total 字段
             const total = Number.isFinite(infoRes.data?.playlist?.trackCount)
               ? (infoRes.data?.playlist?.trackCount ?? 0)
               : Number.isFinite(trackRes.data?.total)
@@ -502,8 +444,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               creator: pl?.creator?.nickname,
               description: pl?.description,
             })
-            // 封面兜底：跨页跳转（主页推荐卡片等）可能未携带封面——用
-            // /playlist/detail 的 coverImgUrl 回填详情头 150px 大封面
+            // 跨页跳转可能不带封面，用 /playlist/detail 的 coverImgUrl 回填
             const plCover = pl?.coverImgUrl
             if (plCover) {
               setDetail((prev) =>
@@ -512,12 +453,8 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                   : prev
               )
             }
-            // ===== 「我喜欢的音乐」红心回退（Hydrogen usePlaylistSync 同源）：
-            //       v6/playlist/detail 对 specialType=5 主歌单被网易限制
-            //       （trackIds/tracks 为空），offset 分页拿不到任何后续页；
-            //       改用 likelist 红心 id 全量 → song/detail 分批（100/批）组装。
-            //       注意：/playlist/track/all 响应没有 total 字段，不能用
-            //       total<=songs.length 判断提前完成，必须先判红心歌单。
+            // specialType=5 主歌单的 trackIds / tracks 被限制，offset 分页取不到后续页
+            // 改用 likelist 红心 id + song/detail 分批补齐；track/all 无 total，不能据此判完成
             const knownMeta = [
               ...createdPlaylists,
               ...subscribedPlaylists,
@@ -527,7 +464,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               knownMeta?.name === '我喜欢的音乐' ||
               songs.length === 0
             if (isLikedList) {
-              // uid：优先登录数据流缓存的 uid；缺失时兜底再取一次
+              // uid 优先取登录缓存，缺失时重新请求
               let uid = userUidRef.current
               if (!uid) {
                 const acc = await apiGet<{
@@ -543,12 +480,9 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               const likeIds = Array.isArray(likeRes.data?.ids)
                 ? likeRes.data.ids
                 : []
-              // 原生顺序优先：track/all 首屏就是歌单原生排序（首屏 100 首
-              // 与网易客户端展示一致，第一首为最早红心的歌曲）。likelist
-              // 红心 id 全量缓存进 ref，仅当原生 offset 分页给不出后续页
-              // （v6 对主歌单受限）时，在滚动追加处用它补齐剩余歌曲。
+              // 首屏保持 track/all 的原生顺序；红心 id 缓存仅在原生分页受限时补齐
               if (likeIds.length === 0) {
-                // 红心列表也拿不到：交由滚动哨兵兜底（保持旧行为）
+                // 红心列表缺失时交由滚动哨兵追加
                 setDetailHydration({
                   total: total || songs.length,
                   loaded: songs.length,
@@ -567,8 +501,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               return
             }
 
-            // ===== 普通歌单：首屏 PLAYLIST_PAGE_SIZE，滚动到底由哨兵
-            //       （loadMoreDetail）追加下一页，不做后台并发水合 =====
+            // 普通歌单由滚动哨兵按 offset 追加
             setDetailHasMore(total > songs.length && songs.length > 0)
             setDetailHydration({
               total: total || songs.length,
@@ -576,9 +509,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               status: 'completed',
             })
           } else if (d.kind === 'album') {
-            // 走后端补齐端点：网易云在部分登录态下会把 /album 的 songs 截断
-            //（如仅 50 首），后端检测 songs.length < album.size 时用匿名
-            // 上下文补齐全量（Hydrogen 歌单 hydration 的等价思路）
+            // /album 在部分登录态下会截断 songs，走后端 /album/full 补齐
             const { data } = await apiGet<{
               album?: {
                 name?: string
@@ -642,12 +573,12 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           setDetailLoading(false)
         }
       })()
-      // 「我喜欢的音乐」回退需要按 id 匹配歌单元数据（specialType/name）
+      // 回退路径依赖歌单元数据里的 specialType / name
     },
     [createdPlaylists, subscribedPlaylists]
   )
 
-  /** 用户点击左栏条目打开详情：截断前进分支并压入历史栈 */
+  /** 打开详情：截断前进分支并压入历史栈 */
   const openDetail = useCallback(
     (d: DetailState) => {
       setHistory((prev) => {
@@ -660,12 +591,10 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     [loadDetail]
   )
 
-  // 播放条「查看专辑」跨页跳转：消费待打开的专辑详情
-  //（Hydrogen toAlbum 路由跳转的等价实现：WidgetBar 写入 store 并切页，
-  // 本页挂载后消费打开，先清空防重复打开）
+  // 消费跨页待打开的专辑详情，取出后立即清空防重复打开
   const pendingAlbumDetail = useMusicStore((s) => s.pendingAlbumDetail)
   const setPendingAlbumDetail = useMusicStore((s) => s.setPendingAlbumDetail)
-  // 主页卡片（歌单/专辑/歌手/每日推荐）跨页打开目标（Hydrogen 路由跳转等价实现）
+  // 主页卡片跨页打开目标
   const pendingMyDetail = useMusicStore((s) => s.pendingMyDetail)
   const setPendingMyDetail = useMusicStore((s) => s.setPendingMyDetail)
   useEffect(() => {
@@ -688,7 +617,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     openDetail(target)
   }, [pendingMyDetail, setPendingMyDetail, openDetail])
 
-  // 登录后默认打开「我喜欢的音乐」歌单详情（一次性消费，跨页跳转已让位）
+  // 默认歌单目标一次性消费
   useEffect(() => {
     if (!favoritePlaylist) return
     const target = favoritePlaylist
@@ -703,7 +632,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     })
   }, [favoritePlaylist, openDetail])
 
-  /** 后退（view-control 左箭头）：加载历史上一条，不压栈 */
+  /** 后退：加载历史上一条，不压栈 */
   const goBack = useCallback(() => {
     if (history.index <= 0) return
     const index = history.index - 1
@@ -711,7 +640,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     loadDetail(history.list[index])
   }, [history, loadDetail])
 
-  /** 前进（view-control 右箭头）：加载历史下一条，不压栈 */
+  /** 前进：加载历史下一条，不压栈 */
   const goForward = useCallback(() => {
     if (history.index >= history.list.length - 1) return
     const index = history.index + 1
@@ -719,8 +648,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     loadDetail(history.list[index])
   }, [history, loadDetail])
 
-  /** 缓加载：滚动到列表底部追加下一页（每批 PLAYLIST_PAGE_SIZE；红心歌单
-   *  走 likedIdsRef 缓存的 id 片段 + song/detail，普通歌单走 offset 分页） */
+  /** 滚动追加下一页：红心歌单按 id 分片取 song/detail，普通歌单走 offset 分页 */
   const loadMoreDetail = useCallback(async () => {
     const d = detail
     if (!d || d.kind !== 'playlist' || !detailHasMore || loadingMoreRef.current)
@@ -730,8 +658,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     try {
       const offset = detailSongs.length
       let next: NcmSong[] = []
-      // 「我喜欢的音乐」：优先走原生 offset 分页（顺序正确）；
-      // 原生接口对主歌单受限（后续页为空）时，才用红心 id 补齐剩余歌曲。
+      // 优先原生 offset 分页保序；主歌单后续页为空时按红心 id 补齐
       if (likedIdsRef.current && likedIdsRef.current.id === d.id) {
         const likeIds = likedIdsRef.current.ids
         const native = await apiGet<{
@@ -741,7 +668,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           `/api/music/ncm/playlist/track/all?id=${d.id}&limit=${PLAYLIST_PAGE_SIZE}&offset=${offset}`
         ).catch(() => ({ data: undefined }))
         if (Array.isArray(native.data?.songs) && native.data.songs.length > 0) {
-          // 原生分页可用：直接沿用歌单原生顺序追加
           next = native.data.songs.map(mapTrack).filter((s) => s.songId > 0)
           setDetailHasMore(
             offset + next.length < likeIds.length && next.length > 0
@@ -752,8 +678,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
             status: 'completed',
           }))
         } else {
-          // 原生分页受限：以红心 id 为准补齐「尚未加载」的剩余歌曲
-          //（likelist 顺序为红心时间线，官方排序回退到该顺序）
+          // likelist 按红心时间排序，原生分页受限时退化为该顺序
           const loadedIds = new Set(detailSongs.map((s) => s.songId))
           const remaining = likeIds.filter((id) => !loadedIds.has(id))
           if (remaining.length === 0) {
@@ -786,7 +711,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           throw new Error(t('歌单详情追加加载失败'))
         next = data.songs.map(mapTrack).filter((s) => s.songId > 0)
         const total = detailHydration.total
-        // 已加载达到 total（trackCount）或本页为空时停止
         setDetailHasMore(offset + next.length < total && next.length > 0)
         setDetailHydration((prev) => ({
           ...prev,
@@ -804,7 +728,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     }
   }, [detail, detailHasMore, detailSongs, detailHydration.total])
 
-  // 哨兵进入视口（接近列表底部）→ 追加下一页
   useEffect(() => {
     const el = sentinelRef.current
     if (!el || !detailHasMore) return
@@ -818,13 +741,11 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     return () => observer.disconnect()
   }, [detailHasMore, loadMoreDetail])
 
-  // 切详情时右侧歌曲列表归零（Hydrogen RESET_TOP 滚动策略）
   useEffect(() => {
     const el = listScrollRef.current
     if (el) el.scrollTop = 0
   }, [detail?.id])
 
-  /** 全部加入队列（Hydrogen 播放全部的 ZViewer 语义） */
   const handlePlayAll = useCallback(() => {
     if (!canManage) {
       message.info(t('仅房主 / 房管可添加队列'))
@@ -846,7 +767,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
     )
   }
 
-  // ===== 歌曲过滤（名称 / 歌手包含关键词；已加载范围内过滤） =====
+  // 仅在已加载的歌曲中按名称 / 歌手过滤
   const kw = filterKeyword.trim().toLowerCase()
   const filteredSongs =
     kw === ''
@@ -856,7 +777,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
             s.name.toLowerCase().includes(kw) ||
             s.artist.toLowerCase().includes(kw)
         )
-  /** 数量行（歌手页用 meta.numText，其余「共N首」） */
+  /** 歌手页显示 meta.numText，其余显示「共 N 首」 */
   const numText =
     detail?.kind === 'artist'
       ? (detailMeta?.numText ?? detail.info ?? '')
@@ -865,16 +786,12 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
             detail?.info ?? t('{{length}} 首', { length: detailSongs.length }),
         })
 
-  // ===== 详情视图（右侧内容区，Hydrogen LibraryDetail 1:1） =====
-  // 每日推荐：整区替换为日推面板（Hydrogen /mymusic/playlist/rec 同款展示）
   const detailView =
     detail?.kind === 'rec' ? (
       <MusicDailyPanel socket={socket} roomId={roomId} canManage={canManage} />
     ) : detail ? (
       <div className="flex min-h-0 flex-1 flex-col">
-        {/* ===== view-control：后退 / 前进双箭头（实心 chevron 32px）；
-            手机端追加「返回列表」——两视图切换模式下回到库列表，
-            不受详情历史栈限制 ===== */}
+        {/* 手机端「返回列表」直接回库列表，不走详情历史栈 */}
         <div className="ml-[-8px] flex h-8 shrink-0 items-center">
           <button
             type="button"
@@ -928,12 +845,10 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           )}
         </div>
 
-        {/* ===== library-introduce：大封面 + 信息列 + 右上角列。
-            手机端：右上 130px 列（创建时间/查看详情/SEARCH 过滤）隐藏，
-            信息列占满全宽，封面缩至 96px ===== */}
+        
         <div className="flex w-full shrink-0 justify-between">
           <div className="flex w-[calc(100%-130px)] min-w-0 items-start max-md:w-full">
-            {/* 大封面（150px，0.5px 边框 + 弥散阴影） */}
+            
             <div
               className="mr-2.5 h-[150px] w-[150px] shrink-0 overflow-hidden max-md:h-24 max-md:w-24"
               style={{
@@ -951,7 +866,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 />
               )}
             </div>
-            {/* 信息列（名称 22px 两行 / 创建者 12px / 数量行 11px / 操作行占位） */}
+            
             <div className="flex min-w-0 flex-1 flex-col items-start justify-around self-stretch py-1">
               <h2
                 className="line-clamp-2 w-[90%] break-all text-[22px] font-bold leading-tight text-[var(--md-sys-color-on-surface)]"
@@ -968,14 +883,13 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 <div className="truncate text-[11px] font-bold text-[var(--md-sys-color-on-surface-variant)]">
                   {numText}
                 </div>
-                {/* 操作行占位（Hydrogen 收藏/下载行；ZViewer 仅保留 SEARCH） */}
+                
                 <div className="mt-2.5 min-h-[34px] w-full" />
               </div>
             </div>
           </div>
 
-          {/* 右上角列（130px）：创建时间框 + 查看详情 + SEARCH 过滤框；
-              手机端隐藏（130px 在小屏会挤碎信息列） */}
+          {/* 手机端隐藏右上角列，小屏放不下 130px */}
           <div className="flex w-[130px] shrink-0 flex-col items-stretch max-md:hidden">
             {(detail.kind !== 'artist' || detailMeta?.timeLabel) && (
               <div
@@ -997,9 +911,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
             >
               {t('查看详情')}
             </button>
-            {/* 歌曲过滤（Hydrogen SongFilterInput compact 1:1：
-                右上/左下 6px 缺角 + 1px 细边框 + 纯 CSS 放大镜，
-                hover/focus-within 边框与图标变亮，聚焦时 placeholder 隐藏） */}
+            
             <div
               className="song-search-box mt-2 flex h-6 w-full items-center border px-2.5 transition-colors duration-200 hover:border-[var(--md-sys-color-on-surface)] focus-within:border-[var(--md-sys-color-on-surface)]"
               style={{
@@ -1024,7 +936,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           </div>
         </div>
 
-        {/* ===== library-option：播放全部分隔行 ===== */}
+        
         <div className="shrink-0 px-1 pt-[15px]">
           <div className="my-2.5 flex items-center">
             <button
@@ -1033,7 +945,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               onClick={handlePlayAll}
               title={t('播放全部（加入队列）')}
             >
-              {/* 描边三角播放图标（17px，Hydrogen playall 同款） */}
+              
               <svg
                 viewBox="0 0 200 200"
                 className="h-[17px] w-[17px]"
@@ -1065,7 +977,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           </div>
         </div>
 
-        {/* ===== 歌曲列表（内滚，scrollbar-gutter stable 防宽度抖动） ===== */}
+        {/* 内滚列表用 scrollbar-gutter stable 固定滚动条宽度 */}
         <div
           ref={listScrollRef}
           className="zen-scroll min-h-0 flex-1 overflow-y-auto pt-3"
@@ -1105,13 +1017,13 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               />
             )
           })}
-          {/* 追加批次失败提示（缓加载改为滚动驱动，加载中状态由哨兵行承担） */}
+          {/* 追加批次失败提示 */}
           {detailHydration.status === 'failed' && detailHydration.total > 0 && (
             <div className="flex h-12 items-center justify-center gap-2 text-sm text-[var(--md-sys-color-error)]">
               {t('部分歌曲加载失败，请稍后重试')}
             </div>
           )}
-          {/* 分页缓加载哨兵：滚动到底部（接近 400px 内）自动追加下一页 */}
+          {/* 哨兵进入视口前 400px 即追加下一页 */}
           {detailHasMore && (
             <div
               ref={sentinelRef}
@@ -1130,8 +1042,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           )}
         </div>
 
-        {/* ===== 查看详情弹窗（Hydrogen introduce-detail：700×400 毛玻璃，
-          metro 先宽后高展开 + 四角白点闪烁 + 右上 X 延迟浮现） ===== */}
+        
         <style>{INTRODUCE_STYLE}</style>
         {introOpen && (
           <div
@@ -1156,7 +1067,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 {detailMeta?.description || t('暂无描述')}
               </p>
             </div>
-            {/* 四角白点（9px，闪烁后常显） */}
+            
             <span
               className="absolute -left-1 -top-1 h-[9px] w-[9px] bg-white/90 opacity-0"
               style={{ animation: 'zen-introduce-corner 0.4s forwards' }}
@@ -1200,24 +1111,20 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
         )}
       </div>
     ) : (
-      /* ===== 默认空态（Hydrogen NONE：对角线 + 闪烁文字 + 四角方块） ===== */
       <MyMusicEmpty />
     )
 
-  // ===== 页面骨架（Hydrogen 内滚架构：页面不滚，左栏 / 右区各自内滚）。
-  //      手机端两视图切换：无详情只显示库列表全宽，有详情只显示详情全宽 =====
+  // 页面不滚，左右两区各自内滚；手机端按详情有无切换全宽视图
   return (
     <div className="flex h-full min-h-0 px-6 pt-6 md:px-8 max-md:px-3 max-md:pt-3">
-      {/* ===== 左侧栏（Hydrogen .music-library：宽 262px，静态布局无 sticky；
-          手机端全宽，打开详情时隐藏让位） ===== */}
+      {/* 左栏 262px 静态布局，不用 sticky */}
       <div
         className={cn(
           'flex w-[262px] min-h-0 shrink-0 flex-col max-md:w-full',
           isMobile && detail && 'hidden'
         )}
       >
-        {/* 双层 Tab（Hydrogen LibraryType：一级 16px 加粗 + 3px 黑色激活条 +
-            0.5px 细分隔线；二级 12px 随一级切换） */}
+        
         <div className="shrink-0 pt-2.5">
           <div className="flex items-end gap-5 px-1 pb-1 text-base font-bold leading-none">
             {TYPE_ONE.map((label, i) => (
@@ -1233,7 +1140,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 )}
               >
                 {label}
-                {/* 激活黑色条（3px，width 展开动画，贴分隔线上方） */}
+                
                 <span
                   aria-hidden="true"
                   className={cn(
@@ -1245,7 +1152,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               </button>
             ))}
           </div>
-          {/* 0.5px 细分隔线（Hydrogen tracker-line） */}
+          
           <div
             className="h-px w-full"
             style={{
@@ -1253,7 +1160,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 'color-mix(in srgb, var(--md-sys-color-on-surface) 35%, transparent)',
             }}
           />
-          {/* 二级子 Tab */}
+          
           <div className="mt-1 flex items-center gap-2.5 px-1 text-xs font-bold">
             {(TYPE_TWO[listType1] ?? []).map((label, i) => (
               <button
@@ -1273,13 +1180,12 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           </div>
         </div>
 
-        {/* 列表区（Hydrogen .library-list：flex-1 内滚；scrollbar-gutter
-            stable 固定滚动条占位，杜绝数据加载后滚动条出现引起的宽度抖动） */}
+        {/* scrollbar-gutter stable 避免加载后滚动条出现导致宽度抖动 */}
         <div
           className="zen-scroll mt-1 min-h-0 flex-1 overflow-y-auto pb-[15px] pt-1"
           style={{ scrollbarGutter: 'stable' }}
         >
-          {/* ===== 歌单（我创建的 / 我收藏的） ===== */}
+          
           {listType1 === 0 &&
             (playlistsLoading ? (
               <LoadingLine
@@ -1319,7 +1225,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               )
             ))}
 
-          {/* ===== 收藏（专辑 / 歌手 / MV / 电台） ===== */}
+          
           {listType1 === 1 &&
             (subLoading ? (
               <LoadingLine
@@ -1399,7 +1305,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                         .join(' / ') || 'MV'
                     }
                     onClick={() => {
-                      // Web 环境暂不支持 MV 播放
+                      // Web 端不支持 MV 播放
                       message.info(t('ZViewer 暂不支持播放 MV'))
                     }}
                   />
@@ -1434,12 +1340,11 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               ))
             ))}
 
-          {/* ===== 下载管理 / 本地管理（桌面端专属）已按需求移除 ===== */}
+          
         </div>
       </div>
 
-      {/* ===== 右侧内容区（Hydrogen .library-view：margin-left 50px；
-          手机端全宽，无详情时隐藏——库列表视图独占） ===== */}
+      
       <div
         className={cn(
           'ml-[50px] flex min-h-0 min-w-0 flex-1 flex-col max-md:ml-0',
@@ -1452,7 +1357,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
   )
 }
 
-/** 左侧栏空提示（歌单/收藏无数据时） */
+/** 歌单 / 收藏为空时的提示 */
 function LibraryEmptyHint({ text }: { text: string }) {
   return (
     <div className="px-2 py-6 text-center text-xs text-[var(--md-sys-color-on-surface-variant)]">
@@ -1461,9 +1366,7 @@ function LibraryEmptyHint({ text }: { text: string }) {
   )
 }
 
-/** 左侧栏列表条目（Hydrogen LibraryList .list-item 复刻）：
- * 50px 方图 + 名称 + 副信息；hover/选中为「背景从左滑入」动画
- * （背景层 will-change-transform 合成层化，避免 1s 长动画反复重绘卡顿） */
+/** 左栏列表条目：hover / 选中时背景从左滑入 */
 function LibraryItem({
   img,
   name,
@@ -1491,7 +1394,7 @@ function LibraryItem({
       className="group relative flex cursor-pointer items-center overflow-hidden p-2"
       aria-selected={selected}
     >
-      {/* 滑入背景层（hover 延迟 0.2s，1s cubic-bezier(0.22,0.61,0.36,1)；选中常驻） */}
+      
       <span
         aria-hidden="true"
         className={cn(
@@ -1541,8 +1444,7 @@ function LibraryItem({
   )
 }
 
-/** 右侧默认空态（Hydrogen MyMusic .library-container 空态：
- * 四角方形边框 + 对角线展开 + "NONE" 闪烁文字） */
+/** 右侧默认空态 */
 function MyMusicEmpty() {
   return (
     <div className="flex min-h-[320px] flex-1 flex-col items-center justify-center gap-4">
@@ -1553,7 +1455,7 @@ function MyMusicEmpty() {
             '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent)',
         }}
       >
-        {/* 四角小方块（Hydrogen .no-corner：9px 实心） */}
+        
         <span
           className="absolute -left-[4.5px] -top-[4.5px] h-[9px] w-[9px]"
           style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
@@ -1574,7 +1476,7 @@ function MyMusicEmpty() {
           style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
           aria-hidden="true"
         />
-        {/* 对角线展开（复用 Lyric-Area keyframes） */}
+        
         <div
           className="lyric-nodata-grow absolute inset-8"
           style={{
@@ -1596,5 +1498,3 @@ function MyMusicEmpty() {
     </div>
   )
 }
-
-/** 下载管理 / 本地管理空态组件已随一级 Tab 一并移除（桌面端专属功能） */

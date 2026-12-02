@@ -1,16 +1,6 @@
 /**
- * 哔哩哔哩页（一起听顶部导航新入口）。
- *
- * 子页（顶栏 tab，支持通过链接添加自定义栏目）：
- * - 音乐分区：B站 音乐分区（rid=3）榜单视频（ranking/v2，网格卡片）
- * - 我的收藏：当前登录 B站 账号默认收藏夹的视频（未登录/失效时提示登录，
- *   登录复用 MusicAppShell 的 B站 扫码链路——提示文案引导至完整播放器
- *   「添加视频」弹窗完成登录）
- * - 自定义栏目：粘贴 B站 链接添加的视频合集 / 系列 / 收藏夹
- *   （localStorage 持久化，后端 link-meta 解析 + 合集/收藏夹取数路由）
- *
- * 房间内点击视频会按分P顺序导入队列，每个 CID 为一首歌；播放后可用
- * 上一首、下一首及自动切歌。未进入房间时仅保留单P的本地试听。
+ * 哔哩哔哩页：音乐分区、我的收藏与链接添加的自定义栏目。
+ * 点击视频按分P顺序入队；房间内可切歌，未进房仅本地试听单P
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -132,14 +122,10 @@ function formatDate(sec: number): string {
 /** 音乐分区首项（走分区排行榜，非搜索） */
 const REGION_TAG_HEADER = '推荐榜单'
 
-/** 搜索可达页数：B站搜索单排序仅 50 页（numResults 封顶 1000），后端
- *  按排序分片扩展（综合/最多点击/最多弹幕/最多收藏 各 50 页，「最新发布」
- *  分片因时间线跳变突兀不参与合并）；顶栏搜索与分区种类搜索的总页数
- *  下限均提升到该值，与后端 SEARCH_MAX_PAGES 保持一致 */
+/** 搜索可达页数：B站 单排序封顶 50 页，后端按排序分片扩展；与后端 SEARCH_MAX_PAGES 一致 */
 const SEARCH_MAX_PAGES = 200
 
-// ===== B站 取数页参数（集中在常量区，避免散落的字面量漂移） =====
-/** 搜索/合集/收藏夹类接口每页条数（B站 page_size 固定 20） */
+/** 搜索/合集/收藏夹类接口每页条数（B站 固定 20） */
 const PAGE_SIZE_SEARCH = 20
 /** 分区排行榜/最新流/收藏夹视频接口每页条数（B站 固定 24） */
 const PAGE_SIZE_REGION = 24
@@ -147,9 +133,7 @@ const PAGE_SIZE_REGION = 24
 const BILI_MUSIC_REGION_ID = 3
 /** 分区空页跳页补齐的最大取页次数（1 次正常页 + 最多 3 次向后补齐） */
 const REGION_HOP_MAX_PAGES = 4
-/** 右下角液态玻璃圆形按钮：统一 44px（触屏友好）；材质与交互态在
- *  index.css 的 .bili-liquid-btn（顶部受光渐变 + 边缘高光 + saturate
- *  折射感，hover 上浮、按压弹性回缩），颜色走主题玻璃变量自适应深浅色 */
+/** 右下角液态玻璃圆按钮，统一 44px；样式见 index.css 的 .bili-liquid-btn */
 function LiquidGlassButton({
   title,
   ariaLabel,
@@ -161,7 +145,7 @@ function LiquidGlassButton({
   title: string
   ariaLabel: string
   disabled?: boolean
-  /** 开关态高亮（随机排序等 toggle 类按钮） */
+  /** 开关态高亮 */
   active?: boolean
   onClick: () => void
   children: ReactNode
@@ -197,10 +181,10 @@ export function MusicBilibiliPage({
 } = {}) {
   const { playBiliSong, playSong, currentSong, canControl } = useMusicPlayer()
   const currentKey = useMusicStore((s) => s.currentKey)
-  /** 队列添加（封面右下角按钮）：canManage（房主/房管）可用 */
+  /** 房主/房管可加入队列 */
   const queuedItems = useMusicStore((s) => s.queue)
   const addedKeys = new Set(queuedItems.map(musicItemKey))
-  /** 顶栏搜索框关键词（哔哩哔哩页时搜索 B站 视频；null = 常规 tab 内容） */
+  /** 搜索关键词，null 表示常规 tab 内容 */
   const biliSearchKeyword = useMusicStore((s) => s.biliSearchKeyword)
   const setBiliSearchKeyword = useMusicStore((s) => s.setBiliSearchKeyword)
 
@@ -208,25 +192,23 @@ export function MusicBilibiliPage({
   const [items, setItems] = useState<BilibiliVideoItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  /** 正在解析点击视频（防重复点击） */
+  /** 正在解析点击视频，防重复点击 */
   const [playingBvid, setPlayingBvid] = useState<string | null>(null)
-  /** 我的收藏：收藏夹列表与当前选中（右列切换；null = 后端默认收藏夹） */
+  /** 收藏夹列表与选中项，null 为默认收藏夹 */
   const [folders, setFolders] = useState<BilibiliFavFolder[]>([])
   const [activeFolderId, setActiveFolderId] = useState<number | null>(null)
-  /** 收藏夹列表只拉一次（避免每次切回 fav tab 重复请求） */
+  /** 收藏夹列表只拉一次 */
   const [foldersLoaded, setFoldersLoaded] = useState(false)
-  /** 列表分页（1 起）：滑到列表底部出现上一页/下一页 */
+  /** 当前页码，1 起 */
   const [pageNo, setPageNo] = useState(1)
-  /** 当前数据源总数（null = 未知，按页满估算是否有下一页） */
+  /** 数据源总数，null 表示未知 */
   const [total, setTotal] = useState<number | null>(null)
-  /** 多 tag 合并模式下任一数据源是否满页（total 未知时的翻页依据） */
+  /** 多源合并时任一源满页，用于 total 未知时翻页 */
   const [pageFull, setPageFull] = useState(false)
-  /** 右下角悬浮页码的键盘跳页：编辑态与输入值（空串/非法值提交时忽略） */
+  /** 页码输入编辑态与输入值 */
   const [pageJumpEditing, setPageJumpEditing] = useState(false)
   const [pageJumpValue, setPageJumpValue] = useState('')
-  /** 音乐分区：当前选中种类（null = 推荐榜单，走分区排行榜）。
-   *  刷新后恢复上次选择：按名称从持久化的种类列表里找回（已删除的种类
-   *  找不到时回落推荐榜单）；选择变化时持久化名称 */
+  /** 选中的音乐种类，null 为推荐榜单；按名称持久化，刷新后恢复 */
   const [regionTag, setRegionTag] = useState<RegionTagEntry | null>(() => {
     try {
       const name = localStorage.getItem(SELECTED_REGION_TAG_STORAGE_KEY)
@@ -236,9 +218,9 @@ export function MusicBilibiliPage({
       return null
     }
   })
-  /** 音乐种类列表（内置 + 自定义，localStorage 持久化；均可删） */
+  /** 音乐种类列表，localStorage 持久化 */
   const [regionTags, setRegionTags] = useState<RegionTagEntry[]>(loadRegionTags)
-  /** 选中种类变化 → 持久化名称（刷新后恢复；null 时清除记录回落推荐榜单） */
+  /** 选中种类变化时持久化名称 */
   useEffect(() => {
     try {
       if (regionTag) {
@@ -247,36 +229,35 @@ export function MusicBilibiliPage({
         localStorage.removeItem(SELECTED_REGION_TAG_STORAGE_KEY)
       }
     } catch {
-      // ignore（隐私模式等存储不可用场景）
+      // 存储不可用时忽略
     }
   }, [regionTag])
-  /** 添加种类输入行的展开态与输入值（桌面左栏 / 移动端 chips 共用） */
+  /** 添加种类输入行状态 */
   const [addingTag, setAddingTag] = useState(false)
   const [newTagInput, setNewTagInput] = useState('')
-  /** 左栏音乐种类排序编辑模式：拖动条目（触屏用上下箭头）调整上下位置，
-   *  桌面左栏与移动端 chips 共用同一开关（列表同源，顺序自动同步） */
+  /** 种类排序编辑态，桌面与移动端共用 */
   const [tagEditMode, setTagEditMode] = useState(false)
-  /** 分类标签规则设置弹窗：正在编辑的分类名（null = 关闭） */
+  /** 规则弹窗编辑的分类名，null 为关闭 */
   const [tagRulesEditName, setTagRulesEditName] = useState<string | null>(null)
-  /** 分区限定屏蔽词弹窗：正在编辑的分区名（null = 关闭；入口在左栏分类条目右上角） */
+  /** 分区屏蔽词弹窗编辑的分类名 */
   const [categoryBlockEditName, setCategoryBlockEditName] = useState<
     string | null
   >(null)
-  /** 屏蔽词：命中任一词的搜索结果不显示（localStorage 持久化，词级作用范围） */
+  /** 屏蔽词，命中任一词的结果不显示 */
   const [blockWords, setBlockWords] = useState<BlockWord[]>(loadBlockWords)
   /** 屏蔽词设置弹窗开关与添加输入 */
   const [showBlockWords, setShowBlockWords] = useState(false)
   const [blockWordInput, setBlockWordInput] = useState('')
-  /** 自定义栏目（合集/系列/收藏夹，localStorage 持久化）与当前选中 id */
+  /** 自定义栏目与选中 id */
   const [customTabs, setCustomTabs] = useState<CustomBiliTab[]>(loadCustomTabs)
   const [activeCustomTabId, setActiveCustomTabId] = useState<string | null>(
     null
   )
-  /** 添加栏目弹窗（粘贴 B站 链接解析） */
+  /** 添加栏目弹窗 */
   const [showAddCustomTab, setShowAddCustomTab] = useState(false)
   const activeCustomTab =
     customTabs.find((t) => t.id === activeCustomTabId) ?? null
-  /** 每页条数（搜索/合集/收藏夹类接口 page_size 固定 20，其余 24） */
+  /** 每页条数：搜索类 20，分区类 24 */
   const pageSize =
     biliSearchKeyword ||
     tab === 'custom' ||
@@ -284,11 +265,7 @@ export function MusicBilibiliPage({
       ? PAGE_SIZE_SEARCH
       : PAGE_SIZE_REGION
 
-  /**
-   * B站 CDN 封面有 Referer 防盗链（localhost 直连 403），统一走后端
-   * proxy-image 代理（一起看弹幕搜索同范式）。入口转换一次，列表与
-   * 插播歌曲的当前播放封面（playBiliSong cover）一并生效。
-   */
+  /** B站 CDN 封面有 Referer 防盗链，统一走后端代理 */
   const withCoverProxy = useCallback(
     (list: BilibiliVideoItem[]): BilibiliVideoItem[] =>
       list.map((it) => ({
@@ -301,18 +278,15 @@ export function MusicBilibiliPage({
     []
   )
 
-  /** 加载序号：快速切换分区/翻页时丢弃过期响应，防止旧结果覆盖新状态 */
+  /** 加载序号，用于丢弃过期响应 */
   const loadSeqRef = useRef(0)
 
-  /** ===== 随机排序模式（右下角 Shuffle 开关） =====
-   *  开启后：搜索/分类路径的页码从 200 页池子随机抽取（等效于把全部
-   *  虚拟页打散随机取一批），且当页内容打乱顺序；翻页按钮 = 再随机一批。
-   *  关闭后回到第 1 页顺序排列。切分类/搜索词变化时保持开关状态 */
+  /** 随机排序：从虚拟页池随机取一页并打乱当页；关闭时回到第 1 页 */
   const [randomMode, setRandomMode] = useState(false)
-  /** 搜索/分类路径（页码池 = SEARCH_MAX_PAGES 的 200 页虚拟页） */
+  /** 搜索与分类路径共用 200 页虚拟页池 */
   const searchLikeMode =
     biliSearchKeyword != null || (tab === 'region' && regionTag != null)
-  /** Fisher-Yates 打乱（随机模式专用；关闭时原样返回） */
+  /** Fisher-Yates 打乱，仅随机模式生效 */
   const shuffleList = useCallback(
     <T,>(list: T[]): T[] => {
       if (!randomMode) return list
@@ -325,7 +299,7 @@ export function MusicBilibiliPage({
     },
     [randomMode]
   )
-  /** 随机抽一页（搜索/分类路径在 1..SEARCH_MAX_PAGES 内取） */
+  /** 随机取一页 */
   const randomVirtualPage = useCallback(
     () => 1 + Math.floor(Math.random() * SEARCH_MAX_PAGES),
     []
@@ -335,7 +309,7 @@ export function MusicBilibiliPage({
     async (target: BiliTab, folderId?: number | null) => {
       setError(null)
       const seq = ++loadSeqRef.current
-      // ===== 缓存 key 与「原始条目 → 展示条目」管线（fav 不缓存） =====
+      // 缓存 key 与展示管线（fav 不缓存）
       let cacheKey: string | null = null
       let applyEntries: (
         raw: BilibiliVideoItem[],
@@ -351,8 +325,7 @@ export function MusicBilibiliPage({
           setTotal(total)
         }
       } else if (target === 'region') {
-        // 分区路径的条目在取数阶段已完成屏蔽词过滤与装饰（见下方跳页
-        // 补齐循环），缓存与展示直接使用
+        // 分区条目在取数阶段已完成过滤与装饰
         if (regionTag) {
           cacheKey = biliRtCacheKey(regionTag, pageNo)
           applyEntries = (raw, total, maxSourceLen) => {
@@ -376,22 +349,20 @@ export function MusicBilibiliPage({
           setTotal(total)
         }
       }
-      // ===== SWR 快路径：命中缓存立即渲染；过期条目随后台刷新 =====
+      // 命中缓存立即渲染，过期条目后台刷新
       let showedCache = false
       const cached = cacheKey ? biliListCache.get(cacheKey) : null
       if (cached) {
         applyEntries(cached.items, cached.total, cached.maxSourceLen)
         setLoading(false)
         showedCache = true
-        // 新鲜缓存直接返回（切换分区秒开）；过期缓存继续回源刷新。
-        // 随机模式跳过新鲜缓存直返——保证每次翻页/开关都是新一批体验
+        // 新鲜缓存直接返回；随机模式跳过，每次翻页都取新一批
         if (Date.now() - cached.at < BILI_LIST_CACHE_FRESH_MS && !randomMode)
           return
       } else {
         setLoading(true)
       }
       try {
-        // 顶栏搜索优先：有搜索关键词时列表显示 B站 视频搜索结果
         if (biliSearchKeyword) {
           const r = await searchBilibiliVideos(biliSearchKeyword, pageNo)
           if (seq !== loadSeqRef.current) return
@@ -405,10 +376,7 @@ export function MusicBilibiliPage({
           }
           applyEntries(r.items, r.total, r.items.length)
         } else if (target === 'region') {
-          // 屏蔽词过滤发生在取数之后：分区最新流按时间排列，某段时间的
-          // 投稿若全部命中屏蔽词（合集/盘点/歌单等），对应页会整页为空。
-          // 这里过滤后为空时自动向后跳页补齐（最多再取 3 页），直到本页
-          // 有视频或确认后续也没有；跳页合并结果缓存为当前页。
+          // 过滤后为空时向后跳页补齐（最多 3 页），合并结果缓存为当前页
           const decorate = (raw: BilibiliVideoItem[]) =>
             regionTag
               ? decorateRegionItems(raw, regionTag, blockWords)
@@ -419,7 +387,7 @@ export function MusicBilibiliPage({
           let maxSourceLen = 0
           let hasMore = true
           for (let hop = 0; hop < REGION_HOP_MAX_PAGES && hasMore; hop++) {
-            if (hop > 0) await sleep(300) // 跳页页间间隔，进一步降低风控触发
+            if (hop > 0) await sleep(300) // 跳页间隔，降低风控触发
             if (regionTag) {
               const r = await fetchRegionTagPage(regionTag, pn)
               if (seq !== loadSeqRef.current) return
@@ -451,7 +419,7 @@ export function MusicBilibiliPage({
               at: Date.now(),
             })
           } else if (!showedCache) {
-            // 重试后仍为空：给出明确反馈而不是静默渲染空白页
+            // 仍为空时给出提示
             message.info(
               translate(
                 '第 {{pageNo}} 页暂无匹配内容（可能被屏蔽词过滤或接口限流），请稍后刷新重试',
@@ -483,7 +451,7 @@ export function MusicBilibiliPage({
             }
             applyEntries(r.items, r.total, r.items.length)
           } else {
-            // 栏目被删除后仍停在 custom tab：清空展示
+            // 栏目已删除时清空展示
             setItems([])
             setTotal(null)
           }
@@ -499,7 +467,7 @@ export function MusicBilibiliPage({
         }
       } catch (err) {
         if (seq !== loadSeqRef.current) return
-        // 已展示缓存内容时后台刷新失败：保留旧内容不打断
+        // 已有缓存时保留旧内容
         if (!showedCache) {
           setItems([])
           setError(
@@ -530,8 +498,7 @@ export function MusicBilibiliPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- activeFolderId 由点击收藏夹时显式触发 load，不随其自动刷新
   }, [tab, load])
 
-  // ===== 分区预取：进入哔哩哔哩页后台预热各分类首页（侧栏前 N 个、逐个
-  // 间隔、已有新鲜缓存的跳过），首次切换分类也能命中缓存秒开 =====
+  // 后台预热各分类首页，跳过已有新鲜缓存
   const prefetchSeqRef = useRef(0)
   useEffect(() => {
     if (tab !== 'region' || biliSearchKeyword) return
@@ -559,7 +526,7 @@ export function MusicBilibiliPage({
             })
           }
         } catch {
-          // 预取失败静默：用户真正切换该分类时按正常加载重试
+          // 预取失败静默，切换分类时正常加载
         }
         await new Promise((resolve) =>
           setTimeout(resolve, PREFETCH_REGION_TAG_STAGGER_MS)
@@ -569,15 +536,14 @@ export function MusicBilibiliPage({
     })()
   }, [tab, biliSearchKeyword, regionTags])
 
-  // 搜索词变化（顶栏写入新词/清除）时回到第一页
-  //（render 期调整，替代 effect 内 setState，与 prevSongId 同范式）
+  // 搜索词变化时回到第一页（render 期调整，避免 effect 内 setState）
   const [prevSearchKeyword, setPrevSearchKeyword] = useState(biliSearchKeyword)
   if (prevSearchKeyword !== biliSearchKeyword) {
     setPrevSearchKeyword(biliSearchKeyword)
     setPageNo(1)
   }
 
-  // 音乐种类切换（名称或规则变化）时回到第一页（render 期调整，同上范式）
+  // 种类或规则变化时回到第一页
   const [prevRegionTag, setPrevRegionTag] = useState(regionTag)
   if (
     prevRegionTag?.name !== regionTag?.name ||
@@ -587,7 +553,7 @@ export function MusicBilibiliPage({
     setPageNo(1)
   }
 
-  // 我的收藏：首次进入拉收藏夹列表（右列），默认选中第一个（后端默认收藏夹）
+  // 首次进入收藏 tab 时拉取收藏夹列表，默认选中第一个
   useEffect(() => {
     if (tab !== 'fav' || foldersLoaded) return
     let cancelled = false
@@ -595,7 +561,7 @@ export function MusicBilibiliPage({
       try {
         const list = await getBilibiliFavFolders()
         if (cancelled) return
-        // 封面同样过防盗链代理（与列表封面同款；空 cover 交给图标兜底）
+        // 封面同样走代理，空 cover 用图标兜底
         setFolders(
           list.map((f) => ({
             ...f,
@@ -607,7 +573,7 @@ export function MusicBilibiliPage({
         )
         setActiveFolderId(list[0]?.id ?? null)
       } catch {
-        // 静默：收藏夹列失败不阻塞默认列表展示
+        // 收藏夹拉取失败不阻塞列表
       } finally {
         if (!cancelled) setFoldersLoaded(true)
       }
@@ -618,7 +584,7 @@ export function MusicBilibiliPage({
     }
   }, [tab, foldersLoaded])
 
-  /** 切换收藏夹：更新选中并重载视频列表（回到第一页） */
+  /** 切换收藏夹并重载列表 */
   const handleSelectFolder = useCallback(
     (f: BilibiliFavFolder) => {
       if (f.id === activeFolderId) return
@@ -629,12 +595,10 @@ export function MusicBilibiliPage({
     [activeFolderId, load]
   )
 
-  /** ===== 栏目编辑模式：拖动自定义栏目 chip 调整排序（桌面 HTML5 拖拽，
-   *  移动端触屏不支持 DnD，显示左右箭头兜底）。内置 tab（音乐分区/
-   *  我的收藏）固定在最前不参与排序；排序即时持久化 localStorage ===== */
+  /** 栏目排序编辑态：桌面拖拽、触屏箭头；内置 tab 固定在前 */
   const [tabEditMode, setTabEditMode] = useState(false)
 
-  /** 把 customTabs[from] 移动到 to 位置并持久化 */
+  /** 移动自定义栏目并持久化 */
   const handleMoveCustomTab = useCallback((from: number, to: number) => {
     setCustomTabs((prev) => {
       if (
@@ -663,13 +627,13 @@ export function MusicBilibiliPage({
     handleDragEnd: handleCustomTabDragEnd,
   } = useDragSort(handleMoveCustomTab)
 
-  /** 删除自定义栏目并清理其列表缓存；删除当前选中项时回到音乐分区 */
+  /** 删除栏目并清理缓存，选中项被删时回音乐分区 */
   const handleDeleteCustomTab = useCallback(
     (id: string) => {
       setCustomTabs((prev) => {
         const next = prev.filter((t) => t.id !== id)
         saveCustomTabs(next)
-        // 编辑模式依赖"至少 2 个栏目可排序"，不足时自动退出
+        // 不足 2 个栏目时退出编辑模式
         if (next.length < 2) setTabEditMode(false)
         return next
       })
@@ -769,10 +733,8 @@ export function MusicBilibiliPage({
     [regionTag]
   )
 
-  // ===== 音乐种类排序（左栏编辑模式：拖拽 / 触屏箭头）=====
-  /** 调整音乐种类顺序：splice 重排并持久化。to 为重排后的最终位置
-   *  （箭头按钮直接传 from±1）；存储顺序即左栏顺序，分区预取等按此
-   *  顺序 slice(0, N) 取前 N 个，排序后自动跟随 */
+  /** 调整音乐种类顺序：splice 重排并持久化，to 为重排后的最终位置（箭头传 from±1）
+   *  存储顺序即左栏顺序，分区预取按此顺序 slice(0, N) */
   const handleMoveRegionTag = useCallback((from: number, to: number) => {
     setRegionTags((prev) => {
       if (
@@ -801,7 +763,6 @@ export function MusicBilibiliPage({
     handleDragEnd: handleRegionTagDragEnd,
   } = useDragSort(handleMoveRegionTag)
 
-  // ===== 分类标签词规则（多 tag 筛选）设置 =====
   const updateTagRules = useCallback(
     (name: string, updater: (prev: RegionTagRule[]) => RegionTagRule[]) => {
       setRegionTags((prev) => {
@@ -886,8 +847,7 @@ export function MusicBilibiliPage({
     [tagRulesEditName, updateTagRules]
   )
 
-  // ===== 分区限定屏蔽词（左栏分类条目右上角入口；仅该分区列表生效，
-  // 独立于全局屏蔽词与 tag 规则；词级作用范围与全局屏蔽词同语义） =====
+  /** 分区限定屏蔽词，仅对该分区列表生效，独立于全局屏蔽词与 tag 规则 */
   const updateCategoryBlockWords = useCallback(
     (name: string, updater: (prev: BlockWord[]) => BlockWord[]) => {
       setRegionTags((prev) => {

@@ -1,11 +1,6 @@
 /**
- * 歌词单行时间偏移（Hydrogen utils/lyricLineOffset.js 的 React 适配版）。
- *
- * 用途：歌词行右键菜单「提前/延后 0.5 秒/重置」，修正个别行不同步。
- * 偏移按「歌曲 key + 行 key」存入 store（localStorage 持久化），应用时
- * 以原时间截去偏移得到显示时间，并强制单调（防止偏移导致行序倒乱）。
- *
- * 版本差异：Hydrogen 存在 playerStore.pick 持久化，本项目改用 localStorage。
+ * 歌词单行时间偏移：右键菜单「提前/延后 0.5 秒/重置」，修正个别行不同步
+ * 偏移按「歌曲 key + 行 key」存 localStorage，应用时以原时间减偏移并强制单调
  */
 import type { LyricLine } from './lrc'
 import { t } from '@/i18n'
@@ -108,8 +103,7 @@ export function buildNextLyricLineOffsetStore(
 }
 
 /**
- * 应用偏移到歌词时间轴：每行计算 lineKey 与命中的偏移，
- * 显示时间 = 原时间 − 偏移（clamp ≥0），并强制单调递增防止行序倒乱。
+ * 应用偏移：显示时间 = 原时间 − 偏移（clamp ≥0），并强制单调递增防止行序倒乱
  */
 export function applyLyricLineOffsets(
   timeline: LyricLine[],

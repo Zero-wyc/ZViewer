@@ -1,8 +1,5 @@
 /**
- * LRC 歌词解析工具（参考 Hydrogen utils/lyricCore.js 的归一化思路）。
- *
- * 输入为网易云 /lyric 接口的原始 LRC 文本（lrc.lyric 原文 / tlyric.lyric 翻译），
- * 输出按时间升序的歌词行数组，翻译按时间戳合并到对应原文行。
+ * LRC 歌词解析：输入网易云 /lyric 接口原文与翻译，输出按时间升序、翻译按时间戳合并的行
  */
 
 /** 单行歌词（含可选翻译与罗马音） */
@@ -13,7 +10,7 @@ export interface LyricLine {
   text: string
   /** 翻译文本（无翻译时缺省） */
   translation?: string
-  /** 罗马音文本（无罗马音时缺省，/lyric rlyric） */
+  /** 罗马音文本（无则缺省，/lyric rlyric） */
   roman?: string
   /** 偏移前的原始时间（秒，applyLyricLineOffsets 写入） */
   lyricLineOriginalTime?: number
@@ -30,9 +27,8 @@ const TIME_TAG_RE = /\[(\d{1,3}):(\d{1,2})(?:\.(\d{1,3}))?\]/g
 const TRANSLATION_MATCH_TOLERANCE_SEC = 0.05
 
 /**
- * 解析单份 LRC 文本为歌词行数组（按时间升序）。
- * - 行首连续多个时间标签（如 `[00:01.0][00:05.0]词`）展开为多行
- * - [ti:] [ar:] 等元数据标签不匹配时间格式，随空文本行一并过滤
+ * 解析单份 LRC 文本为歌词行数组（按时间升序）
+ * 行首连续多个时间标签（如 [00:01.0][00:05.0]词）展开为多行；[ti:] 等元数据随空文本行过滤
  */
 function parseLrcText(lrc: string): LyricLine[] {
   if (!lrc) return []
@@ -46,7 +42,7 @@ function parseLrcText(lrc: string): LyricLine[] {
     let consumed = 0
     let match: RegExpExecArray | null
     while ((match = TIME_TAG_RE.exec(line)) !== null) {
-      // 仅接受行首连续的时间标签（标签后紧跟非标签内容即视为文本开始）
+      // 仅接受行首连续的时间标签，遇到非标签内容即停止
       if (match.index !== consumed) break
       const minutes = parseInt(match[1], 10)
       const seconds = parseInt(match[2], 10)
@@ -67,8 +63,7 @@ function parseLrcText(lrc: string): LyricLine[] {
 }
 
 /**
- * 合并辅助歌词（翻译 / 罗马音）到主歌词：按时间戳匹配（容差 50ms），
- * 同一行匹配到多条时以 " / " 拼接。
+ * 按时间戳（容差 50ms）把翻译/罗马音合并进主歌词，同一行匹配多条时以 " / " 拼接
  */
 function mergeAuxLyrics(
   main: LyricLine[],
@@ -98,7 +93,7 @@ function mergeAuxLyrics(
 }
 
 /**
- * 合并原文歌词与翻译 / 罗马音歌词（均按时间戳匹配，容差 50ms）。
+ * 合并原文与翻译/罗马音歌词，按时间戳匹配（容差 50ms）
  */
 export function mergeLyrics(
   original: string,

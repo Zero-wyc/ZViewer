@@ -1,11 +1,4 @@
-/**
- * 哔哩哔哩页的本地持久化与数据迁移。
- *
- * 从 MusicBilibiliPage.tsx 原样迁出（纯函数 + localStorage 读写，无组件依赖）：
- * - 分区种类（region tags）及其旧结构迁移
- * - 自定义栏目（custom tabs）
- * - 屏蔽词（block words）
- */
+/** B站页本地持久化：分区种类、自定义栏目、屏蔽词，读取时兼容旧存储格式 */
 
 import type { BiliCustomKind } from '@/modules/bilibili/bilibiliApi'
 import type {
@@ -18,7 +11,7 @@ import type {
 } from '../utils/biliRegionFilter'
 import { t as translate } from '@/i18n'
 
-/** 音乐分区默认种类名（创建时分类名默认作为一个「搜索」tag；搜索词不再自动补「音乐」，用户在名称里自行写全） */
+/** 分区默认种类名，创建时同名搜索词作为默认规则；不自动补「音乐」后缀 */
 export const DEFAULT_REGION_TAGS = [
   '中术',
   '华语音乐',
@@ -31,7 +24,7 @@ export const DEFAULT_REGION_TAGS = [
   '翻唱音乐',
 ]
 
-/** 旧默认分类名 → 新默认名（取消自动补「音乐」后缀后的一次性迁移映射；纯音乐已含「音乐」无需迁移） */
+/** 旧默认分类名到新名的迁移映射 */
 const LEGACY_DEFAULT_RENAME: Record<string, string> = {
   华语: '华语音乐',
   粤语: '粤语音乐',
@@ -42,7 +35,6 @@ const LEGACY_DEFAULT_RENAME: Record<string, string> = {
   翻唱: '翻唱音乐',
 }
 
-/** 分类标签词的来源方式 / 属性等类型见 utils/biliRegionFilter（纯函数单测共用） */
 export const REGION_TAG_SOURCES: RegionTagSource[] = ['search', 'btag', 'both']
 export const REGION_SOURCE_LABEL: Record<RegionTagSource, string> = {
   search: '搜索',
@@ -56,26 +48,26 @@ export const REGION_ROLE_LABEL: Record<RegionTagRole, string> = {
   require: '限定',
 }
 
-/** 种类持久化 key（存储即实际列表，删除内置项持久生效） */
+/** 种类持久化 key，存储即实际列表，删除内置项持久生效 */
 const REGION_TAGS_STORAGE_KEY = 'zviewer-bili-region-tags'
 
-/** 左栏当前选中种类的持久化 key（存种类名；刷新后按名恢复选中态） */
+/** 选中种类持久化 key，存种类名，刷新后按名恢复 */
 export const SELECTED_REGION_TAG_STORAGE_KEY =
   'zviewer-bili-selected-region-tag'
 
-/** 旧数据的兼容字段：迁移前分区屏蔽词（string[] / 旧 kind=block 规则）→
- *  blockWords（统一补 scope）/ 旧 5-kind 规则 → 两维规则。
- *  blockWords 用 Omit 重声明（否则与 RegionTagEntry 的 BlockWord[] 交叉收窄，
- *  无法兼容旧 string[] 结构） */
+/**
+ * 旧存储结构：source 为旧 kind，blockWords 可能是 string[]
+ * 用 Omit 重声明 blockWords，避免与 RegionTagEntry 的类型交叉收窄
+ */
 type RegionTagEntryLegacy = Omit<RegionTagEntry, 'blockWords'> & {
   source?: string
-  /** 更早版本的分区屏蔽词（带 scope 结构，直接沿用） */
+  /** 带 scope 的屏蔽词，沿用 */
   legacyBlockWords?: BlockWord[]
-  /** 旧版分区屏蔽词：上一版为 string[]（迁移补 scope=both），更早为 BlockWord[] */
+  /** 兼容 string[] 与 BlockWord[] 两种旧格式 */
   blockWords?: BlockWord[] | string[]
 }
 
-/** 从旧规则数组提取 kind=block 的词（迁移为分类级屏蔽词） */
+/** 提取旧规则中 kind=block 的词 */
 function extractLegacyBlockWords(rules: unknown): string[] {
   const words: string[] = []
   if (!Array.isArray(rules)) return words
@@ -94,9 +86,7 @@ function extractLegacyBlockWords(rules: unknown): string[] {
   return words
 }
 
-/** 归一化标签词规则（一词一条：来源方式 + 属性两维；兼容旧 5-kind 结构）。
- *  旧 kind 映射：search/aggregate → 聚合+搜索；btag → 聚合+标签；
- *  require → 限定（来源无意义）；block 由 extractLegacyBlockWords 提取，不进规则 */
+/** 归一化标签规则：来源方式 + 属性两维；旧 kind 按映射转换，block 词单独提取 */
 function normalizeTagRules(
   rules: unknown,
   fallbackWord: string
@@ -110,7 +100,7 @@ function normalizeTagRules(
       byWord.set(w, { word: w, source, role })
       return
     }
-    // 同词多条旧规则：限定属性优先（过滤语义强于来源），来源保留首个
+    // 同词多条时限定优先，来源保留首个
     if (role === 'require' || exist.role === 'require') {
       byWord.set(w, { word: w, source: exist.source, role: 'require' })
     }
@@ -142,9 +132,7 @@ function normalizeTagRules(
   return [...byWord.values()]
 }
 
-/** 读取种类列表：存储即实际列表（含删除内置项后的结果，删除持久生效）。
- * 兼容迁移：旧 string[] / {name, source} / {name, blockWords} → tags 规则；
- * 旧默认分类名（无「音乐」后缀）→ 新默认名（保留已有规则），并补入首项「中术」 */
+/** 读取种类列表：存储即实际列表；兼容旧 string[]、{name, source} 与旧默认名 */
 export function loadRegionTags(): RegionTagEntry[] {
   const defaults: RegionTagEntry[] = DEFAULT_REGION_TAGS.map((name) => ({
     name,
@@ -173,8 +161,7 @@ export function loadRegionTags(): RegionTagEntry[] {
         }
         const legacy = it as RegionTagEntryLegacy
         const name = legacy.name.trim()
-        // 分区屏蔽词：BlockWord[]（新）直接沿用；string[]（上一版）迁移补
-        // scope=both；旧 kind=block 规则提取的词同样迁移
+        // 屏蔽词：BlockWord[] 沿用，string[] 与旧 kind=block 词补 scope=both
         const blockWords: BlockWord[] = []
         const pushBlock = (word: string, scope: BlockWordScope = 'both') => {
           const w = word.trim()
@@ -188,7 +175,7 @@ export function loadRegionTags(): RegionTagEntry[] {
             else if (b && typeof b.word === 'string') pushBlock(b.word, b.scope)
           }
         }
-        // 新结构：直接用 tags（旧 kind=block 词并入分区屏蔽词）
+        // 新结构：tags 直接用，旧 kind=block 词并入屏蔽词
         if (Array.isArray(legacy.tags)) {
           for (const w of extractLegacyBlockWords(legacy.tags)) pushBlock(w)
           return {
@@ -197,7 +184,7 @@ export function loadRegionTags(): RegionTagEntry[] {
             ...(blockWords.length > 0 ? { blockWords } : {}),
           }
         }
-        // 旧结构迁移：search → 搜索；tag → 标签；mixed → 单条「全部」（搜索+标签两源都取）
+        // 旧 source：search → 搜索，tag → 标签，mixed → 两源都取
         const legacySource = legacy.source
         const tags: RegionTagRule[] = [
           {
@@ -218,8 +205,7 @@ export function loadRegionTags(): RegionTagEntry[] {
         }
       })
       .filter((t): t is RegionTagEntry => t != null)
-    // 迁移：旧默认分类名补「音乐」（保留已有规则，同名搜索词同步更新）；
-    // 新默认首项「中术」缺失时补到最前
+    // 旧默认名补「音乐」后缀并同步搜索词；缺少「中术」时补到最前
     const names = new Set(entries.map((e) => e.name))
     const migrated = entries.map((e) => {
       const newName = LEGACY_DEFAULT_RENAME[e.name]
@@ -252,12 +238,11 @@ export function saveRegionTags(tags: RegionTagEntry[]) {
   try {
     localStorage.setItem(REGION_TAGS_STORAGE_KEY, JSON.stringify(tags))
   } catch {
-    // ignore（隐私模式等存储不可用场景）
+    // ignore
   }
 }
 
-/** 自定义栏目（顶栏 tab）：通过 B站 链接添加的视频合集 / 系列 / 收藏夹，
- *  localStorage 持久化；kind 由后端 link-meta 解析确定 */
+/** 自定义栏目：B站链接添加的合集、系列、收藏夹，kind 由后端 link-meta 解析 */
 export interface CustomBiliTab {
   /** 稳定 id：`${kind}:${listId}`（同一列表去重） */
   id: string
@@ -319,11 +304,10 @@ export function saveCustomTabs(tabs: CustomBiliTab[]) {
   try {
     localStorage.setItem(CUSTOM_TABS_STORAGE_KEY, JSON.stringify(tabs))
   } catch {
-    // ignore（隐私模式等存储不可用场景）
+    // ignore
   }
 }
 
-/** 屏蔽词作用范围 / BlockWord 类型见 utils/biliRegionFilter（纯函数单测共用） */
 export const BLOCK_WORD_SCOPES: BlockWordScope[] = ['both', 'title', 'tag']
 export const SCOPE_LABEL: Record<BlockWordScope, string> = {
   title: '标题',
@@ -331,8 +315,7 @@ export const SCOPE_LABEL: Record<BlockWordScope, string> = {
   both: '全部',
 }
 
-/** 屏蔽词持久化：命中屏蔽词的搜索结果不显示。
- * 兼容旧版 string[] 存储（自动迁移为 scope=both） */
+/** 屏蔽词持久化：命中词的结果不显示；旧 string[] 迁移为 scope=both */
 const BLOCK_WORDS_STORAGE_KEY = 'zviewer-bili-block-words'
 
 export function loadBlockWords(): BlockWord[] {

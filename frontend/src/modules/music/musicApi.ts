@@ -30,7 +30,7 @@ async function inspect(url: string | URL, response: Response, data?: unknown) {
       response.status,
       body?.code
     )
-  // A successful independent request must not hide another section's error.
+  // 单个请求成功不能掩盖其它区块的错误
 }
 export async function apiGet<T = unknown>(
   url: string,
@@ -59,8 +59,8 @@ function requestOptions(
   url: string | URL,
   options?: Parameters<typeof api.apiFetch>[1]
 ) {
-  // These optional-auth endpoints can return the upstream account's 401/403.
-  // Such an error must never refresh or clear the ZViewer session.
+  // 这些可选鉴权端点会原样返回上游账号的 401/403，
+  // 不能让它触发刷新或清除 ZViewer 会话
   const upstream = /\/api\/music\/(ncm\/|stream[?]|song-quality[?])/.test(
     String(url)
   )

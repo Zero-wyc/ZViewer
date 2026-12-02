@@ -1,29 +1,6 @@
 /**
- * 每日推荐面板（Hydrogen RecommendSongs.vue 一比一复刻；Hydrogen 的
- * /mymusic/playlist/rec 在 ZViewer 中作为「我的音乐」详情区面板：
- * 见 MusicMyPage 的 rec 详情分支，主页每日推荐卡片跳转打开）。
- *
- * 结构复刻：
- * - 头部：h1「每日推荐歌曲」+ 副标「根据你的音乐口味生成，每天6:00更新」
- *   + 日期下拉（.zrec-date-picker：触发钮 + 绝对定位下拉；键盘导航
- *   ArrowUp/Down/Enter/Space/Escape/Tab，点击外部关闭，选项反色高亮
- *   用 background-position 滑动法）+「播放全部」按钮（::after 中心向
- *   两侧扩展填充）+ 加载态文字
- * - 列表：SongRow（LibrarySongList 范式：hover 序号列播放按钮单击
- *   togglePlay/play，双击行播放，当前行 EQ 频谱）
- *
- * 播放逻辑复刻（Hydrogen play / playAll 的 ZViewer 范式映射）：
- * - 单首歌（hover 播放按钮 / 双击行）：若是当前播放曲目则 togglePlay
- *   暂停/恢复，否则 queue-upsert 入队 → playSong 立即播放
- * - 播放全部：addToList('rec') → addSong 首首 的 ZViewer 语义 =
- *   全量入队 → playSong 首首播放
- *
- * 数据（NRMAPI 端点，经后端 /api/music/ncm/* 通用转发）：
- * - 历史日期：GET /history/recommend/songs（data.dates）
- * - 历史内容：GET /history/recommend/songs/detail?date=（data.songs || dailySongs）
- * - 当日内容：GET /recommend/songs（data.dailySongs）
- * 当天 ≥6 点且历史列表缺今天时在日期下拉首位插入「今天」，Hydrogen 同款。
- * ZViewer 该页面为 store 驱动的多页切换（无独立路由），省略 ?date= 查询串同步。
+ * 每日推荐面板：按日期加载网易云日推，支持键盘操作的日期下拉与全量入队播放
+ * 今天（≥6 点）走 /recommend/songs，历史日期走 /history/recommend/songs/detail
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
@@ -56,7 +33,7 @@ interface CommonSongItem {
   fee?: number
 }
 
-/** 通用响应（data.dates / data.songs / data.dailySongs 容错） */
+/** 通用响应：data.dates / data.songs / data.dailySongs */
 interface RecResponse {
   data?: {
     dates?: string[]
@@ -82,8 +59,7 @@ function mapSong(song: CommonSongItem): NcmSong {
   }
 }
 
-/** 日期下拉交互与反色高亮样式（Hydrogen RecommendSongs scoped SCSS 平替，
-    类名前缀 zrec 避免污染全局） */
+/** 日期下拉样式；类名前缀 zrec 避免污染全局 */
 const REC_STYLE = `
 .zrec-container {
   --rec-text: var(--md-sys-color-on-surface);
@@ -280,8 +256,7 @@ html.dark .zrec-container {
 }
 `
 
-/** 每日推荐内容面板（嵌入「我的音乐」右侧详情区；
-    Hydrogen 路由 /mymusic/playlist/rec 的等价形态） */
+/** 每日推荐内容面板（嵌入「我的音乐」详情区） */
 export function MusicDailyPanel({
   socket,
   roomId,
@@ -303,7 +278,7 @@ export function MusicDailyPanel({
   const dateOptionRefs = useRef<Array<HTMLButtonElement | null>>([])
   const initialized = useRef(false)
 
-  // ===== 日期选项（Hydrogen computed 同款：当天≥6 点且历史缺今天时插入「今天」） =====
+  // 当天 ≥6 点且历史缺今天时插入「今天」
   const todayDate = (() => {
     const now = new Date()
     const month = `${now.getMonth() + 1}`.padStart(2, '0')
@@ -334,7 +309,6 @@ export function MusicDailyPanel({
 
   const getDateIndex = (date: string) => dateOptions.indexOf(date)
 
-  // ===== 下拉开合（Hydrogen openDateDropdown / scrollIntoView 同款） =====
   const scrollActiveOptionIntoView = () => {
     const opt = dateOptionRefs.current[activeOptionIndex]
     opt?.scrollIntoView({ block: 'nearest' })
@@ -360,7 +334,7 @@ export function MusicDailyPanel({
     closeDateDropdown()
   }
 
-  // 点击外部关闭（Hydrogen handleClickOutside 同款）
+  // 点击外部关闭
   useEffect(() => {
     if (!dateDropdownOpen) return
     const handler = (e: MouseEvent) => {
@@ -372,7 +346,7 @@ export function MusicDailyPanel({
     return () => window.removeEventListener('click', handler)
   }, [dateDropdownOpen])
 
-  // 键盘导航（Hydrogen handleDateDropdownKeydown 同款）
+  // 键盘导航
   const handleDateDropdownKeydown = (e: React.KeyboardEvent) => {
     const options = dateOptions
     if (dateDropdownDisabled || !options.length) return
@@ -425,9 +399,7 @@ export function MusicDailyPanel({
     }
   }
 
-  // ===== 数据加载 =====
-  /** 按日期加载日推（Hydrogen updateRecommendSongs 等价：今天走 /recommend/songs，
-      历史走 /history/recommend/songs/detail，字段 data.songs || dailySongs） */
+  /** 今天走 /recommend/songs，历史走 /history/recommend/songs/detail */
   const loadRecommendSongs = useCallback(async (date: string) => {
     if (!date) {
       setSongs([])
@@ -456,7 +428,7 @@ export function MusicDailyPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 与 Hydrogen watch(selectedDate) 同语义，随日期刷新
   }, [])
 
-  // 拉取历史日推日期列表（Hydrogen loadHistoryDates 同款：去重降序）
+  // 拉取历史日期列表，去重降序
   useEffect(() => {
     if (!loginStatus.loggedIn) return
     let cancelled = false
@@ -488,7 +460,7 @@ export function MusicDailyPanel({
     }
   }, [loginStatus.loggedIn])
 
-  // 选中日期变化 → 加载对应内容（console 与 Hydrogen watch(selectedDate) 语义一致）
+  // 选中日期变化即加载对应内容
   useEffect(() => {
     if (!initialized.current) return
     void loadRecommendSongs(selectedDate)
@@ -502,9 +474,7 @@ export function MusicDailyPanel({
     }
   }, [loginStatus.loggedIn, selectedDate, loadRecommendSongs])
 
-  // ===== 播放逻辑（Hydrogen LibrarySongList play 同范式） =====
-  /** 播放指定曲目：当前曲目则 togglePlay；否则入队后立即播放
-      （shouldBlockRestrictedPlayback VIP 拦截语义） */
+  /** 当前曲目则切换播放，否则入队后立即播放 */
   const handlePlayRow = (song: NcmSong) => {
     if (song.vip && !loginStatus.loggedIn) {
       message.info(t('VIP 歌曲需登录后播放'))
@@ -535,7 +505,7 @@ export function MusicDailyPanel({
     })
   }
 
-  /** 播放全部（Hydrogen playAll('rec') 的 ZViewer 语义：全量入队 → 首首播放） */
+  /** 全量入队后播放首首 */
   const handlePlayAll = () => {
     if (!canManage) {
       message.info(t('仅房主 / 房管可添加队列'))
@@ -565,13 +535,13 @@ export function MusicDailyPanel({
   return (
     <div className="zrec-container flex min-w-0 flex-1 flex-col">
       <style>{REC_STYLE}</style>
-      {/* ===== 头部（Hydrogen .rec-header 结构） ===== */}
+      {/* 头部 */}
       <h1>{t('每日推荐歌曲')}</h1>
       <span className="zrec-subtitle">
         {t('根据你的音乐口味生成，每天6:00更新')}
       </span>
 
-      {/* 日期下拉（Hydrogen .rec-date-picker） */}
+      {/* 日期下拉 */}
       <div className="zrec-option-date">
         <div
           ref={dropdownRef}
@@ -625,14 +595,14 @@ export function MusicDailyPanel({
         </div>
       </div>
 
-      {/* 播放全部（Hydrogen .play-all，中心扩展填充 hover） */}
+      {/* 播放全部 */}
       <div className="zrec-option-action">
         <button type="button" className="zrec-play-all" onClick={handlePlayAll}>
           {t('播放全部')}
         </button>
       </div>
 
-      {/* 状态行（Hydrogen .rec-status） */}
+      {/* 状态行 */}
       {loadingSongs && (
         <span className="zrec-status">{t('正在加载推荐歌曲...')}</span>
       )}
@@ -640,7 +610,7 @@ export function MusicDailyPanel({
         <span className="zrec-status">{t('暂无可用日推日期')}</span>
       )}
 
-      {/* ===== 歌曲列表（LibrarySongList 范式：hover 播放 / 双击播放 / 当前行 EQ） ===== */}
+      {/* 歌曲列表 */}
       <div className="mt-2 flex min-h-[240px] flex-1 flex-col">
         {songs.map((song, idx) => (
           <SongRow

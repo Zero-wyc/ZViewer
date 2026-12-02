@@ -1,36 +1,6 @@
 /**
- * 私人漫游页（Hydrogen PersonalFM.vue 1:1 复刻）。
- *
- * 结构（Hydrogen .personal-fm / .fm-panel）：
- * - fm-panel 面板：半透明底 + 1px 透明边框 + min-height 650px +
- *   padding 24px 34px；**四角 10px 方块**（2px 边框、仅显两边）
- * - 开场动画（panel intro，仅挂载时一次）：
- *   outline-draw 四条 1px 边线 scaleX/scaleY 展开（0.64s
- *   cubic-bezier(0.25,0.9,0.3,1)）→ 四角方块 reveal（0.48s、延迟 0.44s、
- *   scale 0.78→1）→ 内容 reveal（0.9s、延迟 0.6s、translateY 8px→0）；
- *   1.54s 后进入 outline-ready 常驻态
- * - fm-header（居中）：PERSONAL FM 黑底白字块（12px Geometos、字距 1px）+
- *   「私人漫游」30px Heavy 字距 1px + 副标题 14px bold muted
- * - MODE 切换面板（右上角 absolute，切角按钮 clip-path）：
- *   trigger（MODE code + 当前模式名 + 箭头）→ 下拉（MODE SELECT 标题 +
- *   3 列网格 5 模式按钮，切角 7px，active 黑底白字；SCENE_RCMD 追加
- *   虚线分隔的子场景行）；切模式即时按新数据源重拉候选池
- * - 封面轮播（fm-cover-carousel）：三槽（桌面 left/right 168px、半透明
- *   0.52 + center 246px、间距 50px），槽为相框样式（6/8px padding + 1px
- *   边框）+ 图 1px 边框；尺寸由 zen-fm-track/zen-fm-slot CSS 变量驱动，
- *   ≤900px 断点缩为 124/212/间距 12（Hydrogen 移动断点）、≤640px 再缩为
- *   104/188/10，窄视口下不再溢出裁剪；center 播放遮罩（64px 黑 72% +
- *   blur、hover scale 1.04）；side 上下渐变遮罩；空槽虚线 placeholder
- *   （NO PREV / NEXT LOADING / NO NEXT）。右槽候选排除当前曲，避免
- *   center/right 两槽同 key 渲染错乱。
- *   **切歌 FLIP 位移动画**：切换前捕获各槽 offsetLeft，渲染后反向位移再
- *   过渡回位（1.5s cubic-bezier(0.16,1,0.3,1)）；新进入槽按方向
- *   translateX(±20px) scale(0.97) 淡入
- * - fm-actions：prev/next 主按钮（黑底白 icon，原版 SVG path）+
- *   trash/like ghost 按钮（hover/激活红）；喜欢走真实 /like（乐观更新）
- * - 数据：DEFAULT 模式走 /personal_fm；其余模式走 /personal/fm/mode
- *   （mode/submode/limit=6，通用转发）；候选池低水位（<2）自动补拉
- * - 权限：canControl（房主/房管）可操作；观众保留「由房主控制漫游」提示
+ * 私人漫游页：三槽封面轮播，按模式拉取 FM 候选池，支持上一首回退与喜欢/不喜欢
+ * 右槽候选排除当前曲，避免 center/right 槽 key 重复；切模式清空候选池
  */
 import {
   useCallback,
@@ -55,7 +25,7 @@ export interface MusicFmPageProps {
   isHost: boolean
 }
 
-/** 漫游模式（Hydrogen FM_MODE_OPTIONS） */
+/** 漫游模式 */
 const FM_MODE_OPTIONS = [
   { value: 'DEFAULT', label: '默认推荐' },
   { value: 'FAMILIAR', label: '熟悉偏好' },
@@ -64,25 +34,21 @@ const FM_MODE_OPTIONS = [
   { value: 'aidj', label: 'AI DJ' },
 ] as const
 
-/** 场景推荐子模式（Hydrogen FM_SCENE_SUBMODE_OPTIONS） */
+/** 场景推荐子模式 */
 const FM_SCENE_SUBMODE_OPTIONS = [
   { value: 'EXERCISE', label: '运动' },
   { value: 'FOCUS', label: '专注' },
   { value: 'NIGHT_EMO', label: '夜晚情绪' },
 ] as const
 
-/** 候选池低水位阈值（低于该值触发补拉） */
-
-/** 封面轮播 FLIP 动画时长（Hydrogen --fm-cover-transition-duration） */
+/** 封面轮播 FLIP 动画时长（ms） */
 const COVER_SHIFT_DURATION_MS = 1500
-/** 封面轮播 FLIP 缓动（Hydrogen --fm-cover-transition-ease） */
+/** 封面轮播 FLIP 缓动 */
 const COVER_SHIFT_EASING = 'cubic-bezier(0.16, 1, 0.3, 1)'
-/** 开场动画总时长（Hydrogen PANEL_INTRO_DURATION_MS + BUFFER） */
+/** 开场动画总时长（ms） */
 const PANEL_INTRO_TOTAL_MS = 1540
 
-/** 轮播布局（Hydrogen .fm-cover-track/.fm-cover-slot：CSS 变量驱动尺寸，
- *  桌面侧卡 168 / 中卡 246 / 间距 50；≤900px 断点缩为 124/212/12，
- *  ≤640px 再缩为 104/188/10，保证窄视口下面板内容区不再溢出裁剪） */
+/** 轮播布局：CSS 变量驱动尺寸，窄视口断点缩卡避免溢出裁剪 */
 const FM_LAYOUT_STYLE = `
 .zen-fm-track {
   --fm-side-size: 168px;
@@ -122,7 +88,7 @@ const FM_LAYOUT_STYLE = `
 }
 `
 
-/** 开场动画 keyframes（Hydrogen fm-outline-grow / corner-reveal / content-reveal） */
+/** 开场动画 keyframes */
 const FM_INTRO_STYLE = `
 @keyframes zen-fm-outline-grow-x {
   0% { transform: scaleX(0); }
@@ -144,14 +110,14 @@ const FM_INTRO_STYLE = `
 }
 `
 
-/** 切角按钮 clip-path（Hydrogen .fm-mode-trigger：右上/左下 8px 切角） */
+/** 切角按钮 clip-path */
 const TRIGGER_CLIP =
   'polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px))'
 /** 模式按钮切角（7px） */
 const MODE_BTN_CLIP =
   'polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px))'
 
-/** 上一首实心 SVG（Hydrogen .action-btn.prev path 原样） */
+/** 上一首图标 */
 function PrevIcon() {
   return (
     <svg
@@ -166,7 +132,7 @@ function PrevIcon() {
   )
 }
 
-/** 下一首实心 SVG（Hydrogen .action-btn.next path 原样） */
+/** 下一首图标 */
 function NextIcon() {
   return (
     <svg
@@ -181,7 +147,7 @@ function NextIcon() {
   )
 }
 
-/** 不喜欢实心 SVG（Hydrogen .action-btn.trash path 原样） */
+/** 不喜欢图标 */
 function TrashIcon() {
   return (
     <svg
@@ -196,7 +162,7 @@ function TrashIcon() {
   )
 }
 
-/** 喜欢实心 SVG（Hydrogen .action-btn.like path 原样） */
+/** 喜欢图标 */
 function LikeIcon() {
   return (
     <svg
@@ -211,7 +177,7 @@ function LikeIcon() {
   )
 }
 
-/** 播放遮罩图标（Hydrogen fm-play-overlay path 原样） */
+/** 播放遮罩图标 */
 function OverlayPlayIcon() {
   return (
     <svg
@@ -275,14 +241,12 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
   /** 首屏获取彻底失败（fm-empty + 重试） */
   const [loadFailed, setLoadFailed] = useState(false)
 
-  // ===== 漫游模式（Hydrogen selectedFmMode / selectedFmSubmode） =====
   const fmMode = usePersonalFmStore((s) => s.mode)
   const setFmMode = usePersonalFmStore((s) => s.setMode)
   const fmSubmode = usePersonalFmStore((s) => s.submode)
   const setFmSubmode = usePersonalFmStore((s) => s.setSubmode)
   const [modePanelOpen, setModePanelOpen] = useState(false)
 
-  // ===== 开场动画（panel intro；仅挂载时一次） =====
   const [introActive, setIntroActive] = useState(true)
   const [outlineReady, setOutlineReady] = useState(false)
   useEffect(() => {
@@ -293,7 +257,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     return () => clearTimeout(timer)
   }, [])
 
-  // ===== 喜欢（真实 /like，乐观更新；切歌时重置为未查询态） =====
+  // 喜欢走真实 /like，乐观更新；切歌重置
   const songId = current?.songId ?? null
   const canLike = loginStatus.loggedIn && songId != null && songId > 0
   const [liked, setLiked] = useState(false)
@@ -327,7 +291,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     }
   }, [canLike, songId])
 
-  /** 切歌重置喜欢乐观态（render 期调整，替代 effect 内同步 setState） */
+  /** 切歌重置喜欢乐观态，在 render 期处理 */
   const [prevLikedSongId, setPrevLikedSongId] = useState<number | null>(songId)
   if (prevLikedSongId !== songId) {
     setPrevLikedSongId(songId)
@@ -335,7 +299,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     setLikeBusy(false)
   }
 
-  /** 喜欢 / 取消喜欢（乐观更新 + 失败回滚） */
+  /** 喜欢 / 取消喜欢，失败回滚 */
   const handleLike = useCallback(async () => {
     if (!canLike || songId == null || likeBusy) return
     const nextLiked = !liked
@@ -352,7 +316,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     }
   }, [canLike, songId, liked, likeBusy])
 
-  // ===== FLIP 轮播动画（切歌前三槽位置捕获 → 渲染后反向位移回位） =====
   /** 槽位 DOM 引用（key → element；offsetLeft 捕获用） */
   const slotElsRef = useRef<Map<string, HTMLDivElement>>(new Map())
   /** 切换前捕获的旧位置（key → offsetLeft） */
@@ -362,7 +325,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     'next' | 'prev' | 'neutral'
   >('neutral')
 
-  /** 捕获当前三槽布局位置 */
   const captureSlotPositions = useCallback((): Map<string, number> => {
     const map = new Map<string, number>()
     slotElsRef.current.forEach((el, key) => {
@@ -371,7 +333,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     return map
   }, [])
 
-  // 渲染后执行 FLIP：有旧位置的槽从旧位置动画回新位置；新进入的槽按方向淡入
+  // 有旧位置的槽从旧位回位，新槽按方向淡入
   useLayoutEffect(() => {
     const prevPositions = flipPositionsRef.current
     if (!prevPositions) return
@@ -387,7 +349,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
           { duration: COVER_SHIFT_DURATION_MS, easing: COVER_SHIFT_EASING }
         )
       } else if (el.dataset.role === 'center' || el.dataset.role === 'right') {
-        // 新进入的槽（无旧位置）：按方向从侧翼滑入
         el.animate(
           [
             {
@@ -401,8 +362,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
       }
     })
   }, [current?.songId, shiftDirection])
-
-  // ===== 数据获取 =====
 
   /** 拉取一批 FM 候选（DEFAULT → /personal_fm；其余 → /personal/fm/mode） */
   const fetchPool = useCallback(
@@ -428,14 +387,13 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     []
   )
 
-  // 登录后拉取首批候选
   useEffect(() => {
     if (!loginStatus.loggedIn) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 登录态驱动的外部数据请求（setState 均在异步回调中）
     void fetchPool()
   }, [loginStatus.loggedIn, fetchPool, fmMode, fmSubmode])
 
-  /** 把 FM 歌曲加入房间队列并立即播放（canControl 语义） */
+  /** 入队并立即播放 FM 歌曲 */
   const playFmSong = useCallback(
     async (song: NcmSong) => {
       if (!roomId) return false
@@ -447,7 +405,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     [roomId, startFmSong]
   )
 
-  /** 封面切换统一入口：捕获旧位置 → 变更状态（FLIP 在 useLayoutEffect 播放） */
+  /** 切歌入口：捕获旧位置，FLIP 在 useLayoutEffect 播放 */
   const shiftCover = useCallback(
     (direction: 'next' | 'prev', mutate: () => void) => {
       flipPositionsRef.current = captureSlotPositions()
@@ -457,9 +415,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     [captureSlotPositions]
   )
 
-  /** 播放下一首：候选池出队 → upsert + playSong（带 FLIP 位移）。
-   *  出队目标必须排除当前曲（首屏拉取 / handlePrev 回池都会让 pool 含 current，
-   *  若不排除会导致 center/right 两槽渲染同一首歌、React key 重复渲染错乱） */
+  /** 下一首：候选池出队并播放；必须排除当前曲，否则 center/right 槽 key 重复 */
   const handleNext = useCallback(async () => {
     if (!canControl) return
     let next = pool.find((s) => s.songId !== current?.songId)
@@ -470,8 +426,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
         .pool.find((s) => s.songId !== current?.songId)
     }
     if (!next) {
-      // 推荐批次可能整批都是近期听过的歌：兜底允许与历史重复再拉一次，
-      // 避免手动「下一首」直接走进「暂时没有新的漫游歌曲」死路
+      // 整批都是近期听过时允许重复再拉一次
       await fetchPool({ silent: true, allowRepeats: true })
       next = usePersonalFmStore
         .getState()
@@ -489,10 +444,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     })
   }, [canControl, pool, current, shiftCover, playFmSong, fetchPool, setHistory])
 
-  /** 上一首：沿已播放历史回退（带 FLIP 位移）。
-   *  被打断的当前曲放回池头供续播（后续 next 按“池首个非当前曲”继续）；
-   *  回退成为新 center 的 prev 若意外残留在池中则移除，保证池与
-   *  {current ∪ history} 无交集，三槽 key 恒不重复 */
+  /** 上一首：沿历史回退，当前曲放回池头；池与 {current ∪ history} 无交集，避免三槽 key 重复 */
   const handlePrev = useCallback(() => {
     if (!canControl) return
     if (history.length === 0) {
@@ -521,7 +473,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     setPool,
   ])
 
-  /** 大封面播放：已在播当前曲则切播放/暂停，否则播放当前曲（首屏引导） */
+  /** 当前曲在播则切换播放状态，否则播放当前曲 */
   const handleCoverPlay = useCallback(() => {
     if (!canControl) return
     if (current && currentKey === `ncm:${current.songId}`) {
@@ -535,7 +487,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     handleNext()
   }, [canControl, current, currentKey, togglePlay, playFmSong, handleNext])
 
-  /** 不喜欢：fm_trash 下发 + 自动切下一首 */
+  /** 不喜欢：上报 fm_trash 后切下一首 */
   const handleTrash = useCallback(async () => {
     if (!canControl || !current) return
     try {
@@ -547,7 +499,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     void handleNext()
   }, [canControl, current, handleNext])
 
-  // ===== 模式切换（Hydrogen changeFmMode / changeFmSubmode） =====
   const activeModeLabel = t(
     FM_MODE_OPTIONS.find((m) => m.value === fmMode)?.label ?? t('默认推荐')
   )
@@ -560,13 +511,13 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
       ? `${activeModeLabel} · ${activeSubmodeLabel}`
       : activeModeLabel
 
-  /** 切模式：清空候选池与历史（保留当前曲）→ 静默按新模式重拉 */
+  /** 切模式清空候选池，按新模式重拉 */
   const changeFmMode = (mode: string) => {
     if (loading) return
     if (fmMode === mode) return
     setFmMode(mode)
     if (mode === 'SCENE_RCMD') {
-      // 场景模式需二次选择子场景：保持面板展开等待选择
+      // 场景模式保持面板展开，等待选择子场景
       setModePanelOpen(true)
       return
     }
@@ -600,10 +551,8 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     )
   }
 
-  // ===== 三槽槽位推导（Hydrogen coverTrackItems） =====
   const prevCandidate = history.length > 0 ? history[history.length - 1] : null
-  // 右槽候选排除当前曲：首屏拉取（current=首条且池含首条）与 handlePrev
-  // 回池都会让 pool[0] === current，若不排除 center/right 槽 key 重复
+  // 右槽排除当前曲，避免 center/right 槽 key 重复
   const nextCandidate = pool.find((s) => s.songId !== current?.songId) ?? null
   const currentIdKey = current?.songId ?? 'none'
   const slots: CoverSlot[] = [
@@ -673,11 +622,10 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
     !showContent && (loading || (!loadFailed && current == null))
 
   return (
-    // 手机端：外层留白收窄 + 底距叠加安全区（播放条悬浮让位不变）
+    // 手机端收窄留白，底距叠加安全区
     <div className="flex min-h-full justify-center px-6 pb-[118px] pt-3 md:px-8 max-md:px-3 max-md:pb-[calc(96px+env(safe-area-inset-bottom))]">
       <style>{`${FM_LAYOUT_STYLE}${FM_INTRO_STYLE}`}</style>
-      {/* ===== fm-panel 面板（半透明底 + 四角方块 + 开场动画；
-          手机端内边距 34px 收窄为 16px） ===== */}
+      {/* fm-panel：半透明底、四角方块与开场动画 */}
       <div
         className={cn(
           'relative w-full max-w-[900px] overflow-hidden px-[34px] pb-6 pt-6 max-md:px-4',
@@ -690,7 +638,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
             '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent)',
         }}
       >
-        {/* 四角 10px 方块（2px 边框、仅显两边；intro 时 scale 0.78→1 reveal） */}
+        {/* 四角方块 */}
         {(
           [
             ['tl', 'left-[-1px] top-[-1px] border-r-0 border-b-0'],
@@ -762,8 +710,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
           />
         </div>
 
-        {/* ===== MODE 切换面板（右上角，切角按钮 + 下拉；
-            手机端按钮收窄并贴边，标题区留出右侧空间） ===== */}
+        {/* MODE 切换面板 */}
         <div className="absolute right-[22px] top-[18px] z-[8] flex w-[360px] max-w-[calc(100vw-72px)] flex-col items-end max-md:right-3 max-md:top-3 max-md:max-w-[220px]">
           <button
             type="button"
@@ -904,7 +851,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
           )}
         </div>
 
-        {/* 内容层（开场 reveal：0.9s 延迟 0.6s，translateY 8px→0） */}
+        {/* 内容层延迟 0.6s 淡入 0.9s */}
         <div
           className="relative z-[1]"
           style={{
@@ -913,7 +860,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
               : undefined,
           }}
         >
-          {/* ===== fm-header（居中；手机端下移避开右上 MODE 按钮） ===== */}
+          {/* fm-header：手机端下移避开 MODE 按钮 */}
           <div className="mb-7 text-center max-md:mb-5 max-md:pt-10">
             <span
               className="inline-block px-3 py-1 text-xs tracking-[1px]"
@@ -932,7 +879,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
             </span>
           </div>
 
-          {/* ===== 加载中（fm-loading） ===== */}
+          {/* 加载中 */}
           {showLoading && (
             <div className="flex min-h-[300px] flex-col items-center justify-center text-[var(--md-sys-color-on-surface-variant)]">
               <span
@@ -948,7 +895,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
             </div>
           )}
 
-          {/* ===== 获取失败（fm-empty + 重试） ===== */}
+          {/* 获取失败 */}
           {loadFailed && (
             <div className="flex min-h-[300px] flex-col items-center justify-center text-[var(--md-sys-color-on-surface-variant)]">
               <svg
@@ -985,12 +932,11 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
             </div>
           )}
 
-          {/* ===== fm-content：轮播 + 信息 + 操作 ===== */}
+          {/* 轮播、歌曲信息与操作区 */}
           {showContent && (
             <div className="flex flex-col items-center gap-[26px]">
               <div className="flex flex-col items-center gap-[18px]">
-                {/* fm-cover-carousel：三槽轮播（FLIP 位移动画；尺寸走
-                    zen-fm-track/zen-fm-slot CSS 变量，窄视口断点自动缩卡） */}
+                {/* 三槽封面轮播：FLIP 位移，尺寸走 CSS 变量 */}
                 <div className="w-[min(760px,100%)] overflow-hidden">
                   <div className="zen-fm-track relative flex min-h-[262px] items-center justify-center">
                     {slots.map((slot) => {
@@ -1056,7 +1002,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                                 decoding="async"
                               />
                               {isCenter ? (
-                                // center 播放遮罩（黑 72% + blur、hover 放大）
                                 <span
                                   className={cn(
                                     'absolute left-1/2 top-1/2 z-10 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center transition-all duration-200',
@@ -1080,7 +1025,6 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                                   )}
                                 </span>
                               ) : (
-                                // side 上下渐变遮罩
                                 <span
                                   className="pointer-events-none absolute inset-0"
                                   style={{
@@ -1102,7 +1046,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                   </div>
                 </div>
 
-                {/* fm-info：歌名 / 歌手 / 专辑 */}
+                {/* 歌曲信息 */}
                 {current && (
                   <div className="text-center">
                     <h2
@@ -1123,7 +1067,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                 )}
               </div>
 
-              {/* 观众无权限提示（ZViewer 场景） */}
+              {/* 观众无控制权提示 */}
               {!canControl && (
                 <div
                   className="rounded-full px-3 py-1 text-xs"
@@ -1137,7 +1081,7 @@ export function MusicFmPage({ roomId, isHost }: MusicFmPageProps) {
                 </div>
               )}
 
-              {/* fm-actions：prev / trash / like / next（原版 SVG） */}
+              {/* 操作按钮 */}
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"

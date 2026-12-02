@@ -1,14 +1,10 @@
 /**
- * B站 列表过滤装饰（纯函数，无运行时依赖，供 MusicBilibiliPage 与单测共用）。
- *
- * 从 MusicBilibiliPage 迁出的部分：屏蔽词类型与匹配、分区条目装饰
- * （require 限定 + 分区屏蔽词 + 全局屏蔽词）。
- * 注意：本文件会被 node:test 直接以 TS 运行（类型剥离），只能有
- * type-only 的外部依赖，不得引入运行时 import。
+ * B站 列表过滤装饰：屏蔽词匹配、分区条目装饰（require 限定 + 分区/全局屏蔽词）
+ * 被 node:test 直接以 TS 运行（类型剥离），只允许 type-only 外部依赖，不得引入运行时 import
  */
 import type { BilibiliVideoItem } from '@/modules/bilibili/bilibiliApi'
 
-/** 屏蔽词作用范围：标题 / 标签 / 两者（每个词可单独设置） */
+/** 屏蔽词作用范围：标题、标签或两者，每词可单独设置 */
 export type BlockWordScope = 'title' | 'tag' | 'both'
 
 export interface BlockWord {
@@ -16,31 +12,28 @@ export interface BlockWord {
   scope: BlockWordScope
 }
 
-/** 分类标签词的来源方式：搜索（关键词搜索）/ 标签（B站 tag 检索）/
- *  全部（搜索 + 标签两源都取）——点击方式徽标循环切换 */
+/** 标签词来源：search 关键词 / btag B站 tag / both 两源，点击徽标循环切换 */
 export type RegionTagSource = 'search' | 'btag' | 'both'
 
-/** 分类标签词的属性：聚合（结果并入列表，多词结果合并显示）/
- *  限定（视频标签必须包含该词才显示）——点击属性徽标切换 */
+/** 标签词属性：aggregate 并入列表 / require 视频标签须含该词，点击徽标切换 */
 export type RegionTagRole = 'aggregate' | 'require'
 
 export interface RegionTagRule {
   word: string
-  /** 来源方式（仅聚合属性生效；限定词按视频 tag 匹配，无来源之分） */
+  /** 来源方式，仅 aggregate 生效；require 按视频 tag 匹配 */
   source: RegionTagSource
   role: RegionTagRole
 }
 
 export interface RegionTagEntry {
   name: string
-  /** 分类标签词规则（首个默认为分类名的搜索 tag） */
+  /** 标签词规则，首个默认为分类名的 search 词 */
   tags?: RegionTagRule[]
-  /** 分区限定屏蔽词（仅该分区列表生效；左栏分类条目右上角设置，
-   *  词级作用范围与全局屏蔽词同语义：标题/标签/全部） */
+  /** 分区限定屏蔽词，仅该分区列表生效，作用范围语义同全局屏蔽词 */
   blockWords?: BlockWord[]
 }
 
-/** 分区条目的规则列表（未自定义规则时默认把分类名作为单个「搜索」聚合词） */
+/** 分区规则列表，未自定义时以分类名为单个 search 聚合词 */
 export function getRegionRules(tag: RegionTagEntry): RegionTagRule[] {
   return (
     tag.tags ?? [
@@ -53,8 +46,7 @@ export function getRegionRules(tag: RegionTagEntry): RegionTagRule[] {
   )
 }
 
-/** 按屏蔽词列表过滤视频：各词按自身作用范围匹配标题/标签（不区分大小写），
- * 命中即剔除。全局屏蔽词与分区屏蔽词共用同一段匹配逻辑 */
+/** 按各自作用范围匹配标题/标签（不区分大小写），命中即剔除；全局与分区屏蔽词共用此逻辑 */
 export function filterByBlockWords(
   list: BilibiliVideoItem[],
   words: BlockWord[]
@@ -72,8 +64,7 @@ export function filterByBlockWords(
   })
 }
 
-/** 缓存条目 → 展示条目：require 限定 + 分区屏蔽词 + 全局屏蔽词
- * （封面代理由调用方追加） */
+/** 缓存条目转展示条目：require 限定 + 分区屏蔽词 + 全局屏蔽词，封面代理由调用方追加 */
 export function decorateRegionItems(
   merged: BilibiliVideoItem[],
   tag: RegionTagEntry,

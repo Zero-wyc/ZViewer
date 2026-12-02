@@ -1,10 +1,4 @@
-/**
- * 网易云/B站 评论区共用的 arknights 风样式表
- * （Hydrogen Comments.vue scoped SCSS 平替）。
- *
- * 抽到独立模块是为了让评论面板外壳（CommentsShell）与两个数据源面板
- * 共享同一份样式，且避免 shell ↔ panel 的循环引用。
- */
+/** 网易云/B站 评论区共用的 arknights 风样式表 */
 export const COMMENTS_STYLE = `
 .arknights-comments {
   --ac-border: rgba(0, 0, 0, 0.75);

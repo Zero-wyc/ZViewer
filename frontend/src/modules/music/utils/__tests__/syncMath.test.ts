@@ -1,6 +1,4 @@
-/**
- * compensatePositionSec 单测（node:test 原生运行，node --test）。
- */
+/** compensatePositionSec 单测 */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {

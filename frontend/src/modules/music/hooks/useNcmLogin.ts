@@ -10,10 +10,6 @@ const QR_POLL_INTERVAL_MS = 1500
 
 /**
  * 网易云会员类型文案（组合 vipType + vipStatus，仅两档：VIP / 普通）：
- * vipStatus==1 兜底；其余（已登录未开通）显示普通；未知返回空串。
- */
-/**
- * 网易云会员类型文案（组合 vipType + vipStatus，仅两档：VIP / 普通）：
  * 10/11/110（普通 VIP / 黑胶 / 黑胶 SVIP）统一显示 VIP，
  * vipStatus==1 兜底；其余（已登录未开通）显示普通；未知返回空串。
  */
@@ -68,15 +64,9 @@ export interface UseNcmLoginResult {
 }
 
 /**
- * 网易云扫码登录 Hook（仅房主使用，参考 Hydrogen src/api/login.js 流程）：
- * 1. generateQrKey：GET /api/music/ncm/login/qr/key → unikey
- * 2. createQr：GET /api/music/ncm/login/qr/create?qrimg=true → qrimg base64
- * 3. pollCheck：每 1.5s 轮询 /api/music/ncm/login/qr/check
- *    （800 失效重新生成 / 801 待扫码 / 802 已扫待确认 / 803 成功）
- * 4. 成功后 fetchLoginStatus 刷新登录态；登录过期（301）时提示并清空本地状态
- *
- * 后端响应结构兼容两种形态：透传网易云原始结构（data.xxx）
- * 与包装结构（顶层字段）。
+ * 网易云扫码登录：生成 unikey → 创建二维码 → 1.5s 轮询 check 状态
+ * 状态码 800 失效重建、801 待扫、802 已扫待确认、803 成功
+ * 后端响应兼容原始 data.xxx 与顶层包装两种结构
  */
 export function useNcmLogin(): UseNcmLoginResult {
   const [qrImg, setQrImg] = useState<string | null>(null)
@@ -118,11 +108,7 @@ export function useNcmLogin(): UseNcmLoginResult {
     return data?.data?.qrimg ?? data?.qrimg ?? null
   }, [])
 
-  /**
-   * 查询登录状态（/api/music/login/status）。
-   * 网易云 301（未登录/登录过期）：提示"登录已过期"并清空本地登录态
-   * （仅此前已登录时提示，避免匿名状态检查的噪音）。
-   */
+  /** 查询登录态：网易云 301 表示过期，仅此前已登录时提示并清空本地状态 */
   const fetchLoginStatus = useCallback(async () => {
     try {
       const { data, ok } = await apiGet<{
@@ -184,7 +170,7 @@ export function useNcmLogin(): UseNcmLoginResult {
       let pending = false
       let failures = 0
       pollTimerRef.current = setInterval(() => {
-        // key 已更换或已停止：本轮跳过
+        // key 已更换则跳过本轮
         if (qrKeyRef.current !== key || pending) return
         pending = true
         void (async () => {
@@ -208,18 +194,16 @@ export function useNcmLogin(): UseNcmLoginResult {
                 setStatus((prev) => (prev === 'scanned' ? prev : 'scanned'))
                 break
               case QR_STATUS_CODE.SUCCESS:
-                // 登录成功：停止轮询并刷新登录状态
                 stopPolling()
                 setStatus('success')
                 await fetchLoginStatus()
                 break
               case QR_STATUS_CODE.EXPIRED:
-                // 二维码失效：停止当前轮询并重新生成
+                // 失效则重新生成二维码
                 stopPolling()
                 await startLoginRef.current()
                 break
               default:
-                // 未知状态码：跳过本轮
                 break
             }
           } catch (err) {
@@ -284,17 +268,17 @@ export function useNcmLogin(): UseNcmLoginResult {
     }
   }, [generateQrKey, createQr, startPolling, stopPolling])
 
-  // 同步自引用：二维码失效（800）时轮询回调经 ref 调用最新 startLogin 重建
+  // 经 ref 调用最新 startLogin，避免循环依赖
   useEffect(() => {
     startLoginRef.current = startLogin
   }, [startLogin])
 
-  // 挂载时主动查询一次登录状态（面板展示已登录昵称/头像）
+  // 挂载时查询登录态
   useEffect(() => {
     void fetchLoginStatus()
   }, [fetchLoginStatus])
 
-  // 卸载时停止轮询，避免组件销毁后仍发起请求
+  // 卸载时停止轮询
   useEffect(() => {
     return () => {
       stopPolling()

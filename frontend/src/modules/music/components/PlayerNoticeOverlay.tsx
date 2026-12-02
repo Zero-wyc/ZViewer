@@ -1,16 +1,7 @@
 /**
- * 播放页左上角提示区。
- *
- * 从 ListenTogetherPanel 抽出的一条非模态提示条容器，两类内容共存：
- *
- * - **房主离线提示**：房主不在房间且当前用户拿到自主控制权时的常驻提示
- * - **syncNotice**：5s 自动消失的瞬时提示。房主端对「观众控制申请」类
- *   （kind = 'approval'）额外渲染通过 / 拒绝小按钮；纯状态提示（解析进度、
- *   结果回执等）不显示按钮
- *
- * 提示采用「渲染入口 + 退场动画」双状态：syncNotice 清除后仍保留最后文案
- * 0.3s 播放上飘淡出，动画结束才真正卸载（此前是直接闪现消失）。该延迟
- * 状态由父级持有并经 props 传入（详见 useNoticeToast 语义）。
+ * 播放页左上角提示区：房主离线常驻提示与 5s 自动消失的 syncNotice
+ * approval 类仅房主可见通过/拒绝按钮；清除后保留文案 0.3s 上飘淡出再卸载
+ * 退场状态由父级持有并经 props 传入
  */
 import { Check, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -68,14 +59,11 @@ export function PlayerNoticeOverlay({
         <div
           className={cn(
             'zen-notice-bar pointer-events-auto flex items-center gap-2.5 rounded-[14px] py-2 pl-3.5 pr-2 text-xs font-medium',
-            // 退出动画期间替换入场动画类（上飘淡出后再卸载）
             noticeLeaving ? 'zen-notice-leave' : 'zen-notice-drop-in'
           )}
         >
           <span>{noticeView.text}</span>
-          {/* 仅审批类提示（观众控制申请）渲染通过/拒绝按钮；
-              纯状态提示（解析进度、结果回执等）不显示；
-              退出动画期间 pendingControl 已定，不再渲染 */}
+          {/* 退场期 pendingControl 已定，不再渲染审批按钮 */}
           {isHost && !noticeLeaving && noticeView.kind === 'approval' && (
             <span className="flex items-center gap-1.5">
               <button

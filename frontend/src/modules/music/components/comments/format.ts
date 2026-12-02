@@ -1,10 +1,5 @@
 import { t } from '@/i18n'
-/**
- * 评论相对时间格式化（网易云毫秒 / B站 秒级 Unix 两种入参）。
- *
- * 两个面板原本各有一份逐行相同的实现，这里统一（语义与 Hydrogen
- * commentFormat.formatCommentTime 一致）。
- */
+/** 评论相对时间格式化，网易云传毫秒、B站 传秒级 Unix 时间戳 */
 
 /** 相对时间（入参：毫秒时间戳） */
 export function formatCommentTime(timestampMs: number): string {

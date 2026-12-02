@@ -1,11 +1,4 @@
-/**
- * biliAudioCache 单测（node:test 原生运行）。
- *
- * 重点覆盖「直链失效自愈」依赖的三件事：
- * - 代际提交：失效前发起、失效后才返回的旧解析不能覆盖新地址；
- * - 备用直链：取出即消费，作废时一并清除；
- * - 视频源共享：同 bvid:cid:qn 才能复用，避免不同清晰度串用。
- */
+/** biliAudioCache 单测：代际提交、备用直链消费、视频源共享键 */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {

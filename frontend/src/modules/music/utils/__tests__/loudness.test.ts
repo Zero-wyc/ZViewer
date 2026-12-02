@@ -1,9 +1,4 @@
-/**
- * 一起听音量均衡：响度/增益换算的单测（node --test 原生运行）。
- *
- * 只覆盖纯函数与积分器；Web Audio（captureStream / IIR / analyser）依赖真实
- * 浏览器，走页面验收。
- */
+/** 响度/增益换算单测：只覆盖纯函数与积分器，Web Audio 走页面验收 */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {

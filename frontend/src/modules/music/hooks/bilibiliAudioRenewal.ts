@@ -80,7 +80,7 @@ export function createBilibiliAudioRenewal(options: RenewalOptions) {
       audio.src === oldUrl &&
       socketRef.current?.connected !== false
     const mapKey = `${item.biliBvid}:${item.biliCid ?? 0}`
-    // 后台预存的备用直链优先：既省一次 playurl，也不必先把正在播的地址作废
+    // 优先用备用直链，省一次 playurl
     const standby = takeBiliStandbyUrl(mapKey)
     if (standby) setCachedBiliAudioUrl(mapKey, standby)
     else invalidateBiliAudioUrl(mapKey)

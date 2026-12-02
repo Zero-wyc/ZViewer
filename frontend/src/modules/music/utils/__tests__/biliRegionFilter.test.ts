@@ -1,7 +1,4 @@
-/**
- * filterByBlockWords / decorateRegionItems / getRegionRules 单测
- * （node:test 原生运行，node --test）。
- */
+/** 屏蔽词过滤、分区装饰与规则查询单测 */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {

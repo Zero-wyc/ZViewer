@@ -1,13 +1,8 @@
 import { portableMusicCoverUrl } from '../utils/neteaseImage'
 /**
- * 添加到队列的共享逻辑（各内容页复用，逻辑迁移自 MusicSearchPanel）。
- *
- * - 权限：canManage（房主/房管）直接 emit `music:queue-upsert`；观众（无
- *   canManage）走 `music:control-request` addQueue 申请——由房主端按
- *   「自动通过」开关决定代理入队或拒绝（回执提示，见 useListenTogether）
- * - 载荷：`{ roomId, item, afterCurrent }`（后端 MusicSyncHandler 契约，
- *   变更后经 `music:queue-changed` 广播完整队列）
- * - 行内「已添加」态：以曲目 key（ncm:<songId>）记录，2s 自动恢复
+ * 添加到队列：房管直接 emit music:queue-upsert，观众走 control-request 申请
+ * 载荷 { roomId, item, afterCurrent }，变更后由服务端广播 queue-changed
+ * 「已添加」行内态按曲目 key 记 2s
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
@@ -16,7 +11,7 @@ import { musicItemKey, useMusicStore } from '../store'
 import type { NcmSong } from '../types'
 import { t as translate } from '@/i18n'
 
-/** `music:queue-upsert` 的 item 载荷（与后端 MusicSyncHandler 契约对应） */
+/** queue-upsert 的 item 载荷（与后端契约一致） */
 export interface QueueUpsertItem {
   /** 网易云歌曲 ID（B站 条目为 0） */
   songId: number
@@ -56,10 +51,10 @@ const ADDED_STATE_MS = 2000
 export interface UseQueueAddResult {
   /** 已添加态集合（key: ncm:<songId>） */
   addedKeys: Set<string>
-  /** 添加到队列（无权限/未连接房间时提示并忽略）；
-      afterCurrent：添加到当前播放歌曲的下一首（默认队列尾部）；
-      notify：成功后弹顶部「已添加」提示，且歌曲已在队列中时先弹
-      非模态确认提示（确认后才追加；双击行入队等场景用） */
+/**
+   * 添加到队列（无权限/未连接时提示并忽略）
+   * afterCurrent：插到当前曲目之后；notify：弹提示，重复曲目先确认
+   */
   add: (
     item: QueueUpsertItem,
     opts?: { afterCurrent?: boolean; notify?: boolean }
@@ -73,10 +68,9 @@ export function useQueueAdd(
 ): UseQueueAddResult {
   /** 已添加行内态（key 集合，2s 自动恢复） */
   const [addedKeys, setAddedKeys] = useState<Set<string>>(() => new Set())
-  /** 已添加状态自动恢复的定时器（卸载时清理） */
+  /** 已添加态恢复定时器 */
   const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
 
-  // 卸载时清理「已添加」恢复定时器
   useEffect(() => {
     const timers = timersRef.current
     return () => {
@@ -99,7 +93,6 @@ export function useQueueAdd(
           }
         }
       )
-      // 行内「已添加」状态，2s 后恢复
       const key = upsertItemKey(item)
       setAddedKeys((prev) => new Set(prev).add(key))
       const timer = setTimeout(() => {
@@ -132,8 +125,7 @@ export function useQueueAdd(
       item = { ...item, cover: portableMusicCoverUrl(item.cover) }
       const afterCurrent = opts?.afterCurrent ?? false
       const notify = opts?.notify ?? false
-      // 观众（无 canManage）：走 control-request 申请，由房主按「自动通过」
-      // 开关代理入队或拒绝（回执提示见 useListenTogether 的 control-response）
+      // 观众走 control-request，由房主决定是否代理入队
       if (!canManage) {
         socket.emit('music:control-request', {
           roomId,
@@ -144,7 +136,7 @@ export function useQueueAdd(
         message.info(translate('已申请添加到播放列表，等待房主确认'))
         return
       }
-      // notify 模式：已在队列中时先经非模态确认（重复 upsert 会再追加一条）
+      // 重复曲目先确认，避免追加两条
       if (
         notify &&
         useMusicStore

@@ -1,15 +1,6 @@
 /**
- * 歌词模块自定义视频背景的解析 Hook（Hydrogen PlayerVideo 的 Web 复刻数据层）。
- *
- * 解析链路复用「一起看」哔哩哔哩模块：
- * - CLI 开启（音乐设置「视频背景 CLI 高画质」）且本地 ZViewer CLI 已连接：
- *   resolveBilibiliViaCli → 用户自己 Cookie 的大会员高画质 DASH 流
- *   （videoUrl + audioUrl 均已包装为 CLI 本地代理 URL）
- * - 其余情况（默认）：服务器端解析 resolveBilibiliWithOptions → 720P
- *   （qn=64）MP4 直链，播放器引擎经后端代理注入 Referer 后直连播放
- *
- * 背景 video 元素始终静音（音频由网易云音轨承担，Hydrogen muteNativeVideoElement
- * 同语义），因此 DASH 场景音频流仅作为引擎 MSE 合流的输入、不参与输出。
+ * 歌词页视频背景解析：CLI 已连接用用户 Cookie 的高画质 DASH，否则服务器 720P MP4
+ * DASH 音频流只作引擎 MSE 合流输入；背景 video 元素始终静音
  */
 import {
   useCallback,
@@ -42,11 +33,7 @@ export interface MusicVideoSource {
   format?: 'mp4' | 'dash'
   videoCodec?: string
   audioCodec?: string
-  /**
-   * 视频时长（秒，来自解析结果）。DASH 流的容器 mvhd 时长为 0/缺失，
-   * 引擎（videojs10-dash）以此写 MPD mediaPresentationDuration——缺失时
-   * video.duration 无效（0/Infinity），背景视频的进度同步会全部失效
-   */
+  /** 视频时长（秒）：DASH 容器 mvhd 时长为 0，须显式传入供引擎写 MPD duration */
   duration?: number
 }
 
@@ -85,8 +72,7 @@ export function useMusicVideoBackground(
    */
   serverDash = false
 ): MusicVideoBackgroundState {
-  // 关联变化（弹窗保存/删除）即时感知：外部 store 快照经 useSyncExternalStore
-  // 订阅（getMusicVideo 引用稳定，见 musicVideoStore 的解析缓存）
+  // 通过 useSyncExternalStore 订阅绑定变化
   const getBindingSnapshot = useCallback(
     () => (biliBvid != null || songId == null ? null : getMusicVideo(songId)),
     [songId, biliBvid]
@@ -95,7 +81,7 @@ export function useMusicVideoBackground(
     subscribeMusicVideo,
     getBindingSnapshot
   )
-  // B站 插播优先；否则用本地绑定（useMemo 保证引用稳定，避免解析 effect 逐帧重跑）
+  // B站 插播优先；useMemo 保持引用稳定以免 effect 重跑
   const binding: MusicVideoBinding | null = useMemo(
     () => (biliBvid != null ? { bvid: biliBvid, cid: biliCid } : storedBinding),
     [biliBvid, biliCid, storedBinding]
@@ -111,7 +97,6 @@ export function useMusicVideoBackground(
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      // 无关联歌曲：直接回退封面背景
       if (!binding) {
         setState({ status: 'idle', source: null, binding: null, via: null })
         return
@@ -124,19 +109,17 @@ export function useMusicVideoBackground(
       }))
       try {
         const pageUrl = `https://www.bilibili.com/video/${binding.bvid}`
-        // CLI 开启且本地代理已连接 → 高画质 DASH；否则回退 720P 直链
+        // CLI 已连接走 DASH，否则走 720P 直链
         const proxyUrl = cliEnabled ? getActiveCliProxyUrl() : null
         const effectiveQn = qn > 0 ? qn : DEFAULT_QN
-        // 与音频解析共用同一份结果（同 bvid:cid:qn）：B站 每次 playurl 都会
-        // 给一份新签名，重复解析等于让同一条视频占两份额度
+        // 与音频解析共用缓存，避免同一视频占两份额度
         const cacheKey = biliVideoSourceKey(
           binding.bvid,
           binding.cid ?? 0,
           effectiveQn
         )
         if (!proxyUrl) {
-          // 只复用「形态一致」的结果：DASH 轨与 MP4 整片走不同的播放路径
-          // （MSE 合流 vs 直连），串用会播不出来
+          // 只复用同形态结果：DASH 走 MSE、MP4 直连，串用播不出
           const wantDash = !cliEnabled && serverDash
           const cached = getCachedBiliVideoSource<MusicVideoSource>(cacheKey)
           const matches =
@@ -170,15 +153,12 @@ export function useMusicVideoBackground(
             format: (r.format as MusicVideoSource['format']) ?? 'dash',
             videoCodec: r.videoCodec,
             audioCodec: r.audioCodec,
-            // DASH 流容器时长不可靠：显式传给引擎写 MPD duration，
-            // 否则 video.duration 无效、背景视频进度同步全部失效
+            // DASH 容器时长不可靠，显式传入以写 MPD duration
             duration: r.duration,
           }
           via = 'cli'
         } else {
-          // 与一起看同语义：CLI 开关启用但未连接本地代理时回退服务器
-          // MP4 直链（用户指定：CLI 未连接就回退 MP4，不回退 DASH）；
-          // 仅 CLI 关闭时才按 serverDash 设置选择服务器 DASH/MP4 双轨。
+          // CLI 未连接时回退服务器 MP4（不回退 DASH）；仅 CLI 关闭时按 serverDash 选择
           const useServerDash = !cliEnabled && serverDash
           if (cliEnabled) {
             console.warn(
@@ -186,8 +166,7 @@ export function useMusicVideoBackground(
             )
           }
           if (useServerDash) {
-            // 服务器 DASH 双轨：qn>0 请求指定档（超出账号权限时 B站 自动
-            // 降档），0/未选=后端按账号权限默认档（大会员可获高画质）
+            // qn>0 请求指定档，超权限时 B站 自动降档；0 用账号默认档
             const r = await resolveBilibiliWithOptions(
               pageUrl,
               qn > 0 ? qn : undefined,
@@ -225,8 +204,7 @@ export function useMusicVideoBackground(
           setState({ status: 'error', source: null, binding, via })
           return
         }
-        // 服务器解析的产物写入共享缓存：10 分钟内重新进歌词页直接复用，
-        // 不再重新解析（CLI 结果是本地代理地址，与服务器解析不可混用）
+        // 服务器结果入共享缓存；CLI 结果为本地代理地址，不混用
         if (!proxyUrl) {
           setCachedBiliVideoSource(cacheKey, {
             ...resolved,

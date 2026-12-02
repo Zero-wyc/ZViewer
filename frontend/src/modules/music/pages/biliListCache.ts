@@ -1,8 +1,4 @@
-/**
- * 哔哩哔哩页列表 SWR 缓存与分区单页取数。
- *
- * 从 MusicBilibiliPage.tsx 原样迁出（模块级纯逻辑，无组件依赖）。
- */
+/** 哔哩哔哩页列表 SWR 缓存与分区单页取数 */
 
 import {
   searchBilibiliVideos,
@@ -11,8 +7,7 @@ import {
 import { getRegionRules } from '../utils/biliRegionFilter'
 import type { RegionTagEntry } from '../utils/biliRegionFilter'
 
-/** 列表页缓存条目：存「套用屏蔽词与封面代理之前」的原始合并结果，
- * 读出时按当前屏蔽词现算，保证修改屏蔽词立即生效 */
+/** 存屏蔽词 / 封面代理处理前的原始结果，读出时按当前屏蔽词现算 */
 export interface BiliListCacheEntry {
   items: BilibiliVideoItem[]
   total: number | null
@@ -50,14 +45,11 @@ export const biliRtCacheKey = (tag: RegionTagEntry, pn: number) =>
 export const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms))
 
-/** 分区条目单页取数：聚合词按来源**串行**搜索/标签检索（词间 350ms +
- *  全空 800ms 后自动重试一次），bvid 去重合并。
- *
- *  原实现多词 Promise.allSettled 并行——一个分类 2-4 个词、跳页补齐最多
- *  4 轮 = 单次翻页最多 16 个 WBI 搜索请求，极易触发 B站 搜索风控（返回
- *  空结果/拒绝），表现为「翻下一页后列表空白，要点好几次刷新才出视频」。
- *  串行 + 延迟显著降低风控触发；全空自动重试掩盖偶发失败。
- *  （加载与预取共用；预取经后端缓存预热，切换分区时前端直接命中） */
+/**
+ * 分区条目单页取数：聚合词串行搜索 / 标签检索（词间 350ms），bvid 去重合并
+ * 并发会触发 B站 搜索风控（空结果 / 拒绝），全空延迟 800ms 重试一次
+ * 加载与预取共用；预取经后端缓存预热
+ */
 export async function fetchRegionTagPage(
   tag: RegionTagEntry,
   pageNo: number
@@ -79,14 +71,14 @@ export async function fetchRegionTagPage(
   const runOnce = async () => {
     const results: { items: BilibiliVideoItem[]; total: number | null }[] = []
     for (let i = 0; i < jobs.length; i++) {
-      // 词间间隔：连续高频 WBI 搜索是风控触发的主因
+      // 词间间隔，避免高频 WBI 搜索触发风控
       if (i > 0) await sleep(350)
       try {
         results.push(
           await searchBilibiliVideos(jobs[i].word, pageNo, jobs[i].mode)
         )
       } catch {
-        // 单词失败（风控/网络）容忍：其他词仍可撑起本页
+        // 单词失败不影响本页其它来源
       }
     }
     return results
@@ -94,7 +86,7 @@ export async function fetchRegionTagPage(
 
   let results = await runOnce()
   if (results.length === 0) {
-    // 全部词失败（典型为风控）：延迟后自动重试一次
+    // 全空（多为风控）延迟后重试一次
     await sleep(800)
     results = await runOnce()
   }

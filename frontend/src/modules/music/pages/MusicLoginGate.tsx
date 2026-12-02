@@ -1,9 +1,4 @@
-/**
- * 未登录提示卡（NCM 需登录的页面共用：每日推荐 / 私人漫游 / 我的音乐 / 云盘）。
- *
- * Hydrogen 登录门范式：居中图标 + 提示文案 + 扫码登录按钮
- * （按钮经 store.loginModalOpen 打开 MusicAppShell 的共享登录弹窗）。
- */
+/** NCM 需登录页面的提示卡：按钮经 store 打开共享登录弹窗 */
 import { UserRound } from 'lucide-react'
 import { useMusicStore } from '../store'
 import { t } from '@/i18n'
@@ -44,8 +39,7 @@ export function MusicLoginGate({ hint }: { hint?: string }) {
   )
 }
 
-/** 页面区块头（黑底白字 EN 小标 + 灰色延伸线，与首页 RecBlock 同范式；
- *  手机端黑条收缩为文字宽度，避免 20vw 定宽溢出小屏） */
+/** 页面区块头，手机端黑条收缩为文字宽度防小屏溢出 */
 export function PageBlockHeader({
   titleEN,
   titleCN,

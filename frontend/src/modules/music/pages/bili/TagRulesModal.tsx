@@ -4,9 +4,10 @@ import type { RegionTagRule } from '../../utils/biliRegionFilter'
 import { REGION_ROLE_LABEL, REGION_SOURCE_LABEL } from '../biliStorage'
 import { t } from '@/i18n'
 
-/** 分类标签规则弹窗（多 tag 筛选；黑底 SETTING 风格，复用屏蔽词弹窗骨架）。
- *  每条规则两个独立徽标：属性（聚合/限定）+ 来源方式（搜索/标签/全部，
- *  仅聚合属性生效）；屏蔽词不在本弹窗设置（入口在分类条目右上角），即时持久化 */
+/**
+ * 标签规则弹窗：每条规则有属性（聚合/限定）与来源（搜索/标签/全部，仅聚合生效）两个徽标
+ * 屏蔽词入口在分类条目上，改动即时持久化
+ */
 export function TagRulesModal({
   title,
   rules,
@@ -31,8 +32,7 @@ export function TagRulesModal({
   onClose: () => void
 }) {
   return (
-    /* 遮罩/面板/进出动画（两段式展开/反向收起、渐进压暗、Esc、内容
-       延后挂载闸门）统一由 CloudModal 承载 */
+    /* 遮罩、进出动画与内容延后挂载统一由 CloudModal 承载 */
     <CloudModal
       width="min(380px, calc(100vw - 32px))"
       height="min(500px, calc(100vh - 120px))"
@@ -40,7 +40,7 @@ export function TagRulesModal({
     >
       {(unfoldDone) => (
         <>
-          {/* 标题行：超大 TAG 水印 */}
+          {/* 标题 */}
           <div
             className="relative shrink-0 border-b border-white/70 px-5 pb-3 pt-4"
             style={{ animation: 'cloud-add-title-in 0.2s 0.3s both' }}
@@ -57,7 +57,7 @@ export function TagRulesModal({
           </div>
           {unfoldDone && (
             <div className="relative min-h-0 flex-1 overflow-y-auto px-5 py-4">
-              {/* 说明（属性 × 方式两维；屏蔽词指引到分类条目右上角入口） */}
+              {/* 属性、方式说明与屏蔽词入口 */}
               <div className="mb-3 space-y-1.5 text-[13px] font-medium leading-relaxed text-white/50">
                 <p>
                   {t('每个标签词由两个独立徽标控制，点击词右侧对应徽标切换：')}
@@ -108,7 +108,7 @@ export function TagRulesModal({
                   {t('按钮单独管理')}
                 </p>
               </div>
-              {/* 添加输入行 */}
+              {/* 添加标签词 */}
               <div className="mb-3 flex items-center gap-2">
                 <input
                   autoFocus
@@ -134,7 +134,7 @@ export function TagRulesModal({
                   {t('添加')}
                 </button>
               </div>
-              {/* 已添加规则 chips（属性徽标 + 方式徽标两个独立按钮，点击各自切换） */}
+              {/* 已添加规则 */}
               {rules.length === 0 ? (
                 <p className="text-sm font-medium text-white/40">
                   {t('暂无标签词')}
@@ -150,7 +150,7 @@ export function TagRulesModal({
                       }}
                     >
                       {r.word}
-                      {/* 属性徽标：聚合 ↔ 限定 */}
+                      {/* 属性徽标 */}
                       <button
                         type="button"
                         onClick={() => onToggleRole(r.word)}
@@ -166,7 +166,7 @@ export function TagRulesModal({
                       >
                         {REGION_ROLE_LABEL[r.role]}
                       </button>
-                      {/* 方式徽标：搜索 → 标签 → 全部（仅聚合属性生效） */}
+                      {/* 方式徽标，仅聚合词 */}
                       {r.role === 'aggregate' && (
                         <button
                           type="button"

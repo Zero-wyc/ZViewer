@@ -1,11 +1,4 @@
-/**
- * 搜索页（Hydrogen SearchResult view-control 范式）。
- *
- * - 顶部区块头 + 大标题「搜索内容：xxx」（关键词来自顶部导航写入的 store）
- * - 关键词变化自动触发搜索：GET /api/music/ncm/cloudsearch?keywords=&limit=30
- *   （新结构主端点，含封面/时长；老端点 /search 兜底，映射器双结构兼容）
- * - SongRow 裸列表：双击行「添加到队列」，hover 序号列播放按钮「立即播放」
- */
+/** 搜索页：按关键词请求 cloudsearch，失败时改用老 /search 端点 */
 import { useEffect, useState } from 'react'
 import { Loader2, Music, SearchX } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
@@ -35,7 +28,7 @@ interface CloudsearchSong {
   ar?: Array<{ name?: string }>
   al?: { name?: string; picUrl?: string }
   dt?: number
-  /** 老版 /search：artists/album/duration（同名前身字段，兜底兼容） */
+  /** 老版 /search 字段：artists/album/duration */
   artists?: Array<{ name?: string }>
   album?: { name?: string; picUrl?: string }
   duration?: number
@@ -53,10 +46,7 @@ interface NcmCloudsearchResponse {
 /** 搜索结果条数上限 */
 const SEARCH_LIMIT = 30
 
-/**
- * 搜索条目 → NcmSong（双结构兼容）：
- * cloudsearch 的 ar/al/dt 优先，缺失时回退老 /search 的 artists/album/duration
- */
+/** cloudsearch 的 ar/al/dt 优先，缺失时取老 /search 的 artists/album/duration */
 function mapSong(song: CloudsearchSong): NcmSong {
   return {
     songId: song.id,
@@ -89,8 +79,7 @@ export function MusicSearchPage({
   const { add } = useQueueAdd(socket, roomId, canManage)
   const { playSong } = useMusicPlayer()
 
-  /** 序号按钮「立即播放」：queue-upsert 入队 → playSong 立即播放
-   *  （与我的音乐页同范式；VIP 未登录/未连房间时提示并忽略） */
+  /** 入队后立即播放；VIP 未登录或未连房间时只提示 */
   const handlePlayNow = (song: NcmSong) => {
     if (song.vip && !loginStatus.loggedIn) {
       message.info(t('VIP 歌曲需登录后播放'))
@@ -116,7 +105,7 @@ export function MusicSearchPage({
     })
   }
 
-  // 关键词变化自动搜索（顶部导航回车写入 store；/search 失败时 /cloudsearch 兜底）
+  // 关键词变化自动搜索；cloudsearch 失败时退回 /search
   useEffect(() => {
     const kw = keywords.trim()
     if (!kw) return
@@ -125,16 +114,13 @@ export function MusicSearchPage({
     setSearching(true)
     void (async () => {
       try {
-        // 主端点：/cloudsearch（新结构，含 al.picUrl 封面 / dt 时长毫秒）。
-        // 老版 /search 端点返回旧结构（artists/album/duration），按新结构
-        // 解析会丢封面/时长/歌手 → 入队歌曲数据残缺（无封面/无进度/歌词
-        // 异常），故仅作兜底（mapSong 已双结构兼容）
+        // /cloudsearch 含封面与时长；老端点 /search 返回旧结构，仅在前者失败时读取
         const { data, ok } = await apiGet<NcmCloudsearchResponse>(
           `/api/music/ncm/cloudsearch?keywords=${encodeURIComponent(kw)}&limit=${SEARCH_LIMIT}`
         )
         let songs = data?.result?.songs
         if (!ok || !Array.isArray(songs)) {
-          // 兜底：老端点 /search（旧结构）
+          // 改读老端点 /search
           const fb = await apiGet<NcmCloudsearchResponse>(
             `/api/music/ncm/search?keywords=${encodeURIComponent(kw)}&limit=${SEARCH_LIMIT}`
           )
@@ -172,7 +158,7 @@ export function MusicSearchPage({
         titleCN={t('搜索内容：{{value}}', { value: keywords || '—' })}
       />
 
-      {/* 结果区：SongRow 裸列表（无卡片行包裹，靠行 hover 背景区分） */}
+      {/* 结果区：SongRow 裸列表 */}
       <div className="mt-4 flex min-h-[240px] flex-1 flex-col">
         {searching && (
           <div className="flex items-center gap-2 px-2 py-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">

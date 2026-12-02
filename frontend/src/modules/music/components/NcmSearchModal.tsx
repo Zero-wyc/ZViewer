@@ -1,22 +1,7 @@
 import { neteaseImageUrl, fallbackNcmAvatar } from '../utils/neteaseImage'
 /**
- * 「在网易云搜索」弹窗（B站 歌曲快捷收藏）。
- *
- * 入口：B站 歌词页工具栏 + 音乐分区视频封面按钮（用户在 B站 听到好歌后
- * 快速在网易云收藏）。
- *
- * - 打开时自动从 B站 视频标题提取歌曲名（启发式：剥离【】[]（）括号
- *   标签与 4K/高清/MV 等噪声词、按 -｜/ 分隔取主段），填入关键词并自动
- *   搜索网易云（/api/music/ncm/cloudsearch，老 /search 兜底，双结构兼容）
- * - 结果列表（封面/歌名/歌手/时长）+ 每行两个操作：
- *   试听 = 本地 Audio 播放 /api/music/stream（standard 音质；不进房间
- *   队列、不打扰一起听的其他人）；收藏 = 直接加入当前登录网易云账号的
- *   「我喜欢的音乐」（用户歌单中 specialType===5 或名称匹配，走
- *   /playlist/tracks op=add，不弹歌单选择面板；未登录/未找到时提示；
- *   已红心歌曲显示红心（打开时 /likelist 静默回显 + 收藏成功即时点亮）
- * - 视觉：黑底 + 高斯模糊（歌词页设置弹窗同语言，四角白色方块点缀），
- *   屏幕居中锚定——展开动画（cloud-add-in 宽→高两段式 + 标题/水印分级
- *   淡入）以面板中心为原点向四周舒展，内容同样延后到展开结束再挂载
+ * 网易云搜索弹窗：从 B站 标题提取歌名并搜索，可试听或收藏到「我喜欢的音乐」。
+ * 试听走本地 Audio 不进房间队列；收藏走 /playlist/tracks op=add，502 视为已存在。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -44,7 +29,7 @@ interface NcmSearchModalProps {
   onClose: () => void
 }
 
-/** 搜索结果条目（cloudsearch 新结构 + 老版 /search 旧结构兼容） */
+/** 搜索结果条目，兼容 cloudsearch 与老 /search 两种结构 */
 interface CloudsearchSong {
   id: number
   name: string
@@ -76,7 +61,7 @@ interface NcmSongLite {
 /** 搜索结果条数上限 */
 const SEARCH_LIMIT = 20
 
-/** 搜索条目 → 精简结构（双结构兼容，与 MusicSearchPage.mapSong 同思路） */
+/** 搜索条目 → 精简结构，兼容两种响应字段 */
 function mapSong(song: CloudsearchSong): NcmSongLite {
   return {
     songId: song.id,
@@ -105,7 +90,7 @@ export function NcmSearchModal({
   const auditionRef = useRef<HTMLAudioElement | null>(null)
   /** 正在收藏的歌曲 id（行内 busy 态，防重复点击） */
   const [favBusyId, setFavBusyId] = useState<number | null>(null)
-  /** 已红心歌曲 id 集（null = 未加载/加载失败：未登录等场景静默不回显） */
+  /** 已红心 id 集，null 表示未加载且静默不回显 */
   const [likedIds, setLikedIds] = useState<Set<number> | null>(null)
   /** 搜索竞态序号（过期响应丢弃） */
   const searchSeqRef = useRef(0)
@@ -116,7 +101,7 @@ export function NcmSearchModal({
     setAuditionId(null)
   }, [])
 
-  /** 搜索网易云（cloudsearch 主端点 + 老 /search 兜底，双结构兼容） */
+  /** cloudsearch 主端点失败时回退 /search */
   const runSearch = useCallback(async (kw: string) => {
     const trimmed = kw.trim()
     searchSeqRef.current++
@@ -152,8 +137,7 @@ export function NcmSearchModal({
     }
   }, [])
 
-  /** 拉取当前账号红心列表（/likelist；未登录/失败静默——回显是辅助能力，
-   *  不因它打扰主流程；uid 从 /user/account 取） */
+  /** 拉取红心列表用于回显，未登录 / 失败静默；uid 取 /user/account */
   const loadLikedIds = useCallback(async () => {
     try {
       const acc = await apiGet<{ account?: { id?: number } }>(
@@ -172,9 +156,7 @@ export function NcmSearchModal({
     }
   }, [])
 
-  // 打开（上升沿）：提取歌名 → 填关键词 → 自动搜索。
-  // 仅在 open false→true 的瞬间初始化——open 期间 sourceTitle 变化（如
-  // 自动连播切歌）不重跑，避免清掉用户已输入的关键词；初始化走
+  // 仅在 open false→true 时初始化，open 期间标题变化不重跑，避免清掉用户输入
   // setTimeout(0) 规避 effect 内同步 setState
   const wasOpenRef = useRef(false)
   useEffect(() => {
@@ -188,12 +170,12 @@ export function NcmSearchModal({
     }, 0)
     return () => {
       clearTimeout(timer)
-      // StrictMode 双挂载 / 依赖变化重跑时复位标记，保证初始化必然执行
+      // 清理时复位标记，保证重挂载后仍能初始化
       wasOpenRef.current = false
     }
   }, [open, sourceTitle, runSearch, loadLikedIds])
 
-  // 关闭：复位 + 停试听（setTimeout(0) 规避 effect 内同步 setState）
+  // 关闭时复位状态并停试听
   useEffect(() => {
     if (open) return
     const timer = setTimeout(() => {
@@ -241,8 +223,7 @@ export function NcmSearchModal({
     [auditionId]
   )
 
-  /** 收藏：直接加入当前账号「我喜欢的音乐」（用户歌单 specialType===5
-   *  或名称匹配；502 = 已存在视为成功），不弹歌单选择面板 */
+  /** 收藏到「我喜欢的音乐」：specialType 为 5 或名称匹配，502 视为已存在 */
   const favoriteToLiked = useCallback(
     async (song: NcmSongLite) => {
       if (favBusyId != null) return
@@ -269,7 +250,7 @@ export function NcmSearchModal({
           message.success(
             code === 502 ? t('已在我喜欢的音乐中') : t('已添加到我喜欢的音乐')
           )
-          // 回显红心（502 = 本就已在喜欢列表，同样点亮）
+          // 502 也点亮红心
           setLikedIds((prev) => {
             const next = new Set(prev ?? [])
             next.add(song.songId)
@@ -291,9 +272,7 @@ export function NcmSearchModal({
   if (!open) return null
 
   return (
-    /* portal 到 body + 遮罩/面板/进出动画（宽→高两段式展开/反向收起、
-       渐进压暗、Esc、内容延后挂载闸门）统一由 CloudModal 承载。
-       z-85 低于添加到歌单面板的 z-90：收藏面板叠于本弹窗之上 */
+    /* z-85 低于添加到歌单面板的 z-90，收藏面板叠于本弹窗之上 */
     <CloudModal
       open={open}
       portal
@@ -304,7 +283,7 @@ export function NcmSearchModal({
     >
       {(unfoldDone) => (
         <div className="absolute inset-0 flex flex-col overflow-hidden">
-          {/* 水印 */}
+          
           <div
             className="pointer-events-none absolute left-5 top-9 select-none text-[52px] font-bold leading-none"
             style={{
@@ -316,7 +295,7 @@ export function NcmSearchModal({
             SEARCH
           </div>
 
-          {/* 标题（0.5s 延迟淡入，Hydrogen .add-title-in 同节奏） */}
+          
           <div
             className="relative z-[1] mt-7 shrink-0 text-center text-[15px] font-bold text-white"
             style={{ animation: 'cloud-add-title-in 0.2s 0.25s both' }}
@@ -324,7 +303,7 @@ export function NcmSearchModal({
             {t('在网易云搜索')}
           </div>
 
-          {/* 关键词输入（自动提取结果可手动修正；Enter 或放大镜重新搜索） */}
+          {/* 关键词可手动修正，Enter 或按钮重新搜索 */}
           {unfoldDone && (
             <div className="relative z-[1] mx-6 mt-3 flex shrink-0 items-center gap-1.5">
               <input
@@ -367,7 +346,7 @@ export function NcmSearchModal({
             </div>
           )}
 
-          {/* 结果列表（延后到展开动画结束挂载） */}
+          {/* 展开动画结束后挂载结果列表 */}
           <div className="relative z-[1] mt-3 min-h-0 flex-1 overflow-y-auto px-4 pb-4">
             {unfoldDone && searching && results.length === 0 && (
               <LoadingLine
@@ -391,7 +370,7 @@ export function NcmSearchModal({
                     key={song.songId}
                     className="flex items-center gap-2.5 rounded py-1.5 pr-1 transition-colors hover:bg-white/10"
                   >
-                    {/* 封面 */}
+                    
                     <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-sm bg-white/8">
                       {song.cover ? (
                         <img
@@ -407,7 +386,7 @@ export function NcmSearchModal({
                         </span>
                       )}
                     </span>
-                    {/* 歌名 + 歌手 */}
+                    
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1">
                         <span className="truncate text-xs font-bold text-white">
@@ -423,11 +402,11 @@ export function NcmSearchModal({
                         {song.artist || '—'}
                       </span>
                     </span>
-                    {/* 时长 */}
+                    
                     <span className="shrink-0 text-[10px] tabular-nums text-white/55">
                       {formatDurationMs(song.durationMs)}
                     </span>
-                    {/* 操作：试听 / 收藏 */}
+                    
                     <span className="flex shrink-0 items-center gap-0.5">
                       <button
                         type="button"

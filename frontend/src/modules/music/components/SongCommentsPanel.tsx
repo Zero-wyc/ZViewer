@@ -1,21 +1,7 @@
 /**
- * 网易云歌曲评论区（Hydrogen Comments.vue + useCommentsPanel.js 一比一复刻）。
- *
- * 明日方舟风 UI：角标框架系统（四角 8×8 2px 描边）、半透明白底卡片、
- * 左边条（热评金色）、座位式注释框架全部还原；固定色值，与主题解耦，
- * 暗色 html.dark 覆盖变量。
- *
- * 结构：
- * - COMMENTS 标题框（角标 + 下划线）
- * - 输入区（登录后且非回复中）：CTRL+ENTER 发送 + SEND 按钮（focus 外框联动）
- * - 未登录：LOGIN REQUIRED TO COMMENT
- * - HOT COMMENTS（/comment/new sortType:2 首页并拉）
- * - LATEST COMMENTS [total]（sortType:3，cursor 分页，距底 200px 自动追加）
- * - 卡片：头像外扩框、正文（网易表情渲染 + 点击复制）、LIKE/REPLY、
- *   楼层展开（/comment/floor，5 条一页）与内联回复框（REPLY TO + @昵称）
- *
- * 评论目标 = `song:<currentSongId>`（useMusicPlayer.currentSong），切歌重建；
- * 评论总数写入模块缓存（getCommentCountBadge 供播放器切换按钮徽章）。
+ * 网易云歌曲评论区：热评 + 最新评论分页，楼层回复与内联回复
+ * 评论目标 song:<currentSongId>，切歌重建；总数写入徽章缓存
+ * 最新评论用 cursor 分页，距底 200px 自动追加；热评 sortType=2
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiGet } from '../musicApi'
@@ -48,7 +34,7 @@ interface NcmComment {
   showFloorComment?: { replyCount?: number }
 }
 
-/** /comment/new 响应（后端通用转发原样返回 NCM 结构；新版接口包 data 层） */
+/** /comment/new 响应，新版接口多包一层 data */
 interface CommentNewResponse {
   code?: number
   data?: {
@@ -74,7 +60,7 @@ interface CommentFloorResponse {
   }
 }
 
-/** 楼层回复面板状态（Hydrogen createFloorState 同结构） */
+/** 楼层回复面板状态 */
 interface FloorState {
   expanded: boolean
   loading: boolean
@@ -85,7 +71,7 @@ interface FloorState {
   total: number
 }
 
-/** 初始楼层状态（Hydrogen createFloorState） */
+/** 初始楼层状态 */
 function createFloorState(replyCount: number): FloorState {
   return {
     expanded: false,
@@ -98,7 +84,7 @@ function createFloorState(replyCount: number): FloorState {
   }
 }
 
-/** 回复目标（携带显式根评论 id，等价 Hydrogen __rootCommentId） */
+/** 回复目标，携带显式根评论 id */
 interface ReplyTarget {
   comment: NcmComment
   __rootCommentId: number
@@ -108,7 +94,7 @@ const FLOOR_REPLY_LIMIT = 5
 const COMMENTS_PREFETCH_PX = 200
 const COMMENTS_PAGE_SIZE = 20
 
-/** 正整数归一（Hydrogen toPositiveInt） */
+/** 正整数归一 */
 const toPositiveInt = (v: unknown) => {
   const n = Number(v)
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
@@ -124,7 +110,7 @@ const getUserAvatar = (user: NcmComment['user'], size = 40) => {
   return 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
 }
 
-/** 根评论 id：显式根 > parentCommentId > 自身（Hydrogen resolveReplyRootCommentId） */
+/** 根评论 id：显式根 > parentCommentId > 自身 */
 function resolveRootId(comment: NcmComment, explicit?: number): number {
   if (explicit && explicit > 0) return explicit
   const parent = Number(comment.parentCommentId)
@@ -132,11 +118,7 @@ function resolveRootId(comment: NcmComment, explicit?: number): number {
   return comment.commentId
 }
 
-/**
- * 预取网易云评论总数（播放器评论徽章预加载）：
- * 仅拉一页最小页（pageSize=1）取 totalCount，已缓存（面板此前已加载过
- * 该歌曲）则跳过；失败静默——面板打开时仍会完整拉取并以 totalCount 覆盖。
- */
+/** 预取评论总数供播放器徽章用：只拉 pageSize=1 一页，已缓存则跳过，失败静默 */
 export async function prefetchSongCommentTotal(songId: number): Promise<void> {
   const targetKey = getCommentTargetKey(songId)
   if (!targetKey || hasCommentTotal(targetKey)) return
@@ -152,16 +134,14 @@ export async function prefetchSongCommentTotal(songId: number): Promise<void> {
       setCommentTotal(targetKey, toPositiveInt(body.totalCount))
     }
   } catch {
-    // 静默：预取失败不打扰，打开评论区时仍会完整拉取
+    // 预取失败静默，打开面板时仍会完整拉取
   }
 }
-
-// ==================== 小部件 ====================
 
 const REPLY_PATH =
   'M853.333333 85.333333a85.333333 85.333333 0 0 1 85.333334 85.333334v469.333333a85.333333 85.333333 0 0 1-85.333334 85.333333H298.666667L128 896V170.666667a85.333333 85.333333 0 0 1 85.333333-85.333334h640z m0 85.333334H213.333333v530.773333L285.44 640H853.333333V170.666667z m-256 128v85.333333H256v-85.333333h341.333333z m0 170.666666v85.333334H256v-85.333334h341.333333z'
 
-/** 评论文本（Hydrogen CommentText：表情渲染 + 点击复制） */
+/** 评论文本：表情渲染 + 点击复制 */
 function CommentText({
   text,
   onCopy,
@@ -201,8 +181,6 @@ function CommentText({
   )
 }
 
-// ==================== 主组件 ====================
-
 export function SongCommentsPanel() {
   const loginStatus = useMusicStore((s) => s.loginStatus)
   const { currentSong } = useMusicPlayer()
@@ -222,7 +200,7 @@ export function SongCommentsPanel() {
   const scrollRafRef = useRef<number | null>(null)
   const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null)
 
-  /** 分页游标 / 页码（fetch 内部二进制锁） */
+  /** 分页游标 / 页码 */
   const paginationRef = useRef({ cursor: '0', pageNo: 1 })
   const loadingRef = useRef(false)
   const hasMoreRef = useRef(true)
@@ -232,7 +210,7 @@ export function SongCommentsPanel() {
     setFloorStates((prev) => ({ ...prev, [key]: next }))
   }, [])
 
-  /** 数据加载（Hydrogen fetchComments：并行拉最新首页 + 热度首页，cursor 分页） */
+  /** 并行拉最新首页与热评首页，cursor 分页 */
   const fetchComments = useCallback(
     async (reset = false) => {
       if (!commentTargetKey) return
@@ -255,8 +233,7 @@ export function SongCommentsPanel() {
             latest.status === 'fulfilled' ? latest.value.data : null
           const hotRes = hot.status === 'fulfilled' ? hot.value.data : null
 
-          // 归一化（Hydrogen normalizeCommentNewResponse /comment 新版接口把
-          // comments/totalCount/hasMore/cursor 包在 data 字段内）
+          // 新版接口把 comments/totalCount/hasMore/cursor 包在 data 内
           const latestBody =
             latestRes && typeof latestRes === 'object'
               ? (latestRes.data ?? latestRes)
@@ -334,14 +311,14 @@ export function SongCommentsPanel() {
         setLoading(false)
       }
       if (succeeded) {
-        // 首次填充后的接力分页由底部 AUTO-LOAD EFFECT 统一驱动（避免递归自调用）
+        // 接力分页由底部 effect 统一驱动
       }
     },
 
     [commentTargetKey, songId]
   )
 
-  /** 切歌重建面板（Hydrogen watch(commentTargetKey)） */
+  /** 切歌重建面板 */
   useEffect(() => {
     if (commentTargetKey === targetKeyRef.current) return
     targetKeyRef.current = commentTargetKey
@@ -362,7 +339,6 @@ export function SongCommentsPanel() {
     void fetchComments(true)
   }, [commentTargetKey, fetchComments])
 
-  // ===== 发送（Hydrogen submitComment） =====
   const submitComment = async () => {
     const content = newComment.trim()
     if (!content || submitting) return
@@ -372,7 +348,7 @@ export function SongCommentsPanel() {
     }
     setSubmitting(true)
     try {
-      // Hydrogen postMusicComment 实际走 GET /comment（t:1 发送 / type:0 歌曲）
+      // 发送走 GET /comment：t=1 发送，type=0 歌曲
       const { data } = await apiGet<{ code?: number }>(
         `/api/music/ncm/comment?id=${songId}&content=${encodeURIComponent(content)}&t=1&type=0${replyingTo ? `&commentId=${replyingTo.comment.commentId}` : ''}&timestamp=${Date.now()}`
       )
@@ -392,7 +368,6 @@ export function SongCommentsPanel() {
     }
   }
 
-  // ===== 点赞（Hydrogen toggleLikeComment） =====
   const toggleLikeComment = useCallback(
     async (comment: NcmComment) => {
       if (!loginStatus.loggedIn) {
@@ -430,7 +405,7 @@ export function SongCommentsPanel() {
     [loginStatus.loggedIn, songId]
   )
 
-  /** 楼层回复（/comment/floor 5 条一页；Hydrogen loadFloorReplies） */
+  /** 楼层回复：/comment/floor，5 条一页 */
   const loadFloorReplies = useCallback(
     async (
       comment: NcmComment,
@@ -514,7 +489,7 @@ export function SongCommentsPanel() {
     [songId, bumpFloorState]
   )
 
-  /** 展开 / 收起（Hydrogen toggleFloorReplies） */
+  /** 展开 / 收起楼层回复 */
   const toggleFloorReplies = useCallback(
     async (comment: NcmComment, snapshot: FloorState | null) => {
       const key = String(comment.commentId)
@@ -534,7 +509,7 @@ export function SongCommentsPanel() {
     [floorStates, bumpFloorState, loadFloorReplies]
   )
 
-  /** 追加一页 / 重试（Hydrogen loadMoreFloorReplies / retryFloorReplies） */
+  /** 追加一页 / 重试 */
   const loadMoreFloorReplies = useCallback(
     async (comment: NcmComment, snapshot: FloorState) => {
       if (snapshot.loading || !snapshot.hasMore) return
@@ -552,7 +527,6 @@ export function SongCommentsPanel() {
     [loadFloorReplies]
   )
 
-  // ===== 回复（Hydrogen toggleReply / cancelReply） =====
   const toggleReply = (comment: NcmComment, rootCommentId?: number) => {
     const rootId = resolveRootId(comment, rootCommentId)
     if (
@@ -560,7 +534,7 @@ export function SongCommentsPanel() {
       replyingTo.comment.commentId === comment.commentId &&
       replyingTo.__rootCommentId === rootId
     ) {
-      // 点击当前正在回复的对象 → 取消
+      // 再点同一对象则取消
       setReplyingTo(null)
       setNewComment('')
       return
@@ -587,7 +561,7 @@ export function SongCommentsPanel() {
     [replyingTo]
   )
 
-  // ===== 滚动（rAF 节流，距底 200px 自动分页） =====
+  // rAF 节流滚动，距底 200px 自动分页
   const handleCommentsScroll = () => {
     if (scrollRafRef.current !== null) return
     scrollRafRef.current = requestAnimationFrame(() => {
@@ -600,8 +574,7 @@ export function SongCommentsPanel() {
     })
   }
 
-  /** 距底自动分页（Hydrogen tryAutoLoadMore / COMMENTS_PREFETCH_PX；
-      deferred setTimeout 避免 effect 内同步 setState 告警） */
+  /** 距底自动分页；deferred setTimeout 避免 effect 内同步 setState */
   useEffect(() => {
     if (loading || !hasMore) return
     if (comments.length === 0 && hotComments.length === 0) return
@@ -615,7 +588,7 @@ export function SongCommentsPanel() {
     return () => clearTimeout(timer)
   }, [loading, hasMore, comments, hotComments, commentTargetKey, fetchComments])
 
-  // ===== 评论总数广播（徽章缓存，external system） =====
+  // 评论总数写入徽章缓存
   useEffect(() => {
     if (!commentTargetKey) return
     if (getCommentTotal(commentTargetKey) !== total) {
@@ -623,14 +596,13 @@ export function SongCommentsPanel() {
     }
   }, [commentTargetKey, total])
 
-  // ==================== 渲染 ====================
   return (
     <CommentsShell
       containerRef={containerRef}
       onScroll={handleCommentsScroll}
       headerExtra={
         <>
-          {/* 输入区（登录后且非回复中） */}
+          {/* 输入区：登录后且非回复中 */}
           {loginStatus.loggedIn && !replyingTo && (
             <div className="ac-comment-input-section">
               <div className="ac-input-frame">
@@ -728,8 +700,6 @@ export function SongCommentsPanel() {
   )
 }
 
-// ==================== 评论卡片 ====================
-
 interface CommentCardProps {
   comment: NcmComment
   isHot?: boolean
@@ -770,7 +740,7 @@ function CommentCard({
   const replyCount = toPositiveInt(comment.showFloorComment?.replyCount)
   return (
     <div className={cn('ac-comment-card relative', isHot && 'ac-hot-card')}>
-      {/* 角标框架（Hydrogen card-frame） */}
+      {/* 角标框架 */}
       <div className="pointer-events-none absolute inset-0">
         <FrameCorners />
       </div>
@@ -792,7 +762,7 @@ function CommentCard({
           </span>
         </div>
       </div>
-      {/* 正文（表情渲染 + 点击复制） */}
+      {/* 正文：表情渲染 + 点击复制 */}
       <CommentText
         text={comment.content}
         onCopy={(ok) =>
@@ -930,7 +900,7 @@ function CommentCard({
           )}
         </div>
       )}
-      {/* 内联回复框（replyingTo 根评论 = 本卡评论） */}
+      {/* 内联回复框 */}
       {inlineVisible && inlineTarget && (
         <div className="ac-inline-reply-box relative">
           <FrameCorners />

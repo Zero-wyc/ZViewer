@@ -2,13 +2,8 @@ import { useCallback, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 
 /**
- * 通用拖拽排序（HTML5 DnD）。
- *
- * 从 MusicBilibiliPage 的两组同构 handler（自定义栏目 chip / 分区种类条目）
- * 抽取：两者仅「被拖项 id」与「落位回调」不同。
- *
- * 落位语义：指示线画在目标项前缘（= 插入到它前面），向后拖动时先移除
- * 会使目标左移一位，故目标下标需减一校正（向上拖不变）。
+ * 通用拖拽排序（HTML5 DnD）
+ * 指示线画在目标前缘；向后拖动时目标左移一位，落位下标需减一
  */
 export function useDragSort(onMove: (from: number, to: number) => void) {
   const fromIndexRef = useRef<number | null>(null)
@@ -30,7 +25,7 @@ export function useDragSort(onMove: (from: number, to: number) => void) {
     (index: number, id: string, e: DragEvent) => {
       if (fromIndexRef.current === null || fromIndexRef.current === index)
         return
-      // 允许 drop；悬停目标高亮指示插入位置
+      // 允许 drop
       e.preventDefault()
       e.dataTransfer.dropEffect = 'move'
       setDropTargetId((prev) => (prev === id ? prev : id))

@@ -1,9 +1,6 @@
 /**
- * 手机横屏 song-control 工具栏显隐：默认隐藏，触摸屏幕任意处亮起 3s。
- *
- * 触屏无 hover，原 lt-touch-visible 常显会让工具栏常驻压在歌词面板上
- * （收起按钮与歌词文本重叠）；桌面矮窗口命中 isLandscapeShort 时仍走
- * group-hover 分支，不受本 state 影响。
+ * 手机横屏工具栏显隐：默认隐藏，触摸任意处亮起 3s
+ * 触屏无 hover，常显会压在歌词面板上；桌面矮窗口走 group-hover 分支
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -22,7 +19,7 @@ export function useLandscapeToolbarFlash(isLandscapeShort: boolean) {
       3000
     )
   }, [isLandscapeShort])
-  // 离开横屏（转竖屏/桌面）时复位显隐态（渲染期 prop-change 模式）
+  // 离开横屏时复位显隐态
   const [prevLandscapeShort, setPrevLandscapeShort] = useState(isLandscapeShort)
   if (prevLandscapeShort !== isLandscapeShort) {
     setPrevLandscapeShort(isLandscapeShort)

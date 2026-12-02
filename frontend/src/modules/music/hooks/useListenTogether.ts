@@ -76,18 +76,10 @@ import { createBilibiliAudioRenewal } from './bilibiliAudioRenewal'
 import { useQueueAdvance } from './useQueueAdvance'
 import { t } from '@/i18n'
 
-/**
- * Socket 事件名（与后端 MusicSyncHandler / MusicBroadcasterService 约定）。
- * 事件常量已集中到 constants.ts（架构对齐一起看 sync-playback/constants），
- * 此处保留别名以复用既有引用点。
- */
+/** Socket 事件名，常量定义在 constants.ts */
 const MUSIC_EVENT = MUSIC_SOCKET_EVENT
 
-/**
- * music:get-state 的 ack 应答（与后端 MusicSyncHandler 契约一致）。
- * syncState 为服务器推算后的权威状态（positionSec 已按服务器时间轴外推，
- * 后端重启后从 DB 恢复；房间从未播放时为 null）。
- */
+/** music:get-state 的 ack：syncState 为服务器推算的权威状态，从未播放时为 null */
 interface GetStateResponse {
   success: boolean
   message?: string
@@ -95,42 +87,23 @@ interface GetStateResponse {
   syncState?: MusicSyncState | null
   /** 服务器当前时间（毫秒；旧后端缺省） */
   serverTs?: number
-  /** 房主是否在线（缺省 = 旧后端，维持心跳超时判定；false 时直接进入自主控制） */
+  /** 缺省按旧后端处理；false 时直接进入自主控制 */
   hostOnline?: boolean
 }
 
-/** 房主心跳广播间隔（毫秒）。心跳是服务器基线更新通道，观众不直接消费 */
+/** 房主心跳广播间隔（毫秒）；心跳是服务器基线更新通道，观众不直接消费 */
 const HOST_HEARTBEAT_INTERVAL_MS = 2000
 
 /** B站 相关推荐一次加入的条数上限（手动「自动推荐」与列表末尾自动扩展均为前 3 条） */
 const BILI_RECOMMEND_LIMIT = 3
 
-/**
- * 私人漫游自动续播失败后的重试退避间隔（毫秒）：
- * 候选补拉返回空批次、入队 ack 超时等瞬时问题不应让漫游停在暂停态，
- * 按 2s / 5s / 10s 退避重试三次后再提示。
- */
+/** 私人漫游续播失败的重试退避（毫秒）：2s/5s/10s，三次后提示 */
 const FM_ADVANCE_RETRY_DELAYS = [2000, 5000, 10000]
 
-/**
- * 音频流中途失效后的自愈退避间隔（毫秒）。
- *
- * 失效来源不止「直链过期」：B站 长视频的签名地址会被多次 Range 请求耗尽
- * 可用次数，代理流也可能被上游断开。这类失败的共同特征是**元素进入 error
- * 态**——此时 play() 永远被拒绝，用户的观感就是「自己暂停了，点播放没反应，
- * 只能刷新页面」。自愈流程换新地址重载即可恢复，不需要用户干预。
- */
+/** 流失效自愈退避（毫秒）：元素进入 error 态时 play() 持续被拒，换地址重载可恢复 */
 const STREAM_RECOVER_BACKOFF_MS = [0, 1500, 4000]
 
-/**
- * 属于「瞬时中断」的 MediaError.code：
- * - 1 MEDIA_ERR_ABORTED：加载被中止（切歌/seek 打断）；
- * - 2 MEDIA_ERR_NETWORK：网络抖动/连接被重置。
- *
- * 这两类地址本身没问题，重连同一 URL 即可恢复。若也按「换新直链」处理，
- * 每次抖动都要多一次 playurl 解析（还连带后端对主备地址的 HEAD 探测），
- * 既慢又白烧签名额度。
- */
+/** 瞬时 MediaError.code：1 加载中止、2 网络抖动，重连同一地址即可，无需重新解析 */
 const TRANSIENT_MEDIA_ERRORS = new Set([1, 2])
 
 /** /api/stream/bilibili/related 返回的相关推荐条目 */
@@ -148,17 +121,10 @@ function biliRecKey(r: BiliRelatedItem): string {
   return `bili:${r.bvid}:${r.cid ?? 0}`
 }
 
-/**
- * 相关推荐条目 → queue-upsert 载荷（B站 条目 songId=0，标 recommended）。
- *
- * 相关推荐只给「视频级」信息（标题=合集名），而一次推荐经常落在多分P合集上：
- * 直接用 r.title 会让播放列表出现 N 行同名，且时长是整个视频的总长。这里补
- * 一次视频详情（bvid 维度有 10 分钟缓存，3 条推荐最多 3 次请求）把曲名换成
- * 分P名、时长换成分P时长；拿不到详情时静默回退标题。
- */
+/** 相关推荐 → queue-upsert 载荷：补一次视频详情把合集名/总时长换成分P名/分P时长 */
 async function biliRecToUpsertItem(r: BiliRelatedItem) {
   const meta = await resolveBiliPartMeta(r.bvid, r.cid ?? 0, r.title)
-  // 多分P时视频总时长不能当分P时长用，缺失就置 0（未知），交给播放器按需外推
+  // 多分P总时长不能当分P时长，缺失置 0
   const durationSec =
     meta.durationSec > 0
       ? meta.durationSec
@@ -179,11 +145,7 @@ async function biliRecToUpsertItem(r: BiliRelatedItem) {
   }
 }
 
-/**
- * 拉取指定 B站 视频的相关推荐：去重房间队列已有条目后取前
- * BILI_RECOMMEND_LIMIT 条。无 bvid/cid 的条目直接剔除（入队校验需要
- * 合法 BV 号 + 正整数 cid）。
- */
+/** 拉相关推荐：去重房间队列已有条目后取前 3 条，剔除无 bvid/cid 的条目 */
 async function fetchBiliRecs(bvid: string): Promise<BiliRelatedItem[]> {
   const { data } = await apiGet<{ items?: BiliRelatedItem[] }>(
     `/api/stream/bilibili/related?bvid=${bvid}`
@@ -195,7 +157,7 @@ async function fetchBiliRecs(bvid: string): Promise<BiliRelatedItem[]> {
     .slice(0, BILI_RECOMMEND_LIMIT)
 }
 
-/** 音频流音质兜底值（实际档位从音乐设置 store 读取，设置页可改） */
+/** 音质档位兜底值 */
 const FALLBACK_STREAM_LEVEL = 'exhigh'
 
 /** 控制动作的中文描述（房主端申请提示文案） */
@@ -209,10 +171,10 @@ const CONTROL_ACTION_TEXT: Record<MusicControlRequest['action'], string> = {
   playItem: '切换歌曲',
 }
 
-/** 音乐本地音量持久化 key（与视频播放器的 zc-player-volume 相互独立） */
+/** 音乐本地音量持久化 key */
 const VOLUME_STORAGE_KEY = 'zc-music-volume'
 
-/** 读取持久化的本地音量（0-1，无效/缺失时使用服务器默认音量） */
+/** 读取持久化音量（0-1），缺失时用服务器默认值 */
 function loadPersistedVolume(): number {
   const fallback = useSystemSettingsStore.getState().roomDefaultMusicVolume
   try {
@@ -224,21 +186,15 @@ function loadPersistedVolume(): number {
 }
 
 /**
- * 构建音频流代理地址。
- * 使用 getApiUrl() 实时读取（自定义后端地址变更后立即生效），
- * 并附加 access token（媒体元素请求无法携带 Authorization 头，
- * HTTP 部署场景下后端从查询参数读取 token）。
- * 携带 roomId：当前用户无网易云凭证时，后端回退用房主凭证解析
- * （spec「房主登录后全房间可播 VIP」）。
- * 音质档位从音乐设置 store 实时读取（设置页「音质选择」即时生效）；
- * 非法档位回退 exhigh。
- * 地址格式：`?songId=<id>&level=exhigh[&direct=1]`
+ * 构建音频流代理地址：附加 token（媒体元素无法带 Authorization 头）与 roomId
+ * 无网易云凭证时后端回退房主凭证；档位实时读取，非法回退 exhigh
+ * 格式 ?songId=<id>&level=exhigh[&direct=1]
  */
 function buildStreamUrl(
   item: MusicQueueItem,
   roomId: string | undefined
 ): string {
-  // B站 本地插播条目：地址在 playBiliSong 解析时写入缓存
+  // B站 条目地址在 playBiliSong 解析时写入缓存
   if (isBiliItem(item)) {
     const mapKey = `${item.biliBvid}:${item.biliCid ?? 0}`
     return getCachedBiliAudioUrl(mapKey) ?? ''
@@ -247,9 +203,7 @@ function buildStreamUrl(
   const level = normalizeMusicLevel(
     useMusicSettingsStore.getState().level || FALLBACK_STREAM_LEVEL
   )
-  // 直链模式（设置「音源直连」）：请后端 302 重定向到 CDN 直链，
-  // <audio> 直连网易云、服务器不走音频流；加载失败直接报错
-  //（设置项为开关，关闭后走代理流）
+  // 直链模式：后端 302 到 CDN，加载失败直接报错
   const directParam = useMusicSettingsStore.getState().directSource
     ? '&direct=1'
     : ''
@@ -258,7 +212,7 @@ function buildStreamUrl(
   )
 }
 
-/** 从房主广播的同步状态解析曲目 key（trackKey 为权威，兼容旧 trackSongId） */
+/** 从同步状态解析曲目 key（trackKey 权威，兼容旧 trackSongId） */
 function syncKeyOf(payload: MusicSyncState): string | null {
   if (payload.trackKey != null) return payload.trackKey
   return payload.trackSongId != null ? `ncm:${payload.trackSongId}` : null
@@ -270,18 +224,9 @@ function isBiliItem(item: MusicQueueItem): boolean {
 }
 
 /**
- * 解析 B站 视频音频直链（结果写入缓存并返回）。
- *
- * 已有缓存直接返回；供 playBiliSong 与 loadAndPlaySong 的懒解析兜底共用
- *（队列/同步场景下 B站 条目可能尚未解析过）。
- *
- * 两个可选参数服务于「直链失效自愈」：
- * - force：跳过缓存强制重解析（拿新签名）；
- * - variant='mp4'：DASH 音轨那条签名反复失效时改走 MP4 整片直链。B站 对同一
- *   视频短时间内会返回**完全相同的签名 URL**，此时重解析没有意义，换格式
- *   才能拿到一份全新的签名。
- *
- * 写入缓存走代际提交：失效前发起、失效后才返回的旧解析不会覆盖新地址。
+ * 解析 B站 音频直链（写缓存并返回）
+ * force 跳过缓存取新签名；variant='mp4' 在 DASH 签名反复失效时换 MP4 整片
+ * 写入走代际提交，旧解析不会覆盖新地址
  */
 async function resolveBiliAudio(
   item: MusicQueueItem,
@@ -305,7 +250,7 @@ async function resolveBiliAudio(
   let format: string
   let durationMs = item.durationMs
   if (proxyUrl) {
-    // CLI 高画质：DASH 音轨 m4s（已是本地代理 URL，audio 直连）
+    // CLI 高画质：DASH 音轨 m4s，本地代理 URL
     const r = await resolveBilibiliViaCli(
       proxyUrl,
       item.biliBvid,
@@ -324,7 +269,7 @@ async function resolveBiliAudio(
     format = r.format ?? (r.audioUrl ? 'dash' : 'mp4')
     if (r.duration) durationMs = Math.round(r.duration * 1000)
   } else if (opts?.variant === 'mp4') {
-    // 降级重解析：只要 MP4 整片（含音轨），不走 DASH 音轨
+    // 降级重解析：只取 MP4 整片
     const r = await resolveBilibiliWithOptions(
       pageUrl,
       BILI_DEFAULT_QN,
@@ -353,8 +298,7 @@ async function resolveBiliAudio(
     format = r.format ?? (r.audioUrl ? 'dash' : 'mp4')
     if (r.duration) durationMs = Math.round(r.duration * 1000)
   }
-  // noCache：后台续签只把结果放进 standby，不改动正在播放的缓存地址
-  //（否则预载/自愈的「失效前地址」比对会指向一个还没用上的新地址）
+  // noCache：结果只进 standby，不改缓存地址（自愈要按失效前地址比对）
   if (opts?.noCache) return { playUrl, durationMs }
   commitBiliResolve(mapKey, gen, {
     url: playUrl,
@@ -362,9 +306,7 @@ async function resolveBiliAudio(
     qn: BILI_DEFAULT_QN,
     durationMs,
   })
-  // 同一次解析的产物顺带给歌词页背景用：进出歌词页不会再解析一次视频，
-  // 也就不会另外生成一份签名地址、单开一条视频流。
-  // codec/duration 必须一起带上——DASH 轨要建 MPD，缺字段那边就播不出来。
+  // 同次解析产物供歌词页背景复用；codec/duration 必须带上，DASH 建 MPD 要用
   if (videoUrl) {
     setCachedBiliVideoSource(
       biliVideoSourceKey(item.biliBvid, item.biliCid ?? 0, BILI_DEFAULT_QN),
@@ -403,21 +345,12 @@ export interface UseListenTogetherResult {
   setPlayMode: (mode: PlayMode) => void
   /** 播放指定曲目（按队列条目，替代 songId 签名） */
   playSong: (item: MusicQueueItem) => void
-  /**
-   * 播放 B站 视频音频（哔哩哔哩页点击视频）：解析后作为本地插播曲目，
-   * 不入房间队列、不同步；默认同时插入 B站 播放列表当前曲目的下一首，
-   * 传 { insertAfterCurrent: false } 跳过插入（自动连播路径）；异常经
-   * message 提示
-   */
+  /** 播放 B站 音频：解析后本地插播，不入队不同步；默认插到当前之后 */
   playBiliSong: (
     item: MusicQueueItem,
     opts?: { insertAfterCurrent?: boolean }
   ) => Promise<void>
-  /**
-   * 「自动推荐」按钮（播放列表弹窗工具栏）：按当前播放的 B站 视频拉取
-   * 相关推荐前 3 条，插入当前曲目之后的下三首（canManage 直接入队；
-   * 观众走 addQueue 申请）。返回实际加入/申请条数。
-   */
+  /** 自动推荐：拉当前 B站 视频的相关推荐前 3 条插到当前之后，返回加入/申请条数 */
   addBiliRecommendations: (canManage: boolean) => Promise<number>
   /** 观众：向房主申请控制（暂停/继续/切歌） */
   requestControl: (
@@ -445,33 +378,17 @@ export interface UseListenTogetherResult {
   volume: number
   /** 设置本地播放音量（0-1，持久化到 localStorage；0 视为静音） */
   setVolume: (volume: number) => void
-  /** 启动 FM 会话；确认入队后播放，候选耗尽时自动补拉。 */
+  /** 启动 FM 会话；确认入队后播放，候选耗尽时自动补拉 */
   playFmSong: (song: NcmSong) => Promise<boolean>
   /** 当前主音频元素（惰性创建；预载升格时会被替换，可视化消费方需感知） */
   getAudio: () => HTMLAudioElement | null
 }
 
 /**
- * 一起听核心 Hook：音频播放引擎 + 房主/观众同步。
- *
- * 结构对齐 useWatchTogether（socket 事件注册、房主/观众分支、
- * 心跳、申请制、hostOffline → canControl），同步信令对齐一起看的
- * 「服务器权威心跳」架构（Step1/2/3）：
- * - 音频元素与无缝预载元素的生命周期（创建/挂 DOM/事件绑定/预载升格/
- *   释放）全部收敛在 useAudioEngine：本 hook 只决定「播什么」，引擎负责
- *   「怎么播」。元素惰性创建且不渲染进 React 树，创建即挂 DOM
- *   display:none——MediaSession 系统媒体通知要求媒体元素在 DOM 内
- *   （见 useAudioEngine 的 playSource/getAudio），src 走 /api/music/stream 代理
- * - 房主：togglePlay/next/prev/seek/setPlayMode 直接操作 audio 并广播
- *   'music:sync-state'（附 clientTs，服务器写侧补偿）；ended 按 playMode
- *   自动切歌；每 2s 心跳（服务器基线更新通道，观众不直接消费）
- * - 观众：进度唯一权威来源 = 服务器每 2s 广播的 music:sync-heartbeat
- *   (source='server')（positionSec 已按服务器时间轴外推，差 >2s 才 seek）；
- *   每 10s check-status 主动自检（±10s 容差）自愈；房主心跳仅在服务器
- *   心跳失联 7s 时 fallback；hostOffline 由服务器 host-disconnected /
- *   sharer-ready 事件驱动；控制走申请制
- * - 随机模式：Fisher-Yates 洗牌序列存 ref，一轮结束重新洗牌
- *   （参考 Hydrogen utils/player/queue.js 的思路实现的简版）
+ * 一起听核心：音频引擎 + 房主/观众同步
+ * 元素生命周期在 useAudioEngine，本 hook 只决定播什么
+ * 房主直接控制并广播；观众进度以服务器每 2s 心跳为权威，差 >2s 才 seek
+ * 控制走申请制；hostOffline 时观众自主控制
  */
 export function useListenTogether({
   socket,
@@ -501,28 +418,16 @@ export function useListenTogether({
     }))
   )
 
-  // 本地音量（仅本地生效；创建 audio 元素时应用，见 getAudio）
+  // 本地音量（仅本地生效）
   const [volume, setVolumeState] = useState(loadPersistedVolume)
   const volumeAdjustedRef = useRef(false)
   const fmPlayRequestRef = useRef(0)
-  /**
-   * 音频加载失败处理器（私人漫游遇到无法播放的曲目时自动跳过）。
-   * 引擎在固定的事件处理器里经 ref 调用，避免事件绑定期依赖调用方闭包。
-   */
+  /** 音频加载失败处理器，引擎经 ref 调用以避免绑定时捕获旧闭包 */
   const audioErrorHandlerRef = useRef<(() => boolean) | null>(null)
-  /**
-   * 音频流中途失效的自愈处理器（直链过期 / 签名次数耗尽 / 代理流中断）。
-   * 与 audioErrorHandlerRef 同为「引擎经 ref 调用」模式：引擎的事件处理器
-   * 只创建一次，不能直接捕获随渲染变化的回调身份。
-   */
+  /** 流失效自愈处理器，同样经 ref 供引擎调用 */
   const audioStreamErrorRef = useRef<(() => boolean) | null>(null)
 
-  // ===== Refs =====
-  /**
-   * 观众最近一次收到服务器心跳（music:sync-heartbeat source='server'）的
-   * 时间戳（0 表示尚未收到）。房主心跳仅在该时间戳超过 SERVER_HEARTBEAT_STALE_MS
-   * 失联时作 fallback 消费（旧后端兼容），双通道并存会导致重复处理。
-   */
+  /** 观众最近收到服务器心跳的时间戳（0=未收到）；房主心跳仅在失联超时后作 fallback */
   const lastServerHeartbeatAtRef = useRef(0)
   /** 房主端待审批的观众申请 */
   const pendingControlRef = useRef<MusicControlRequest | null>(null)
@@ -530,17 +435,16 @@ export function useListenTogether({
   const userVolumeRef = useRef(volume)
   /** 实际写入元素的音量 = 用户音量 × 均衡增益（引擎创建元素时读取） */
   const volumeRef = useRef(volume)
-  // latest ref 模式：事件回调经 ref 读取最新身份
+  // 事件回调经 ref 读取最新身份
   const socketRef = useRef(socket)
   const roomIdRef = useRef(roomId)
   const isHostRef = useRef(isHost)
   const usernameRef = useRef(username)
 
-  // ===== 队列推进引擎：位置锚点 / 随机洗牌 / 按模式切歌（见 useQueueAdvance）=====
   const { currentQueueIdxRef, peekNextSong, computeTargetSong, resetShuffle } =
     useQueueAdvance()
 
-  /** ended 处理器的最新实现（handleEnded 随 switchSong 依赖重建，经 ref 间接调用） */
+  /** ended 处理器的最新实现（经 ref 间接调用） */
   const endedHandlerRef = useRef<() => void>(() => {})
 
   /** 队列条目 → 音频流地址（roomId 经 ref 实时读取，供引擎预载与加载使用） */
@@ -549,7 +453,6 @@ export function useListenTogether({
     []
   )
 
-  // ===== 音频引擎：主播放元素 + 无缝预载元素的生命周期 =====
   const { audioRef, getAudio, playSource, reloadAt, stopAll, dispose } =
     useAudioEngine({
       volumeRef,
@@ -563,10 +466,7 @@ export function useListenTogether({
       playMode,
     })
 
-  /**
-   * 把「用户音量 × 响度均衡增益」写进当前主元素。
-   * 静音只由用户音量决定：均衡最多把音量压到 1/4，不会把非零音量变成静音。
-   */
+  /** 写入音量 = 用户音量 × 均衡增益；静音只由用户音量决定 */
   const applyOutputVolume = useCallback(() => {
     const effective = Math.min(
       1,
@@ -580,12 +480,12 @@ export function useListenTogether({
   }, [audioRef])
 
   useEffect(() => {
-    // 增益由均衡器在测量过程中逐步给出（换曲、收敛、关闭时归 1）
+    // 增益由均衡器逐步给出
     loudnessNormalizer.setGainListener(applyOutputVolume)
     return () => loudnessNormalizer.setGainListener(null)
   }, [applyOutputVolume])
 
-  // 音量均衡是本地设置（设置页「音量均衡」）；关闭时不建 AudioContext、不跑定时器
+  // 关闭均衡时不建 AudioContext、不跑定时器
   const volumeNormalize = useMusicSettingsStore((s) => s.volumeNormalize)
   useEffect(() => {
     loudnessNormalizer.setEnabled(volumeNormalize)
@@ -605,7 +505,7 @@ export function useListenTogether({
     usernameRef.current = username
   }, [socket, roomId, isHost, username])
 
-  // 公开设置可能晚于播放器挂载返回。仅在本次未手调且无本地记录时应用。
+  // 设置可能晚于挂载返回，未手调时才应用
   useEffect(() => {
     const applyDefault = () => {
       if (volumeAdjustedRef.current) return
@@ -619,16 +519,13 @@ export function useListenTogether({
     return unsubscribe
   }, [applyOutputVolume])
 
-  /**
-   * 构造同步状态快照（broadcastSyncState 与房主心跳共用）。
-   */
+  /** 构造同步状态快照（广播与房主心跳共用） */
   const buildSyncPayload = useCallback((): MusicSyncState => {
     const audio = audioRef.current
     const store = useMusicStore.getState()
     const parsed = parseMusicKey(store.currentKey)
     return {
-      // B站 播放列表已并入房间队列：trackKey 为权威同步字段（B站 曲目
-      // 也全房间广播）；trackSongId 仅为兼容保留（B站 曲目恒为 null）
+      // trackKey 为权威同步字段；trackSongId 仅兼容旧客户端
       trackSongId: parsed && parsed.source === 'ncm' ? parsed.songId : null,
       trackKey: store.currentKey,
       isPlaying: audio ? !audio.paused : false,
@@ -638,12 +535,7 @@ export function useListenTogether({
     }
   }, [audioRef])
 
-  /**
-   * 房主：广播当前同步状态。
-   * overrides 用于操作后立即广播时纠正 audio 事件异步生效的时间差
-   * （如 play() 尚未生效时 audio.paused 仍为 true）；
-   * keyOverride 用于换曲时强制以目标曲目广播（audio.src 尚未设置）。
-   */
+  /** 房主广播同步状态；overrides 纠正 audio 事件异步生效的时间差 */
   const broadcastSyncState = useCallback(
     (overrides?: {
       /** 强制以指定 key 作为当前曲目广播（换曲时 audio 事件尚未生效） */
@@ -659,7 +551,6 @@ export function useListenTogether({
       if (overrides?.keyOverride !== undefined) {
         const targetKey = overrides.keyOverride
         const parsed = parseMusicKey(targetKey)
-        // B站 曲目也全房间同步（trackKey 为权威；trackSongId 兼容旧客户端）
         payload.trackSongId =
           parsed && parsed.source === 'ncm' ? parsed.songId : null
         payload.trackKey = targetKey
@@ -675,7 +566,7 @@ export function useListenTogether({
       }
       currentSocket.emit(MUSIC_EVENT.SYNC_STATE, {
         roomId: currentRoomId,
-        // Step1：附发出时刻时间戳，服务器写侧补偿传输延迟后基线锚定服务器时间轴
+        // 附发出时刻，服务器写侧补偿传输延迟
         clientTs: Date.now(),
         ...payload,
       })
@@ -683,9 +574,7 @@ export function useListenTogether({
     [buildSyncPayload]
   )
 
-  /** 加载指定队列条目（positionSec 为起始进度；shouldPlay 控制起播状态）。
-   *  预载升格由音频引擎内部处理（命中预载则零等待接管），
-   *  未命中预载时走原路径（主元素重新 load）。 */
+  /** 加载队列条目并起播；预载升格由引擎处理 */
   /** loadAndPlaySong 的 latest-ref（懒解析完成后经 ref 重新触发，规避自引用） */
   const loadAndPlaySongRef = useRef<
     (item: MusicQueueItem, positionSec: number, shouldPlay: boolean) => void
@@ -693,16 +582,13 @@ export function useListenTogether({
 
   const loadAndPlaySong = useCallback(
     (item: MusicQueueItem, positionSec: number, shouldPlay: boolean) => {
-      // ===== B站 条目懒解析：队列/同步场景下音源可能尚未解析（内存缓存
-      // 为空），先解析完成后再继续加载；同 key 去重防止重复触发 =====
+      // B站 条目未解析时先解析再加载；同 key 去重
       if (isBiliItem(item) && item.biliBvid) {
         const mapKey = `${item.biliBvid}:${item.biliCid ?? 0}`
         if (getCachedBiliAudioUrl(mapKey) == null) {
           const inflight = biliResolvingPromises.get(mapKey)
           if (inflight) {
-            // 并发解析中（如 playBiliSong 先点了同一首）：解析完成后重放
-            // 本请求——后台自动连播依赖这里，静默丢弃会让切歌停摆；
-            // 解析失败（缓存仍空）时静默放弃，错误已由首次请求提示
+            // 并发解析中：完成后重放本请求；失败时静默放弃（错误已由首次请求提示）
             void inflight.then(() => {
               if (getCachedBiliAudioUrl(mapKey) != null) {
                 loadAndPlaySongRef.current(item, positionSec, shouldPlay)
@@ -732,22 +618,17 @@ export function useListenTogether({
       }
       const url = buildStreamUrl(item, roomIdRef.current)
       useMusicStore.getState().setCurrentKey(musicItemKey(item))
-      // 位置锚点：按引用在活动队列中定位本次播放的实例（重复条目可区分
-      // 具体位置）；非队列条目（B站 本地插播等）置 -1，切歌时回落 key
-      // 首个匹配。注意 setCurrentKey 已生效，activeQueueOf 的源过滤与新
-      // 曲目一致。
+      // 按引用锚定播放实例，区分重复条目；非队列条目置 -1
       currentQueueIdxRef.current = activeQueueOf(
         useMusicStore.getState()
       ).indexOf(item)
 
-      // 元素加载与起播交给引擎：命中预载（同 URL 且已缓冲）则升格接管，
-      // 否则主元素重新 load；起始进度与起播状态由引擎按元素状态处理。
-      // trackKey 用于响度均衡命中增益缓存（换曲前就位，避免前几秒明显偏响）
+      // 加载与起播交给引擎；trackKey 用于响度增益缓存
       playSource(url, positionSec, shouldPlay, musicItemKey(item))
     },
     [playSource, currentQueueIdxRef]
   )
-  // latest-ref 同步（渲染后更新，规避 useCallback 自引用）
+  // 渲染后同步 latest-ref
   useEffect(() => {
     loadAndPlaySongRef.current = loadAndPlaySong
   }, [loadAndPlaySong])
@@ -764,16 +645,10 @@ export function useListenTogether({
   const streamRecoverResetRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   )
-  /**
-   * 已做过静默续签的曲目 key（每首最多一次）。
-   *
-   * 续签本身也要一次 playurl（后端还会 HEAD 探测主备地址），不能频繁做；
-   * 而一首歌播到 40 分钟以上仍未换曲时，提前换一份新签名能把「播到一半
-   * 突然 403」的概率压到很低。
-   */
+  /** 已静默续签过的曲目 key（每首一次）；续签本身也要一次 playurl */
   const standbyRefreshedKeyRef = useRef<string | null>(null)
 
-  /** 取消排队中的自愈（换曲、离开房间、组件卸载） */
+  /** 取消排队中的自愈 */
   const cancelStreamRecover = useCallback(() => {
     if (streamRecoverTimerRef.current) {
       clearTimeout(streamRecoverTimerRef.current)
@@ -786,23 +661,10 @@ export function useListenTogether({
     streamRecoverInFlightRef.current = false
   }, [])
 
-  /**
-   * 音频流中途失效的自愈：换新地址，从断点续播。
-   *
-   * 为什么必须有这条路径：`<audio>` 一旦进入 error 态，`play()` 会被持续
-   * 拒绝，而 `playSource` 在 src 未变时只做 seek 不重新 load——用户看到
-   * 的就是「自己暂停了、点播放毫无反应、刷新页面才恢复」。
-   *
-   * 分级策略（越靠前代价越小，尽量少消耗签名额度）：
-   * 1. 瞬时中断（aborted/network）：同一地址重连，不重新解析；
-   * 2. 有后台续签的备用直链：直接切过去，零等待、零解析；
-   * 3. 作废缓存后重解析；若拿回来的还是同一份签名（B站 在有效期内会
-   *    原样返回），改走 MP4 整片再要一份新签名；
-   * 4. 以上都失败才提示用户。
-   *
-   * 返回 true 表示已接管（引擎不再弹错误提示）；false 表示无可自愈对象
-   * 或重试次数用尽，交由调用方提示。
-   */
+/**
+ * 流失效自愈：换新地址从断点续播；返回 true 表示已接管
+ * 分级：瞬时中断同址重连 → 备用直链 → 作废缓存重解析（签名未变则换 MP4）→ 提示
+ */
   const recoverPlayback = useCallback(
     (code?: number): boolean => {
       const store = useMusicStore.getState()
@@ -814,14 +676,14 @@ export function useListenTogether({
         (store.biliItem != null && musicItemKey(store.biliItem) === key
           ? store.biliItem
           : null)
-      // 当前曲目已不在队列/插播（房间被清空等）：交给上层提示，不无谓重试
+      // 曲目已不在队列：交上层提示
       if (!item) return false
       const attempt = streamRecoverAttemptsRef.current
       if (attempt >= STREAM_RECOVER_BACKOFF_MS.length) return false
       streamRecoverAttemptsRef.current = attempt + 1
       streamRecoverInFlightRef.current = true
 
-      // 断点：元素已失效但 currentTime 仍停在失败位置，据此续播
+      // 断点取自元素的 currentTime
       const audio = audioRef.current
       const positionSec =
         audio != null && Number.isFinite(audio.currentTime)
@@ -829,14 +691,13 @@ export function useListenTogether({
           : store.positionSec
 
       const notifyPlaying = () => {
-        // 房主换源瞬间元素是暂停态，2s 心跳会把「暂停」推给全房间——
-        // 立即补一次「仍在播放」广播，覆盖这段静默窗口
+        // 换源瞬间补一次播放广播，覆盖 2s 心跳的暂停窗口
         if (isHostRef.current) {
           broadcastSyncState({ keyOverride: key, isPlaying: true, positionSec })
         }
       }
 
-      /** 已换好地址并起播：归还重试额度须等「稳定播放一小段」之后 */
+      /** 稳定播放一小段后才归还重试额度 */
       const settled = () => {
         streamRecoverInFlightRef.current = false
         if (streamRecoverResetRef.current) {
@@ -848,7 +709,7 @@ export function useListenTogether({
         }, 15000)
       }
 
-      // ===== 1. 瞬时中断：同一地址重连 =====
+      // 1. 瞬时中断：同址重连
       if (attempt === 0 && code != null && TRANSIENT_MEDIA_ERRORS.has(code)) {
         streamRecoverInFlightRef.current = false
         reloadAt(positionSec)
@@ -858,9 +719,9 @@ export function useListenTogether({
 
       const bili = isBiliItem(item) && item.biliBvid ? item : null
       const mapKey = bili ? `${bili.biliBvid}:${bili.biliCid ?? 0}` : null
-      /** 失效前的地址：用于判断重解析是否真的换了签名 */
+      /** 失效前地址，用于判断签名是否真的换了 */
       const staleUrl = mapKey ? getCachedBiliAudioUrl(mapKey) : null
-      // ===== 2. 后台续签的备用地址：取出即用 =====
+      // 2. 备用地址：取出即用
       const standbyUrl = mapKey ? takeBiliStandbyUrl(mapKey) : null
       if (mapKey) {
         if (standbyUrl) setCachedBiliAudioUrl(mapKey, standbyUrl)
@@ -869,13 +730,13 @@ export function useListenTogether({
 
       const run = () => {
         streamRecoverTimerRef.current = null
-        // 等待期间用户切歌 / 停止播放 / 离开房间：放弃本次自愈
+        // 等待期间切歌则放弃自愈
         if (useMusicStore.getState().currentKey !== key) {
           streamRecoverInFlightRef.current = false
           return
         }
         if (!bili || !mapKey) {
-          // 网易云 / 其他：重新 load 同一代理地址，后端会重新解析上游
+          // 网易云：重新 load 同一代理地址
           loadAndPlaySong(item, positionSec, true)
           notifyPlaying()
           settled()
@@ -889,19 +750,18 @@ export function useListenTogether({
         }
         void (async () => {
           try {
-            // 代理地址内嵌 token：access token 过期时重解析出来的新地址仍会
-            // 401，白烧一次自愈额度，所以先续一次登录态（失败不阻断）。
+            // token 过期会让新地址仍 401，先续登录态（失败不阻断）
             if (isAccessTokenExpired()) {
               try {
                 await refreshAccessToken()
               } catch {
-                // 续登录失败仍尝试重解析，保留最后一次机会
+                // 续登录失败仍尝试重解析
               }
             }
             const next = await resolveBiliAudio(bili, { force: true })
             let playUrl = next.playUrl
             if (staleUrl && playUrl === staleUrl) {
-              // 同一份签名（B站 在有效期内原样返回）：换 MP4 整片再要一份
+              // 签名未变（有效期内原样返回）则换 MP4 要新签名
               try {
                 const alt = await resolveBiliAudio(bili, {
                   force: true,
@@ -909,7 +769,7 @@ export function useListenTogether({
                 })
                 if (alt.playUrl !== staleUrl) playUrl = alt.playUrl
               } catch {
-                // MP4 降级失败：保留 DASH 结果继续尝试
+                // MP4 失败则保留 DASH 结果
               }
             }
             if (useMusicStore.getState().currentKey !== key) {
@@ -922,7 +782,6 @@ export function useListenTogether({
           } catch (err) {
             streamRecoverInFlightRef.current = false
             console.warn('[useListenTogether] 直链重解析失败:', err)
-            // 还有机会就让下一次 error 继续（退避已由 attempt 控制）
             if (
               streamRecoverAttemptsRef.current >=
               STREAM_RECOVER_BACKOFF_MS.length
@@ -940,19 +799,12 @@ export function useListenTogether({
     [audioRef, loadAndPlaySong, broadcastSyncState, reloadAt, playSource]
   )
 
-  // 引擎错误回调经 ref 取最新实现（事件处理器只绑定一次）
+  // 错误回调经 ref 取最新实现
   useEffect(() => {
     audioStreamErrorRef.current = recoverPlayback
   }, [recoverPlayback])
 
-  /**
-   * 后台静默续签：B站 直链过了软 TTL（40 分钟）还在播时，预先解析一份新
-   * 地址放进 standby（每首一次）。
-   *
-   * 目的不是「更早换地址」，而是把「播到一半突然 403、还要等几秒解析」
-   * 变成「下一次自愈直接切到现成的新地址」。续签结果不写回缓存：正在播的
-   * 元素还指着旧地址，缓存一旦被替换，自愈时的「失效前地址」比对就失真。
-   */
+  /** 直链过软 TTL 仍在播时预解析新地址进 standby（每首一次），不写回缓存 */
   useEffect(() => {
     if (currentKey == null) return
     const maybeRefresh = () => {
@@ -974,7 +826,7 @@ export function useListenTogether({
           noteBiliRefreshed(mapKey)
         })
         .catch(() => {
-          // 续签失败不影响当前播放：真失效了还有常规自愈兜底
+          // 续签失败不影响当前播放
         })
     }
     maybeRefresh()
@@ -982,16 +834,13 @@ export function useListenTogether({
     return () => clearInterval(timer)
   }, [currentKey])
 
-  // 换曲即重置自愈计数并取消排队中的重试（新曲目重新获得完整重试额度）
+  // 换曲重置自愈计数
   useEffect(() => {
     streamRecoverAttemptsRef.current = 0
     cancelStreamRecover()
   }, [currentKey, cancelStreamRecover])
 
-  /**
-   * 切歌核心：按播放模式计算目标并加载播放；房主额外广播同步状态。
-   * 返回是否成功切换（目标为 null 时 false，如按顺序播放已到末尾）
-   */
+  /** 按播放模式切歌并返回是否成功；房主额外广播 */
   const switchSong = useCallback(
     (direction: 'next' | 'prev'): boolean => {
       fmPlayRequestRef.current++
@@ -1001,7 +850,7 @@ export function useListenTogether({
       const targetKey = musicItemKey(target)
       loadAndPlaySong(target, 0, true)
       if (isHostRef.current) {
-        // play() 异步生效，广播时显式携带目标状态避免时间差
+        // 显式携带目标状态，避免 play() 异步生效的时间差
         broadcastSyncState({
           keyOverride: targetKey,
           isPlaying: true,
@@ -1021,7 +870,7 @@ export function useListenTogether({
   const fmAdvanceFailuresRef = useRef(0)
   /** 最近一次「坏曲自动跳过」的时间戳（滚动窗口限流，防止在坏源之间空转） */
   const fmSkipTimesRef = useRef<number[]>([])
-  /** 自动续播失败的重试退避间隔（毫秒）；用尽后停止重试并提示 */
+  /** 取消重试并清零失败次数 */
   const cancelFmRetry = useCallback(() => {
     if (fmRetryTimerRef.current) {
       clearTimeout(fmRetryTimerRef.current)
@@ -1086,7 +935,7 @@ export function useListenTogether({
     const state = useMusicStore.getState()
     const fm = usePersonalFmStore.getState()
     const targetRoom = roomIdRef.current
-    // 仅房主推进共享 FM；观众仍等待同步，不自行添加曲目。
+    // 仅房主推进共享 FM；观众等待同步，不自行添加曲目
     if (
       !isHostRef.current ||
       !targetRoom ||
@@ -1116,7 +965,7 @@ export function useListenTogether({
         fmAdvanceFailuresRef.current = 0
       })
       .catch((err: unknown) => {
-        // 会话已失效（切歌/离房/换模式/用户暂停）：不再重试，避免把播放复活
+        // 会话已失效则不重试
         const latest = usePersonalFmStore.getState()
         if (
           !isHostRef.current ||
@@ -1132,8 +981,7 @@ export function useListenTogether({
           message.error(err instanceof Error ? err.message : t('漫游续播失败'))
           return
         }
-        // 候选补拉偶尔返回空批次、入队 ack 偶尔超时：退避后重试同一首的
-        // 续播，而不是把漫游停在暂停态（用户看到的就是「自动播几首后停了」）
+        // 补拉空批次/入队超时：退避后重试同一首，避免漫游停在暂停态
         fmAdvanceFailuresRef.current = attempt + 1
         if (fmRetryTimerRef.current) clearTimeout(fmRetryTimerRef.current)
         fmRetryTimerRef.current = setTimeout(() => {
@@ -1151,34 +999,28 @@ export function useListenTogether({
     tryFmContinueRef.current = tryFmContinue
   }, [tryFmContinue])
 
-  /**
-   * 音频加载失败（无版权 / 需要 VIP / 直链失效等）：私人漫游自动续播时
-   * 跳过该曲继续下一首。此前这种失败只会弹一次错误提示，`ended` 永不触发，
-   * FM 就永久停在失败曲目上——正是「播几首后不再继续」的另一条路径。
-   * 返回 true 表示已接管（引擎不再弹通用错误提示）。
-   */
+  /** FM 遇无法播放的曲目时自动跳过；返回 true 表示已接管 */
   const handleFmPlayError = useCallback((): boolean => {
     if (!isHostRef.current) return false
-    // 已有续播在途：跳过会与本次续播打架，交回引擎的通用提示
+    // 已有续播在途则不接管
     if (fmAdvancingRef.current) return false
     const fm = usePersonalFmStore.getState()
     const state = useMusicStore.getState()
-    // 只接管私人漫游会话内的曲目；普通队列曲目仍走引擎的通用提示
+    // 只接管漫游会话内的曲目
     if (fm.activeKey == null || fm.activeKey !== state.currentKey) return false
     const now = Date.now()
     fmSkipTimesRef.current = fmSkipTimesRef.current.filter(
       (ts) => now - ts < 60_000
     )
     if (fmSkipTimesRef.current.length >= 4) {
-      // 短时间内连续多首无法播放：停止自动跳过，避免在坏源之间空转
+      // 连续多首无法播放则停止跳过
       cancelFmRetry()
       usePersonalFmStore.getState().deactivate()
       message.error(t('连续多首漫游歌曲无法播放，已停止自动续播'))
       return true
     }
     const skipped = usePersonalFmStore.getState().current
-    // 有候选可续 → 直接换下一首（当前失败曲由续播流程记入历史）；
-    // 没有候选则不消耗跳过额度，交回引擎的通用错误提示
+    // 无候选则不消耗跳过额度
     if (!tryFmContinueRef.current()) return false
     fmSkipTimesRef.current.push(now)
     message.info(
@@ -1190,9 +1032,7 @@ export function useListenTogether({
   }, [cancelFmRetry])
 
   useEffect(() => {
-    // 主动续期（deadline 驱动）：走到期前把地址换掉，尽量不让元素进 error。
-    // 失败或已放弃时交回 `handleFmPlayError`，再由引擎的 onStreamErrorRef
-    // （recoverPlayback）接手做分级自愈——两者是上下层，不是平行重复。
+    // 到期前主动续签；失败交回 handleFmPlayError 做分级自愈
     const renewal = createBilibiliAudioRenewal({
       audioRef,
       roomIdRef,
@@ -1266,20 +1106,12 @@ export function useListenTogether({
     [enqueueFm, playFmItem, refillFm]
   )
 
-  /**
-   * B站 推荐续播（用户在队列末尾主动点「下一首」时触发，仅房主/拥有
-   * 控制权路径调用）：当前为 B站 条目时拉相关推荐前 3 条（与「自动推荐」
-   * 同管线去重、afterCurrent 入队），成功后直接续播第一条推荐。
-   * 无可加推荐（拉取失败 / 均已在队列中 / 入队失败）时回落
-   * switchSong('next') —— order 模式末尾返回 null，自然停止、不回绕到
-   * 队列开头（旧实现 `biliList[curIdx + 1] ?? biliList[0]` 的回绕问题）。
-   */
+  /** 队列末尾的 B站 推荐续播：拉前 3 条入队并续播第一条，失败则回落 switchSong('next') */
   const handleBiliContinue = useCallback(async (): Promise<void> => {
     const currentSocket = socketRef.current
     const currentRoomId = roomIdRef.current
     const state = useMusicStore.getState()
-    // 当前播放条目：活动队列优先，房间队列兜底，本地插播条目再兜底
-    //（搜索试听等本地 B站 条目不在房间队列，漏掉会永不触发推荐）
+    // 活动队列优先，房间队列兜底，本地插播再兜底
     const current = state.currentKey
       ? (activeQueueOf(state).find(
           (q) => musicItemKey(q) === state.currentKey
@@ -1295,7 +1127,6 @@ export function useListenTogether({
     try {
       fresh = await fetchBiliRecs(current.biliBvid)
     } catch (err) {
-      // 失败不打扰用户（静默回落自然停止），仅留诊断日志
       console.error('[useListenTogether] 推荐续播拉取 B站 推荐失败:', err)
       fresh = []
     }
@@ -1303,8 +1134,7 @@ export function useListenTogether({
       switchSong('next')
       return
     }
-    // 倒序逐条 afterCurrent 入队 → 最终顺序与推荐一致、紧跟当前曲目。
-    // 首条载荷先算好并复用给下面的「直接续播」，避免同一 BV 解析两次分P名
+    // 倒序入队使最终顺序与推荐一致；首条载荷复用以免重复解析
     const firstPayload = await biliRecToUpsertItem(fresh[0])
     let added = 0
     for (const r of [...fresh].reverse()) {
@@ -1328,8 +1158,7 @@ export function useListenTogether({
       return
     }
     useMusicStore.getState().markBiliRecommended(fresh.map(biliRecKey))
-    // 直接续播第一条推荐（key 为 bili:<bvid>:<cid>，与入队条目一致，
-    // 后续 queue-changed 广播 / 心跳同步均按 key 对齐）；封面直链代理化
+    // 续播第一条推荐，key 与入队条目一致
     const first = fresh[0]
     const item: MusicQueueItem = {
       id: -1,
@@ -1357,16 +1186,10 @@ export function useListenTogether({
     message.info(t('已自动播放相关推荐：{{name}}', { name: firstPayload.name }))
   }, [switchSong, loadAndPlaySong, broadcastSyncState])
 
-  /**
-   * 「下一首」到队列末尾时的推荐续播判定：按顺序播放 + 当前 B站 条目 +
-   * 「B站视频自动连播」开启时触发 handleBiliContinue（拉 3 首推荐入队并
-   * 续播）。手动「下一首」（next / executeHostAction）与曲目自然播完
-   * （handleEnded 队列末尾）共用本判定。返回是否已触发。
-   */
+  /** 顺序模式到末尾且开启自动连播时触发 B站 推荐续播，返回是否已触发 */
   const tryBiliContinueOnNext = useCallback((): boolean => {
     const state = useMusicStore.getState()
-    // 当前播放条目解析与 handleBiliContinue 同源（活动队列 → 房间队列
-    // → 本地插播条目），本地 B站 试听播完点下一首同样触发推荐
+    // 条目解析与 handleBiliContinue 同源
     const current = state.currentKey
       ? (activeQueueOf(state).find(
           (q) => musicItemKey(q) === state.currentKey
@@ -1396,20 +1219,18 @@ export function useListenTogether({
     if (!hasControl()) return
     if (useMusicStore.getState().currentKey == null) return
     if (fmAdvancingRef.current) usePersonalFmStore.getState().invalidate()
-    // 用户手动播放/暂停：取消排队中的漫游续播重试（避免稍后自己跳下一首）
+    // 手动播放/暂停取消排队的漫游续播
     cancelFmRetry()
     const audio = getAudio()
     const wantPlay = audio.paused
     if (wantPlay) {
-      // 手动点击是明确的重试意图：重置上次自愈的计数
+      // 手动点击重置自愈计数
       streamRecoverAttemptsRef.current = 0
-      // 元素没有可用源（卸载/teardown 后重建）或已处于加载失败态：
-      // play() 只会被拒绝，必须换源重载——这也是「暂停后再也播不了、
-      // 只能刷新页面」的直接成因。
+      // 无可用源或已 error 时 play() 必被拒，需换源重载
       if (!audio.currentSrc || audio.error != null) {
         if (recoverPlayback(audio.error?.code)) return
       }
-      // 通知栏 play 按钮在后台触发时同样可能被自动播放策略拒绝，走重试
+      // 后台触发的 play 也可能被自动播放策略拒绝，走重试
       playAudioWithRetry(
         audio,
         () => {
@@ -1428,17 +1249,12 @@ export function useListenTogether({
     }
   }, [getAudio, broadcastSyncState, hasControl, cancelFmRetry, recoverPlayback])
 
-  /**
-   * 下一首（按播放模式计算目标）。按顺序播放已到末尾时不再回绕到列表
-   * 开头，仅提示「队列中无下一首」（顺序循环/随机按各自规则继续）
-   */
+  /** 下一首：顺序模式到末尾不回绕，仅提示无下一首 */
   const next = useCallback(() => {
     if (!hasControl()) return
     if (tryFmContinue()) return
     const state = useMusicStore.getState()
-    // 单曲队列特例：computeTargetSong('next') 对唯一曲目返回自身重播
-    // （switchSong 视为成功），会绕过末尾判定——按顺序播放时点「下一首」
-    // 应视为队列末尾，走推荐续播；其余模式保持原重播语义
+    // 单曲队列按末尾处理，避免自身重播绕过末尾判定
     const active = activeQueueOf(state)
     const singleSelf =
       state.playMode !== 'shuffle' &&
@@ -1456,8 +1272,7 @@ export function useListenTogether({
       return
     }
     if (!switchSong('next')) {
-      // 队列末尾：按顺序播放 + B站 条目 + 自动连播开启 → 拉 3 首相关
-      // 推荐入队并续播第一条（用户主动点「下一首」才触发）
+      // 队列末尾走推荐续播
       if (!tryBiliContinueOnNext()) {
         const { playMode } = useMusicStore.getState()
         if (playMode === 'order') {
@@ -1531,9 +1346,8 @@ export function useListenTogether({
       )
       volumeAdjustedRef.current = true
       userVolumeRef.current = clamped
-      // 保持既有行为：调节音量即确保播放入口已创建
       getAudio()
-      // 实际写入元素的是「音量 × 均衡增益」，UI 与持久化仍存用户音量
+      // 元素写入音量 × 增益，UI 与持久化存用户音量
       applyOutputVolume()
       setVolumeState(clamped)
       try {
@@ -1545,12 +1359,7 @@ export function useListenTogether({
     [getAudio, applyOutputVolume]
   )
 
-  /**
-   * 播放 B站 视频音频（哔哩哔哩页点击视频）：解析音频地址（默认 720P MP4
-   * 直链经后端代理注入 Referer；音乐设置开启 CLI 高画质且本地代理在线时取
-   * DASH 音轨 m4s）后作为本地插播曲目播放。
-   * 仅本地生效：不入房间队列、不同步、观众/房主均可自由使用。
-   */
+  /** 播放 B站 音频：解析后本地插播，不入队不同步；CLI 在线时取 DASH 音轨 */
   const playBiliSong = useCallback(
     async (item: MusicQueueItem) => {
       fmPlayRequestRef.current++
@@ -1561,7 +1370,7 @@ export function useListenTogether({
       try {
         const { durationMs } = await resolveBiliAudio(item)
         const enriched: MusicQueueItem = { ...item, durationMs }
-        // 本地插播（个人试听/离线模式）：不入队列，房主跟随同步见 playSong
+        // 本地插播不入队列
         useMusicStore.getState().setBiliItem(enriched)
         loadAndPlaySong(enriched, 0, true)
         notice(null)
@@ -1585,7 +1394,6 @@ export function useListenTogether({
       const currentSocket = socketRef.current
       const currentRoomId = roomIdRef.current
       if (!currentSocket || !currentRoomId) return
-      // 房主或房主离线时拥有直接控制权，无需申请
       if (hasControl()) return
       currentSocket.emit(MUSIC_EVENT.CONTROL_REQUEST, {
         roomId: currentRoomId,
@@ -1595,7 +1403,7 @@ export function useListenTogether({
         from: currentSocket.id ?? '',
         username: usernameRef.current,
       })
-      // 观众端即时反馈（应答到达后会被同意/拒绝文案覆盖）
+      // 观众端即时反馈，应答到达后覆盖
       useMusicStore
         .getState()
         .setSyncNotice(
@@ -1615,7 +1423,7 @@ export function useListenTogether({
       const audio = getAudio()
       switch (action) {
         case 'pause':
-          // 观众申请暂停：取消排队中的漫游续播重试
+          // 暂停时取消排队的漫游续播
           cancelFmRetry()
           audio.pause()
           broadcastSyncState({
@@ -1625,7 +1433,6 @@ export function useListenTogether({
           break
         case 'play':
           if (useMusicStore.getState().currentKey == null) return
-          // 房主可能在后台收到观众的播放申请，同样走重试
           playAudioWithRetry(audio)
           broadcastSyncState({
             isPlaying: true,
@@ -1633,20 +1440,17 @@ export function useListenTogether({
           })
           break
         case 'next':
-          // 观众申请「下一首」经房主执行：与房主本地点下一首同一逻辑
-          // （含队列末尾/单曲队列的推荐续播判定；next 内部已查 hasControl）
+          // 与房主本地点下一首同一逻辑
           next()
           break
         case 'prev':
           switchSong('prev')
           break
         case 'seek':
-          // seek() 内含房主广播（positionSec），观众端由下一次同步对齐
           seek(positionSec ?? audio.currentTime)
           break
         case 'playItem': {
-          // 观众申请切换到播放列表中的条目：按 key 匹配房间队列
-          // （载荷仅含定位字段，用房间队列的完整条目播放），找不到不动作
+          // 按 key 匹配房间队列的完整条目
           if (!item) break
           const targetKey = musicItemKey(item as MusicQueueItem)
           const matched = useMusicStore
@@ -1668,11 +1472,7 @@ export function useListenTogether({
     ]
   )
 
-  /**
-   * 观众：执行审批通过的动作（本地操作）。
-   * 随机模式下观众本地洗牌序列可能与房主不一致，
-   * 房主随后广播的 sync-state 会以权威 trackSongId 校正。
-   */
+  /** 观众执行审批通过的动作；随机序列差异由房主广播校正 */
   const executeLocalAction = useCallback(
     (action: MusicControlRequest['action'], positionSec?: number) => {
       const audio = getAudio()
@@ -1690,8 +1490,7 @@ export function useListenTogether({
           switchSong('prev')
           break
         case 'seek':
-          // 仅在显式携带目标进度时动作（无载荷时直接跳过，防止误跳 0）；
-          // 正常链路对齐由房主 SYNC_STATE 广播驱动
+          // 仅在显式携带进度时 seek，避免误跳 0
           if (positionSec == null) break
           try {
             audio.currentTime = Math.max(0, positionSec)
@@ -1733,32 +1532,17 @@ export function useListenTogether({
     })
   }, [])
 
-  /**
-   * 观众：应用同步状态（服务器心跳 / 房主广播 / 心跳 fallback / get-state 共用）。
-   * - 曲目 key 变化（trackSongId 匹配）→ 换源加载
-   * - isPlaying 变化 → play/pause
-   * - 进度差 >2s → seek 对齐（小差异让音频自然播放）
-   * - playMode → 同步到 store
-   *
-   * options.compensate 两条路径的语义（勿混淆）：
-   * - false：服务器权威路径（music:sync-heartbeat source='server' / get-state /
-   *   check-status ack）。payload.positionSec 已由服务器按权威时间轴外推到
-   *   「当前时刻」，直接使用——本地再补偿会重复推进。
-   * - true（默认）：旧路径（房主 sync-state 直发 / 心跳 fallback）。payload
-   *   是房主发出时刻的快照，用 compensatePositionSec 补偿在途推进
-   *   （观众本地时钟 vs 房主 updatedAt，存在跨设备钟差，仅兜底）。
-   */
+/**
+ * 应用同步状态：曲目变化换源、isPlaying 对齐、进度差 >2s 才 seek
+ * options.compensate=false（服务器权威路径）直接用 positionSec；true（旧路径）补偿传输延迟
+ */
   const applyViewerSync = useCallback(
     (payload: MusicSyncState, options?: { compensate?: boolean }) => {
       const store = useMusicStore.getState()
       const audio = getAudio()
       // 权威曲目 key：trackKey 优先（B站 曲目也同步），回退 trackSongId
       const trackKey = syncKeyOf(payload)
-      // 本地 B站 插播保护：仅覆盖观众**主动本地插播**的场景（正在播自己
-      // 插播的 B站 条目=个人试听，不参与房间同步）——此时不被房主心跳拉回
-      //（房主播 B站 队列条目时仍跟随；房主切网易云时保持试听）。观众跟随
-      // 房主播的**队列** B站 条目不受保护：否则房主从 B站 切回网易云时
-      // 观众会被永久挡住无法跟随（currentKey 已非插播条目）
+      // 本地 B站 插播试听不被房主心跳拉回；队列 B站 条目仍正常跟随
       const localBiliItemKey =
         store.biliItem != null ? musicItemKey(store.biliItem) : null
       const viewerSyncBlocked =
@@ -1770,32 +1554,28 @@ export function useListenTogether({
           store.queue.some((q) => musicItemKey(q) === trackKey)
         )
       if (viewerSyncBlocked) return
-      // 目标进度：服务器路径直接用（已外推）；旧路径做传输延迟补偿
       const targetPositionSec =
         options?.compensate === false
           ? payload.positionSec
           : compensatePositionSec(payload)
 
-      // 1. 曲目变化 → 换源加载（按 key 从队列匹配条目）
+      // 1. 曲目变化：换源加载
       if (trackKey !== store.currentKey) {
         if (trackKey == null) {
-          // 房主停止/清空播放
           audio.pause()
           store.setCurrentKey(null)
           return
         }
         const item = store.queue.find((q) => musicItemKey(q) === trackKey)
         if (!item) {
-          // 队列尚未包含该曲目（房主端临时条目/广播竞态）：跳过对齐等待下一次心跳
+          // 队列尚未含该曲目，等下一次心跳
           return
         }
         loadAndPlaySong(item, targetPositionSec, payload.isPlaying)
         if (store.playMode !== payload.playMode) {
           store.setPlayMode(payload.playMode)
         }
-        // 同步回执：观众完成换曲同步后告知房主（左下角「xx 已同步」提示）。
-        // 仅在曲目真正切换的分支发送——心跳同曲对齐不会重复发送；
-        // 房主重连自恢复（isHost）不发
+        // 换曲后发同步回执；同曲对齐不重复发送
         if (!isHostRef.current) {
           socketRef.current?.emit(MUSIC_EVENT.SYNC_ACK, {
             roomId: roomIdRef.current,
@@ -1804,18 +1584,16 @@ export function useListenTogether({
         return
       }
 
-      // 2. 同曲目：播放状态对齐
+      // 2. 播放状态对齐
       if (store.isPlaying !== payload.isPlaying) {
         if (payload.isPlaying) {
-          // 观众端多处于后台：跟随房主恢复播放被拒时重试，否则会一直停在
-          // 暂停态等下一次心跳
+          // 后台恢复播放可能被拒，走重试
           playAudioWithRetry(audio)
         } else {
           audio.pause()
         }
       }
 
-      // 3. 进度对齐：差值超过阈值才 seek，避免高频打断
       if (
         needsMusicAlign(
           audio.currentTime,
@@ -1830,7 +1608,6 @@ export function useListenTogether({
         }
       }
 
-      // 4. 播放模式同步（仅状态镜像，不影响本地播放推进）
       if (store.playMode !== payload.playMode) {
         store.setPlayMode(payload.playMode)
       }
@@ -1838,13 +1615,7 @@ export function useListenTogether({
     [getAudio, loadAndPlaySong]
   )
 
-  /**
-   * 「自动推荐」按钮（播放列表弹窗工具栏）：按当前播放的 B站 视频拉取
-   * 相关推荐前 3 条（去重后），插入到当前曲目之后的下三首。
-   * - 房主/房管（canManage）：倒序 afterCurrent 直接入队（全房间同步）
-   * - 观众：倒序逐条 addQueue 申请，房主按「自动通过」开关代理入队或拒绝
-   * 返回实际加入/申请的条数（0=未加入）。
-   */
+  /** 自动推荐：拉前 3 条相关推荐，房管直接入队、观众走申请；返回条数 */
   const addBiliRecommendations = useCallback(
     async (canManage: boolean): Promise<number> => {
       const currentSocket = socketRef.current
@@ -1875,7 +1646,7 @@ export function useListenTogether({
         return 0
       }
       if (canManage || isHostRef.current) {
-        // 倒序逐条 afterCurrent 入队 → 最终顺序与推荐一致、紧跟当前曲目
+        // 倒序入队使最终顺序与推荐一致
         let added = 0
         for (const r of [...fresh].reverse()) {
           const payload = await biliRecToUpsertItem(r)
@@ -1904,8 +1675,7 @@ export function useListenTogether({
         }
         return added
       }
-      // 观众：倒序逐条 addQueue 申请（房主代理后顺序=推荐顺序、紧跟当前）；
-      // ack 失败（如房主不在线）直接提示，申请结果另经 control-response 回执
+      // 观众倒序申请；结果经 control-response 回执
       for (const r of [...fresh].reverse()) {
         const payload = await biliRecToUpsertItem(r)
         currentSocket.emit(
@@ -1933,14 +1703,14 @@ export function useListenTogether({
     []
   )
 
-  /** 曲目自然播完：按播放模式自动切歌（仅房主或房主离线时推进） */
+  /** 曲目自然播完：按播放模式切歌（仅房主或房主离线时推进） */
   const handleEnded = useCallback(() => {
     const { playMode, hostOffline } = useMusicStore.getState()
-    // 房主在线时观众不自行推进：本地先结束属于缓冲差异，等待房主广播
+    // 房主在线时观众不自行推进
     if (!isHostRef.current && !hostOffline) return
     const audio = getAudio()
     if (playMode === 'repeat-one') {
-      // 单曲循环：回到开头重播（后台场景 play 可能被拒，走重试）
+      // 单曲循环：回到开头重播
       try {
         audio.currentTime = 0
       } catch {
@@ -1954,13 +1724,7 @@ export function useListenTogether({
     }
     if (tryFmContinue()) return
     if (playMode === 'order') {
-      // 按顺序播放：顺序推进，末尾不回绕。队列末尾自动触发 B站 推荐
-      // 续播——与手动点「下一首」同一管线（biliAutoContinue 开启时拉
-      // 3 首相关推荐入队并续播第一条）；无推荐（非 B站 条目 / 未开
-      // 自动连播）时维持原末尾语义：自然停止。
-      // 单曲队列特例：computeTargetSong('next') 对唯一曲目返回自身重播
-      //（switchSong 视为成功），末尾判定须先于 switchSong 拦下走推荐，
-      // 无推荐时回落重播当前曲目（保持原行为）
+      // 顺序模式末尾不回绕，先走 B站 推荐续播；单曲队列的末尾判定须先于 switchSong
       const state = useMusicStore.getState()
       const active = activeQueueOf(state)
       const singleSelf =
@@ -1976,7 +1740,6 @@ export function useListenTogether({
       }
       return
     }
-    // 顺序循环 / 随机：切换下一首（各自按规则循环/重洗）
     switchSong('next')
   }, [
     getAudio,
@@ -1986,17 +1749,13 @@ export function useListenTogether({
     tryFmContinue,
   ])
 
-  // 同步 ended 处理器的最新实现（handleEnded 随 switchSong 依赖重建）
+  // 同步 ended 处理器最新实现
   useEffect(() => {
     endedHandlerRef.current = () => handleEnded()
   }, [handleEnded])
 
-  // 房主心跳：每 2s 广播当前 MusicSyncState（附 clientTs）。观众端不再直接
-  // 消费该心跳（Step2）：它由服务器合并进基线（写侧补偿 + 10s 节流落盘），
-  // 供服务器每 2s 外推广播 music:sync-heartbeat(source='server')——观众进度的
-  // 唯一权威路径；旧转发保留供旧前端兼容与新前端失联 fallback。
-  // 后台标签页的 timer 会被浏览器节流导致心跳停发：回前台时立即补发一次，
-  // 加速服务器基线收敛（观众端进度此时由服务器外推持续兜底）
+  // 房主每 2s 广播心跳（附 clientTs），服务器合并进基线后外推给观众
+  // 后台标签页 timer 被节流，回前台立即补发以加速基线收敛
   useEffect(() => {
     if (!socket || !roomId || !isHost) return
     const emitHeartbeat = () => {
@@ -2018,23 +1777,16 @@ export function useListenTogether({
     }
   }, [socket, roomId, isHost, buildSyncPayload])
 
-  // 观众：服务器心跳消费（Step2，进度唯一权威路径）。
-  // state.positionSec 已由服务器按权威时间轴外推到「当前时刻」，直接应用
-  // 不再做本地时钟补偿（compensatePositionSec 的跨设备钟差隐患由此消除）。
-  // hostOffline（自主控制模式）期间整条忽略，避免拉回观众自主操作；
-  // lastServerHeartbeatAtRef 供房主心跳 fallback 判定（防双通道重复处理）
+  // 服务器心跳是进度唯一权威路径，positionSec 已外推到当前时刻，直接应用
+  // hostOffline 期间忽略；lastServerHeartbeatAtRef 供房主心跳 fallback 判定
   useEffect(() => {
     if (!socket || !roomId || isHost) return
     const handleServerHeartbeat = (payload: MusicSyncHeartbeatPayload) => {
       if (!payload || payload.source !== 'server' || !payload.state) return
-      // 防御：仅接受当前房间的事件（切换房间时旧事件残留）
+      // 仅接受当前房间的事件
       if (payload.roomId && payload.roomId !== roomIdRef.current) return
       lastServerHeartbeatAtRef.current = Date.now()
-      // 持续校正房主离线标记（必须在 hostOffline 早退守卫之前执行）：
-      // 服务器心跳恒定广播，携带的 hostOnline 覆盖「观众在房主离线后才加入/
-      // 刷新/socket 重连而错过 host-disconnected 事件」的场景——否则观众误
-      // 以为房主在线，暂停按钮走「向房主申请」死路且心跳拉回播放（无法暂停
-      // bug）。恢复跟随时不做提示（与 sharer-ready 路径一致由提示条承接）。
+      // 先按 hostOnline 校正离线标记，再执行 hostOffline 早退守卫
       const store = useMusicStore.getState()
       if (payload.hostOnline === false && !store.hostOffline) {
         store.setHostOffline(true)
@@ -2051,15 +1803,12 @@ export function useListenTogether({
     }
   }, [socket, roomId, isHost, applyViewerSync])
 
-  // 观众：CHECK_STATUS 主动自检（Step3）。每 10s 上报本地播放状态，服务器
-  // 与权威推算状态比对（±10s 容差），分歧超限经 ack 下发权威状态——作为
-  // 服务器心跳丢失（socket 重连窗口/网络抖动）时的自愈通道；正常情况下
-  // 自检不触发纠偏（容差远大于主路径 2s 对齐阈值）
+  // 每 10s 上报本地状态自检；分歧超过 ±10s 时由 ack 下发权威状态
   useEffect(() => {
     if (!socket || !roomId || isHost) return
     let checkInFlight = false
     const timer = setInterval(() => {
-      // 守卫：上一查在途 / 断连 / 自主控制 / 音频未就绪 / seek 进行中
+      // 在途、断连、自主控制、音频未就绪时跳过
       if (checkInFlight) return
       const currentSocket = socketRef.current
       const currentRoomId = roomIdRef.current
@@ -2067,7 +1816,7 @@ export function useListenTogether({
       if (useMusicStore.getState().hostOffline) return
       const audio = audioRef.current
       if (!audio || !audio.currentSrc || audio.seeking) return
-      // 本地 B站 插播试听中：不参与自检（与 applyViewerSync 的保护一致）
+      // 本地 B站 插播不参与自检
       const store = useMusicStore.getState()
       const localBiliItemKey =
         store.biliItem != null ? musicItemKey(store.biliItem) : null
@@ -2095,7 +1844,7 @@ export function useListenTogether({
           if (!response?.success || !response.data?.needsSync) return
           const state = response.data.state
           if (!state) return
-          // ack 等待期间可能进入自主控制，应用前再校验一次
+          // 应用前再校验自主控制状态
           if (useMusicStore.getState().hostOffline) return
           applyViewerSync(state, { compensate: false })
         }
@@ -2106,11 +1855,7 @@ export function useListenTogether({
     }
   }, [socket, roomId, isHost, applyViewerSync, audioRef])
 
-  // 观众：房主离线判定改由服务器事件驱动（服务器心跳恒定后，观众无法再靠
-  // 房主心跳超时判离线）。host-disconnected（房主断连，服务器广播）→ 置
-  // hostOffline 进入自主控制（canControl = isHost || hostOffline）；sharer-ready
-  // （房主重连就绪）→ 恢复跟随。「房主已离线后观众才加入」的场景由 get-state
-  // ack 的 hostOnline 字段兜底（见下方 get-state effect）
+  // 房主离线由服务器事件驱动：host-disconnected 进入自主控制，sharer-ready 恢复跟随
   useEffect(() => {
     if (!socket || !roomId || isHost) return
     const handleHostDisconnected = () => {
@@ -2135,13 +1880,7 @@ export function useListenTogether({
     }
   }, [socket, roomId, isHost])
 
-  // 加入房间时查询初始状态：队列 + 服务端缓存的最新同步状态。
-  // 观众据此立即对齐当前播放；房主断线重连后据此恢复自己的播放进度
-  //（服务端缓存的就是房主最后广播的状态）。
-  // 挂载即发存在时序竞态：通用 join-room 与本模块挂载并行，get-state
-  // 可能先于加入完成到达——服务端 isSocketInRoom 校验会拒绝（「不在该
-  // 房间中」），导致首次进入房间拿不到歌单。因此 ack 失败时按退避重试
-  //（500ms 起步 ×2、上限 3s）直到成功；断线重连由 connect 事件触发重发。
+  // 加入房间时拉队列与同步状态；get-state 可能早于加入完成，ack 失败按退避重试
   useEffect(() => {
     if (!socket || !roomId) return
     let disposed = false
@@ -2160,7 +1899,6 @@ export function useListenTogether({
         (res: GetStateResponse) => {
           if (disposed) return
           if (!res?.success) {
-            // 未加入房间/服务端瞬时错误：退避重试直到加入完成拉取成功
             clearRetry()
             retryTimer = setTimeout(() => {
               retryDelay = Math.min(retryDelay * 2, 3000)
@@ -2172,11 +1910,10 @@ export function useListenTogether({
           retryDelay = 500
           if (Array.isArray(res.queue)) {
             useMusicStore.getState().setQueue(res.queue)
-            // 队列变化使洗牌序列失效：标记待重建
+            // 队列变化使洗牌序列失效
             resetShuffle()
           }
-          // 观众：服务器上报房主在线状态（false = 房主已离线后加入，直接进入
-          // 自主控制；缺省 = 旧后端，维持原行为）。房主自身不需要该标记
+          // hostOnline=false 时观众直接进入自主控制
           if (!isHostRef.current && res.hostOnline === false) {
             const store = useMusicStore.getState()
             if (!store.hostOffline) {
@@ -2189,9 +1926,7 @@ export function useListenTogether({
             }
           }
           if (res.syncState) {
-            // 按同步状态恢复本地播放（换曲加载/播放状态/进度/播放模式）。
-            // syncState 已是服务器推算的权威状态（updatedAt 为服务器时间），
-            // 直接使用不再本地补偿
+            // syncState 已是服务器权威状态，直接使用不做本地补偿
             applyViewerSync(res.syncState, { compensate: false })
           }
         }
@@ -2200,8 +1935,7 @@ export function useListenTogether({
     requestGetState()
 
     const handleConnect = () => {
-      // 断线重连后重发（服务端房间会话可能已失效，重连后重新拉取）；
-      // get-state 幂等，与退避重试并发无害
+      // 重连后重发，get-state 幂等
       clearRetry()
       requestGetState()
     }
@@ -2220,16 +1954,12 @@ export function useListenTogether({
     // 观众：房主广播的同步状态
     const handleSyncState = (payload: MusicSyncState & { roomId?: string }) => {
       if (!payload || isHostRef.current) return
-      // 防御：仅接受当前房间的事件（切换房间时旧事件残留）
+      // 仅接受当前房间的事件
       if (payload.roomId && payload.roomId !== roomIdRef.current) return
       applyViewerSync(payload)
     }
 
-    // 观众：房主心跳（仅作 fallback——服务器心跳失联超过 SERVER_HEARTBEAT_STALE_MS
-    // 时才消费，兼容旧后端未广播 music:sync-heartbeat 的窗口；正常情况下
-    // 服务器心跳每 2s 到达，双通道并存会导致同一状态被重复处理）。
-    // hostOffline 恢复不再依赖心跳（改由 sharer-ready / get-state hostOnline
-    // 驱动），此处保留恢复逻辑兼容旧后端（无 sharer-ready 变更的场景）
+    // 房主心跳仅作 fallback：服务器心跳失联超过阈值时才消费
     const handleHostHeartbeat = (
       payload: MusicSyncState & { roomId?: string }
     ) => {
@@ -2246,7 +1976,7 @@ export function useListenTogether({
       applyViewerSync(payload, { compensate: true })
     }
 
-    // 全员：队列变更（后端广播完整队列）
+    // 队列变更（后端广播完整队列）
     const handleQueueChanged = (payload: {
       items?: MusicQueueItem[]
       roomId?: string
@@ -2256,12 +1986,9 @@ export function useListenTogether({
       const store = useMusicStore.getState()
       const prevQueue = store.queue
       store.setQueue(payload.items)
-      // 队列变化使洗牌序列失效：标记待重建（下次随机切歌时惰性重建）
+      // 队列变化使洗牌序列失效
       resetShuffle()
-      // 清空播放列表：当前曲目原属队列且新队列已空 → 立即停声并清当前
-      // 曲目（此前只清队列不动音频，声音继续播）。房主额外广播空 trackKey
-      // ——观众端 applyViewerSync 走 trackKey==null 分支同步停声；观众本地
-      // 插播（currentKey 不在房间队列）不受清空影响
+      // 队列清空时立即停声并广播空 trackKey；本地插播不受影响
       if (
         payload.items.length === 0 &&
         store.currentKey != null &&
@@ -2283,9 +2010,7 @@ export function useListenTogether({
       }
     }
 
-    // 房主：观众控制申请 → 播放器左上角提示 + 待审批；
-    // addQueue（观众申请添加 B站 音频到播放队列）不走审批——房主开启
-    // 「自动通过」时直接代理入队，关闭时回执拒绝
+    // 控制申请；addQueue 不走审批，按「自动通过」直接入队或拒绝
     const handleControlRequest = (
       payload: MusicControlRequest & { roomId?: string }
     ) => {
@@ -2322,8 +2047,7 @@ export function useListenTogether({
         )
         return
       }
-      // playItem（观众申请切换到播放列表条目）：自动通过时按 key 匹配
-      // 房间队列后代理切歌并应答（条目不存在回执拒绝）；关闭时走审批
+      // playItem：自动通过时按 key 匹配队列后切歌，否则走审批
       if (action === 'playItem') {
         if (!payload.from || !payload.item) return
         if (useRoomStore.getState().autoApproveRequests) {
@@ -2356,8 +2080,7 @@ export function useListenTogether({
         )
         return
       }
-      // pause/play/next/prev/seek：房主开启「自动通过」时直接执行并定向
-      // 应答（观众无需逐次等待审批）；关闭时统一走左上角审批条
+      // 其余动作：自动通过时直接执行，否则走审批
       if (
         action !== 'pause' &&
         action !== 'play' &&
@@ -2395,12 +2118,11 @@ export function useListenTogether({
       )
     }
 
-    // 观众：控制申请应答（approved 时执行对应本地操作，并提示结果）
     const handleControlResponse = (
       payload: MusicControlResponse & { roomId?: string }
     ) => {
       if (!payload || isHostRef.current) return
-      // 防御：仅处理发给自己的应答（后端定向下发时天然满足）
+      // 仅处理发给自己的应答
       if (payload.from && socket.id && payload.from !== socket.id) return
       const action = payload.action
       if (
@@ -2415,8 +2137,7 @@ export function useListenTogether({
         return
       }
       if (action === 'playItem') {
-        // 切歌的实际换源由房主端执行后的 SYNC_STATE 广播驱动（房主是
-        // 同步源），应答仅更新提示
+        // 换源由房主广播驱动，应答仅更新提示
         useMusicStore.getState().setSyncNotice(
           payload.approved
             ? t('房主已同意{{value}}', {
@@ -2429,7 +2150,7 @@ export function useListenTogether({
         return
       }
       if (action === 'addQueue') {
-        // 申请结果用 message 明确提示（哔哩哔哩页等无播放器场景也可见）
+        // 用 message 提示结果，无播放器场景也可见
         if (payload.approved) {
           message.success(t('歌曲已加入播放列表'))
         } else {
@@ -2445,9 +2166,7 @@ export function useListenTogether({
         return
       }
       if (action === 'seek') {
-        // seek 的实际对齐交给房主端执行后的 SYNC_STATE 广播（房主是
-        // 同步源）；应答本身不携带目标进度，本地不再自行 seek 避免与
-        // 广播竞态
+        // 对齐由房主广播驱动，应答不带进度，本地不自行 seek
         useMusicStore
           .getState()
           .setSyncNotice(
@@ -2473,7 +2192,7 @@ export function useListenTogether({
       }
     }
 
-    // 房主：观众切歌同步回执 → 左下角「xx 已同步」提示（过期清理在组件）
+    // 观众切歌回执 → 「已同步」提示
     const handleSyncAck = (payload: { roomId?: string; username?: string }) => {
       if (!payload || !isHostRef.current) return
       if (payload.roomId && payload.roomId !== roomIdRef.current) return
@@ -2507,8 +2226,7 @@ export function useListenTogether({
     resetShuffle,
   ])
 
-  // 卸载/离开：释放音频资源、清理内部状态
-  //（store 不在此重置，由 Task 6 的离开房间流程统一调用 reset）
+  // 卸载时释放音频资源并清理内部状态
   useEffect(() => {
     return () => {
       cancelFmRetry()
@@ -2520,10 +2238,7 @@ export function useListenTogether({
     }
   }, [dispose, resetShuffle, cancelFmRetry, cancelStreamRecover])
 
-  // 房间关闭 / 断连媒体停止（RoomPage 收到 room-closed / disconnect 后
-  // dispatch，见 lib/mediaTeardown）：音频与预加载元素都走后端代理，
-  // 房间关闭后若继续播放会令服务端持续代理上游音频流量，必须立即停流。
-  // full=false（断线）仅暂停，保留 src，重连后由同步流程恢复。
+  // 房间关闭/断连时停流：音频走后端代理，继续播放会持续消耗上游流量；断线仅暂停保留 src
   useEffect(() => {
     const handleTeardown = (e: Event) => {
       const detail = (e as CustomEvent<RoomMediaTeardownDetail>).detail
@@ -2539,8 +2254,7 @@ export function useListenTogether({
       window.removeEventListener(ROOM_MEDIA_TEARDOWN_EVENT, handleTeardown)
   }, [stopAll, cancelFmRetry, cancelStreamRecover])
 
-  // 当前播放的队列条目（queue + currentKey 匹配；B站 本地插播条目
-  // 不在房间队列中，从 store.biliItem 合并）
+  // 当前曲目：队列匹配优先，本地 B站 插播从 biliItem 取
   const currentSong = useMemo(() => {
     if (currentKey == null) return null
     const inQueue = queue.find((item) => musicItemKey(item) === currentKey)
@@ -2549,7 +2263,7 @@ export function useListenTogether({
     return null
   }, [queue, currentKey, biliItem])
 
-  /** 是否拥有直接控制权（房主或房主离线时的观众，按钮 label 由 UI 层处理） */
+  /** 是否拥有直接控制权（房主或房主离线时的观众） */
   const canControl = isHost || hostOffline
 
   return {

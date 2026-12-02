@@ -1,30 +1,10 @@
 import { neteaseImageUrl, fallbackNcmAvatar } from '../utils/neteaseImage'
 /**
- * 顶部导航（Hydrogen Home.vue header 范式）。
- *
- * 结构：左搜索框（含联想下拉，外层定宽 224px 与右区对称） + 中导航链接组
- * （flex-1 居中） + 右账户菜单（定宽 224px）
- * - 搜索框（项目玻璃拟态语言）：glass 半透明底 + 主题模糊度 + 圆角描边，
- *   聚焦加宽并高亮描边；聚焦空输入展示热搜榜（/search/hot/detail，单次
- *   缓存），输入 220ms 防抖后并发三源建议合并去重（/search/suggest
- *   mobile + /search/suggest/pc + web，条目数 = 设置「搜索下拉条目数量」）；
- *   键盘 ↑↓ 循环高亮、Enter 选中高亮项或直接搜索，中文输入法组合态忽略；
- *   点击建议 → 写入关键词并跳搜索页；回车 → page='search' 并存关键词
- * - 导航链接：默认折叠态只有「网易云音乐」「哔哩哔哩」两按钮——网易云
- *   四分区（首页/私人漫游/云盘/我的音乐）合并进「网易云音乐」按钮，点击
- *   弹出分区选择面板（当前项实心方块指示，底部可展开完整导航），折叠态
- *   无意图的初始页默认落「我的音乐」；面板底部或展开态末尾按钮可在两种
- *   排版间切换（musicNavCollapsed 持久化）。当前页 on-surface、
- *   其余 on-surface-variant/60，20px font-medium，间距 clamp(18px,3vw,40px)，
- *   hover opacity-0.7；导航底部下划线（Hydrogen Home.vue .router-tracker
- *   1:1 复刻：14×2px 短条，居中当前页按钮，left 0.3s ease 滑动，
- *   搜索/设置页无对应按钮时淡出隐藏）
- * - 账户菜单（全局 Header 用户菜单同语言）：glass-strong 底 + 主题模糊度
- *   backdrop-filter + 圆角；账号信息头部（头像+昵称+描述）→ 分隔线 →
- *   房间模式分组（一起看/投屏/一起听，当前项实心方块指示，房主可切换、
- *   观众只读展示）→ 分隔线 → 设置 → 退出登录（错误色）/ 账号登录；
- *   菜单项 zen-dropdown-item 交错入场 + hover 平移；房主未登录时底部
- *   追加「登录网易云后全房间可播 VIP」辅助提示
+ * 顶部导航：左搜索框、中导航链接、右账户菜单；两侧定宽 224px 保证导航居中
+ * 空输入展示热搜榜（单次缓存），输入 220ms 防抖后并发三源建议去重；
+ * ↑↓ 循环高亮、Enter 选中或直接搜索，中文输入法组合态忽略
+ * 折叠态把网易云四分区并入单按钮，两种排版由 musicNavCollapsed 持久化
+ * 账户菜单含房间模式分组（房主可切、观众只读）与登录入口
  */
 import {
   useCallback,
@@ -58,34 +38,33 @@ import { cn } from '@/lib/utils'
 import { ncmVipLabel } from '../hooks/useNcmLogin'
 import { t } from '@/i18n'
 
-/** 菜单内「房间模式」分组的注入状态（由 MusicAppShell 透传） */
+/** 房间模式分组状态，由 MusicAppShell 透传 */
 export interface RoomModeMenuState {
   /** 房主可切换模式；观众只读展示当前模式 */
   isHost: boolean
-  /** 模式切换回调（页面级 useRoomModeSwitch 提供） */
+  /** 模式切换回调，由页面级 useRoomModeSwitch 提供 */
   onSwitch?: (mode: RoomMode) => void
   /** 切换进行中：模式选项禁用 */
   isSwitching?: boolean
 }
 
 export interface MusicTopNavProps {
-  /** 是否为房主（房主侧菜单显示「登录网易云后全房间可播 VIP」提示） */
+  /** 房主侧菜单显示 VIP 登录提示 */
   isHost: boolean
-  /** 房间模式切换分组（房间内提供；独立音乐页不传则隐藏该分组） */
+  /** 房间内提供；独立音乐页不传则隐藏该分组 */
   roomModeMenu?: RoomModeMenuState
 }
 
-/** 菜单内房间模式项的实心方块指示尺寸（Hydrogen 选中标记语言） */
+/** 菜单当前项方块指示尺寸 */
 const MODE_MARKER = 'h-1 w-1'
 
-/** 菜单项交错入场动画的基础时长偏移（与全局 Header 用户菜单一致，逐项 +40ms） */
+/** 菜单项交错入场：逐项 +40ms */
 const ITEM_DELAY_STEP = 40
 
-/** 顶栏下划线宽度（Hydrogen Home.vue .router-tracker：14×2px 黑条，
- *  绝对定位在导航底部、居中于当前页按钮，切页时 left 0.3s ease 滑动） */
+/** 顶栏下划线宽度，14×2px 短条居中于当前页按钮 */
 const TRACKER_WIDTH = 14
 
-/** 导航链接定义（顺序与 Hydrogen primary-nav + header-router-right 一致） */
+/** 导航链接定义 */
 const NAV_ITEMS: Array<{ key: MusicPage; label: string }> = [
   { key: 'home', label: '首页' },
   { key: 'fm', label: '私人漫游' },
@@ -94,13 +73,13 @@ const NAV_ITEMS: Array<{ key: MusicPage; label: string }> = [
   { key: 'bilibili', label: '哔哩哔哩' },
 ]
 
-/** 网易云分区（折叠态「网易云音乐」按钮的弹出面板项；不含 B站） */
+/** 折叠态「网易云音乐」面板项，不含 B站 */
 const NCM_NAV_ITEMS = NAV_ITEMS.filter((it) => it.key !== 'bilibili')
 
-/** 网易云分区 key 集合（折叠态「网易云音乐」按钮激活判定） */
+/** 折叠态网易云按钮的激活判定 */
 const NCM_NAV_KEYS = new Set(NCM_NAV_ITEMS.map((it) => it.key))
 
-/** 下拉面板四角框线（Hydrogen .assist-corner1~4：7px 见方、1px 边） */
+/** 下拉面板四角框线位置 */
 const PANEL_CORNERS = [
   'left-[3px] top-[3px] border-l border-t',
   'right-[3px] top-[3px] border-r border-t',
@@ -115,10 +94,10 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
   const setBiliSearchKeyword = useMusicStore((s) => s.setBiliSearchKeyword)
   const setLoginModalOpen = useMusicStore((s) => s.setLoginModalOpen)
   const loginStatus = useMusicStore((s) => s.loginStatus)
-  /** 当前房间模式（菜单内「房间模式」分组展示/切换） */
+  /** 当前房间模式 */
   const roomMode = useRoomStore((s) => s.mode)
 
-  /** 菜单内切换房间模式（房主；观众项只读） */
+  /** 房主切模式；观众只读 */
   const handleMenuModeSwitch = (mode: RoomMode) => {
     if (!roomModeMenu?.isHost || roomModeMenu.isSwitching) return
     setMenuOpen(false)
@@ -126,41 +105,37 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     roomModeMenu.onSwitch?.(mode)
   }
 
-  /** 搜索框本地输入（回车才写入 store，避免每次击键切页） */
+  /** 本地输入，回车才写 store */
   const [keyword, setKeyword] = useState('')
-  /** 账户菜单展开态 */
   const [menuOpen, setMenuOpen] = useState(false)
-  /** 顶部导航折叠态（网易云四分区合并为单按钮；持久化设置） */
+  /** 折叠态：网易云四分区合并为单按钮 */
   const navCollapsed = useMusicSettingsStore((s) => s.musicNavCollapsed)
   const setMusicSettings = useMusicSettingsStore((s) => s.set)
-  /** 折叠态「网易云音乐」分区面板展开态 */
   const [ncmMenuOpen, setNcmMenuOpen] = useState(false)
-  /** 搜索联想条数上限（设置「搜索下拉条目数量」；Hydrogen searchAssistLimit 同名配置） */
+  /** 搜索联想条数上限 */
   const searchAssistLimit = useMusicSettingsStore((s) => s.searchAssistLimit)
-  /** 聚焦态（驱动容器加宽动画，Hydrogen searchShow 同语义） */
   const [focused, setFocused] = useState(false)
-  /** 悬停可见态：默认隐藏，鼠标移入左侧悬停区才显示搜索框 */
+  /** 默认隐藏，鼠标移入左侧悬停区才显示 */
   const [searchVisible, setSearchVisible] = useState(false)
-  /** 手机端搜索：触屏无 hover，点击搜索图标唤出全宽搜索层 */
+  /** 触屏无 hover，点击图标唤出全宽搜索层 */
   const isMobile = useIsMobile()
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
-  /** 下拉条目（热榜/建议共用关键词列表） */
   const [assistItems, setAssistItems] = useState<string[]>([])
-  /** 面板模式：空输入 = 热搜榜 / 有输入 = 建议（Hydrogen currentTitle 数据源） */
+  /** 空输入为热搜榜，有输入为建议 */
   const [assistMode, setAssistMode] = useState<'hot' | 'suggest'>('hot')
   const [assistLoading, setAssistLoading] = useState(false)
-  /** 键盘/鼠标共用的高亮条目下标（-1 无） */
+  /** 高亮条目下标，-1 为无 */
   const [activeIndex, setActiveIndex] = useState(-1)
-  /** 中文输入法组合态（期间忽略方向键/回车） */
+  /** 组合态期间忽略方向键与回车 */
   const [isComposing, setIsComposing] = useState(false)
-  /** 热榜单次加载缓存（Hydrogen hotLoaded 同语义，不重复请求） */
+  /** 热榜单次加载缓存 */
   const hotCacheRef = useRef<string[] | null>(null)
   /** 建议请求竞态序号（过期响应丢弃） */
   const requestSeqRef = useRef(0)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const assistBodyRef = useRef<HTMLDivElement | null>(null)
 
-  // 账户菜单打开时点击外部关闭（透明捕获层，同 Hydrogen app-option 交互）
+  // 点击外部关闭账户菜单
   useEffect(() => {
     if (!menuOpen) return
     const close = () => setMenuOpen(false)
@@ -168,7 +143,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     return () => window.removeEventListener('pointerdown', close)
   }, [menuOpen])
 
-  // 折叠态分区面板打开时点击外部关闭（同账户菜单交互）
+  // 点击外部关闭分区面板
   useEffect(() => {
     if (!ncmMenuOpen) return
     const close = () => setNcmMenuOpen(false)
@@ -176,8 +151,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     return () => window.removeEventListener('pointerdown', close)
   }, [ncmMenuOpen])
 
-  // 折叠模式下「网易云音乐」默认显示「我的音乐」：仅当当前页是无意图的
-  // 首页回退值（无持久化记录/非法值）时改写一次；用户明确停留的分区不动
+  // 折叠态默认落「我的音乐」：仅在首页是回退值时改写一次，用户明确停留的分区不动
   const ncmDefaultAppliedRef = useRef(false)
   useEffect(() => {
     if (ncmDefaultAppliedRef.current) return
@@ -185,23 +159,20 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     if (navCollapsed && page === 'home') setPage('mymusic')
   }, [navCollapsed, page, setPage])
 
-  // ===== 顶栏下划线（Hydrogen Home.vue .router-tracker 1:1 复刻）：
-  //       14×2px on-surface 短条绝对定位在导航底部，居中于当前页按钮，
-  //       切页时 left 0.3s ease 滑动；搜索/设置页不在导航内 → 隐藏 =====
   const navRef = useRef<HTMLElement | null>(null)
-  /** 折叠态「网易云音乐」「哔哩哔哩」按钮（下划线定位目标） */
+  /** 折叠态两个按钮，下划线定位目标 */
   const ncmButtonRef = useRef<HTMLButtonElement | null>(null)
   const biliButtonRef = useRef<HTMLButtonElement | null>(null)
-  /** 展开态五按钮（下划线定位目标，按页面 key 索引） */
+  /** 展开态按钮，按页面 key 索引 */
   const navItemRefs = useRef<
     Partial<Record<MusicPage, HTMLButtonElement | null>>
   >({})
   const [trackerLeft, setTrackerLeft] = useState(0)
   const [trackerVisible, setTrackerVisible] = useState(false)
-  /** 最新一次渲染的位置计算函数（外部布局变化监听直调，避免状态中转） */
+  /** 最新的位置计算函数，供布局变化监听直调 */
   const computeTrackerRef = useRef<() => void>(() => {})
 
-  /** 当前页对应的顶栏按钮元素（无对应按钮时返回 null → 下划线隐藏） */
+  /** 当前页按钮；无对应按钮时下划线隐藏 */
   const resolveActiveNavEl = (): HTMLElement | null => {
     if (navCollapsed) {
       if (NCM_NAV_KEYS.has(page)) return ncmButtonRef.current
@@ -211,9 +182,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     return navItemRefs.current[page] ?? null
   }
 
-  // 位置计算：每次渲染后同步执行 + 下一帧二次校准（Hydrogen updateTracker
-  // 同思路，修正字体加载/过渡造成的轻微偏移；rect 差值定位，导航无变换
-  // 场景下与 offsetLeft 等价且对 flex 居中布局更稳）
+  // 每次渲染后计算位置，下一帧二次校准字体加载 / 过渡造成的偏移
   useLayoutEffect(() => {
     const compute = () => {
       const container = navRef.current
@@ -239,8 +208,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     return () => cancelAnimationFrame(raf)
   })
 
-  // 非渲染引起的外部布局变化（Hydrogen ResizeObserver + resize + fonts
-  // 校准同语义）：直调最新计算函数重新定位下划线
+  // 外部布局变化（resize / ResizeObserver / 字体加载）时重新定位
   useEffect(() => {
     const container = navRef.current
     if (!container) return
@@ -261,7 +229,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     }
   }, [])
 
-  /** 热搜榜拉取（Hydrogen fetchHotList：/search/hot/detail，单次缓存） */
+  /** 热搜榜拉取，单次缓存 */
   const loadHotList = useCallback(async () => {
     if (hotCacheRef.current) {
       setAssistMode('hot')
@@ -289,7 +257,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     }
   }, [searchAssistLimit])
 
-  /** 建议三源并发合并（Hydrogen fetchSuggestList：mobile → pc → web 顺序去重） */
+  /** 三源并发拉建议，按 mobile、pc、web 顺序去重 */
   const loadSuggestList = useCallback(
     async (kw: string) => {
       const seq = ++requestSeqRef.current
@@ -331,8 +299,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     [searchAssistLimit]
   )
 
-  // 建议防抖：输入 220ms 后拉建议；清空输入即取消在途请求（Hydrogen
-  // SUGGEST_DEBOUNCE_MS 同值；空输入回退热榜由 focus/onChange 处理）
+  // 输入 220ms 防抖后拉建议；清空输入取消在途请求并回退热榜
   useEffect(() => {
     const kw = keyword.trim()
     if (!kw) {
@@ -345,7 +312,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     return () => clearTimeout(timer)
   }, [keyword, loadSuggestList])
 
-  // 键盘高亮项滚动跟随（Hydrogen setActiveAssistIndex 的 scrollIntoView）
+  // 高亮项滚动跟随
   useEffect(() => {
     if (activeIndex < 0) return
     assistBodyRef.current
@@ -353,8 +320,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
       ?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex])
 
-  /** 聚焦：展示面板；空输入拉热榜、有输入刷新建议。
-      哔哩哔哩页不展示联想面板（热榜/建议是网易云词，对 B站 搜索无意义） */
+  /** 空输入拉热榜、有输入刷新建议；B站页不展示（热榜/建议是网易云词） */
   const handleSearchFocus = () => {
     setFocused(true)
     setActiveIndex(-1)
@@ -364,17 +330,14 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     else void loadHotList()
   }
 
-  /** 失焦：收起面板与高亮；鼠标已划出悬停区则一并隐藏搜索框
-      （手机端搜索层保持打开——由关闭按钮控制，避免点建议/滚列表误关） */
+  /** 收起面板与高亮；手机端搜索层由关闭按钮控制，避免点建议误关 */
   const handleSearchBlur = () => {
     setFocused(false)
     setActiveIndex(-1)
     if (!isMobile) setSearchVisible(false)
   }
 
-  /** 执行搜索：写入关键词并跳搜索页（Hydrogen searchInfo 同语义）；
-      手机端搜索完成即收起搜索层。哔哩哔哩页例外：关键词写入
-      biliSearchKeyword 由该页内展示 B站 视频搜索结果，不跳网易云搜索页 */
+  /** 搜索：写入关键词并跳搜索页；B站页写入 biliSearchKeyword，不跳网易云搜索页；手机端搜索完成收起 */
   const runSearch = (kw: string) => {
     const value = kw.trim()
     if (!value) return
@@ -391,7 +354,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     setMobileSearchOpen(false)
   }
 
-  /** 键盘导航：↑↓ 循环高亮，Enter 选中高亮项或直接搜索；输入法组合态忽略 */
+  /** ↑↓ 循环高亮，Enter 选中或直接搜索，输入法组合态忽略 */
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (isComposing || e.nativeEvent.isComposing) return
     const count = assistItems.length
@@ -410,8 +373,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
     }
   }
 
-  /** 搜索联想面板（Hydrogen .search-assist：热榜/建议）。桌面悬停搜索框与
-      手机全宽搜索层共用同一份内容，仅定位不同（手机端横铺满宽） */
+  /** 热榜 / 建议面板，桌面与手机端共用内容，仅定位不同 */
   const assistPanel = (
     <div
       className={cn(
@@ -430,7 +392,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.25)',
       }}
     >
-      {/* 面板四角框线（Hydrogen .assist-corner1~4） */}
+      {/* 面板四角框线 */}
       {PANEL_CORNERS.map((pos) => (
         <span
           key={`panel-corner-${pos}`}
@@ -439,7 +401,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
           style={{ borderColor: 'var(--md-sys-color-on-surface)' }}
         />
       ))}
-      {/* 头部：标题 + [数量] + 分隔线（Hydrogen .assist-header） */}
+      {/* 标题、数量与分隔线 */}
       <div className="flex items-center gap-1">
         <span
           className="font-mono text-[11px] font-bold tracking-[1.2px]"
@@ -463,7 +425,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
           }}
         />
       </div>
-      {/* 条目区（Hydrogen .assist-body） */}
+      {/* 条目区 */}
       <div ref={assistBodyRef} className="mt-1 max-h-[300px] overflow-y-auto">
         {assistLoading ? (
           <div
@@ -530,17 +492,13 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
 
   return (
     <header className="relative flex shrink-0 items-center gap-4 px-6 pt-4 pb-2 md:px-8 max-md:gap-2 max-md:px-3 max-md:pt-3 max-md:pb-1.5">
-      {/* ===== 左：搜索框（项目玻璃拟态语言）：glass 底 + 主题模糊度 +
-          圆角描边，聚焦 220→260px 加宽；居中输入。默认隐藏，鼠标移入
-          悬停区（w-56 定宽与右区对称，保证中间导航组真正水平居中）才
-          淡入显示。手机端不渲染（触屏无 hover 唤不出），改下方搜索
-          图标 + 全宽搜索层 ===== */}
+      {/* 左：搜索框，默认隐藏，鼠标移入才显示 */}
       {!isMobile && (
         <div
           className="group relative h-10 w-56 shrink-0"
           onMouseEnter={() => setSearchVisible(true)}
           onMouseLeave={() => {
-            // 未聚焦（或已失焦）时才收起，避免鼠标短暂划出打断输入
+            // 仅未聚焦时收起，避免鼠标短暂划出打断输入
             if (
               !searchInputRef.current ||
               document.activeElement !== searchInputRef.current
@@ -567,7 +525,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
               value={keyword}
               onChange={(e) => {
                 setKeyword(e.target.value)
-                // 清空输入时立即回退热榜（Hydrogen handleSearchInput 同语义）
+                // 清空输入立即回退热榜
                 if (!e.target.value.trim()) {
                   requestSeqRef.current++
                   if (focused) void loadHotList()
@@ -589,13 +547,12 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
             />
           </div>
 
-          {/* 搜索辅助面板（共享 assistPanel：热榜/建议）；哔哩哔哩页不展示 */}
+          {/* 热榜 / 建议面板，B站页不展示 */}
           {focused && page !== 'bilibili' && assistPanel}
         </div>
       )}
 
-      {/* ===== 手机端：搜索图标（触屏无 hover，点击唤出全宽搜索层）；
-          与右区头像同为 36px 圆钮，保证导航组居中对称 ===== */}
+      {/* 手机端搜索图标 */}
       {isMobile && (
         <button
           type="button"
@@ -615,8 +572,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
         </button>
       )}
 
-      {/* ===== 手机端全宽搜索层：覆盖顶栏（毛玻璃底），输入框 + 关闭按钮 +
-          联想面板；聚焦空输入拉热榜、输入拉建议，搜索完成自动收起 ===== */}
+      {/* 手机端全宽搜索层 */}
       {isMobile && mobileSearchOpen && (
         <div
           className="music-glass-text absolute inset-0 z-[2002] flex items-center gap-2 px-3 pb-2 pt-3"
@@ -688,17 +644,13 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
         </div>
       )}
 
-      {/* ===== 中：导航链接组（手机端字号/间距收窄更优雅）。
-          折叠态（默认）：「网易云音乐」+「哔哩哔哩」两按钮，网易云四
-          分区收入弹出面板（当前项实心方块指示，底部可展开完整导航）；
-          展开态：完整五按钮 + 末尾折叠按钮，两种排版可互切（持久化） ===== */}
+      {/* 中：导航链接组 */}
       <nav
         ref={navRef}
         className="relative flex min-w-0 flex-1 items-center justify-center gap-[clamp(18px,3vw,40px)] max-md:gap-3"
         aria-label={t('音乐页面导航')}
       >
-        {/* 下划线（Hydrogen .router-tracker）：14×2px 短条，跟随当前页
-            按钮居中滑动；无对应按钮（搜索/设置页）时淡出隐藏 */}
+        {/* 当前页下划线 */}
         <span
           aria-hidden="true"
           className="pointer-events-none absolute bottom-0 z-[2]"
@@ -713,13 +665,13 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
         />
         {navCollapsed ? (
           <>
-            {/* 网易云音乐合并按钮（四分区入口）：激活=当前页属网易云分区 */}
+            {/* 网易云音乐合并按钮 */}
             <div className="relative shrink-0">
               <button
                 ref={ncmButtonRef}
                 type="button"
                 onClick={() => setNcmMenuOpen((v) => !v)}
-                // 阻断外点关闭捕获层：保证按钮本身可正常开/关面板
+                // 阻断外点关闭捕获层，保证按钮可正常开/关面板
                 onPointerDown={(e) => e.stopPropagation()}
                 className={cn(
                   'inline-flex items-center gap-1 md:text-xl shrink-0 font-medium transition-opacity hover:opacity-70 max-md:text-[14px]',
@@ -744,8 +696,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
                 />
               </button>
 
-              {/* 分区选择面板（账户菜单同语言：glass-strong + 四角框线 +
-                  zen-dropdown-item 交错入场） */}
+              {/* 分区选择面板 */}
               {ncmMenuOpen && (
                 <div
                   className="music-glass-text zen-dropdown-enter glass-strong absolute left-1/2 top-[calc(100%+10px)] z-[2001] ml-[-5.5rem] w-44 rounded-[var(--md-sys-shape-corner)] p-1.5 [transform-origin:top_center]"
@@ -791,7 +742,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
                           } as React.CSSProperties
                         }
                       >
-                        {/* 当前分区实心小方块指示（Hydrogen 选中标记语言） */}
+                        {/* 当前分区方块指示 */}
                         <span
                           className={cn(MODE_MARKER, 'shrink-0')}
                           style={{
@@ -812,7 +763,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
                         'color-mix(in srgb, var(--md-sys-color-outline) 40%, transparent)',
                     }}
                   />
-                  {/* 展开完整导航（恢复五按钮排版，persist 到设置） */}
+                  {/* 展开完整导航 */}
                   <button
                     type="button"
                     onClick={() => {
@@ -880,7 +831,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
                 </button>
               )
             })}
-            {/* 折叠导航：网易云四分区合并为单按钮（persist 到设置） */}
+            {/* 折叠导航 */}
             <button
               type="button"
               onClick={() => setMusicSettings({ musicNavCollapsed: true })}
@@ -895,9 +846,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
         )}
       </nav>
 
-      {/* ===== 右：账户菜单（房间模式切换已收入菜单内分组）；定宽 224px
-          与左区搜索框对称，头像靠右对齐，保证中间导航组真正水平居中；
-          手机端收窄为仅头像宽度（左侧搜索同宽对称） ===== */}
+      {/* 右：账户菜单 */}
       <div className="relative flex w-56 shrink-0 items-center justify-end max-md:w-9">
         <button
           type="button"
@@ -925,8 +874,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
           )}
         </button>
 
-        {/* 账户菜单（全局 Header 用户菜单同语言）：账号信息头部 →
-            房间模式分组 → 设置 → 退出登录/账号登录 */}
+        {/* 账户菜单：账号信息、房间模式、设置、登录 */}
         {menuOpen && (
           <div
             className="music-glass-text zen-dropdown-enter glass-strong absolute right-0 top-11 z-[2001] w-52 rounded-[var(--md-sys-shape-corner)] p-1.5"
@@ -937,7 +885,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
             role="menu"
             onPointerDown={(e) => e.stopPropagation()}
           >
-            {/* 账号信息头部（头像 + 昵称 + 描述，非操作项） */}
+            {/* 账号信息头部 */}
             <div
               className="zen-dropdown-item flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] px-2.5 py-2"
               style={
@@ -1004,7 +952,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
               }}
             />
 
-            {/* 房间模式分组（房间内提供 roomModeMenu 时渲染） */}
+            {/* 房间模式分组 */}
             {roomModeMenu && (
               <>
                 <div
@@ -1045,7 +993,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
                           } as React.CSSProperties
                         }
                       >
-                        {/* 当前模式实心小方块指示（Hydrogen 选中标记语言） */}
+                        {/* 当前模式方块指示 */}
                         <span
                           className={cn(MODE_MARKER, 'shrink-0')}
                           style={{
@@ -1096,7 +1044,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
               </>
             )}
 
-            {/* 设置（与全局 Header 菜单项同语言：图标 + hover 平移） */}
+            {/* 设置 */}
             <button
               type="button"
               className="zen-dropdown-item flex w-full items-center gap-2.5 rounded-[var(--md-sys-shape-corner)] px-2.5 py-2 text-left text-sm text-[var(--md-sys-color-on-surface)] transition-all hover:bg-[var(--md-sys-color-surface-container-highest)] hover:translate-x-0.5"
@@ -1125,9 +1073,9 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
                 }
                 onClick={() => {
                   setMenuOpen(false)
-                  // 退出登录：删除后端持久化凭证并清空本地登录态
+                  // 删除后端凭证并清空本地登录态
                   void apiPost('/api/music/logout').catch(() => {
-                    // 网络失败也清空本地态（与 useNcmLogin.logout 行为一致）
+                    // 网络失败也清空本地态
                   })
                   useMusicStore.getState().setLoginStatus({ loggedIn: false })
                 }}
@@ -1153,7 +1101,7 @@ export function MusicTopNav({ isHost, roomModeMenu }: MusicTopNavProps) {
                 {t('账号登录')}
               </button>
             )}
-            {/* 仅房主可见辅助提示 */}
+            {/* 房主登录提示 */}
             {isHost && !loginStatus.loggedIn && (
               <div
                 className="zen-dropdown-item px-2.5 pb-1 pt-1.5 text-[10px] leading-snug"

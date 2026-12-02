@@ -1,19 +1,6 @@
 /**
- * 首页（Hydrogen HomePage 范式）：Banner + 每日推荐 + 最新音乐 + 4 个推荐区块。
- *
- * 页面结构（page-header 三卡横排 + page-content 四区块纵排）：
- * - Banner（35vw×13.7vw 轮播）：BREAKING NEWS 黑条小标（M3 适配 on-surface 底
- *   + surface 字）+ 右侧计时圆点动画 + 下方横条选择器（active 变宽变高）；
- *   3s 自动轮播、hover 暂停；点击轮播图无动作
- * - Recommendation（27vw×13.6vw 半透明卡）：左侧描边空心大字「每日推荐」
- *   （-webkit-text-stroke 1px on-surface，透明填充）+ 上下 L 形角标装饰 +
- *   中间棋盘格播放按钮（点击 → 打开我的音乐页的每日推荐详情）+ 右侧大号日期（M.D）+ 右上小圆点
- * - NewestSong（24.4vw 窄列表）：标题「最新音乐」+ 封面 3.45vw + 歌名/歌手 +
- *   行尾播放按钮（canManage 添加入队），行间 on-surface/10 底边线
- * - RecBlock ×4（推荐歌单/推荐歌手/最新专辑/排行榜）：区块头 = 黑底白字 EN 小标
- *   + 灰色延伸线 + CN 大标题；5 列网格卡片（歌手圆形封面），MVP 仅静态展示
- *
- * 数据：进入页面并行拉取全部接口；任一失败静默降级（该区块空态），不打断整页。
+ * 音乐首页：Banner、每日推荐、最新音乐与四个推荐区块
+ * 各区块独立请求，失败静默降级为空态
  */
 import { useEffect, useRef, useState } from 'react'
 import { Play } from 'lucide-react'
@@ -46,16 +33,16 @@ export interface MusicHomePageProps {
   canManage: boolean
 }
 
-/** Banner 轮播间隔（毫秒，Hydrogen 3s） */
+/** Banner 轮播间隔（毫秒） */
 const BANNER_INTERVAL_MS = 3000
 
-/** 排行榜取用的索引（Hydrogen RecListItem 同款 [0,3,8,11,15]） */
+/** 排行榜取用的索引 */
 const TOPLIST_INDEXES = [0, 3, 8, 11, 15]
 
 /** 推荐歌手随机取样的数量 */
 const ARTIST_SAMPLE_COUNT = 5
 
-/** banner 计时圆点动画（3s 内圆点闪缩消失，与轮播节奏同步） */
+/** 计时圆点动画，节奏与 3s 轮播同步 */
 const BANNER_TIMER_STYLE = `
 @keyframes zen-music-banner-timer {
   86% { opacity: 1; transform: scale(0.2); }
@@ -86,19 +73,17 @@ const BANNER_TIMER_STYLE = `
   100% { opacity: 1; }
 }
 `
-/** 每日推荐标题两态文案（Hydrogen showMoreTitle 原文，折两行：
- *  第一行「每 日」/ 第二行「推 荐」，不均匀空格是设计语言） */
+/** 每日推荐标题两态文案，折两行且空格不均匀 */
 const REC_TITLE = '每 日\n推 荐'
 const REC_TITLE_MORE = '查 看\n详 情'
 
-/** 网易云封面 CDN 尺寸参数（按 Hydrogen 各区块的取图尺寸） */
+/** 网易云封面 CDN 尺寸参数 */
 function withCoverParam(url: string | undefined, param: string): string {
   if (!url) return ''
   return `${url.replace('http://', 'https://')}?param=${param}`
 }
 
-/** 最新音乐条目 → NcmSong（artists 旧结构 artists / 新结构 ar 兼容；
- *  关联对象在部分 NCM 服务下会序列化为空串等异常形态，逐个 Array.isArray 校验） */
+/** 最新音乐条目转 NcmSong：兼容 artists 与 ar 字段，逐个校验数组类型 */
 function mapNewSong(item: NcmNewSongCard): NcmSong {
   const artists =
     [item.artists, item.ar, item.song?.artists].find(Array.isArray) ?? []
@@ -116,7 +101,7 @@ function mapNewSong(item: NcmNewSongCard): NcmSong {
   }
 }
 
-/** 从数组中随机取 n 个不重复元素（Hydrogen shuffleData 简版） */
+/** 从数组随机取 n 个不重复元素 */
 function sampleRandom<T>(arr: T[], n: number): T[] {
   const indexes: number[] = []
   const total = arr.length
@@ -132,21 +117,20 @@ export function MusicHomePage({
   roomId,
   canManage,
 }: MusicHomePageProps) {
-  // ===== 各区块数据（独立请求，失败静默降级为空态） =====
   const [banners, setBanners] = useState<NcmBannerItem[]>([])
   const [newSongs, setNewSongs] = useState<NcmSong[]>([])
   const [playlists, setPlaylists] = useState<NcmPlaylistCard[]>([])
   const [artists, setArtists] = useState<NcmArtistCard[]>([])
   const [albums, setAlbums] = useState<NcmAlbumCard[]>([])
   const [toplists, setToplists] = useState<NcmToplistCard[]>([])
-  /** 只拉取一次（keep 首页常驻数据，与 Hydrogen onActivated 缓存一致） */
+  /** 首页数据只拉取一次 */
   const loadedRef = useRef(false)
 
   useEffect(() => {
     if (loadedRef.current) return
     loadedRef.current = true
 
-    // Banner（ipad 端轮播图，透传 banners 数组）+ idle 预取详情（点击秒开）
+    // Banner 数据同时预取详情，点击时秒开
     void apiGet<{ banners?: NcmBannerItem[] }>('/api/music/ncm/banner')
       .then(({ data }) => {
         if (Array.isArray(data?.banners)) {
@@ -155,11 +139,9 @@ export function MusicHomePage({
         }
       })
       .catch(() => {
-        // 静默降级：区块空态
       })
 
-    // 最新音乐（/personalized/newsong 响应：{ code, result: [...] }；
-    // 注意路径是 personalized/newsong，写成 personal/newsong 会被上游 502）
+    // 路径必须是 personalized/newsong，写成 personal/newsong 会 502
     void apiGet<{ result?: NcmNewSongCard[] }>(
       '/api/music/ncm/personalized/newsong?limit=10'
     )
@@ -170,7 +152,6 @@ export function MusicHomePage({
       })
       .catch(() => {})
 
-    // 推荐歌单
     void apiGet<{ result?: NcmPlaylistCard[] }>(
       '/api/music/ncm/personalized?limit=10'
     )
@@ -179,7 +160,6 @@ export function MusicHomePage({
       })
       .catch(() => {})
 
-    // 推荐歌手（取 50 后前端随机 5）
     void apiGet<{ artists?: NcmArtistCard[] }>(
       '/api/music/ncm/top/artists?limit=50'
     )
@@ -190,7 +170,6 @@ export function MusicHomePage({
       })
       .catch(() => {})
 
-    // 最新专辑
     void apiGet<{ albums?: NcmAlbumCard[] }>(
       '/api/music/ncm/album/new?area=all&limit=10'
     )
@@ -199,7 +178,6 @@ export function MusicHomePage({
       })
       .catch(() => {})
 
-    // 排行榜（取 Hydrogen 同款索引）
     void apiGet<{ list?: NcmToplistCard[] }>('/api/music/ncm/toplist')
       .then(({ data }) => {
         if (Array.isArray(data?.list)) {
@@ -209,15 +187,14 @@ export function MusicHomePage({
       .catch(() => {})
   }, [])
 
-  /** 点击 banner 打开的 BREAKING NEWS 详情弹窗目标（Hydrogen open-breaking-news 等价） */
+  /** 点击 banner 打开的详情弹窗目标 */
   const [bnBanner, setBnBanner] = useState<NcmBannerItem | null>(null)
 
   return (
     <div className="flex min-h-full flex-col">
       <style>{BANNER_TIMER_STYLE}</style>
 
-      {/* ===== page-header：Banner + 每日推荐 + 最新音乐（三卡横排；
-          手机竖屏改单列堆叠，卡片全宽） ===== */}
+      {/* 页头三卡横排，窄屏单列堆叠 */}
       <div className="flex flex-wrap items-start justify-between gap-6 px-6 pt-[2.8vw] md:px-8 max-md:flex-col max-md:gap-9 max-md:px-4 max-md:pt-8">
         <HomeBanner banners={banners} onOpen={setBnBanner} />
         <DailyRecommendation />
@@ -229,7 +206,7 @@ export function MusicHomePage({
         />
       </div>
 
-      {/* ===== page-content：4 个推荐区块（手机端收窄留白与网格间距） ===== */}
+      {/* 四个推荐区块，窄屏收窄留白 */}
       <div className="mt-10 flex flex-col gap-10 px-6 pb-32 md:px-8 max-md:mt-8 max-md:gap-8 max-md:px-4 max-md:pb-28">
         <RecBlock
           titleEN="RECOMMENDED SONG LIST"
@@ -281,7 +258,7 @@ export function MusicHomePage({
         />
       </div>
 
-      {/* BREAKING NEWS 详情弹窗（Hydrogen BreakingNewsDetailModal 等价） */}
+      {/* BREAKING NEWS 详情弹窗 */}
       <BreakingNewsModal
         banner={bnBanner}
         socket={socket}
@@ -293,14 +270,12 @@ export function MusicHomePage({
   )
 }
 
-// ==================== Banner（35vw 轮播） ====================
-
 function HomeBanner({
   banners,
   onOpen,
 }: {
   banners: NcmBannerItem[]
-  /** 点击轮播图：打开 BREAKING NEWS 详情弹窗（Hydrogen bannerItem 等价） */
+  /** 点击轮播图打开详情弹窗 */
   onOpen: (banner: NcmBannerItem) => void
 }) {
   /** 横向偏移（每张 35vw；末尾补首图实现无缝回卷） */
@@ -312,7 +287,6 @@ function HomeBanner({
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [hovered, setHovered] = useState(false)
 
-  /** 启动自动轮播 */
   const startTimer = () => {
     if (timerRef.current) clearInterval(timerRef.current)
     timerRef.current = setInterval(() => {
@@ -340,7 +314,7 @@ function HomeBanner({
     return () => clearTimeout(t1)
   }, [offsetIndex, banners.length])
 
-  // 无缝回卷：滚到补位首图（length）后瞬时归零（先禁用过渡再重置）
+  // 滚到补位首图后瞬时归零，归零期间禁用过渡
   useEffect(() => {
     if (offsetIndex === banners.length && banners.length > 0) {
       const t = setTimeout(() => {
@@ -362,7 +336,7 @@ function HomeBanner({
   }, [snap, offsetIndex])
 
   if (banners.length === 0) {
-    // 空态占位（保持 35vw 版面避免布局跳动；手机端全宽 38vw 高）
+    // 空态占位保持版面尺寸
     return (
       <div
         className="h-[13.7vw] w-[35vw] min-w-[280px] shrink-0 rounded-sm max-md:h-[38vw] max-md:w-full max-md:min-w-0"
@@ -378,7 +352,7 @@ function HomeBanner({
 
   return (
     <div className="relative w-[35vw] min-w-[280px] shrink-0 max-md:w-full max-md:min-w-0">
-      {/* 头部：BREAKING NEWS 黑条 + 计时圆点 */}
+      {/* BREAKING NEWS 黑条与计时圆点 */}
       <div className="absolute -top-[1.6vw] left-0 right-0 flex items-center justify-between">
         <span
           className="py-[2px] pl-[3px] pr-10 text-[10px] font-bold uppercase tracking-widest"
@@ -415,8 +389,7 @@ function HomeBanner({
         </div>
       </div>
 
-      {/* 轮播图（hover 暂停；点击无动作）；位移用百分比（每张 = 容器 100%），
-          桌面 35vw 与手机全宽通吃，不再绑死 35vw */}
+      {/* 位移用百分比，每张占满容器，桌面与手机通吃 */}
       <div
         className="relative h-[13.7vw] min-h-[110px] overflow-hidden max-md:h-[38vw] max-md:min-h-0"
         onMouseEnter={() => setHovered(true)}
@@ -426,7 +399,7 @@ function HomeBanner({
           className="absolute left-0 top-0 flex h-full w-full flex-row"
           style={{
             transform: `translateX(-${offsetIndex * 100}%)`,
-            // 回卷归零期间禁用过渡（瞬时归零），其余切换均 0.8s 平移
+            // 回卷归零时禁用过渡
             transition: snap ? 'none' : 'transform 0.8s ease',
           }}
         >
@@ -443,7 +416,7 @@ function HomeBanner({
             />
           ))}
         </div>
-        {/* 右下角 L 形角标（Hydrogen banner-next 装饰，点击下一张） */}
+        {/* 右下角角标，点击下一张 */}
         <button
           type="button"
           className="absolute -bottom-2 -right-2 h-8 w-8 border-b border-r transition-all duration-300 hover:-bottom-3 hover:-right-3"
@@ -453,7 +426,7 @@ function HomeBanner({
         />
       </div>
 
-      {/* 下方横条选择器 */}
+      {/* 横条选择器 */}
       <div className="absolute -bottom-[1.2vw] left-0 flex items-center">
         {banners.map((_, index) => {
           const active = offsetIndex % Math.max(banners.length, 1) === index
@@ -484,17 +457,15 @@ function HomeBanner({
   )
 }
 
-// ==================== 每日推荐（27vw 半透明卡） ====================
-
 function DailyRecommendation() {
   const setPage = useMusicStore((s) => s.setPage)
   const setPendingMyDetail = useMusicStore((s) => s.setPendingMyDetail)
-  /** 日期「MM\nDD」两行（Hydrogen recTime：月份与天数各 padStart(2)） */
+  /** 日期「MM\nDD」两行 */
   const [dateText, setDateText] = useState('')
-  /** hover 态：大字「每 日/推 荐」↔「查 看/详 情」切换（Hydrogen showMore） */
+  /** hover 时在大字与「查看详情」间切换 */
   const [showMore, setShowMore] = useState(false)
 
-  // 日期排程刷新至下一个零点（+100ms 兜底），睡眠唤醒经 focus/visibility 补刷
+  // 定时到下一零点刷新，focus / visibilitychange 时补刷
   useEffect(() => {
     const refresh = () => {
       const now = new Date()
@@ -536,7 +507,7 @@ function DailyRecommendation() {
     }
   }, [])
 
-  /** 点击跳转「我的音乐」并打开每日推荐详情（Hydrogen /mymusic/playlist/rec） */
+  /** 跳转「我的音乐」并打开每日推荐详情 */
   const openDaily = () => {
     setPendingMyDetail({ kind: 'rec', id: 0, name: translate('每日推荐歌曲') })
     setPage('mymusic')
@@ -554,28 +525,21 @@ function DailyRecommendation() {
       onClick={openDaily}
       title={translate('查看每日推荐')}
     >
-      {/*
-        左区几何（复刻 Hydrogen Recommendation.vue，不重叠版）：
-        卡高 13.6vw，两行大字 3.2vw×1.22×2 ≈ 7.8vw 垂直居中 → 上下各余 ≈2.9vw；
-        角标 1.8vw 从 top/bottom 0.9vw 到 2.7vw，与文字区不侵入；
-        文字容器 px-[1.7vw] 让行端避让角标水平延伸。
-        注意：左区必须 self-stretch 占满整卡高度，角标 top/bottom 才是相对
-        卡片边缘定位（外层 items-center 会把容器收缩为文字高度导致重叠）。
-      */}
+      {/* 左区 self-stretch 占满卡片高度，角标才能相对卡片边缘定位 */}
       <div className="relative ml-[2vw] flex w-[50%] min-w-0 items-center self-stretch justify-center px-[1.7vw] max-md:ml-5 max-md:px-3">
-        {/* 上 L 形角标（rec-title-border1） */}
+        {/* 上 L 形角标 */}
         <span
           className="absolute left-0 top-[0.9vw] h-[1.8vw] w-[1.8vw] border-l-2 border-t-2 max-md:top-1.5 max-md:h-4 max-md:w-4"
           style={{ borderColor: 'var(--md-sys-color-on-surface)' }}
           aria-hidden="true"
         />
-        {/* 下 L 形角标（rec-title-border2） */}
+        {/* 下 L 形角标 */}
         <span
           className="absolute bottom-[0.9vw] right-0 h-[1.8vw] w-[1.8vw] border-b-2 border-r-2 max-md:bottom-1.5 max-md:h-4 max-md:w-4"
           style={{ borderColor: 'var(--md-sys-color-on-surface)' }}
           aria-hidden="true"
         />
-        {/* 描边空心大字（3.2vw，两行折行；key 随两态切换重挂重启动画） */}
+        {/* 描边空心大字，key 随两态切换重启动画 */}
         <span
           key={showMore ? 'more' : 'rec'}
           className={cn(
@@ -590,13 +554,13 @@ function DailyRecommendation() {
         >
           {showMore ? REC_TITLE_MORE : REC_TITLE}
         </span>
-        {/* 英文小字（居中于两行之间，Hydrogen rec-title-en 0.7vw→0.55vw 收紧） */}
+        {/* 英文小字，居中于两行之间 */}
         <span className="absolute left-0 right-0 top-1/2 flex -translate-y-1/2 justify-center whitespace-nowrap font-bold text-[max(0.55vw,7px)] text-[var(--md-sys-color-on-surface-variant)]">
           DAILY RECOMMENDATION
         </span>
       </div>
 
-      {/* 中区：棋盘格播放按钮（黑棋盘 5px 平铺 + 白三角，8s 平移动画） */}
+      {/* 棋盘格播放按钮 */}
       <div className="ml-[1vw] flex w-[15%] items-center">
         <span
           className="relative flex h-[3.5vw] min-h-8 w-[3.5vw] min-w-8 items-center justify-center"
@@ -608,7 +572,7 @@ function DailyRecommendation() {
             animation: 'zen-music-rec-checker 8s linear infinite',
           }}
         >
-          {/* 四角小方块装饰 */}
+          {/* 四角小方块 */}
           <span className="absolute -left-[3px] -top-[3px] h-1 w-1 bg-[var(--md-sys-color-on-surface)]" />
           <span className="absolute -right-[3px] -top-[3px] h-1 w-1 bg-[var(--md-sys-color-on-surface)]" />
           <span className="absolute -bottom-[3px] -right-[3px] h-1 w-1 bg-[var(--md-sys-color-on-surface)]" />
@@ -620,7 +584,7 @@ function DailyRecommendation() {
         </span>
       </div>
 
-      {/* 右区：大号日期两行 + 右上小圆点 */}
+      {/* 大号日期两行 */}
       <div className="mr-[1.5vw] flex w-[35%] items-center max-md:mr-5">
         <span className="select-none whitespace-pre-line text-[3.9vw] font-bold leading-[1.05] tabular-nums text-[var(--md-sys-color-on-surface)] max-md:text-[26px]">
           {dateText}
@@ -638,8 +602,6 @@ function DailyRecommendation() {
   )
 }
 
-// ==================== 最新音乐（24.4vw 窄列表） ====================
-
 function NewestSongList({
   songs,
   socket,
@@ -655,7 +617,7 @@ function NewestSongList({
   const currentKey = useMusicStore((s) => s.currentKey)
   const { playSong, togglePlay, canControl } = useMusicPlayer()
 
-  /** 点击播放：当前曲目切换播放/暂停；否则入队后立即播放 */
+  /** 当前曲目切换播放/暂停，否则入队后立即播放 */
   const handlePlay = (song: NcmSong) => {
     if (`ncm:${song.songId}` === currentKey) {
       if (canControl) togglePlay()
@@ -686,7 +648,7 @@ function NewestSongList({
 
   return (
     <div className="relative w-[24.4vw] min-w-[260px] shrink-0 max-md:w-full max-md:min-w-0">
-      {/* 标题（与 Banner 头部同高对齐；手机端堆叠后上移让出标题空间） */}
+      {/* 标题与 Banner 头部对齐，窄屏上移 */}
       <span className="absolute -top-[2.2vw] left-0 text-2xl font-bold text-[var(--md-sys-color-on-surface)] max-md:-top-7">
         {translate('最新音乐')}
       </span>
@@ -753,8 +715,6 @@ function NewestSongList({
   )
 }
 
-// ==================== 推荐区块（4 个 RecListItem） ====================
-
 export interface RecCardItem {
   id: number
   name: string
@@ -772,15 +732,14 @@ function RecBlock({
 }: {
   titleEN: string
   titleCN: string
-  /** 卡片点击打开的详情类型（我的音乐页详情区） */
+  /** 卡片点击打开的详情类型 */
   kind: 'playlist' | 'album' | 'artist'
   items: RecCardItem[]
 }) {
   const setPage = useMusicStore((s) => s.setPage)
   const setPendingMyDetail = useMusicStore((s) => s.setPendingMyDetail)
 
-  /** 点击卡片跳转「我的音乐」并打开对应详情（Hydrogen 路由跳转等价）；
-      封面一并带上，详情头大封面即时显示（缺失时详情页会自行回填） */
+  /** 点击卡片跳「我的音乐」打开详情，封面一并带上供详情页即时显示 */
   const openDetail = (item: RecCardItem) => {
     setPendingMyDetail({
       kind,
@@ -791,12 +750,12 @@ function RecBlock({
     setPage('mymusic')
   }
 
-  // 数据未到/接口失败：静默降级，不渲染区块（与 Hydrogen 空数据处理一致）
+  // 无数据时不渲染区块
   if (items.length === 0) return null
 
   return (
     <section>
-      {/* 区块头：黑底白字 EN 小标 + 灰色延伸线（手机端黑条收缩为文字宽度） */}
+      {/* 区块头：EN 小标与延伸线 */}
       <div className="flex items-center">
         <span
           className="mr-1.5 w-[20vw] min-w-[140px] shrink-0 py-px pl-1 text-[10px] font-bold uppercase tracking-widest max-md:w-auto max-md:min-w-0 max-md:pr-2"
@@ -816,12 +775,12 @@ function RecBlock({
           }}
         />
       </div>
-      {/* CN 大标题 */}
+      {/* CN 标题 */}
       <h3 className="mt-1 text-2xl font-bold leading-relaxed text-[var(--md-sys-color-on-surface)]">
         {titleCN}
       </h3>
 
-      {/* 5 列网格（小屏 3 列；手机端收窄栅格间距） */}
+      {/* 5 列网格，小屏 3 列 */}
       <div className="mt-3 grid grid-cols-3 gap-x-12 gap-y-8 xl:grid-cols-5 max-md:gap-x-4 max-md:gap-y-6">
         {items.map((item) => (
           <div
@@ -833,7 +792,7 @@ function RecBlock({
               name: item.name,
             })}
           >
-            {/* 封面（歌手圆形；hover 上浮阴影；MVP 静态展示） */}
+            {/* 封面，歌手用圆形 */}
             <div
               className={cn(
                 'overflow-hidden transition-all duration-200',
@@ -857,7 +816,7 @@ function RecBlock({
                 loading="lazy"
               />
             </div>
-            {/* 名称（两行截断） */}
+            {/* 名称，两行截断 */}
             <div
               className={cn(
                 'mt-1.5 line-clamp-2 break-all text-base font-bold leading-snug text-[var(--md-sys-color-on-surface)]',
@@ -867,7 +826,7 @@ function RecBlock({
             >
               {item.name}
             </div>
-            {/* 副标题（歌手 / 更新频率） */}
+            {/* 副标题：歌手或更新频率 */}
             {item.sub && (
               <div
                 className={cn(

@@ -1,23 +1,6 @@
 /**
- * 云盘页（Hydrogen CloudDisk / CloudFileList 1:1 复刻）。
- *
- * 左栏（55%，max 450px）：
- * - 「我的云盘」标题（黑色小方块 tip + 标题）
- * - 分类卡：文件类型六宫格分类过滤（全部/图片/音乐/视频/压缩包/文档，
- *   选中四角框选动画），背景圆环 + INFO 大水印；内嵌「云盘信息」卡：
- *   黑底白字标签 + 当前用户 / 云盘容量进度条 / 文件数量 / 上次添加，
- *   底部横线 + MUSCICLOUD INFO 灰色角标
- * - 大上传框：虚线框 12s 旋转 + 上箭头 + 「上传」；点击/拖拽上传
- *   （multipart → POST /api/music/cloud/upload → 内部 NCM /cloud 多步封装）；
- *   上传中切换为斜条纹滚动动画 + 转码提示；拖拽遮罩 DROP TO UPLOAD / UNSUPPORTED
- * 右栏：文件列表（封面缩略图点击选中 + 文件名（副标题为原始文件名）+
- *   上传时间 + 文件大小 + 复选框），双击行播放（入队 + 立即播放），
- *   选中后滑入批量操作栏（全部取消 / 删除，两段式确认）
- *
- * 数据：GET /api/music/ncm/user/cloud?limit=500（count/size/maxSize + data[]），
- * simpleSong 缺封面/名称时分批调 /song/detail 补齐（Hydrogen hydrateCloudSongDetails）；
- * 删除：GET /api/music/ncm/user/cloud/del?id=逗号拼接。
- * 云盘歌曲 songId 即 NCM 歌曲 ID，直接走 /api/music/stream 播放。
+ * 网易云云盘页：左栏分类过滤与上传，右栏文件列表（双击播放、勾选批量删除）；
+ * 云盘条目以 simpleSong.id 作为 NCM 歌曲 ID，直接走 /api/music/stream 播放
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -49,13 +32,11 @@ import { t } from '@/i18n'
 export interface MusicCloudPageProps {
   socket: Socket | null
   roomId?: string
-  /** 队列管理权限（房主/房管）才能添加歌曲 */
+  /** 仅队列管理权限可添加歌曲 */
   canManage: boolean
 }
 
-// ==================== 数据类型 ====================
-
-/** /user/cloud 条目（Hydrogen cloudStore 同构：simpleSong 内嵌真实歌曲对象） */
+/** /user/cloud 条目，simpleSong 内嵌真实歌曲对象 */
 interface CloudItem {
   /** 云盘文件 ID（删除用） */
   songId?: number
@@ -78,16 +59,16 @@ interface CloudItem {
 interface CloudData {
   /** 文件数量 */
   count: number
-  /** 已用容量（GB，1 位小数） */
+  /** 已用容量，GB，1 位小数 */
   sizeGb: number
-  /** 总容量（GB） */
+  /** 总容量，GB */
   maxSizeGb: number
   items: CloudItem[]
 }
 
 const BYTES_PER_GB = 1024 * 1024 * 1024
 
-/** 上传支持的后缀白名单（Hydrogen 同款） */
+/** 上传支持的后缀白名单 */
 const UPLOAD_ACCEPT_EXTS = [
   'mp3',
   'aac',
@@ -99,8 +80,6 @@ const UPLOAD_ACCEPT_EXTS = [
   'flac',
   'cue',
 ]
-
-// ==================== 文件类型分类（Hydrogen CLOUD_CATEGORY_*） ====================
 
 interface CloudCategory {
   key: number
@@ -192,7 +171,7 @@ const CLOUD_CATEGORIES: CloudCategory[] = [
   },
 ]
 
-/** fileName 最后一个 . 后的后缀（小写；无后缀返回空串） */
+/** 文件名后缀，小写；无后缀返回空串 */
 function getFileExt(fileName: string | undefined): string {
   if (!fileName) return ''
   const dot = fileName.lastIndexOf('.')
@@ -200,7 +179,7 @@ function getFileExt(fileName: string | undefined): string {
   return fileName.slice(dot + 1).toLowerCase()
 }
 
-/** 分类过滤（Hydrogen matchesCategory：音乐类特殊处理——无后缀但有歌曲 ID 也归音乐） */
+/** 分类过滤；无后缀但有歌曲 ID 也归音乐 */
 function matchesCategory(item: CloudItem, categoryKey: number): boolean {
   if (categoryKey === 1) return true
   const ext = getFileExt(item.fileName)
@@ -209,16 +188,14 @@ function matchesCategory(item: CloudItem, categoryKey: number): boolean {
   return category?.exts?.has(ext) ?? false
 }
 
-// ==================== 工具函数 ====================
-
-/** 云盘文件展示标题（Hydrogen getItemTitle：songName > simpleSong.name > fileName） */
+/** 展示标题：songName > simpleSong.name > fileName */
 function getItemTitle(item: CloudItem): string {
   return (
     item.songName || item.simpleSong?.name || item.fileName || t('未知文件')
   )
 }
 
-/** 副标题：原始文件名与标题不同时展示（Hydrogen getItemSecondaryName） */
+/** 标题与原始文件名不同时展示的副标题 */
 function getItemSecondaryName(item: CloudItem): string {
   const fileName = item.fileName || ''
   return fileName && fileName !== getItemTitle(item) ? `(${fileName})` : ''
@@ -229,13 +206,13 @@ function getItemCover(item: CloudItem): string {
   return item.simpleSong?.al?.picUrl || ''
 }
 
-/** 文件大小 MB（1 位小数） */
+/** 文件大小，MB，1 位小数 */
 function getItemFileSizeMb(item: CloudItem): string {
   const bytes = Number(item.fileSize) || 0
   return `${(bytes / 1024 / 1024).toFixed(1)}MB`
 }
 
-/** 上传时间 YYYY-MM-DD HH:mm:ss（无则 NONE，Hydrogen addTime 格式） */
+/** 上传时间 YYYY-MM-DD HH:mm:ss，无则 NONE */
 function formatAddTime(ts: number | undefined): string {
   if (!ts) return 'NONE'
   const d = new Date(ts)
@@ -244,8 +221,7 @@ function formatAddTime(ts: number | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
-/** 云盘条目 → 可播放歌曲（simpleSong.id 即 NCM 歌曲 ID，云盘标记无需持久化：
- *  播放 URL 直接走 /api/music/stream 代理的 /song/url/v1） */
+/** 云盘条目转可播放歌曲；simpleSong.id 即 NCM 歌曲 ID */
 function itemToSong(item: CloudItem): NcmSong | null {
   const s = item.simpleSong
   if (!s || !s.id || s.id <= 0) return null
@@ -264,7 +240,7 @@ function itemToSong(item: CloudItem): NcmSong | null {
   }
 }
 
-/** /user/cloud 响应 → 页面数据（Hydrogen buildCloudDataSnapshot：字节 → GB） */
+/** /user/cloud 响应转页面数据，字节换算为 GB */
 function buildCloudData(result: {
   data?: CloudItem[]
   count?: number
@@ -284,27 +260,25 @@ function buildCloudData(result: {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// ==================== 页面组件 ====================
-
 export function MusicCloudPage({
   socket,
   roomId,
   canManage,
 }: MusicCloudPageProps) {
   const loginStatus = useMusicStore((s) => s.loginStatus)
-  // 触屏判定：无双击手势，文件名单击即播放
+  // 触屏无双击，点文件名即播放
   const isTouch = useIsTouch()
 
   const [cloudData, setCloudData] = useState<CloudData | null>(null)
   const [loading, setLoading] = useState(false)
-  /** 分类过滤（Hydrogen typeSelect，默认「全部」） */
+  /** 分类过滤，默认「全部」 */
   const [typeSelect, setTypeSelect] = useState(1)
-  /** 勾选的云盘文件 key 集合（simpleSong.id / songId） */
+  /** 勾选的文件 key 集合 */
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [isUploading, setIsUploading] = useState(false)
   const [isDragOver, setIsDragOver] = useState(false)
   const [dropSupported, setDropSupported] = useState(true)
-  /** 删除按钮两段式确认（点击一次进入确认态，再点执行；3s 无操作自动复位） */
+  /** 两段式确认，3 秒无操作复位 */
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const confirmResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -314,8 +288,6 @@ export function MusicCloudPage({
   const { add } = useQueueAdd(socket, roomId, canManage)
   const { playSong } = useMusicPlayer()
 
-  // ==================== 数据获取 ====================
-
   const fetchCloud = useCallback(async (): Promise<CloudData | null> => {
     const { data } = await apiGet<{
       data?: CloudItem[]
@@ -324,8 +296,7 @@ export function MusicCloudPage({
       maxSize?: number
     }>('/api/music/ncm/user/cloud?limit=500&offset=0')
     const snapshot = buildCloudData(data ?? {})
-    // simpleSong 缺封面/名称时分批补齐（Hydrogen hydrateCloudSongDetails：
-    // /song/detail 每批 100 个 id）
+    // 缺封面或名称时分批调用 /song/detail 补齐，每批 100 个 id
     const needDetail = snapshot.items.filter(
       (item) =>
         item.simpleSong?.id &&
@@ -358,7 +329,7 @@ export function MusicCloudPage({
             ...item,
             simpleSong: {
               ...detail,
-              // 已有字段优先保留（detail 主要补 al.picUrl / name）
+              // 已有字段优先，detail 主要补 picUrl 与 name
               ...item.simpleSong,
               al: item.simpleSong?.al?.picUrl ? item.simpleSong.al : detail.al,
               name: item.simpleSong?.name || detail.name,
@@ -371,7 +342,6 @@ export function MusicCloudPage({
     return snapshot
   }, [])
 
-  // 登录后拉取云盘数据
   useEffect(() => {
     if (!loginStatus.loggedIn) return
     let cancelled = false
@@ -392,8 +362,7 @@ export function MusicCloudPage({
     }
   }, [loginStatus.loggedIn, fetchCloud])
 
-  /** 上传后轮询刷新（Hydrogen refreshCloudDataAfterUpload：转码登记异步，
-   *  按 [1000, 2500, 5000] 重试直到 count 变化或次数用尽） */
+  /** 上传后轮询刷新：按 [1000, 2500, 5000] 重试直到 count 变化 */
   const pollRefreshAfterUpload = useCallback(async () => {
     const baseCount = cloudData?.count ?? 0
     for (const delay of [1000, 2500, 5000]) {
@@ -407,10 +376,7 @@ export function MusicCloudPage({
     }
   }, [cloudData?.count, fetchCloud])
 
-  // ==================== 上传 ====================
-
-  /** 逐个上传（Hydrogen uploadFilesSequentially：单文件最多重试 3 次，
-   *  线性退避 800ms × attempt） */
+  /** 逐个上传，单文件最多重试 3 次，线性退避 800ms × attempt */
   const uploadFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0 || isUploading) return
@@ -423,7 +389,7 @@ export function MusicCloudPage({
           for (let attempt = 1; attempt <= 3 && !uploaded; attempt += 1) {
             try {
               const formData = new FormData()
-              // 字段名固定 songFile（neteasecloudmusicapi /cloud 契约）
+              // 字段名 songFile 是 /cloud 接口契约
               formData.append('songFile', file)
               const res = await apiFetch('/api/music/cloud/upload', {
                 method: 'POST',
@@ -467,7 +433,7 @@ export function MusicCloudPage({
     [isUploading, pollRefreshAfterUpload]
   )
 
-  /** 拖拽文件是否支持（按后缀白名单） */
+  /** 按后缀白名单判断拖拽文件是否支持 */
   const analyzeDragItems = useCallback(
     (items: DataTransferItemList): boolean => {
       for (let i = 0; i < items.length; i += 1) {
@@ -481,14 +447,10 @@ export function MusicCloudPage({
     []
   )
 
-  // ==================== 选择 / 删除 ====================
-
-  /** 勾选 key（优先云盘文件 ID，缺省用歌曲 ID） */
+  /** 优先云盘文件 ID，缺省用歌曲 ID */
   const getItemKey = useCallback((item: CloudItem): string => {
     return String(item.songId ?? item.simpleSong?.id ?? item.fileName ?? '')
   }, [])
-
-  // ==================== 派生数据 ====================
 
   const visibleItems = useMemo(
     () =>
@@ -498,8 +460,7 @@ export function MusicCloudPage({
     [cloudData, typeSelect]
   )
 
-  /** 选中集合的渲染期派生过滤（Hydrogen「分类切换清空不可见选中」的等价实现：
-   *  不可见项不参与展示与删除，切回原分类时选择自动恢复，无需 effect 清理） */
+  /** 只保留可见的选中项；切分类不改选择，切回来自动恢复 */
   const visibleItemKeys = useMemo(
     () => new Set(visibleItems.map(getItemKey)),
     [visibleItems, getItemKey]
@@ -528,8 +489,7 @@ export function MusicCloudPage({
 
   const clearSelect = useCallback(() => setSelectedIds([]), [])
 
-  /** 批量删除（两段式确认：首次点击进入确认态，再次点击执行；
-   *  Hydrogen 为 dialogOpen 确认弹窗，此处以内联两段按钮等价实现） */
+  /** 两段式删除：首次进入确认态，再次执行 */
   const deleteSelected = useCallback(async () => {
     if (effectiveSelectedIds.length === 0) return
     if (!confirmingDelete) {
@@ -563,7 +523,6 @@ export function MusicCloudPage({
     }
   }, [effectiveSelectedIds, confirmingDelete, fetchCloud])
 
-  // 卸载时清理确认复位定时器
   useEffect(() => {
     const timer = confirmResetTimerRef
     return () => {
@@ -571,9 +530,7 @@ export function MusicCloudPage({
     }
   }, [])
 
-  // ==================== 播放 ====================
-
-  /** 双击行播放（与我的音乐页同范式：queue-upsert 入队 → playSong 立即播放） */
+  /** 双击行：入队后立即播放 */
   const handleRowDoubleClick = useCallback(
     (item: CloudItem) => {
       const song = itemToSong(item)
@@ -604,9 +561,7 @@ export function MusicCloudPage({
     [loginStatus.loggedIn, roomId, add, playSong]
   )
 
-  // ==================== 派生数据（续） ====================
-
-  /** 上次添加：遍历全部条目取最大 addTime（Hydrogen lastAddedTime） */
+  /** 上次添加：取所有条目的最大 addTime */
   const lastAddedTime = useMemo(() => {
     let max = 0
     for (const item of cloudData?.items ?? []) {
@@ -616,7 +571,7 @@ export function MusicCloudPage({
     return max > 0 ? formatAddTime(max) : 'NONE'
   }, [cloudData])
 
-  /** 容量进度百分比（防御性：maxSize 为 0 或小于 size 时收敛到 [2, 100]） */
+  /** 容量进度百分比，范围 [2, 100]；maxSize 无效时取 100 */
   const capacityPercent = useMemo(() => {
     const size = cloudData?.sizeGb ?? 0
     const max = cloudData?.maxSizeGb ?? 0
@@ -633,12 +588,11 @@ export function MusicCloudPage({
   }
 
   return (
-    // 桌面：定高双栏各自内滚；手机端改单列自然流（分类卡 → 上传框 → 文件列表
-    // 依次堆叠，整页随 main 滚动，列表不再内部滚动）
+    // 桌面双栏各自内滚；手机单列自然流，整页滚动
     <div className="flex h-[calc(100vh-190px)] min-h-[540px] w-full gap-8 px-6 pt-6 md:px-8 max-md:h-auto max-md:min-h-0 max-md:flex-col max-md:gap-5 max-md:px-4 max-md:pt-4">
-      {/* ==================== 左栏 ==================== */}
+      {/* 左栏 */}
       <div className="flex w-[55%] min-w-[320px] max-w-[450px] shrink-0 flex-col max-md:w-full max-md:min-w-0 max-md:max-w-none">
-        {/* 「我的云盘」标题（黑色小方块 tip + 标题） */}
+        {/* 标题 */}
         <div className="flex shrink-0 items-center gap-2">
           <span
             className="h-[6px] w-[6px]"
@@ -652,9 +606,9 @@ export function MusicCloudPage({
           </span>
         </div>
 
-        {/* 分类卡：六宫格 + 云盘信息 + 水印 */}
+        {/* 分类卡 */}
         <div className="glass-card relative mt-4 flex min-h-0 flex-1 flex-col overflow-hidden p-4">
-          {/* 左上圆环水印（Hydrogen tab-back1） */}
+          {/* 圆环水印 */}
           <svg
             className="pointer-events-none absolute left-3 top-3 z-0 h-5 w-5 opacity-40"
             viewBox="0 0 20 20"
@@ -676,7 +630,7 @@ export function MusicCloudPage({
               strokeWidth="1.5"
             />
           </svg>
-          {/* 右上大号 INFO 水印（Hydrogen tab-back2） */}
+          {/* INFO 水印 */}
           <div
             className="pointer-events-none absolute right-3 top-1 z-0 select-none text-[38px] font-bold leading-none opacity-[0.08]"
             style={{ color: 'var(--md-sys-color-on-surface)' }}
@@ -685,7 +639,7 @@ export function MusicCloudPage({
             INFO
           </div>
 
-          {/* 文件类型六宫格（分类过滤器，选中四角框选动画） */}
+          {/* 文件类型六宫格 */}
           <div className="relative z-[1] grid flex-[3] grid-cols-3 content-evenly">
             {CLOUD_CATEGORIES.map((category) => {
               const selected = typeSelect === category.key
@@ -697,7 +651,7 @@ export function MusicCloudPage({
                   onClick={() => setTypeSelect(category.key)}
                   className="relative flex flex-col items-center gap-1.5 rounded-[var(--md-sys-radius-small)] py-2 transition-opacity hover:opacity-80"
                 >
-                  {/* 选中四角框（Hydrogen .type-selected 四角） */}
+                  {/* 选中四角框 */}
                   {selected && (
                     <>
                       <span
@@ -750,7 +704,7 @@ export function MusicCloudPage({
             })}
           </div>
 
-          {/* 云盘信息卡（黑底白字标签 + 四行信息 + MUSCICLOUD INFO 角标） */}
+          {/* 云盘信息卡 */}
           <div
             className="relative z-[1] mt-2 shrink-0 p-3 pt-4"
             style={{
@@ -758,7 +712,7 @@ export function MusicCloudPage({
                 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
             }}
           >
-            {/* 黑底白字「云盘信息」标签 */}
+            {/* 云盘信息标签 */}
             <span
               className="absolute -top-2 left-0 px-1.5 py-0.5 text-[9px] font-bold"
               style={{
@@ -777,7 +731,7 @@ export function MusicCloudPage({
               </div>
               <div className="flex items-center text-xs font-bold">
                 <span className="w-16 shrink-0">{t('云盘容量')}</span>
-                {/* 容量进度条（on-surface 进度 + 描边轨道） */}
+                {/* 容量进度条 */}
                 <div
                   className="mx-2 h-[7px] flex-1"
                   style={{
@@ -810,7 +764,7 @@ export function MusicCloudPage({
                 </span>
               </div>
             </div>
-            {/* 底部横线 + MUSCICLOUD INFO 灰色角标（保留 Hydrogen 拼写） */}
+            {/* 底部角标 */}
             <div className="mt-2.5 flex items-center gap-2">
               <div
                 className="h-px flex-1"
@@ -828,7 +782,7 @@ export function MusicCloudPage({
           </div>
         </div>
 
-        {/* 大上传框（点击 + 拖拽；上传中切换为斜条纹动画） */}
+        {/* 上传框 */}
         <div
           className="glass-card relative mt-3 h-[150px] shrink-0 cursor-pointer select-none transition-colors hover:opacity-90"
           onClick={() => {
@@ -859,7 +813,7 @@ export function MusicCloudPage({
           }}
         >
           {isUploading ? (
-            /* 上传中：斜条纹滚动动画 + 转码提示（Hydrogen .upload-animation） */
+            /* 上传中态 */
             <div
               className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-4"
               style={{
@@ -882,7 +836,7 @@ export function MusicCloudPage({
               </span>
             </div>
           ) : (
-            /* 默认态：虚线框 12s 旋转 + 上箭头 + 「上传」 */
+            /* 默认上传态 */
             <div className="flex h-full flex-col items-center justify-center gap-1.5">
               <div className="relative flex h-11 w-11 items-center justify-center">
                 <svg
@@ -915,7 +869,7 @@ export function MusicCloudPage({
               </span>
             </div>
           )}
-          {/* 拖拽遮罩（DROP TO UPLOAD / UNSUPPORTED） */}
+          {/* 拖拽遮罩 */}
           {isDragOver && (
             <div
               className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1"
@@ -959,9 +913,9 @@ export function MusicCloudPage({
         </div>
       </div>
 
-      {/* ==================== 右栏：文件列表 ==================== */}
+      {/* 右栏：文件列表 */}
       <div className="relative flex min-w-0 flex-1 flex-col">
-        {/* 批量操作栏（选中后从右滑入；Hydrogen .item-check-bar） */}
+        {/* 批量操作栏 */}
         <div
           className={cn(
             'glass-card absolute right-0 top-0 z-20 flex items-center gap-1 rounded-[var(--md-sys-shape-corner)] p-1.5 transition-all duration-300',
@@ -1004,8 +958,8 @@ export function MusicCloudPage({
           </button>
         </div>
 
-        {/* 列表（滚动；行：封面 + 文件名 + 时间/大小 + 复选框，双击播放；
-            手机端整页滚动，容器给最小高度保证空态可见） */}
+        {/* 文件列表：双击播放，勾选批量操作
+            手机端整页滚动，容器留最小高度供空态显示 */}
         <div className="zen-scroll min-h-0 flex-1 overflow-y-auto pt-1 max-md:min-h-[240px]">
           {loading && (
             <LoadingLine
@@ -1038,7 +992,7 @@ export function MusicCloudPage({
                   onDoubleClick={() => handleRowDoubleClick(item)}
                   title={t('双击播放，点击封面或右侧勾选框选中')}
                 >
-                  {/* 封面缩略图（点击选中；无封面 NO COVER 占位） */}
+                  {/* 封面缩略图 */}
                   <div
                     className="relative h-12 w-12 shrink-0 overflow-hidden"
                     style={{
@@ -1068,8 +1022,8 @@ export function MusicCloudPage({
                       </span>
                     )}
                   </div>
-                  {/* 文件名（副标题为原始文件名）+ 时间 / 大小；
-                      触屏没有双击，点文件名即播放（桌面行为不变） */}
+                  {/* 文件名与时间、大小
+                      触屏点文件名即播放 */}
                   <div
                     className="min-w-0 flex-1"
                     onClick={
@@ -1102,7 +1056,7 @@ export function MusicCloudPage({
                       <span>{getItemFileSizeMb(item)}</span>
                     </div>
                   </div>
-                  {/* 复选框（选中 on-surface 底 + 反色对勾） */}
+                  {/* 复选框 */}
                   <button
                     type="button"
                     aria-label={selected ? t('取消选中') : t('选中')}

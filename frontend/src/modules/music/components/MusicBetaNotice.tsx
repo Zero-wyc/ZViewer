@@ -1,10 +1,4 @@
-/**
- * Beta 功能未开启时的降级提示页（spec「Beta 门控」）。
- *
- * 应用场景：管理员关闭 Beta 后，用户通过直链/刷新访问 listen-together
- * 房间时，房主端与观众端均渲染此提示页（不渲染任何音乐 UI）。
- * 创建入口已由 RoomPanel 门控隐藏，此处仅防御直接 URL 场景。
- */
+/** Beta 关闭时的降级提示页；直链或刷新访问 listen-together 房间时渲染 */
 import { Music, ArrowLeft } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Text } from '@/components/ui/Typography'

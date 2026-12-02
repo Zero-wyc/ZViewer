@@ -1,17 +1,6 @@
 /**
- * 瞬时提示条（syncNotice）的展示生命周期。
- *
- * 两条时序规则原先内联在 ListenTogetherPanel：
- *
- * - **5s 自动消失**：到点回调 `dismiss`，真正的清除动作仍在调用方
- * - **退场动画**：清除后不能立刻卸载，否则提示会「闪现消失」。保留最后
- *   文案继续渲染 0.3s（播放上飘淡出动画），动画时长到才真正置空。
- *   状态同步走 render 期派生（react-hooks 规则禁止 effect 内同步 setState、
- *   也禁止渲染期读 ref），卸载定时器走 effect。
- *
- * 返回的两个值即为渲染入口：调用方用 `syncNotice || noticeLeaving` 判定
- * 是否渲染、渲染 `noticeView`（而非原始 syncNotice，保证退场期文案不空）。
- * 视图组件见 components/PlayerNoticeOverlay.tsx。
+ * 提示条生命周期：5s 后回调 dismiss，退场动画 300ms 结束才真正清空
+ * 渲染入口用 noticeView（退场期保留文案），是否渲染由 notice || noticeLeaving 决定
  */
 import { useEffect, useState } from 'react'
 import { SYNC_NOTICE_AUTO_DISMISS_MS } from '../constants'
@@ -56,7 +45,6 @@ export function useNoticeToast({
     setNoticeLeaving(true)
   }
 
-  // 退场动画结束才真正卸载
   useEffect(() => {
     if (!noticeLeaving) return
     const timer = setTimeout(() => {
@@ -66,7 +54,6 @@ export function useNoticeToast({
     return () => clearTimeout(timer)
   }, [noticeLeaving])
 
-  // 5s 自动消失
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(dismiss, SYNC_NOTICE_AUTO_DISMISS_MS)

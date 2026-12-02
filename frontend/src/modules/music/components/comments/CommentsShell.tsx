@@ -1,12 +1,6 @@
 /**
- * 评论面板外壳。
- *
- * 网易云 / B站 两个面板的滚动容器、标题框、HOT/LATEST 分区与底部状态
- * 完全同构，差异只在卡片渲染与顶部输入/提示区——后者通过 headerExtra
- * 插槽传入。
- *
- * 布局契约（ac-* class 由 comments/style.ts 提供）：
- *   .arknights-comments > COMMENTS 标题 → headerExtra → HOT → LATEST → 状态
+ * 评论面板外壳：网易云 / B站 共用，卡片渲染与顶部区域通过插槽传入
+ * 布局顺序 COMMENTS 标题 → headerExtra → HOT → LATEST → 状态
  */
 import type { ReactNode, RefObject } from 'react'
 import {
@@ -54,7 +48,7 @@ export function CommentsShell({
     <div ref={containerRef} onScroll={onScroll} className="arknights-comments">
       <style>{COMMENTS_STYLE}</style>
 
-      {/* COMMENTS 标题（角标框架） */}
+      {/* COMMENTS 标题 */}
       <div className="ac-comments-header">
         <div className="ac-header-frame">
           <FrameCorners />
@@ -81,7 +75,7 @@ export function CommentsShell({
         {list}
       </div>
 
-      {/* 状态区（加载中 / 暂无更多 / 无评论） */}
+      {/* 状态区 */}
       {loading && <CommentStatus kind="loading" />}
       {showNoMore && <CommentStatus kind="noMore" />}
       {showEmpty && <CommentStatus kind="empty" />}

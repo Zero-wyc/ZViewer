@@ -1,7 +1,7 @@
 import { ListMusic } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-/** 收藏夹条目（我的音乐 LibraryItem 同视觉语言：滑入背景 + 图标位 + 双行文字） */
+/** 收藏夹条目，视觉同「我的音乐」LibraryItem：滑入背景 + 图标位 + 双行文字 */
 export function FavFolderItem({
   name,
   info,
@@ -11,7 +11,7 @@ export function FavFolderItem({
 }: {
   name: string
   info: string
-  /** 收藏夹封面（分页版接口条目带 cover；空串/加载失败回退图标） */
+  /** 收藏夹封面（分页接口带 cover，空串或加载失败回退图标） */
   cover?: string
   selected: boolean
   onClick: () => void
@@ -51,7 +51,7 @@ export function FavFolderItem({
           className="h-5 w-5 opacity-40"
           style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
         />
-        {/* 收藏夹封面（absolute 盖住图标位；加载失败隐藏自身露出图标兜底） */}
+        {/* 收藏夹封面，absolute 盖住图标位，加载失败隐藏露出图标 */}
         {cover && (
           <img
             src={cover}

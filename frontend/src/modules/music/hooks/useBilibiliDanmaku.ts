@@ -1,18 +1,6 @@
 /**
- * B站 音源弹幕 Hook（歌词播放页 / 一起听专用）。
- *
- * 从 ListenTogetherPanel 剥离的完整链路：B站 曲目（含本地插播）按 cid 拉官方
- * 弹幕 → 本地缓存 → 弹幕层挂载/样式变更后重载并 seek 对齐 → 250ms 时间轴驱动。
- * 时间轴走 positionSec 命令式读取（音频 timeupdate 驱动），不依赖视频元素，
- * 也不把高频进度更新带进 React 渲染。
- *
- * 弹幕样式与「一起看」共用 danmakuStore 持久化，层级开关（是否压在 UI 之上）
- * 来自音乐设置 store，因此本 hook 直接订阅这两个 store，调用方只负责把
- * 返回的 layerRef 挂到 <DanmakuLayer> 上、用 active 控制其是否渲染。
- *
- * 注意：弹幕层「挂载 / 开关重开 / 样式或层级变更」时必须重载再对齐——
- * 样式变更会清空引擎已渲染弹幕与已发射集合，引擎重建时轨道也会丢失，
- * 不重载会导致当前窗口再也补不出弹幕。
+ * B站 音源弹幕（歌词页/一起听）：按 cid 拉官方弹幕并缓存，250ms 时间轴命令式驱动
+ * 弹幕层挂载、样式或层级变更后必须重载并对齐，否则引擎清空已发射集合后不再补发
  */
 import { useEffect, useRef } from 'react'
 import { fetchBilibiliDanmakuByCid } from '@/modules/danmaku/api'
@@ -46,8 +34,7 @@ export function useBilibiliDanmaku({
   /** 最近一次同步的播放进度（秒）：弹幕（重）挂载 / 加载完成后 seek 对齐用 */
   const timeRef = useRef(0)
 
-  // cid 变化 → 清旧轨道 → 拉新弹幕（与一起看 WatchTogetherCore 同模式；
-  // 弹幕层未挂载时仅更新缓存，挂载后由下方 effect 重载）
+  // 切曲目：清旧轨道并拉新弹幕；未挂载时只更新缓存
   useEffect(() => {
     if (!isBiliSong || !biliCid) return
     let cancelled = false
@@ -69,10 +56,7 @@ export function useBilibiliDanmaku({
     }
   }, [isBiliSong, biliCid])
 
-  // 弹幕层（重）挂载 / 开关重开 / 弹幕设置或层级变更 → 用缓存弹幕重载并
-  // 对齐当前进度：样式/速度/密度等变更会清空已渲染弹幕与已发射集合，
-  // 引擎若同时重建（层级切换等）则轨道也丢失——不重载会让当前窗口再也
-  // 不补发，表现为"调完弹幕设置后弹幕永远出不来"
+  // 重挂载或样式、层级变更后必须重载并对齐，否则当前窗口不再补发弹幕
   useEffect(() => {
     if (!active) return
     const items = itemsRef.current
@@ -82,9 +66,7 @@ export function useBilibiliDanmaku({
     }
   }, [active, aboveUi, danmakuStyle])
 
-  // 时间轴驱动：interval 250ms 命令式读取 store 进度 → syncTime（绕开
-  // React 渲染——positionSec 高频更新不再触发本组件重渲染；引擎内部对
-  // >3s 跳变自动清已发射集合并补发当前窗口，拖进度条 seek 兼容）
+  // 250ms 命令式读取进度，避免高频更新触发重渲染
   useEffect(() => {
     timeRef.current = getPositionSec()
     if (!active) return

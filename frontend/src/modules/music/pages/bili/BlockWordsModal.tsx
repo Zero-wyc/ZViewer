@@ -4,9 +4,8 @@ import type { BlockWord } from '../../utils/biliRegionFilter'
 import { SCOPE_LABEL } from '../biliStorage'
 import { t } from '@/i18n'
 
-/** 屏蔽词设置弹窗（黑底 SETTING 风格：高斯模糊 + 四角白方块 + 大字水印）。
- * 添加/删除即时持久化；关闭时由调用方重载列表使过滤生效。
- * 全局弹窗与分区弹窗共用（分区弹窗传 title + description 说明仅本分区生效） */
+/** 屏蔽词设置弹窗：添加/删除即时持久化，关闭时由调用方重载列表使过滤生效
+ *  全局与分区弹窗共用，分区弹窗传 title 与 description */
 export function BlockWordsModal({
   title = t('屏蔽词设置'),
   description,
@@ -32,8 +31,7 @@ export function BlockWordsModal({
   onClose: () => void
 }) {
   return (
-    /* 遮罩/面板/进出动画（两段式展开/反向收起、渐进压暗、Esc、内容
-       延后挂载闸门）统一由 CloudModal 承载 */
+    /* 遮罩、面板与进出动画由 CloudModal 承载 */
     <CloudModal
       width="min(380px, calc(100vw - 32px))"
       height="min(440px, calc(100vh - 120px))"
@@ -41,7 +39,7 @@ export function BlockWordsModal({
     >
       {(unfoldDone) => (
         <>
-          {/* 标题行：超大 BLOCK 水印压在「屏蔽词设置」后面 */}
+          {/* 标题行：超大 BLOCK 水印 */}
           <div
             className="relative shrink-0 border-b border-white/70 px-5 pb-3 pt-4"
             style={{ animation: 'cloud-add-title-in 0.2s 0.3s both' }}
@@ -90,7 +88,7 @@ export function BlockWordsModal({
                   {t('添加')}
                 </button>
               </div>
-              {/* 已添加屏蔽词 chips */}
+              {/* 已添加屏蔽词 */}
               {words.length === 0 ? (
                 <p className="text-sm font-medium text-white/40">
                   {t('暂无屏蔽词')}

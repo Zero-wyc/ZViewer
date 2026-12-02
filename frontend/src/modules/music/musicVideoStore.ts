@@ -1,15 +1,8 @@
 /**
- * 歌曲自定义视频背景的本地关联仓库（Hydrogen playerStore.currentMusicVideo
- * 的 Web 适配）。
- *
- * Hydrogen 为 Electron 本地文件 + 主进程存储；ZViewer Web 环境改为
- * localStorage 按歌曲 songId 保存 B站 视频关联（BV 号 + 分 P cid + 元信息）。
- * 视频背景是纯视觉增强（各自客户端独立），不经房间同步——与 Hydrogen
- * 的本地 MV 语义一致。
- *
- * 存储结构：`zcontrol:music-video-map` → `{ [songId]: MusicVideoBinding }`
- * 跨组件同步：写入后派发自定义事件（与 bilibili/parseOptions.ts 同范式），
- * 订阅方（useMusicVideoBackground）据此重新解析背景视频。
+ * 歌曲自定义视频背景：localStorage 按 songId 保存 B站 视频关联
+ * 视频背景只是视觉增强，各客户端独立，不经房间同步
+ * 存储 zcontrol:music-video-map → { [songId]: MusicVideoBinding }
+ * 写入后派发 zcontrol:music-video-map-change，useMusicVideoBackground 据此重解析
  */
 
 export interface MusicVideoBinding {
@@ -28,7 +21,7 @@ export interface MusicVideoBinding {
 const STORAGE_KEY = 'zcontrol:music-video-map'
 const CHANGE_EVENT = 'zcontrol:music-video-map-change'
 
-/** 解析结果缓存（保证 getMusicVideo 快照引用稳定，供 useSyncExternalStore 使用） */
+/** 解析结果缓存，保证 getMusicVideo 的快照引用稳定供 useSyncExternalStore 使用 */
 let cachedMap: Record<string, MusicVideoBinding> | null = null
 
 function readAll(): Record<string, MusicVideoBinding> {
@@ -43,7 +36,7 @@ function readAll(): Record<string, MusicVideoBinding> {
       }
     }
   } catch {
-    // 忽略 localStorage 读取异常
+    // localStorage 不可用时返回空表
   }
   cachedMap = {}
   return cachedMap
@@ -54,7 +47,7 @@ function writeAll(map: Record<string, MusicVideoBinding>): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(map))
   } catch {
-    // 忽略写入异常（隐私模式等）
+    // 隐私模式下写入失败，仅本次会话内有效
   }
   window.dispatchEvent(new Event(CHANGE_EVENT))
 }

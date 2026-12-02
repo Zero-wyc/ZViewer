@@ -23,29 +23,19 @@ function isSameKeySet(a: string[], b: string[]): boolean {
 }
 
 /**
- * 队列推进引擎（从 useListenTogether 抽出，纯搬迁）：位置锚点、
- * 随机洗牌序列、按播放模式计算切歌目标与预载窥探。
- *
- * 全部状态经 useMusicStore.getState() 实时读取，零组件 props 依赖；
- * 对外只暴露消费面：位置锚点 ref（loadAndPlaySong 按引用锚定实例）、
- * 预载窥探（音频引擎无缝衔接用）、切歌目标计算、洗牌序列失效重置。
+ * 队列推进：位置锚点、洗牌序列、按播放模式算切歌目标与预载窥探
+ * 状态全从 useMusicStore.getState() 实时读，零 props 依赖
  */
 export function useQueueAdvance() {
-  /**
-   * 当前播放条目在活动队列中的位置锚点（-1 未知/不在队列）。
-   * 队列可含重复条目（同 key 多个位置），currentKey 只能锚定首个出现位置；
-   * 以索引锚点记录实际播放实例，切歌按位置推进才能越过重复条目
-   * （key 匹配的旧行为会让「下一首」永远回到第一个重复实例）。
+/**
+   * 当前曲目在活动队列中的位置锚点（-1 未知）
+   * 队列可含重复条目，按 key 只能锚到首个；用索引推进才能越过重复项
    */
   const currentQueueIdxRef = useRef(-1)
   const shuffleListRef = useRef<string[] | null>(null)
   const shufflePosRef = useRef(-1)
 
-  /**
-   * 解析当前播放位置：优先信任索引锚点（校验该位置 key 与 currentKey
-   * 一致），锚点失效（队列变动/未初始化）时回落 key 首个匹配（与旧逻辑
-   * 一致），并把结果写回锚点。
-   */
+  /** 优先用索引锚点（校验 key 一致），失效时回落到 key 首个匹配 */
   const resolveCurrentIndex = useCallback((): number => {
     const { currentKey } = useMusicStore.getState()
     const queue = activeQueueOf(useMusicStore.getState())
@@ -64,22 +54,16 @@ export function useQueueAdvance() {
     return idx
   }, [])
 
-  /**
-   * 预载目标窥探（无缝衔接用）：与 computeTargetSong('next') 相同的解析逻辑，
-   * 但不推进洗牌指针（避免预载导致真实切歌跳过一首）。一轮洗牌末尾不预载
-   * （下一首需重新洗牌，peek 结果不稳定）。
-   */
+  /** 预载窥探：与 next 同解析逻辑但不推进洗牌指针；一轮末尾不预载 */
   const peekNextSong = useCallback((): MusicQueueItem | null => {
     const { playMode } = useMusicStore.getState()
     const queue = activeQueueOf(useMusicStore.getState())
     if (queue.length === 0) return null
     if (playMode === 'repeat-one') return null
     if (playMode !== 'shuffle') {
-      // 与 computeTargetSong 相同的位置推进语义（重复条目按位置越过）
       if (queue.length === 1) return queue[0]
       const idx = resolveCurrentIndex()
       if (idx === -1) return queue[0]
-      // 按顺序播放（不循环）：末尾无下一首，不预载
       if (playMode === 'order') {
         return idx + 1 < queue.length ? queue[idx + 1] : null
       }
@@ -95,14 +79,10 @@ export function useQueueAdvance() {
     return queue.find((item) => musicItemKey(item) === nextKey) ?? null
   }, [resolveCurrentIndex])
 
-  /**
-   * 随机模式：确保洗牌序列与当前队列一致。
-   * 队列变化或锚点漂移（房主手动点歌）时重建/重锚，
-   * 重建时将当前曲目置于序列头部。
-   */
+  /** 确保洗牌序列与当前队列一致；队列变化或锚点漂移时重建并重锚 */
   const ensureShuffleList = useCallback(() => {
     const { currentKey } = useMusicStore.getState()
-    // 随机序列基于「当前源的活动播放列表」构建（两源列表独立，跨源自动重建）
+    // 序列基于当前源的活动队列，跨源自动重建
     const queueKeys = activeQueueOf(useMusicStore.getState()).map((item) =>
       musicItemKey(item)
     )
@@ -113,17 +93,15 @@ export function useQueueAdvance() {
     }
     const list = shuffleListRef.current
     if (list && isSameKeySet(list, queueKeys)) {
-      // 队列未变：校验位置仍指向当前曲目（手动切歌会使锚点漂移）
+      // 队列未变时重锚，手动切歌会使指针漂移
       if (currentKey == null) {
         shufflePosRef.current = -1
         return
       }
       const idx = list.indexOf(currentKey)
-      // 当前曲目不在队列（被删除）→ 从序列头部重新开始
       shufflePosRef.current = idx >= 0 ? idx : -1
       return
     }
-    // 队列变化或首次进入随机模式：重新洗牌，当前曲目置于头部
     const nextList = shuffleKeys(queueKeys)
     if (currentKey != null) {
       const curIdx = nextList.indexOf(currentKey)
@@ -138,17 +116,14 @@ export function useQueueAdvance() {
     shuffleListRef.current = nextList
   }, [])
 
-  /**
-   * 按播放模式计算切歌目标条目（next/prev 共用）。
-   * - sequence / repeat-one：手动切歌按队列顺序循环
-   *   （repeat-one 仅影响 ended 自动重播当前曲目）
-   * - shuffle：沿洗牌序列推进，一轮结束重新洗牌
-   *   （新一轮避免以刚播放的曲目开头，参考 Hydrogen avoidFirstSongId）
-   */
+/**
+ * 按播放模式算 next/prev 目标
+ * sequence/repeat-one 按队列顺序循环；shuffle 沿洗牌序列推进，新一轮不以刚播曲目开头
+ */
   const computeTargetSong = useCallback(
     (direction: 'next' | 'prev'): MusicQueueItem | null => {
       const { currentKey, playMode } = useMusicStore.getState()
-      // 切歌在「当前源的活动播放列表」内推进（两源列表完全独立）
+      // 在当前源的活动队列内推进
       const queue = activeQueueOf(useMusicStore.getState())
       if (queue.length === 0) return null
 
@@ -157,16 +132,14 @@ export function useQueueAdvance() {
           ? null
           : (queue.find((item) => musicItemKey(item) === key) ?? null)
 
-      // 随机模式路径按 key 解析目标（洗牌序列以 key 为元素），
-      // 解析成功后把位置锚点对齐到返回实例
+      // 洗牌序列以 key 为元素，解析后把锚点对齐到返回实例
       const anchorTo = (item: MusicQueueItem | null): MusicQueueItem | null => {
         if (item != null) currentQueueIdxRef.current = queue.indexOf(item)
         return item
       }
 
       if (playMode !== 'shuffle') {
-        // 顺序推进按「位置」而非 key：重复条目（同 key 多位置）只有按
-        // 位置推进才能越过自身到达后续条目，key 匹配会永远折回首个实例
+        // 按位置推进才能越过重复条目；按 key 会折回首个实例
         if (queue.length === 1) {
           currentQueueIdxRef.current = 0
           return queue[0]
@@ -176,7 +149,6 @@ export function useQueueAdvance() {
           currentQueueIdxRef.current = 0
           return queue[0]
         }
-        // 按顺序播放（不循环）：到末尾不再前进、到头不再后退
         if (playMode === 'order') {
           if (direction === 'next') {
             if (idx + 1 >= queue.length) return null
@@ -205,7 +177,7 @@ export function useQueueAdvance() {
       if (list.length === 1) return anchorTo(findByKey(list[0]))
       if (direction === 'next') {
         if (shufflePosRef.current >= list.length - 1) {
-          // 一轮结束：重新洗牌，避免新一轮以刚播放的曲目开头
+          // 一轮结束后重洗，新一轮不以刚播曲目开头
           const nextList = shuffleKeys(list)
           if (currentKey != null && nextList[0] === currentKey) {
             const swapIdx = nextList.findIndex((k) => k !== currentKey)
@@ -222,7 +194,7 @@ export function useQueueAdvance() {
         shufflePosRef.current += 1
         return anchorTo(findByKey(list[shufflePosRef.current]))
       }
-      // prev：沿序列回退；已在序列头部时回到当前曲目开头
+      // 序列头部回退到当前曲目
       if (shufflePosRef.current > 0) {
         shufflePosRef.current -= 1
         return anchorTo(findByKey(list[shufflePosRef.current]))
@@ -232,8 +204,7 @@ export function useQueueAdvance() {
     [ensureShuffleList, resolveCurrentIndex]
   )
 
-  /** 洗牌序列失效：切播放模式 / 队列变化 / 卸载时调用，下次随机切歌惰性重建
-   *  （位置指针仅在序列非空时被读取，且每次重建都会重算，一并复位无副作用） */
+  /** 洗牌序列失效：切模式、队列变化或卸载时调用，下次惰性重建 */
   const resetShuffle = useCallback(() => {
     shuffleListRef.current = null
     shufflePosRef.current = -1

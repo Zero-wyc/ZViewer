@@ -3,9 +3,8 @@ import { Loader2 } from 'lucide-react'
 import { CloudModal, type CloudModalHandle } from '../../components/CloudModal'
 import { t } from '@/i18n'
 
-/** 添加栏目弹窗（黑底 SETTING 风格）：粘贴 B站 链接解析视频合集/系列/收藏夹，
- *  名称留空自动使用 B站 侧标题；提交经后端 link-meta 校验
- *  （链接无法识别 / 收藏夹私密等错误原样提示） */
+/** 添加栏目弹窗：粘贴 B站 链接解析合集/系列/收藏夹，名称留空用 B站 侧标题
+ *  提交经后端 link-meta 校验，无法识别或私密收藏夹的错误原样提示 */
 export function AddCustomTabModal({
   onClose,
   onSubmit,
@@ -19,9 +18,7 @@ export function AddCustomTabModal({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // 遮罩 + 面板 + 进出动画（两段式展开/反向收起、渐进压暗、Esc、内容
-  // 延后挂载闸门）统一由 CloudModal 承载；提交中禁关走 canClose 守卫，
-  // 提交成功经 ref 触发带动画关闭
+  // 遮罩、面板与进出动画由 CloudModal 承载；提交中经 canClose 禁关，成功后用 ref 触发动画关闭
   const modalRef = useRef<CloudModalHandle>(null)
 
   const submit = useCallback(async () => {
@@ -101,7 +98,7 @@ export function AddCustomTabModal({
                   }}
                 />
               </div>
-              {/* 名称输入（留空用 B站 侧标题） */}
+              {/* 名称输入，留空用 B站 侧标题 */}
               <div className="mb-3">
                 <input
                   value={name}

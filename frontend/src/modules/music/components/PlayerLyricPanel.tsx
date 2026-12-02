@@ -1,28 +1,4 @@
-/**
- * 完整播放器歌词面板（Hydrogen components/Lyric.vue 的 React 1:1 复刻）。
- *
- * 复刻要点：
- * - 行样式：原文 20px / 翻译 14px 加粗，padding 10px 130px 10px 25px，
- *   行距 10px；点击行 seek（无时间戳行不可点），hover 行背景 4.5% 淡色，
- *   按下行整体 scale(0.9)（Hydrogen .line:active）
- * - 当前行：黑色高亮条从左侧滑入盖住整行（hilight，translateX(-101%)→0，
- *   滑入 0.62s / 滑出 0.55s cubic-bezier(0.3,0,0.12,1)），行文字放大 1.15 +
- *   右移 26px 并反色（高亮过渡 0.4s / 失焦过渡 0.5s，双时长）
- * - 手动滚动模式：非当前行文字 scale(1.05)（Hydrogen .lyric-inactive）
- * - 滚动：补偿式平滑动画——scrollTop 直接设为目标值，同时内容层以 WAAPI
- *   施加反向 translateY（delta→0，580ms cubic-bezier(0.4,0,0.12,1)），
- *   视觉平滑且瞬时定位不撕裂；当前行锚定在容器顶部 260px 处（矮容器
- *   按容器高度比例收缩锚点，避免当前行贴在面板最底部）
- * - 间奏等待（1:1 复刻 .music-interlude）：当前行演唱结束到下一行间隔
- *   ≥ 阈值时，行下方展开 80px 黑色装饰块（高度 0→80 + scale + 透明度
- *   0.8s 展开动画；收起走弹性曲线 cubic-bezier(1,-0.49,0.61,0.36)，
- *   切行时立即折叠 = fast-close）：左侧 28px 旋转菱形（45°→135°，1.6s
- *   延迟 0.6s 循环）+ 右侧三角标 + THE REMAINING TIME 倒计时 +
- *   MUSIC INTERLUDE 黑底标题（内嵌频谱竖线 SVG 装饰）+ 4px 进度条
- * - 空态：无歌词显示 Lyric-Area——左下/右上两条对角线 38% 展开
- *   （0.8s 延迟 0.5s cubic-bezier(0.32,0.81,0.56,0.98)）+ 文字
- *   0.1s 延迟 1.3s 内闪烁三下常显；纯音乐显示占位行
- */
+/** 歌词面板：当前行高亮与锚定跟随，手动滚动 1s 后恢复跟随；含间奏倒计时与空态 */
 import {
   memo,
   useCallback,
@@ -44,25 +20,21 @@ const SCROLL_SYNC_TOLERANCE_PX = 2
 const AUTO_SCROLL_DURATION_MS = 580
 /** 自动滚动缓动 */
 const AUTO_SCROLL_EASING = 'cubic-bezier(0.4, 0, 0.12, 1)'
-/** 当前行锚定位置：容器顶部偏移（px，Hydrogen LYRIC_FOLLOW_TOP_OFFSET_PX） */
+/** 当前行锚定位置：距容器顶部偏移（px） */
 const FOLLOW_TOP_OFFSET_PX = 260
-/** 锚定偏移的容器高度占比上限：矮容器（手机横屏歌词面板 ≈355px）里
- *  固定 260px 会把当前行压到 ~73% 高度（视觉上贴在面板最底部），
- *  按「容器高 × 占比 − 半行高」收缩锚点，让当前行稳定在可视区中上部；
- *  高容器（≥ 约 690px）算出的值大于 260px，桌面行为完全不变 */
+/** 锚定偏移的容器高度占比上限：矮容器按比例收缩，避免当前行贴底 */
 const FOLLOW_TOP_OFFSET_RATIO = 0.42
-/** 底部留白基线（px，Hydrogen LYRIC_FOLLOW_BOTTOM_GUTTER_PX） */
+/** 底部留白基线（px） */
 const FOLLOW_BOTTOM_GUTTER_PX = 180
-/** 可视边距（px，Hydrogen LYRIC_FOLLOW_VISIBLE_GUTTER_PX）：
- *  行高超出容器时收缩锚定偏移，保证当前行至少露出这么多 */
+/** 可视边距（px）：行高超出容器时收缩锚定偏移，保证当前行露出 */
 const FOLLOW_VISIBLE_GUTTER_PX = 24
 /** 手动滚动空闲（ms）：无操作后恢复自动跟随 */
 const MANUAL_SCROLL_IDLE_MS = 1000
-/** 歌词行右键偏移菜单单次步长（秒，Hydrogen LYRIC_LINE_OFFSET_STEP_SEC） */
+/** 歌词行偏移菜单单次步长（秒） */
 const LINE_OFFSET_STEP_SEC = 0.5
 /** 间奏块收起预留（秒）：接近下一行时提前收起 */
 const INTERLUDE_END_LEAD_SEC = 0.8
-/** 偏移菜单尺寸（px，Hydrogen 190×~170，用于点击位置 clamp） */
+/** 偏移菜单尺寸（px），用于点击位置 clamp */
 const OFFSET_MENU_WIDTH = 190
 const OFFSET_MENU_HEIGHT = 170
 
@@ -71,7 +43,7 @@ export interface PlayerLyricPanelProps {
   activeIndex: number
   /** 空态模式：null=有歌词；'none'=无歌词（Lyric-Area 装饰）；'pure'=纯音乐占位行 */
   emptyMode: 'none' | 'pure' | null
-  /** 是否已就绪（首帧防闪烁：false 时内容 visibility hidden） */
+  /** 首帧防闪烁，false 时内容隐藏 */
   revealed: boolean
   /** 是否显示翻译行（播放器内翻译开关） */
   showTranslation: boolean
@@ -99,13 +71,11 @@ export interface PlayerLyricPanelProps {
   onSeek: (time: number) => void
   /** 歌词行右键更新本行偏移（deltaSec: >0 提前 / <0 延后）；提供本回调即启用右键菜单 */
   onUpdateLineOffset?: (line: LyricLine, deltaSec: number) => void
-  /** 音质角标（Hydrogen .song-quality，右下角） */
+  /** 音质角标，右下角 */
   qualityLabel?: string
 }
 
-/** 估算一行歌词的演唱结束时间（秒）。
- * 文本单位速率模型（Hydrogen lyricCore 思路）：汉字/假名按 1 单位、
- * 拉丁词按 0.6 单位，每单位约 0.32s，clamp 到 1.2~10s。 */
+/** 估算行演唱结束时间（秒）：汉字 / 假名每字 1 单位、拉丁词 0.6 单位，每单位 0.32s，clamp 1.2~10s */
 function estimateLineEndSec(line: LyricLine, nextTime: number): number {
   let units = 0
   for (const ch of line.text) {
@@ -143,33 +113,27 @@ export function PlayerLyricPanel({
 }: PlayerLyricPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  /** 进行中的滚动补偿动画（Hydrogen lyricContentAnimation） */
+  /** 进行中的滚动补偿动画 */
   const scrollAnimRef = useRef<Animation | null>(null)
-  /** 进行中动画的目标 scrollTop（2px 容错守卫，防同目标重启） */
+  /** 进行中动画的目标 scrollTop，2px 内不重启 */
   const scrollAnimTargetRef = useRef<number | null>(null)
-  /** 动画令牌：onfinish/oncancel 属主校验（Hydrogen lyricScrollAnimationToken） */
+  /** 动画令牌：onfinish / oncancel 只处理当前属主 */
   const scrollAnimTokenRef = useRef(0)
-  /** 手动滚动模式：wheel 打断自动跟随，空闲后恢复（非当前行文字 scale 1.05） */
+  /** 手动滚动模式：wheel 打断跟随，空闲后恢复 */
   const [manualMode, setManualMode] = useState(false)
   const manualModeRef = useRef(false)
   const manualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  /** 当前 activeIndex 镜像（Hydrogen lycCurrentIndex：sync 内读取，不进依赖） */
+  /** activeIndex 镜像，供 sync 读取且不进依赖 */
   const activeIndexRef = useRef(activeIndex)
-  /**
-   * 顶部/底部动态留白（Hydrogen lyricTopSpacerHeight/lyricBottomSpacerHeight，
-   * CSS transition height 0.3s）：随当前行高与容器尺寸 clamp，
-   * 保证当前行总能锚定在可视区内且末行可滚动到位
-   */
+  /** 顶部 / 底部动态留白，按行高与容器尺寸 clamp，保证当前行锚定与末行可滚动 */
   const [topSpacer, setTopSpacer] = useState(FOLLOW_TOP_OFFSET_PX)
   const [bottomSpacer, setBottomSpacer] = useState(FOLLOW_BOTTOM_GUTTER_PX)
-  // ===== 歌词行右键偏移菜单（Hydrogen showLineOffsetMenu：固定定位、
-  // 位置 clamp 防溢出、点外部关闭） =====
   const [offsetMenu, setOffsetMenu] = useState<{
     x: number
     y: number
     line: LyricLine
   } | null>(null)
-  /** 切歌（lines 变化）时退出手动模式，并关闭行偏移菜单（render 期调整） */
+  /** 切歌时退出手动模式并关闭偏移菜单 */
   const [prevLines, setPrevLines] = useState(lines)
   if (prevLines !== lines) {
     setPrevLines(lines)
@@ -217,12 +181,7 @@ export function PlayerLyricPanel({
     [offsetMenu, onUpdateLineOffset]
   )
 
-  /**
-   * 当前行锚定偏移 clamp（Hydrogen getLyricFollowTopOffset）：行高超过
-   * 容器可视高度 - 24px 边距时收缩锚定偏移，保证行内容仍可见；
-   * 另按容器高度比例收缩（FOLLOW_TOP_OFFSET_RATIO），矮容器下当前行
-   * 不再被固定 260px 锚到面板最底部
-   */
+  /** 锚定偏移 clamp：行高超出可视区时收缩偏移，矮容器按高度比例收缩 */
   const getFollowTopOffset = useCallback(
     (container: HTMLElement, wrapperHeight: number): number => {
       const containerHeight = container.clientHeight
@@ -239,7 +198,7 @@ export function PlayerLyricPanel({
     []
   )
 
-  /** 更新动态 spacer（Hydrogen updateLyricScrollSpacers 同款） */
+  /** 更新顶部 / 底部动态 spacer */
   const updateSpacers = useCallback(
     (wrapperHeight = 0) => {
       const container = scrollRef.current
@@ -257,10 +216,8 @@ export function PlayerLyricPanel({
   )
 
   /**
-   * 当前行目标 scrollTop（Hydrogen getLyricContentMetrics）。
-   * 关键差异：用 offsetTop 布局测量——它不受内容层 WAAPI transform 影响；
-   * getBoundingClientRect 会被进行中的动画位移污染，测出错误目标
-   * 导致每次换行"重新定位"卡顿。同时顺带更新动态 spacer
+   * 当前行目标 scrollTop：用 offsetTop 测量，不受 WAAPI transform 影响；
+   * getBoundingClientRect 会被动画位移污染。同时更新动态 spacer
    */
   const getMetrics = useCallback(
     (index: number): { targetScrollTop: number } | null => {
@@ -287,8 +244,7 @@ export function PlayerLyricPanel({
     [getFollowTopOffset, updateSpacers]
   )
 
-  /** 读取内容层当前实际 translateY（含 WAAPI 动画进行中的插值）。
-   *  Hydrogen getLyricContentVisualShiftY 同款：优先 DOMMatrix，回退矩阵解析 */
+  /** 读取内容层当前 translateY（含动画插值）：优先 DOMMatrix，回退矩阵解析 */
   const getContentShiftY = useCallback((): number => {
     const content = contentRef.current
     if (!content) return 0
@@ -299,7 +255,6 @@ export function PlayerLyricPanel({
         return new DOMMatrixReadOnly(transform).m42 || 0
       }
     } catch {
-      // fall through
     }
     const m3d = transform.match(/^matrix3d\((.+)\)$/)
     if (m3d) {
@@ -314,10 +269,7 @@ export function PlayerLyricPanel({
     return 0
   }, [])
 
-  /** 取消进行中的补偿动画，preserveVisualPosition 时先把剩余位移固化进
-   *  scrollTop（视觉位置不变）；Hydrogen cancelLyricScrollAnimation 同款。
-   *  cancel 后同步清除内联 transform 起点（Firefox 首帧保险值，见
-   *  animateScrollTo 注释），避免动画失效后残留位移跳变 */
+  /** 取消补偿动画；preserveVisualPosition 时把剩余位移固化进 scrollTop，避免跳变 */
   const cancelScrollAnim = useCallback(
     (preserveVisualPosition: boolean) => {
       const container = scrollRef.current
@@ -333,7 +285,6 @@ export function PlayerLyricPanel({
       try {
         prevAnim.cancel()
       } catch {
-        // ignore：已结束/已取消
       }
       if (content) content.style.transform = ''
       scrollAnimRef.current = null
@@ -343,17 +294,9 @@ export function PlayerLyricPanel({
   )
 
   /**
-   * 补偿式平滑滚动（Hydrogen animateLyricScrollTop 1:1）：
-   * scrollTop 瞬时到位 + 内容层反向位移补偿（580ms 回落）。
-   * - 目标容错守卫：进行中动画的目标与新目标差 ≤ 2px 时不重启，
-   *   仪式性 setState 风暴下不会反复重启动画
-   * - 打断旧动画前固化剩余位移（StrictMode 双执行幂等无跳变）
-   * - WAAPI 生命周期挂 token 属主校验，过期回调不误清新动画
-   * - Firefox 兼容：动画激活前同步写内联 transform 起点——Firefox 中
-   *   布局后创建的 WAAPI 动画其初始关键帧可能下一帧才应用，那一帧
-   *   scrollTop 已瞬移而补偿未生效，列表会闪跳一帧；内联样式当帧
-   *   生效堵住空窗，动画激活后（Animation origin 优先级高于内联样式）
-   *   接管，结束时清除
+   * 补偿式平滑滚动：scrollTop 瞬时到位，内容层反向位移 580ms 回落。
+   * 2px 内同目标不重启，打断旧动画前固化位移，WAAPI 回调按令牌校验属主。
+   * Firefox 动画首帧可能延迟生效，先同步写内联 transform 起点堵住空窗
    */
   const animateScrollTo = useCallback(
     (targetTop: number) => {
@@ -384,8 +327,7 @@ export function PlayerLyricPanel({
 
       const animationToken = ++scrollAnimTokenRef.current
       scrollAnimTargetRef.current = normalizedTargetTop
-      // Firefox 首帧保险：先同步写补偿起点再瞬移 scrollTop，
-      // 保证同一帧 paint 时补偿 transform 必然生效
+      // Firefox 首帧先写补偿起点，保证同帧生效
       content.style.transform = `translate3d(0, ${delta}px, 0)`
       container.scrollTop = normalizedTargetTop
 
@@ -405,7 +347,7 @@ export function PlayerLyricPanel({
           if (animationToken !== scrollAnimTokenRef.current) return
           scrollAnimRef.current = null
           scrollAnimTargetRef.current = null
-          // 动画结束后 fill both 仍覆盖内联样式，清除保险值保持 DOM 干净
+          // fill both 会盖住内联样式，结束后清除
           if (contentRef.current) contentRef.current.style.transform = ''
         }
         animation.oncancel = () => {
@@ -415,7 +357,7 @@ export function PlayerLyricPanel({
         }
         scrollAnimRef.current = animation
       } catch {
-        // WAAPI 创建失败（极老浏览器）：退化为无动画直接定位
+        // WAAPI 不可用时直接定位
         content.style.transform = ''
         scrollAnimRef.current = null
         scrollAnimTargetRef.current = null
@@ -424,11 +366,7 @@ export function PlayerLyricPanel({
     [cancelScrollAnim]
   )
 
-  /**
-   * 滚动位置同步（Hydrogen syncLyricPosition 1:1）：
-   * behavior 'smooth' 走补偿动画 / 'auto' 直接定位；force 越过手动模式。
-   * 无激活行（-1）时按 force 滚回顶部
-   */
+  /** 滚动同步：smooth 走补偿动画，auto 直接定位；force 越过手动模式 */
   const syncLyricPosition = useCallback(
     ({ behavior = 'auto', force = false } = {}) => {
       const container = scrollRef.current
@@ -473,41 +411,33 @@ export function PlayerLyricPanel({
     [updateSpacers, getMetrics, animateScrollTo, cancelScrollAnim]
   )
 
-  // activeIndex 变化 → 平滑跟随（Hydrogen currentLyricIndex watcher 同语义：
-  // "DOM patch 后立即启动跟随动画，避免多等一帧导致高亮先跳、视图后追"）。
-  // useLayoutEffect 在 paint 前同步执行；manualMode 走 ref 不进依赖，
-  // 由 syncLyricPosition 内部判定（与 Hydrogen isManualScrollActive 一致）
+  // activeIndex 变化后在 paint 前启动跟随；手动模式由 ref 判定，不进依赖
   useLayoutEffect(() => {
     activeIndexRef.current = activeIndex
     syncLyricPosition({ behavior: 'smooth' })
   }, [activeIndex, syncLyricPosition])
 
-  // 防闪烁揭示完成（revealed false→true）→ 强制 auto 定位一次
-  //（Hydrogen setDefaultStyle → syncLyricPosition force auto）
+  // 揭示后强制定位一次，避免首帧残留滚动位置
   useLayoutEffect(() => {
     if (!revealed) return
     syncLyricPosition({ behavior: 'auto', force: true })
   }, [revealed, syncLyricPosition])
 
-  // 切歌（lines 变化）时取消进行中的补偿动画并退出手动模式 ref
-  //（面板此时处于防闪烁隐藏态，无需视觉固位）
+  // 切歌时取消动画，面板处于隐藏态无需固位
   useEffect(() => {
     manualModeRef.current = false
     cancelScrollAnim(false)
   }, [lines, cancelScrollAnim])
 
-  // manualMode state 变化时同步 ref（timer 回调/sync 内读取用）
   useEffect(() => {
     manualModeRef.current = manualMode
   }, [manualMode])
 
-  // 手动滚动：wheel 固位打断动画 + 进入手动模式，空闲 1s 后强制回到当前行
-  //（Hydrogen enterManualScrollMode）
+  // wheel 打断动画并进入手动模式，空闲 1s 后回到当前行
   useEffect(() => {
     const container = scrollRef.current
     if (!container) return
     const handleWheel = () => {
-      // 视觉固位取消：用户手动滚动打断动画时不发生列表跳变
       cancelScrollAnim(true)
       manualModeRef.current = true
       setManualMode(true)
@@ -526,8 +456,7 @@ export function PlayerLyricPanel({
     }
   }, [syncLyricPosition, cancelScrollAnim])
 
-  // 容器尺寸变化 → rAF 防抖后强制重新测量与定位（Hydrogen
-  // ResizeObserver → scheduleLayout → applyLyricLayout auto）
+  // 容器尺寸变化后 rAF 防抖重新测量定位
   useEffect(() => {
     const container = scrollRef.current
     if (!container) return
@@ -547,11 +476,8 @@ export function PlayerLyricPanel({
     }
   }, [syncLyricPosition])
 
-  // 间奏等待（Hydrogen handleInterludeOnIndexChange/OnProgress 的等价实现）：
-  // 当前行结束到下一行的间隔 ≥ 阈值（设置：歌词间奏等待时间）时展示倒计时，
-  // 剩余时间 ≤ 收起预留（0.8s）时提前收起（INTERLUDE_EXIT 预留）
-  // 播放进度：本组件内部量化订阅（0.5s 一档，间奏倒计时秒级粒度足够）——
-  // positionSec 不再作为 prop 从面板传入，高频更新只重渲染本组件
+  // 当前行结束到下一行间隔 ≥ 阈值时显示间奏倒计时，剩余 ≤ 0.8s 提前收起
+  // 进度按 0.5s 粒度内部订阅，只重渲染本组件
   const positionSec = usePlaybackPosition(0.5)
 
   const interlude = useMemo(() => {
@@ -577,21 +503,17 @@ export function PlayerLyricPanel({
         className="hide-scrollbar relative min-h-0 flex-1 overflow-y-auto"
         style={{
           visibility: revealed ? 'visible' : 'hidden',
-          // Firefox 滚动锚定防护：溢出锚定会对手动 scrollTop 瞬移 +
-          // 内容层 transform 动画做自动补偿，把滚动位置"拉回"造成跳动
+          // Firefox 溢出锚定会补偿瞬移与 transform，导致跳动
           overflowAnchor: 'none',
         }}
       >
-        {/* 空态：无歌词 → Lyric-Area 装饰（Hydrogen .lyric-nodata 布局：
-          左下 / 右上两条对角线 38% 展开，文字居中闪烁三下常显） */}
+        
         {showNodata ? (
           <div className="relative h-full w-full">
             <div
               className="lyric-nodata-grow absolute bottom-[4%] left-[4%]"
               style={{
-                // 与 Hydrogen 一致：两条线同为 to bottom right——CSS 角点
-                // 渐变里细线垂直于渐变轴，渲染为「左下→右上」方向；
-                // 若写成 to top right 会变成「左上→右下」，两线相向错位
+                // 两条线都写 to bottom right，细线才呈左下→右上方向
                 background:
                   'linear-gradient(to bottom right, transparent calc(50% - 0.6px), var(--md-sys-color-on-surface), transparent calc(50% + 0.6px))',
               }}
@@ -611,14 +533,13 @@ export function PlayerLyricPanel({
           </div>
         ) : (
           <div ref={contentRef} className="lyric-content">
-            {/* 顶部动态锚定留白（Hydrogen .lyric-spacer：随当前行高与容器
-              尺寸自适应，height 0.3s 过渡） */}
+            
             <div
               className="lyric-spacer"
               style={{ height: topSpacer }}
               aria-hidden="true"
             />
-            {/* 纯音乐：单行占位（time 0 即高亮，不可点） */}
+            {/* 纯音乐占位行：time 0，不可点 */}
             {emptyMode === 'pure' && (
               <LyricRow
                 line={{ time: 0, text: t('纯音乐，请欣赏') }}
@@ -642,7 +563,6 @@ export function PlayerLyricPanel({
             {emptyMode === null &&
               lines.map((line, i) => {
                 const active = i === activeIndex
-                // 间奏块仅渲染在当前行下方
                 const lineInterlude =
                   active && interlude
                     ? {
@@ -672,7 +592,7 @@ export function PlayerLyricPanel({
                   />
                 )
               })}
-            {/* 底部动态留白（Hydrogen .lyric-spacer：保证末行也能锚定到位） */}
+            
             <div
               className="lyric-spacer"
               style={{ height: bottomSpacer }}
@@ -682,10 +602,7 @@ export function PlayerLyricPanel({
         )}
       </div>
 
-      {/* 音质角标（Hydrogen .song-quality：1.5vh Bender-Bold 黑字；
-          抬到右下角边框盒上方（框 bottom-1 高 max(1.5vh,9px)，角标
-          bottom max(2.4vh,16px) 恒高于框顶），原 bottom-1 与框同线，
-          横屏矮窗口下文字压框错位；max() 保底横屏矮窗口可读） */}
+      {/* 角标高于边框盒，max() 保底横屏矮窗口可读 */}
       {qualityLabel && (
         <span
           className="pointer-events-none absolute bottom-[max(2.4vh,16px)] right-[max(2.2vh,12px)] z-[6] text-[max(1.5vh,10px)] leading-none tracking-wide"
@@ -698,8 +615,7 @@ export function PlayerLyricPanel({
         </span>
       )}
 
-      {/* 四角定位边框装饰（Hydrogen .border border1~4 1:1：
-          1.5vh 方框贴四角，右下角框多一颗中心点；max() 保底矮窗口可见） */}
+      {/* 四角方框，右下角多一颗中心点；max() 保底矮窗口可见 */}
       {(
         [
           ['top-1 left-1', false],
@@ -723,7 +639,7 @@ export function PlayerLyricPanel({
         </span>
       ))}
 
-      {/* 歌词行右键偏移菜单（Hydrogen .lyric-line-offset-menu 1:1） */}
+      
       {offsetMenu && onUpdateLineOffset && (
         <div
           ref={offsetMenuRef}
@@ -742,7 +658,7 @@ export function PlayerLyricPanel({
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
         >
-          {/* OFFSET 底纹大字（Hydrogen ::before） */}
+          
           <span
             aria-hidden="true"
             className="pointer-events-none absolute -bottom-1 right-2 text-[34px] font-bold tracking-normal"
@@ -791,9 +707,7 @@ export function PlayerLyricPanel({
   )
 }
 
-/** 单行歌词（黑色高亮条 + 文本反色放大 + 可选原词/翻译/罗马音 + 间奏装饰块）。
- *  memo：positionSec 高频更新（间奏倒计时依赖它），若全列表行都重渲染会
- *  拉长 paint 帧加剧行切换的视觉撕裂；memo 后仅 active 切换的两行渲染 */
+/** 单行歌词：高亮条 + 文本反色放大 + 间奏块；memo 避免高频进度更新重渲染全列表 */
 const LyricRow = memo(function LyricRow({
   line,
   active,
@@ -838,7 +752,7 @@ const LyricRow = memo(function LyricRow({
   /** 行右键（歌词偏移菜单入口） */
   onContextMenu?: (event: React.MouseEvent) => void
   interlude: { show: boolean; remaining: number } | null
-  /** 手动滚动模式：非当前行文字 scale(1.05)（Hydrogen .lyric-inactive） */
+  /** 手动滚动模式：非当前行文字 scale(1.05) */
   manualInactive?: boolean
 }) {
   const clickable = !untimed
@@ -858,7 +772,7 @@ const LyricRow = memo(function LyricRow({
             'cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_4.5%,transparent)]'
         )}
       >
-        {/* 黑色高亮条：藏在左侧，当前行滑入盖住整行（透明度/模糊度可设置） */}
+        
         <span
           aria-hidden="true"
           className="absolute inset-0 z-0 w-full transition-transform ease-[cubic-bezier(0.3,0,0.12,1)]"
@@ -867,13 +781,10 @@ const LyricRow = memo(function LyricRow({
             opacity: lyricMaskOpacity,
             filter: lyricMaskBlur > 0 ? `blur(${lyricMaskBlur}px)` : undefined,
             transform: active ? 'translateX(0)' : 'translateX(-101%)',
-            // 当前行的高亮条稍慢进场（Hydrogen .hilight-active 0.62s）
             transitionDuration: active ? '620ms' : '550ms',
           }}
         />
-        {/* 文本层：当前行放大 1.15 + 右移 26px + 反色；
-            手动滚动模式非当前行 scale(1.05)（Hydrogen .lyric-inactive）；
-            开启歌词模糊时非当前行 blur */}
+        
         <div
           className={cn('relative z-[1] min-w-0 origin-left')}
           style={{
@@ -940,10 +851,7 @@ const LyricRow = memo(function LyricRow({
           )}
         </div>
       </div>
-      {/* 间奏等待装饰块（Hydrogen .music-interlude 1:1）：块在当前行下方
-          常驻（间奏行期间），由 open class 驱动高度 0↔80px 展开动画——
-          展开 0.8s cubic-bezier(0.3,0,0.12,1)，收起走弹性曲线
-          cubic-bezier(1,-0.49,0.61,0.36)；切行时块整体卸载 = fast-close */}
+      {/* open class 驱动 0↔80px 展开；切行卸载即为 fast-close */}
       {interlude && (
         <div
           className={cn(
@@ -988,7 +896,7 @@ const LyricRow = memo(function LyricRow({
                 >
                   MUSIC INTERLUDE
                 </span>
-                {/* 频谱竖线装饰（Hydrogen title-style SVG 1:1 等价） */}
+                
                 <svg
                   width="49"
                   height="8"

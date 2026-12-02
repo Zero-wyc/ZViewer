@@ -1,21 +1,4 @@
-/**
- * 哔哩哔哩收藏夹选择弹窗（播放控制栏「添加到哔哩哔哩我的收藏夹」按钮）：
- * 列出当前 B站 账号的收藏夹，点击即收藏当前播放的 B站 视频
- * （后端 /bilibili/fav/collect：view 拿 aid → resource/deal 收藏）。
- * 黑底 SETTING 风格（与歌词页设置/屏蔽词弹窗同语言）。
- *
- * 展开动画（网易云搜索弹窗同款）：屏幕居中锚定，cloud-add-in 宽→高
- * 两段式从中心向四周舒展；面板**固定高度**（列表区域内部滚动），收藏夹
- * 列表在展开动画结束后才挂载——加载多快都不会把框瞬时拉大。
- *
- * 收藏夹拉取与展开动画**并行**：open 即发请求（模块级缓存 60s TTL +
- * in-flight 去重，导出 prefetchBiliFavFolders 供触发按钮 hover 预取）。
- *
- * 渲染经 portal 挂到 body：widget 播放条等祖先带 transform 动画，会把
- * position:fixed 变为相对该祖先定位（弹窗卡在底部而非屏幕中央），portal
- * 绕过 transform 祖先恢复视口居中。收藏夹封面统一走后端防盗链代理
- * （B站 CDN 直链 403），加载失败回退图标。
- */
+/** B站 收藏夹选择弹窗；列表走 60s 模块缓存，封面经后端代理规避 CDN 403 */
 import { useEffect, useRef, useState } from 'react'
 import { ListMusic, Loader2, X } from 'lucide-react'
 import { apiPost } from '../musicApi'
@@ -35,14 +18,11 @@ import { t } from '@/i18n'
 
 interface BiliFavCollectModalProps {
   open: boolean
-  /** 当前播放的 B站 视频 BV 号 */
   bvid: string
-  /** 收藏成功回调（供外部同步红心状态；folderTitle 为实际收藏到的收藏夹名） */
+  // folderTitle 为实际收藏到的收藏夹名
   onCollected?: (bvid: string, folderTitle?: string) => void
   onClose: () => void
 }
-
-/** 收藏夹列表拉取走模块级缓存：见 bilibiliApi.prefetchBiliFavFolders */
 
 export function BiliFavCollectModal({
   open,
@@ -54,13 +34,9 @@ export function BiliFavCollectModal({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [collectingId, setCollectingId] = useState<number | null>(null)
-  // 遮罩 + 面板 + 进出动画（两段式展开/反向收起、渐进压暗、Esc、内容
-  // 延后挂载闸门）统一由 CloudModal 承载；收藏成功经 ref 触发带动画关闭
   const modalRef = useRef<CloudModalHandle>(null)
 
-  // 打开即拉取收藏夹（与展开动画并行：请求在 effect 内立即发出，不等待
-  // 动画；缓存命中零等待）+ 复位展开标记。
-  // 状态更新走 setTimeout(0) 规避 effect 内同步 setState
+  // 打开即请求收藏夹；setTimeout(0) 避免在 effect 内同步 setState
   useEffect(() => {
     if (!open) return
     let cancelled = false
@@ -115,10 +91,7 @@ export function BiliFavCollectModal({
   if (!open) return null
 
   return (
-    /* portal 到 body：widget 播放条等祖先带 transform 动画，会把
-       position:fixed 变为相对该祖先定位（弹窗卡底而非屏幕中央）。
-       遮罩/面板/进出动画（两段式展开/反向收起、渐进压暗、Esc、内容
-       延后挂载闸门）统一由 CloudModal 承载 */
+    /* portal 到 body：祖先的 transform 会让 position:fixed 相对祖先定位 */
     <CloudModal
       ref={modalRef}
       open={open}
@@ -131,7 +104,7 @@ export function BiliFavCollectModal({
         <>
           {unfoldDone && (
             <>
-              {/* 标题行：超大 FAV 水印 */}
+              
               <div
                 className="relative shrink-0 border-b border-white/70 px-5 pb-3 pt-4"
                 style={{ animation: 'cloud-add-title-in 0.2s 0.25s both' }}
@@ -189,7 +162,6 @@ export function BiliFavCollectModal({
                             alt=""
                             className="h-full w-full object-cover"
                             onError={(e) => {
-                              // 加载失败隐藏自身，露出图标兜底
                               e.currentTarget.style.display = 'none'
                             }}
                           />
@@ -215,7 +187,7 @@ export function BiliFavCollectModal({
               </div>
             </>
           )}
-          {/* 关闭按钮 */}
+          
           <button
             type="button"
             onClick={() => modalRef.current?.requestClose()}

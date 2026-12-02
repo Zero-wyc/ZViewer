@@ -1,9 +1,4 @@
-/**
- * pickBiliPartMeta 单测（node:test 原生运行，node --test）。
- *
- * 规则来源：一起听里 B站 多分P视频必须按分P名展示（合集里每个 P 一首歌），
- * 单 P 视频没有更细的名字，保留视频标题。
- */
+/** pickBiliPartMeta 单测：多 P 按分 P 名展示，单 P 保留视频标题 */
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { normalizeBiliPages, pickBiliPartMeta } from '../biliPartName.ts'

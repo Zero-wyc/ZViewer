@@ -13,12 +13,8 @@ import {
 import { t } from '@/i18n'
 
 /**
- * 视频详情短缓存（bvid → 进行中的请求）。
- *
- * 相关推荐一次要命名 3 条、续播时又可能重复命中同一合集，逐条打
- * `/api/stream/bilibili/view` 会平白多出数次往返；这里按 bvid 合并并发
- * 请求并缓存 10 分钟（分P列表几乎不会在会话内变化）。失败立即剔除，
- * 交给下一次调用重试。
+ * 视频详情短缓存：按 bvid 合并并发请求，缓存 10 分钟
+ * 失败立即剔除，交给下一次调用重试
  */
 const VIEW_CACHE_TTL_MS = 10 * 60 * 1000
 const viewCache = new Map<
@@ -39,10 +35,9 @@ export function loadBilibiliView(bvid: string): Promise<BilibiliVideoViewInfo> {
 }
 
 /**
- * 解析一个 B站 条目应有的曲名（多分P → 分P名）。
+ * 解析条目曲名：多分P 用分P名
  *
- * 供「相关推荐」这类**只有视频级信息**（bvid/cid/标题）的入队路径使用；
- * 拿不到详情时静默回退标题，不能让推荐流程因为命名失败而中断。
+ * 供只有视频级信息（bvid/cid/标题）的入队路径使用，取不到详情时回退标题
  */
 export async function resolveBiliPartMeta(
   bvid: string,
@@ -57,10 +52,8 @@ export async function resolveBiliPartMeta(
 }
 
 /**
- * 把一支 BV 展开成「一首歌 = 一个分P」的队列条目。
- *
- * 命名/时长规则统一走 `pickBiliPartMeta`（与相关推荐同源），这里只负责
- * 归一化分P列表和组装队列字段——两套规则各写一份迟早会漂移。
+ * 把一支 BV 展开成一首歌对应一个分P的队列条目
+ * 命名与时长统一走 pickBiliPartMeta，这里只归一化分P列表并组装字段
  */
 export function expandBilibiliParts(
   item: BilibiliVideoItem,

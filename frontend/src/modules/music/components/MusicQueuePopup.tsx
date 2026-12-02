@@ -1,21 +1,4 @@
-/**
- * 队列弹窗（Hydrogen PlayList 弹窗范式，widget 上方弹出）。
- *
- * - 双源列表：随当前播放来源自动切换——B站 曲目显示 B站 播放列表
- *   （本地会话记忆 ∪ 房间队列中的 B站条目），网易云曲目显示网易云列表
- *   （房间队列去除 B站条目）；两源独立记忆、互不混显
- * - 定位：top = absolute bottom-full 右对齐（音乐主页 widget 右上弹出，
- *   glass-card 浅色毛玻璃）；side / sheet = 歌词播放页入口，黑底高斯
- *   模糊皮肤（黑底 SETTING 弹窗同视觉语言，令牌覆盖整体反白），
- *   w-80 高 24rem，从底部进入动画（translate-y + opacity）
- * - 头部：「当前播放 (N)」+ 来源标识 + 自动推荐（B站 视图：按当前视频
- *   拉取相关推荐前 3 条插入下三首）+ 清空 + 定位到当前 + 关闭
- * - 列表行：Hydrogen PlayList 行范式（EQ 频谱 + 「歌名 - 歌手」单行截断）；
- *   当前播放行浅高亮 + EQ 动画；网易云行 canControl 点击切歌（playSong）；
- *   B站行本地插播（playBiliSong，无需房主权限）；网易云行 canManage 删除
- *   （queue-remove）；B站行本地删除
- * - 空态文案
- */
+/** 房间队列弹窗：按当前播放来源分 B站 与网易云两源，切歌与删除走房间同步 */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Crosshair, X, Trash2, Loader2, Sparkles } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
@@ -27,10 +10,7 @@ import { EqBars } from './SongRow'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
-/** 歌词页队列面板（side / sheet placement）的黑底高斯模糊皮肤：
- *  对齐黑底 SETTING 弹窗视觉语言（纯黑半透 + backdrop blur + 白描边），
- *  容器级覆盖 MD3 令牌——弹窗内全部 var() 引用（文字 / hover 底色 /
- *  当前行 EQ / 推荐徽章）整体切换到白主题语言（primary = 白） */
+/** 黑底皮肤：容器级覆盖 MD3 令牌，弹窗内文字与高亮整体反白 */
 const QUEUE_DARK_TOKENS = {
   '--md-sys-color-on-surface': '#ececf0',
   '--md-sys-color-on-surface-variant': '#c6c6ce',
@@ -40,12 +20,8 @@ const QUEUE_DARK_TOKENS = {
 export interface MusicQueuePopupProps {
   socket: Socket | null
   roomId?: string
-  /** 是否为房主（canControl 者可点击切歌，房主为主） */
   isHost: boolean
-  /** 队列管理权限（房主/房管）可删除 */
   canManage: boolean
-  /** 弹出位置：top = 向上弹出（widget 上方）；side = 从锚点左侧弹出（全屏播放器）；
-   *  sheet = 固定底部居中（手机竖屏：侧挂会出屏） */
   placement?: 'top' | 'side' | 'sheet'
 }
 
@@ -60,19 +36,14 @@ export function MusicQueuePopup({
   const currentKey = useMusicStore((s) => s.currentKey)
   const isPlaying = useMusicStore((s) => s.isPlaying)
   const setQueuePopupOpen = useMusicStore((s) => s.setQueuePopupOpen)
-  /** 歌词页入口（side / sheet）启用黑底高斯模糊皮肤；音乐主页 widget
-   *  上方弹出（top）保持原 glass-card 浅色毛玻璃 */
   const darkGlass = placement !== 'top'
   const { playSong, canControl, requestControl, addBiliRecommendations } =
     useMusicPlayer()
 
-  /** 「自动推荐」请求进行中（防重复点击） */
   const [recLoading, setRecLoading] = useState(false)
 
-  /** 当前播放来源是否为 B站（决定列表视图与操作路径） */
   const isBiliView = currentKey?.startsWith('bili:') ?? false
-  // 两源视图均来自房间队列（全房间同步）：B站视图 = 队列中的 B站 条目，
-  // 网易云视图 = 队列去除 B站 条目
+  // 两源视图均取房间队列：B站 只留 B站 条目，网易云去掉 B站 条目
   const list = useMemo(
     () =>
       isBiliView
@@ -81,7 +52,6 @@ export function MusicQueuePopup({
     [isBiliView, queue]
   )
 
-  // 打开时滚动到当前播放行（Hydrogen getPositon 范式）
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (currentKey == null) return
@@ -93,9 +63,7 @@ export function MusicQueuePopup({
     })
   }, [list, currentKey])
 
-  /** 点击行播放：有控制权（房主/房主离线观众）→ 房间同步切歌；
-   *  无控制权 → 一律走 playItem 申请（B站/网易云行一致，房主「自动通过」
-   *  开→代理执行；关→房主审批）。本地插播已取消：房间内播放全部统一 */
+  /** 有控制权直接切歌，否则走 playItem 申请 */
   const handlePlay = (item: (typeof list)[number]) => {
     if (musicItemKey(item) === currentKey) return
     if (canControl) {
@@ -115,7 +83,7 @@ export function MusicQueuePopup({
     })
   }
 
-  /** 删除：走房间 queue-remove（canManage，B站/网易云条目一致） */
+  // 删除走房间 queue-remove
   const handleRemove = (itemId: number) => {
     if (!canManage) {
       message.info(t('只有房主或房管可以删除歌曲'))
@@ -136,7 +104,7 @@ export function MusicQueuePopup({
     )
   }
 
-  /** 清空：走房间 queue-clear（canManage，B站/网易云条目一致） */
+  // 清空走房间 queue-clear
   const handleClear = () => {
     if (!socket || !roomId) {
       message.error(t('未连接房间'))
@@ -157,24 +125,21 @@ export function MusicQueuePopup({
     <div
       className={cn(
         'zen-stagger-fade-up absolute z-50 flex h-96 w-80 flex-col overflow-hidden rounded-[var(--md-sys-shape-corner)]',
-        // 黑底皮肤：深投影替代浅色 glass-card 的柔和阴影
         darkGlass
           ? 'shadow-[0_24px_80px_rgba(0,0,0,0.6)]'
           : 'music-glass-text glass-card shadow-lg',
         placement === 'top'
           ? 'bottom-[calc(100%+8px)] right-2 max-h-[calc(100dvh-8rem-env(safe-area-inset-bottom))]'
           : placement === 'side'
-            ? // 侧挂（歌词页工具栏）：垂直居中对齐按钮、水平向右展开（左侧会出屏被裁切）；居中用 top+负 margin，不能用 -translate-y-1/2——zen-stagger-fade-up 动画全程接管 transform
+            ? // 动画接管 transform，居中用 top+负 margin 而非 translate
               'top-1/2 left-[calc(100%+14px)] mt-[-12rem]'
-            : // sheet：手机竖屏固定底部居中（overlay 容器带 transform，
-              // fixed 实际相对全屏覆盖层定位，效果等同视口居中）
+            : // overlay 带 transform，fixed 相对覆盖层定位
               'fixed inset-x-0 bottom-[calc(88px+env(safe-area-inset-bottom))] mx-auto h-[min(24rem,55dvh)]'
       )}
       style={
         darkGlass
           ? ({
-              // 黑底 + 高斯模糊（黑底 SETTING 弹窗同参数）+ 白描边；
-              // 令牌覆盖让弹窗内文字/hover/高亮整体反白
+              
               backgroundColor: 'rgba(8, 8, 8, 0.72)',
               backdropFilter: 'blur(28px)',
               WebkitBackdropFilter: 'blur(28px)',
@@ -184,7 +149,7 @@ export function MusicQueuePopup({
           : undefined
       }
     >
-      {/* ===== 头部：当前播放 (N) + 来源标识 + 清空 + 定位 + 关闭 ===== */}
+      
       <div className="flex shrink-0 items-center justify-between pl-4 pr-3 pt-3">
         <div className="flex items-baseline gap-1.5">
           <span className="text-base font-semibold text-[var(--md-sys-color-on-surface)]">
@@ -193,7 +158,7 @@ export function MusicQueuePopup({
           <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
             ({list.length})
           </span>
-          {/* 来源标识（两源列表独立，随当前播放来源切换） */}
+          
           <span
             className="ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
             style={{
@@ -206,8 +171,7 @@ export function MusicQueuePopup({
           </span>
         </div>
         <div className="flex items-center gap-1">
-          {/* 自动推荐（仅 B站 视图 + 已连接房间）：按当前播放视频拉取
-              B站 相关推荐前 3 条，插入当前曲目之后的下三首 */}
+          {/* B站 推荐取前 3 条插到当前曲目之后 */}
           {isBiliView && roomId && socket && (
             <button
               type="button"
@@ -269,7 +233,7 @@ export function MusicQueuePopup({
           </button>
         </div>
       </div>
-      {/* 分隔线（Hydrogen line：细黑线） */}
+      
       <div
         className="mx-4 my-2 h-px shrink-0"
         style={{
@@ -278,7 +242,7 @@ export function MusicQueuePopup({
         }}
       />
 
-      {/* ===== 列表（EQ + 歌名 - 歌者；当前行高亮；hover 删除） ===== */}
+      
       <div
         ref={listRef}
         className="zen-scroll min-h-0 flex-1 overflow-y-auto pb-2"
@@ -316,7 +280,7 @@ export function MusicQueuePopup({
                 }
               >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  {/* 当前播放行 EQ（复用 EqBars） */}
+                  
                   {active && (
                     <span className="flex w-3.5 shrink-0 items-center justify-center text-[var(--md-sys-color-primary)]">
                       <EqBars paused={!isPlaying} />
@@ -332,8 +296,7 @@ export function MusicQueuePopup({
                   >
                     {item.name}
                   </span>
-                  {/* B站 推荐标记：相关推荐自动追加的条目（后端随队列持久化 +
-                      本地记忆兜底） */}
+                  
                   {(item.recommended ||
                     biliRecommendedKeys.includes(itemKey)) && (
                     <span
@@ -355,7 +318,7 @@ export function MusicQueuePopup({
                     {item.artist}
                   </span>
                 </div>
-                {/* 删除（房间队列统一操作，canManage；行 hover 淡入） */}
+                
                 {canManage && (
                   <button
                     type="button"
@@ -379,7 +342,6 @@ export function MusicQueuePopup({
   )
 }
 
-/** 空态图标（避免与 ListMusic 主按钮命名冲突的内联小图标） */
 function ListMusicIcon() {
   return (
     <svg

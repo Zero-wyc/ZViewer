@@ -1,12 +1,6 @@
 /**
- * 响度（LUFS 近似）与增益换算 —— 纯函数，无 DOM、无副作用。
- *
- * 一起听的「音量均衡」只做衰减、不做提升（增益上限 1），所以不需要限幅器，
- * 也不会把本机音量推到削波。
- *
- * 响度口径按 BS.1770：K 计权（高架 + RLB 高通）后取均方能量，
- * LUFS ≈ -0.691 + 10·log10(均方)。与 ffmpeg ebur128 / 流媒体平台一致到
- * ±1 LU 量级，用于「让每首歌听起来差不多响」足够。
+ * 响度（LUFS 近似）与增益换算，纯函数。
+ * 只衰减不提升（增益上限 1），无需限幅器；口径按 BS.1770 K 计权 + 均方能量
  */
 
 /** 目标响度（LUFS）：-14 与主流流媒体平台对齐 */
@@ -48,10 +42,7 @@ export function gainToDb(gain: number): number {
   return gain > 0 ? 20 * Math.log10(gain) : Number.NEGATIVE_INFINITY
 }
 
-/**
- * 由测得响度求目标增益（线性，0 < g ≤ 1）。
- * 测不出来、或该曲本来就不够响时返回 1 —— 只衰减，不提升。
- */
+/** 由响度求目标增益（0 < g ≤ 1）；测不出或不够响时返回 1，只衰减不提升 */
 export function targetGainFromLufs(
   lufs: number,
   targetLufs: number = LOUDNESS_TARGET_LUFS
@@ -60,10 +51,7 @@ export function targetGainFromLufs(
   return dbToGain(clamp(targetLufs - lufs, MIN_GAIN_DB, 0))
 }
 
-/**
- * 一阶指数平滑：让增益在 tauMs 的时间尺度上趋近目标（防泵动）。
- * dtMs 为实际经过的时间（后台定时器被节流时也要如实传）。
- */
+/** 一阶指数平滑，按 tauMs 趋近目标，防泵动；dtMs 为真实经过时间 */
 export function smoothGain(
   prev: number,
   next: number,
@@ -76,22 +64,14 @@ export function smoothGain(
   return prev + (next - prev) * k
 }
 
-/**
- * 响度积分器：能量域一阶低通 + 静音门限。
- *
- * 直接对 dB 求平均会被静音段和极轻段落拉偏，因此在均方能量域累积；
- * 低于 SILENCE_GATE_LUFS 的块直接丢弃（不推进 weight）。
- */
+/** 响度积分器：能量域一阶低通 + 静音门限，避免 dB 平均被静音段拉偏 */
 export class LoudnessAccumulator {
   /** 累积的均方能量（能量域均值） */
   private energy = 0
   /** 已计入的总时长（ms），用于判断是否收敛 */
   private weight = 0
 
-  /**
-   * 推入一块统计结果。
-   * @returns 是否被计入（静音块返回 false）
-   */
+  /** 推入一块统计；@returns 是否被计入（静音块 false） */
   push(meanSquare: number, dtMs: number = BLOCK_MS): boolean {
     if (!(meanSquare > 0) || !(dtMs > 0)) return false
     if (meanSquareToLufs(meanSquare) < SILENCE_GATE_LUFS) return false
@@ -100,7 +80,7 @@ export class LoudnessAccumulator {
       this.weight === 0
         ? meanSquare
         : this.energy + (meanSquare - this.energy) * k
-    // 上限只用于「是否已收敛」的判断，避免长时间播放后数值无界增长
+    // 上限只用于判断是否收敛，避免无界增长
     this.weight = Math.min(this.weight + dtMs, INTEGRATE_TAU_MS * 4)
     return true
   }
@@ -131,15 +111,7 @@ export interface BiquadCoefficients {
   feedback: [number, number, number]
 }
 
-/**
- * BS.1770 的 K 计权两级系数（按采样率现算）。
- *
- * - 第一级：高架滤波 f0=1681.97 Hz / +3.999 dB / Q=0.7072
- * - 第二级：RLB 高通 f0=38.13 Hz / Q=0.5003
- *
- * 48 kHz 下与标准给出的常量一致（b0≈1.53512 / a1≈-1.69066 / a2≈0.73248，
- * 高通 a1≈-1.99005 / a2≈0.99007），单测有覆盖。
- */
+/** BS.1770 K 计权系数（按采样率现算）：高架 f0≈1682Hz，RLB 高通 f0≈38Hz */
 export function kWeightingCoefficients(sampleRate: number): {
   shelf: BiquadCoefficients
   highpass: BiquadCoefficients
@@ -166,8 +138,7 @@ export function kWeightingCoefficients(sampleRate: number): {
     ],
   }
 
-  // 第二级：RLB 高通。分子固定为 (1, -2, 1)（BS.1770 标准形式，
-  // 不要按 a0 归一化，否则通带会整体偏 -0.04 dB）
+  // RLB 高通分子固定 (1,-2,1)，不按 a0 归一化，否则通带偏 -0.04 dB
   const hpF0 = 38.13547087602444
   const hpQ = 0.5003270373238773
   const kHp = Math.tan((Math.PI * hpF0) / sr)

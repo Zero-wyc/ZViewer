@@ -9,9 +9,7 @@ import {
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
-/** 音乐分区种类行（左列；选中滑入背景同 FavFolderItem 语言；
- *  设置按钮打开多 tag 规则弹窗、右上角屏蔽词按钮打开分类屏蔽词弹窗，hover 显示删除；
- *  排序编辑模式下隐藏配置按钮，改为拖拽把手（鼠标）/ 上移下移箭头（触屏兜底） */
+/** 音乐分区种类行：规则 / 屏蔽词 / 删除入口 hover 显形；编辑模式改为拖拽或上下移 */
 export function RegionTagItem({
   name,
   selected,
@@ -32,10 +30,10 @@ export function RegionTagItem({
   onClick: () => void
   /** 分类标签规则设置（多 tag 筛选）入口 */
   onOpenRules?: () => void
-  /** 分区限定屏蔽词设置入口（左栏分类条目右上角） */
+  /** 分区屏蔽词设置入口 */
   onOpenBlockWords?: () => void
   onRemove?: () => void
-  /** 上移 / 下移（触屏兜底；undefined 时按钮禁用——首尾条目） */
+  /** 上移 / 下移，undefined 时禁用（首尾条目） */
   onMoveUp?: () => void
   onMoveDown?: () => void
 }) {
@@ -53,7 +51,7 @@ export function RegionTagItem({
       className="group relative flex cursor-pointer items-center overflow-hidden rounded-md p-2"
       aria-selected={selected}
     >
-      {/* 滑入背景层（hover 延迟 0.2s，1s cubic-bezier；选中常驻） */}
+      {/* 滑入背景：hover 延迟 0.2s，选中常驻 */}
       <span
         aria-hidden="true"
         className={cn(
@@ -61,7 +59,7 @@ export function RegionTagItem({
           selected && 'translate-x-0'
         )}
       />
-      {/* 拖拽把手（编辑模式；仅鼠标设备显示——触屏用右侧箭头） */}
+      {/* 拖拽把手：编辑模式且仅鼠标设备显示，触屏用右侧箭头 */}
       {editing && (
         <span
           aria-hidden="true"
@@ -133,7 +131,7 @@ export function RegionTagItem({
           />
         </button>
       )}
-      {/* 上移 / 下移（编辑模式触屏兜底：HTML5 拖拽不支持 touch） */}
+      {/* 上移 / 下移：编辑模式触屏用，HTML5 拖拽不支持 touch */}
       {editing && (
         <span className="relative hidden shrink-0 items-center gap-0.5 [@media(pointer:coarse)]:flex">
           <button

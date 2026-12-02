@@ -1,10 +1,6 @@
 /**
- * 音乐播放器 Context Provider。
- *
- * 让主区域框架（MusicAppShell：队列弹窗切歌/完整播放器覆盖层）与
- * 播放引擎共享同一份 useListenTogether 实例（单一音频引擎 + 同一 socket 监听）。
- * 由 RoomPage/WatchPage 包裹 RoomLayout 挂载；各消费方经 useMusicPlayer()
- * （../hooks/useMusicPlayer）读取。
+ * 音乐播放器 Context：主区域框架与播放引擎共用同一个 useListenTogether 实例
+ * 即单一音频引擎 + 同一 socket 监听
  */
 import type { Socket } from 'socket.io-client'
 import { useListenTogether } from './hooks/useListenTogether'
@@ -23,12 +19,10 @@ export interface MusicPlayerProviderProps {
 }
 
 /**
- * 持有 useListenTogether 的全部返回值 + 实时播放状态。
+ * 持有 useListenTogether 的全部返回值 + 实时播放状态
  *
- * isPlaying / playMode 来自 music store 镜像
- * （useListenTogether 内部由 audio play/pause 事件维护）。
- * positionSec 不进 context（4-8Hz 更新会带动全部消费者高频重渲染），
- * 消费方改用 usePlaybackPosition / getPositionSec（hooks/usePlaybackPosition）。
+ * isPlaying / playMode 取自 music store 镜像；positionSec 不进 context，
+ * 4-8Hz 更新会让全部消费者高频重渲染，消费方改用 usePlaybackPosition
  */
 export function MusicPlayerProvider({
   socket,

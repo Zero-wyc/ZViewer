@@ -1,10 +1,4 @@
-/**
- * 实际音质元数据（Hydrogen song-quality 角标：真实采样率/比特率）。
- *
- * 复用 /stream 同构解析链的后端 /song-quality 端点，按歌曲与设置档位查询
- * 真实采样率/比特率；请求失败静默回退设置档位（角标仅显示 LEVEL 段）。
- * 切歌时清空旧值（render 期派生重置，避免闪显上一首的音质）。
- */
+/** 音质角标：查询真实采样率/比特率，失败回退设置档位；切歌清空旧值 */
 import { useEffect, useMemo, useState } from 'react'
 import { apiGet } from '../musicApi'
 import { useMusicSettingsStore } from '../store-settings'
@@ -16,14 +10,13 @@ interface SongQuality {
 }
 
 /**
- * @param songId 当前网易云歌曲 id（B站 条目无 songId，不查询仅显示设置档位）
- * @returns qualityLabel 角标文案：`${sr/1000}KHz/${br/1000}Kbps/LEVEL`，
- *          缺失的字段段自动隐藏
+ * @param songId 网易云歌曲 id（B站 条目不查询）
+ * @returns 角标文案 `${sr/1000}KHz/${br/1000}Kbps/LEVEL`，缺失字段段隐藏
  */
 export function useSongQuality(songId: number | null | undefined) {
   const level = useMusicSettingsStore((s) => s.level)
   const [songQuality, setSongQuality] = useState<SongQuality | null>(null)
-  // 切歌时清空（render 期调整，替代 effect 内同步 setState）
+  // 切歌清空旧音质
   const qualitySongId = songId ?? null
   const [prevQualitySongId, setPrevQualitySongId] = useState<number | null>(
     qualitySongId
@@ -61,8 +54,7 @@ export function useSongQuality(songId: number | null | undefined) {
     }
   }, [songId, level])
 
-  /** 音质角标文案（Hydrogen Lyric.vue：`${sr/1000}KHz/${br/1000}Kbps/LEVEL`，
-   *  缺失的字段段自动隐藏；上游解析失败时仅显示设置档位） */
+  /** 音质角标文案，缺失字段段隐藏；失败时仅显示设置档位 */
   const qualityLabel = useMemo(() => {
     const parts: string[] = []
     if (songQuality && songQuality.sr > 0)

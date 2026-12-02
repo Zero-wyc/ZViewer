@@ -1,18 +1,4 @@
-/**
- * 哔哩哔哩视频评论区（歌词页右侧；UI 语言与网易云评论区同款——
- * Hydrogen Comments.vue 明日方舟风复刻，ac-* 样式复用 SongCommentsPanel
- * 导出的同一份样式表）。
- *
- * 数据源：当前播放 B站 视频的评论区（后端 /bilibili/comments 匿名可查，
- * 登录态完整分页）。只读浏览：
- * - HOT COMMENTS（mode=3 热度首页）
- * - LATEST COMMENTS [total]（mode=2 时间游标分页，距底 200px 自动追加）
- * - 楼层回复展开（/bilibili/comment-replies，10 条一页 + 展开更多）
- * - 正文点击复制、B站 表情渲染（emote 图与头像均经防盗链代理）
- *
- * 未登录游客 B站 仅开放前 3 条主楼（loginLimited 提示帧）；
- * 评论目标 = `bili:<bvid>`，总数写入 commentTotalCache 供切换按钮徽章。
- */
+/** B站 视频评论区：热度首页 + 时间游标分页，游客仅开放前 3 条主楼；评论目标为 bili:<bvid> */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { message } from '@/components/ui/message'
 import { writeTextToClipboard } from '@/hooks/useCopyToClipboard'
@@ -36,36 +22,29 @@ import {
 import { formatCommentTimeFromSeconds } from './comments/format'
 import { t } from '@/i18n'
 
-/**
- * 预取 B站 评论总数（播放器评论徽章预加载）：复用评论接口按时间首页
- * （next=0）取 total；已缓存（面板此前已加载过该视频）则跳过；失败静默——
- * 面板打开时仍会完整拉取并以 total 覆盖。
- */
+/** 预取评论总数写入 commentTotalCache，供播放器评论徽章使用 */
 export async function prefetchBiliCommentTotal(bvid: string): Promise<void> {
   if (!bvid || hasCommentTotal(`bili:${bvid}`)) return
   try {
     const page = await fetchBiliComments(bvid, '2', 0)
     setCommentTotal(`bili:${bvid}`, page.total)
   } catch {
-    // 静默：预取失败不打扰，打开评论区时仍会完整拉取
   }
 }
 
-/** 楼层回复面板状态 */
 interface FloorState {
   expanded: boolean
   loading: boolean
   error: string
   items: BiliCommentItem[]
   total: number
-  /** 已加载到的页码（重试同页 / 追加下一页） */
   pn: number
 }
 
 const FLOOR_REPLY_LIMIT = 10
 const COMMENTS_PREFETCH_PX = 200
 
-/** 头像/表情图代理（hdslb 直链应用内 403，统一走后端防盗链代理） */
+/** 头像与表情图走后端代理，hdslb 直链会被 403 */
 function proxyBiliImage(url: string): string {
   if (!url) {
     return 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
@@ -73,7 +52,6 @@ function proxyBiliImage(url: string): string {
   return isBilibiliImageUrl(url) ? buildBilibiliImageProxyUrl(url) : url
 }
 
-/** 评论文本（[表情] 渲染 + 点击复制原文） */
 function BiliCommentText({
   text,
   emote,
@@ -118,8 +96,6 @@ const onCommentCopy = (ok: boolean) =>
     ? message.success(t('评论已复制到剪贴板'))
     : message.error(t('复制失败，请手动选择文字复制'))
 
-// ==================== 主组件 ====================
-
 export function BiliCommentsPanel({ bvid }: { bvid: string }) {
   const [hotComments, setHotComments] = useState<BiliCommentItem[]>([])
   const [comments, setComments] = useState<BiliCommentItem[]>([])
@@ -131,12 +107,11 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const scrollRafRef = useRef<number | null>(null)
 
-  /** 游标分页游标（fetch 内部二进制锁） */
   const paginationRef = useRef({ next: 0, hasMore: false })
   const loadingRef = useRef(false)
   const targetKeyRef = useRef('')
 
-  /** 主楼分页（reset=并行拉最新首页 + 热度首页；否则按游标追加） */
+  /** reset 并行拉热度与时间首页，否则按游标追加 */
   const fetchComments = useCallback(
     async (reset = false) => {
       if (!bvid) return
@@ -162,7 +137,7 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
             }
             setHasMore(latestRes.next != null)
           } else if (latestRes) {
-            // 最新一页为空（评论区关闭/无主楼）：仍以热度兜底展示
+            // 时间页为空时展示热度评论
             setComments([])
             setTotal(latestRes.total)
             setLoginLimited(latestRes.loginLimited)
@@ -203,7 +178,6 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
     [bvid]
   )
 
-  /** 切视频重建面板（等价网易云面板 watch(commentTargetKey)） */
   useEffect(() => {
     const targetKey = bvid ? `bili:${bvid}` : ''
     if (targetKey === targetKeyRef.current) return
@@ -224,13 +198,12 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
     void fetchComments(true)
   }, [bvid, fetchComments])
 
-  // ===== 评论总数广播（徽章缓存，external system） =====
   useEffect(() => {
     if (!bvid) return
     setCommentTotal(`bili:${bvid}`, total)
   }, [bvid, total])
 
-  // ===== 楼层回复（10 条一页；pn 传统分页） =====
+  // 楼层回复每页 10 条，pn 为页码
   const loadFloorReplies = useCallback(
     async (
       comment: BiliCommentItem,
@@ -240,7 +213,6 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
       const key = String(comment.rpid)
       if (snapshot?.loading) return
       if (pn === 1 && snapshot?.items.length) {
-        // 已有首页数据：仅展开
         setFloorStates((prev) => ({
           ...prev,
           [key]: { ...snapshot, expanded: true },
@@ -303,7 +275,6 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
     [bvid]
   )
 
-  /** 展开 / 收起 / 追加 / 重试 */
   const toggleFloorReplies = useCallback(
     async (comment: BiliCommentItem) => {
       const key = String(comment.rpid)
@@ -345,7 +316,7 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
     [floorStates, loadFloorReplies]
   )
 
-  // ===== 滚动（rAF 节流，距底 200px 自动分页） =====
+  // 滚动用 rAF 节流，距底 200px 自动分页
   const handleCommentsScroll = () => {
     if (scrollRafRef.current !== null) return
     scrollRafRef.current = requestAnimationFrame(() => {
@@ -358,7 +329,6 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
     })
   }
 
-  /** 距底自动分页（deferred setTimeout 避免 effect 内同步 setState 告警） */
   useEffect(() => {
     if (loading || !hasMore) return
     if (comments.length === 0 && hotComments.length === 0) return
@@ -372,13 +342,11 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
     return () => clearTimeout(timer)
   }, [loading, hasMore, comments, hotComments, bvid, fetchComments])
 
-  // ==================== 渲染 ====================
   return (
     <CommentsShell
       containerRef={containerRef}
       onScroll={handleCommentsScroll}
       headerExtra={
-        /* 游客提示：未登录 B站 仅开放前 3 条主楼 */
         loginLimited && (
           <div className="ac-login-prompt">
             <div className="ac-prompt-frame">
@@ -420,8 +388,6 @@ export function BiliCommentsPanel({ bvid }: { bvid: string }) {
   )
 }
 
-// ==================== 评论卡片 ====================
-
 interface BiliCardProps {
   comment: BiliCommentItem
   isHot?: boolean
@@ -442,11 +408,11 @@ function BiliCard({
   const replyCount = comment.replyCount
   return (
     <div className={cn('ac-comment-card relative', isHot && 'ac-hot-card')}>
-      {/* 角标框架 */}
+      
       <div className="pointer-events-none absolute inset-0">
         <FrameCorners />
       </div>
-      {/* 头像 + 用户信息 */}
+      
       <div className="ac-comment-meta">
         <div className="ac-user-avatar">
           <img
@@ -465,13 +431,13 @@ function BiliCard({
           </span>
         </div>
       </div>
-      {/* 正文（表情渲染 + 点击复制） */}
+      
       <BiliCommentText
         text={comment.content}
         emote={comment.emote}
         onCopy={onCommentCopy}
       />
-      {/* 点赞数（只读展示，B站 评论点赞/回复暂不开放） */}
+      {/* 点赞只读，暂不开放点赞与回复 */}
       <div className="ac-comment-controls">
         <div className="ac-control-item cursor-default">
           <svg viewBox="0 0 1024 1024" width={14} height={14}>
@@ -484,7 +450,7 @@ function BiliCard({
           </span>
         </div>
       </div>
-      {/* 楼层回复 */}
+      
       {replyCount > 0 && (
         <div className="ac-floor-replies">
           <button

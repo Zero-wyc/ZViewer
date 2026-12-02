@@ -1,13 +1,6 @@
 /**
- * 手机竖屏水平工具行（替代右侧竖排 song-control）：竖屏下卡片全宽，
- * 右侧 50px 悬出区会出屏，改为卡片下方水平排列；收起走右上角常显按钮，
- * 此处不再重复。触屏尺寸 32px 保证可点。
- *
- * 与桌面 PlayerSongControl 同语义的入口：歌词视图开关 / 罗马音 / 翻译 /
- * 纯净模式 / 喜欢 / 播放模式（房主）/ 歌词-评论切换 / 添加视频 /
- * B站 原视频跳转 / 播放队列（弹窗固定底部 sheet）/ 设置 / UI 深浅色 /
- * 全屏。B站 条目专属的弹幕开关、网易云搜索、收藏红心仅桌面 song-control
- * 提供（竖屏行宽有限，保留高频入口）。
+ * 手机竖屏水平工具栏：桌面竖排按钮在竖屏会出屏，改为卡片下方横排
+ * 按钮 32px 触屏尺寸
  */
 import type { Socket } from 'socket.io-client'
 import {
@@ -40,7 +33,6 @@ export interface PlayerMobileToolbarRowProps {
   /** 工具行色调（跟随主题深浅，不跟播放页 UI 开关） */
   toolbarTone: PlayerUiTone
 
-  // ===== 歌词视图开关（竖屏独占整页）与歌词三开关 =====
   mobileLyricViewActive: boolean
   onToggleMobileLyricView: () => void
   hasRomaLyric: boolean
@@ -50,34 +42,28 @@ export interface PlayerMobileToolbarRowProps {
   lyricTrans: boolean
   onToggleLyricTrans: () => void
 
-  // ===== 纯净模式 =====
   bgVideoReady: boolean
   onEnterImmersive: () => void
 
-  // ===== 喜欢（网易云） =====
   canLike: boolean
   liked: boolean
   onLike: () => void
 
-  // ===== 播放模式（房主） =====
   isHost: boolean
   playMode: PlayMode
   onTogglePlayMode: () => void
 
-  // ===== 歌词/评论切换（评论数徽章以小圆点形式叠加） =====
   canComment: boolean
   rightPanelMode: 0 | 1
   commentBadge: string
   onToggleCommentPanel: () => void
 
-  // ===== 添加视频 =====
   songId?: number
   onAddMusicVideo: () => void
 
   /** B站 原视频链接：命令式读取当前播放进度（?t= 续看），渲染期仅判空 */
   getBiliSourceUrl: () => string | null
 
-  // ===== 播放队列（弹窗固定底部居中弹出） =====
   queuePopupOpen: boolean
   onToggleQueuePopup: () => void
   socket: Socket | null
@@ -85,7 +71,6 @@ export interface PlayerMobileToolbarRowProps {
   /** 队列管理权限（父级已按 canManage ?? isHost 归一） */
   canManage: boolean
 
-  // ===== 设置 / UI 深浅色 / 全屏 =====
   onOpenSettings: () => void
   uiTone: PlayerUiTone
   onToggleUiTone: () => void
@@ -136,14 +121,11 @@ export function PlayerMobileToolbarRow({
       )}
       style={{
         color: 'var(--md-sys-color-on-surface)',
-        // 工具栏色调跟随主题深浅（不跟 UI 开关）：文字三色容器级
-        // 统一覆盖，按钮的 var() 引用跟随
+        // 色调跟随主题深浅，不跟播放页 UI 开关
         ...TOOLBAR_TONE_VARS[toolbarTone],
       }}
     >
-      {/* 歌词视图开关：默认只显示播放卡，开启后歌词区独占整页。
-          高亮同桌面：跟随「开关态 且 确实有歌词」，无歌词曲目时
-          歌词视图被自动收起，图标同步呈关闭态 */}
+      {/* 歌词视图开关，高亮跟随开关态且有歌词 */}
       <button
         type="button"
         onClick={onToggleMobileLyricView}
@@ -191,7 +173,7 @@ export function PlayerMobileToolbarRow({
           <TransLyricIcon className="h-5 w-5" />
         </button>
       )}
-      {/* 纯净模式（手机端）：与桌面 song-control 同一入口 */}
+      {/* 纯净模式 */}
       {bgVideoReady && (
         <button
           type="button"
@@ -239,10 +221,7 @@ export function PlayerMobileToolbarRow({
           <PlayModeIcon mode={playMode} className="h-5 w-5" />
         </button>
       )}
-      {/* 歌词/评论切换（评论数徽章以小圆点形式叠加）：
-          与桌面端同语义——歌词视图收起时，查看评论/歌词的意图
-          即带出面板，否则 mobileLyricView=false 时面板不渲染，
-          手机端永远看不到评论区 */}
+      {/* 歌词/评论切换：歌词视图收起时点击带出面板 */}
       {canComment && (
         <button
           type="button"
@@ -266,7 +245,7 @@ export function PlayerMobileToolbarRow({
           )}
         </button>
       )}
-      {/* 添加视频 */}
+      {/* 添加视频入口 */}
       {songId != null && songId > 0 && (
         <button
           type="button"
@@ -278,7 +257,7 @@ export function PlayerMobileToolbarRow({
           <Film className="h-5 w-5" />
         </button>
       )}
-      {/* 前往 B站 原视频（仅 B站 条目，与桌面 song-control 同语义） */}
+      {/* 前往 B站 原视频 */}
       {getBiliSourceUrl() && (
         <button
           type="button"
@@ -292,8 +271,7 @@ export function PlayerMobileToolbarRow({
           <ExternalLink className="h-5 w-5" />
         </button>
       )}
-      {/* 播放队列（弹窗固定底部居中弹出；点击展开、
-          再次点击同一按钮收回，展开态按钮高亮） */}
+      {/* 播放队列，展开态按钮高亮 */}
       <button
         type="button"
         onClick={onToggleQueuePopup}
@@ -318,7 +296,7 @@ export function PlayerMobileToolbarRow({
           placement="sheet"
         />
       )}
-      {/* 快捷设置（与桌面 song-control 同一弹窗） */}
+      {/* 快捷设置 */}
       <button
         type="button"
         onClick={onOpenSettings}
@@ -328,8 +306,7 @@ export function PlayerMobileToolbarRow({
       >
         <Settings className="h-5 w-5" />
       </button>
-      {/* 播放页 UI 深浅色切换：与桌面 song-control 同一状态
-          （同样不含工具栏，工具栏随主题） */}
+      {/* 播放页 UI 深浅色切换 */}
       <button
         type="button"
         onClick={onToggleUiTone}
@@ -343,7 +320,7 @@ export function PlayerMobileToolbarRow({
       >
         <Contrast className="h-5 w-5" />
       </button>
-      {/* 全屏切换：与桌面 song-control 同一状态（iOS 不支持时静默） */}
+      {/* 全屏切换，iOS 不支持时静默 */}
       <button
         type="button"
         onClick={onToggleFullscreen}

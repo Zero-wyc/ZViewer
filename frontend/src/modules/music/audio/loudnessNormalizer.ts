@@ -1,21 +1,8 @@
 /**
- * 一起听「音量均衡」——B 方案：只衰减，不接管音频输出。
- *
- * 为什么不用 MediaElementAudioSourceNode：
- * 一旦把媒体元素接进 Web Audio 图，出声就完全依赖 AudioContext 是否 running
- * （上下文挂起 = 进度在走但没声音），而后台/锁屏播放是一起听的刚需。
- * 这里改用 captureStream 旁路取流测响度（与 AudioVisualizer 同思路），
- * 再把增益乘进 audio.volume：AudioContext 出问题最多是「不再自动调整」，
- * 绝不会把声音弄没。
- *
- * 关键前提（已实测）：captureStream 取到的是**音量之前**的信号 ——
- * 元素 volume=0.25 / muted=true 时 analyser 的 RMS 不变。因此测量结果与
- * 用户音量、与自身施加的增益都无关，不会形成「压低 → 测得更低 → 再压低」
- * 的反馈环。
- *
- * 生命周期：元素创建时 attach，退役时 detach；当前播放元素按需建立 tap
- * （captureStream + K 计权 + analyser），每 100ms 读一块算一次响度。
- * 关闭开关时不建 AudioContext、不跑定时器（零开销）。
+ * 一起听音量均衡：只衰减，不接管音频输出。
+ * 用 captureStream 旁路测响度，增益乘进 audio.volume；AudioContext 出问题最多不再自动调整。
+ * captureStream 取到的是音量之前的信号，不会形成压低→测更低→再压低的反馈环。
+ * 元素创建时 attach，退役时 detach；关闭开关时不建上下文与定时器
  */
 import {
   CACHE_MIN_MEASURED_MS,
@@ -88,8 +75,7 @@ class LoudnessNormalizer {
     this.enabled = enabled
     if (enabled) {
       this.acc.reset()
-      // 开关点击本身是用户手势：立刻建/唤醒 AudioContext，避免首次采样
-      // 落在挂起状态读到静音（之后由定时器兜底重试 resume）
+      // 开关点击是用户手势，立刻建/唤醒 AudioContext，避免首次采样读到静音
       this.ensureContext()
       if (this.supported) this.startTimer()
       return
@@ -117,10 +103,7 @@ class LoudnessNormalizer {
     this.lastAttemptAt.delete(el)
   }
 
-  /**
-   * 换曲：命中缓存就直接用上次测得的增益，否则沿用上一首的增益
-   * （同一专辑/同一音源通常接近），随后由积分器在数秒内自行收敛。
-   */
+  /** 换曲：命中缓存直接用上次增益，否则沿用上一首，随后由积分器收敛 */
   beginTrack(key: string | null): void {
     if (key === this.trackKey) return
     this.trackKey = key
@@ -141,7 +124,6 @@ class LoudnessNormalizer {
     this.listener = listener
   }
 
-  // ===== 内部：定时采样 =====
 
   private startTimer(): void {
     if (this.timer != null) return
@@ -199,12 +181,10 @@ class LoudnessNormalizer {
     this.listener?.(value)
   }
 
-  // ===== 内部：Web Audio 图 =====
 
   private ensureContext(): AudioContext | null {
     if (this.ctx) {
-      // 无手势创建会挂起；每秒尝试唤醒一次即可（挂起只影响「能不能自动调」，
-      // 不影响出声，所以失败无需处理）
+      // 无手势创建会挂起；每秒尝试唤醒一次，挂起只影响自动调整不影响出声
       if (
         this.ctx.state === 'suspended' &&
         performance.now() - this.lastResumeAt > 1000
@@ -249,8 +229,7 @@ class LoudnessNormalizer {
       this.stopTimer()
       return null
     }
-    // 元素尚未产生音轨（元数据没到 / 刚换源）时按 250ms 退避重试，避免每 100ms
-    // 调一次 captureStream；总时长约 5s，仍拿不到就放弃本元素
+    // 元素尚未产生音轨时按 250ms 退避重试，约 5s 仍拿不到就放弃
     const attempts = this.retries.get(el) ?? 0
     if (attempts > MAX_ATTACH_RETRIES) return null
     if (
@@ -336,7 +315,6 @@ class LoudnessNormalizer {
     }
   }
 
-  // ===== 内部：增益缓存（localStorage，跨会话语义） =====
 
   private loadCache(): void {
     if (this.cacheLoaded) return

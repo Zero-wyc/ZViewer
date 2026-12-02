@@ -1,29 +1,7 @@
 /**
- * 播放卡玻璃内层（Hydrogen .player）：两层结构（毛玻璃 + 透明度解耦）。
- *
- * ① 冰霜层——常驻满强度 backdrop 模糊（不随 UI 透明度淡出），负责把页面
- *    背景模糊成不透明的「磨砂底」；
- * ② UI 图层——面板底色 + 全部内容作为一个整体图层，随 UI 透明度整体淡出。
- *    图层背后是冰霜层（已模糊画面），淡出永远不会露出锐利背景 → 模糊与
- *    透明度同时成立。
- *    冰霜层/底色 tint 均 pointer-events-none：定位元素绘制在非定位内容
- *    之上，不禁用指针会盖住 UI 图层里未加 relative 的交互元素（38d19ec
- *    回归：三键播放控制按钮无法点击——进度条/音量条因 track 有 relative
- *    幸免）。
- *
- * 卡底 tint 层（**在 uiFade 图层之外**）：卡底毛玻璃采样内容亮度不定
- * （亮封面→亮底、暗视频→暗底），信息层文字色恒与卡底同源（见卡容器
- * CARD_TONE_VARS 变量覆盖注释），故 tint 与文字同组随 UI 深浅色开关切换：
- * 浅色 UI = 恒定亮白底（黑字全场景确定对比度），深色 UI = 恒定暗黑底
- * （白字同理）。刻意不放进 uiFade 图层——UI 透明度调低时若连 tint 一起
- * 淡出，文字会被稀释成灰、且露出更暗的模糊背景，反而更糊；tint 常驻才能
- * 托住文字对比度。竖屏 0.55 / 桌面横屏 0.45（桌面卡面更大，稍低不压背景）。
- *
- * 内容自上而下：封面（max-height 38vh + L 形角标内缩动画）/ 歌名（黑块
- * 滑入遮字 + 跑马灯，双击加入播放队列）/ 歌手（小方点 + 名，横屏矮窗口
- * 时行尾收纳迷你三键）/ 进度条 + 音频可视化 / 三键控制 / 音量横条。
- * vh 尺寸全部 max() 保底，保证横屏矮窗口下仍可读可点；滑条挂 touch-slider
- * 禁触屏滚动。
+ * 播放卡玻璃内层：冰霜层常驻模糊，UI 图层随透明度淡出；卡底 tint 在 uiFade 图层外托住文字对比度。
+ * 冰霜层与 tint 层 pointer-events-none，避免遮挡 UI 中的交互元素。
+ * 尺寸用 max() 保底横屏矮窗口可读可点，滑条挂 touch-slider 禁触屏滚动。
  */
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { Music } from 'lucide-react'
@@ -119,8 +97,7 @@ export function PlayerCardFace({
           WebkitBackdropFilter: 'blur(var(--lt-ui-blur, 12px))',
         }}
       />
-      {/* 卡底 tint 层（**在 uiFade 图层之外**）：tint 常驻托住文字对比度
-          （分层原理见组件头注释）；浅色 UI = 白玻璃、深色 UI = 黑玻璃 */}
+      {/* tint 在 uiFade 图层外常驻，托住文字对比度 */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
@@ -134,8 +111,7 @@ export function PlayerCardFace({
         className="relative flex h-full w-full flex-col"
         style={uiFade < 1 ? { opacity: uiFade } : undefined}
       >
-        {/* 封面（max-height 38vh + 轻阴影）+ L 形角标内缩动画；
-          竖屏手机限高防吃掉控制区 */}
+        {/* 封面限高，竖屏手机防吃掉控制区 */}
         <div className="relative shrink-0 p-[max(1.5vh,10px)]">
           <div
             className="relative overflow-hidden"
@@ -147,8 +123,7 @@ export function PlayerCardFace({
                 alt={coverAlt}
                 className={cn(
                   'block w-full object-cover',
-                  // B站歌 + 正方形设置：封面居中裁剪呈正方形显示
-                  //（网易云封面本就是正方形，不受此项影响）
+                  // B站歌 + 正方形设置才裁剪；网易云封面本就是正方形
                   isBiliSong && biliCoverShape === 'square' && 'aspect-square'
                 )}
                 style={{
@@ -171,9 +146,7 @@ export function PlayerCardFace({
               </div>
             )}
           </div>
-          {/* 封面四角括号（Hydrogen Player.vue .c-border1..4：L 形，
-            各角独立贴合动画；终态相对卡边内缩 1vh，与毛玻璃边缘留出间隙；
-            max() 保底横屏矮窗口可见性） */}
+          {/* 四角 L 形边框，max() 保底矮窗口可见 */}
           <span
             className="c-border-in-tl pointer-events-none absolute left-[max(1vh,5px)] top-[max(1vh,5px)] h-[max(4vh,20px)] w-[max(4vh,20px)] border-l-2 border-t-2"
             style={{ borderColor: 'var(--md-sys-color-on-surface)' }}
@@ -196,10 +169,9 @@ export function PlayerCardFace({
           />
         </div>
 
-        {/* 歌曲信息：歌名（黑块滑入遮字 + 跑马灯）+ 歌手（小方点 + 名） */}
+        
         <div className="shrink-0 px-[max(1.5vh,10px)] pt-[max(1vh,6px)]">
-          {/* 歌名行（Hydrogen .info-music:first-child：pb 1.2vh + overflow 隐藏；
-            双击加入播放队列——网易云歌弹顶部提示/确认） */}
+          {/* 歌名行双击加入播放队列 */}
           <div
             className="relative min-w-0 overflow-hidden pb-[max(1.2vh,7px)]"
             onDoubleClick={onSongNameDoubleClick}
@@ -211,8 +183,7 @@ export function PlayerCardFace({
                 className="pl-[max(1.5vh,10px)] text-[max(2.4vh,15px)] font-bold leading-[max(2.9vh,20px)] text-[var(--md-sys-color-on-surface)]"
               />
             </div>
-            {/* 黑色滑块：默认藏在左侧（露 5px 竖条，Hydrogen music-name-lable
-              原版样式；文字缩进 1.5vh 与竖条留出间隙），切歌时滑入遮住整行 */}
+            {/* 切歌时黑块滑入遮住整行 */}
             <span
               aria-hidden="true"
               className="absolute left-0 top-0 h-[max(2.9vh,20px)] w-full transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.12,1)]"
@@ -224,10 +195,7 @@ export function PlayerCardFace({
               }}
             />
           </div>
-          {/* 歌手行（Hydrogen .music-author-lable：top1px/left-2px 小方框
-            套 4px 中心点 rgb(105,105,105)；文本 10px 左距 10px）。
-            横屏矮窗口（isLandscapeShort）：迷你三键收纳到行尾右端——
-            高度不足时下方独立三键行取消，控件区不再臃肿 */}
+          {/* 横屏矮窗口把迷你三键收纳到歌手行尾 */}
           <div className="relative flex min-w-0 items-center">
             <span
               className="pointer-events-none absolute -left-[2px] top-[1px] block h-2 w-2 shrink-0"
@@ -288,11 +256,9 @@ export function PlayerCardFace({
           </div>
         </div>
 
-        {/* 控制区（Hydrogen .player-control：进度 / 三键 / 音量 纵向分布；
-          滑条挂 touch-slider 禁触屏滚动，vh 尺寸全部 max() 保底，
-          保证横屏矮窗口下仍可读可点） */}
+        {/* 控制区：进度 / 三键 / 音量，vh 尺寸 max() 保底 */}
         <div className="flex min-h-0 flex-1 flex-col justify-between px-[max(1.5vh,10px)] pb-[max(1vh,6px)] pt-[max(1.5vh,10px)]">
-          {/* 进度区：时间行（1.5vh）+ 细黑条滑块（1.3vh + 0.5px 描边） */}
+          
           <div className="shrink-0">
             <PlayerProgressBar
               durationSec={durationSec}
@@ -303,8 +269,7 @@ export function PlayerCardFace({
               onRequestSeek={onRequestSeek}
             />
 
-            {/* 音频可视化（设置：音频可视化 → 真实频谱于进度条下方；
-              captureStream 旁路 WebAudio analyser，Hydrogen 同思路） */}
+            {/* 音频可视化：captureStream 旁路 WebAudio analyser */}
             {audioVisualizer && (
               <div
                 className="flex shrink-0 items-center justify-center pt-[max(0.6vh,4px)]"
@@ -315,10 +280,7 @@ export function PlayerCardFace({
             )}
           </div>
 
-          {/* 三键控制（5vh，原版线条式 SVG：< 形箭头 / 描边三角 / 双竖线；
-            active 缩放 0.9；max(5vh,36px) 保底触屏可点）。
-            横屏矮窗口时隐藏——三键已收纳到歌手行右端（见上方
-            isLandscapeShort 分支），避免控件区纵向臃肿 */}
+          {/* 横屏矮窗口隐藏独立三键，已收纳到歌手行 */}
           {!isLandscapeShort && (
             <div className="flex shrink-0 items-center justify-evenly">
               <button
@@ -363,10 +325,7 @@ export function PlayerCardFace({
             </div>
           )}
 
-          {/* 音量区（滑块与进度同款 + VOLUME 标签与百分比；
-            手机端保留——蓝牙/外放场景仍需软件音量）。
-            横屏矮窗口隐藏：物理音量键触手可及，软件音量让位给
-            进度条——高度不足时本区会与进度条重叠出框 */}
+          {/* 横屏矮窗口隐藏软件音量，手机端保留 */}
           {!isLandscapeShort && (
             <div className="shrink-0">
               <div

@@ -1,4 +1,4 @@
-/** 保存过的本地音量优先；无效值使用服务器默认百分比（缺省 50%）。 */
+/** 本地保存音量优先，无效值用服务器默认百分比（缺省 50%） */
 export function initialMusicVolume(
   saved: string | null,
   defaultPercent = 50

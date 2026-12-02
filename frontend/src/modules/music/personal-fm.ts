@@ -16,7 +16,7 @@ const initial = {
   activeKey: null as string | null,
 }
 
-/** FM 会话由房间播放器持有，切换音乐页面不会丢失候选或停止续播。 */
+/** FM 会话由房间播放器持有，切换音乐页面不丢候选、不停续播 */
 export const usePersonalFmStore = create<
   typeof initial & {
     generation: number
@@ -87,23 +87,20 @@ export function mapFmSong(item: FmSongItem): NcmSong {
 }
 
 /**
- * 历史去重窗口：只避开最近播放过的少数曲目。
- *
- * 去重曾经覆盖整段 history（上限 100 首），长时间漫游后每次补拉都会被
- * 「都是听过的」挡成 0 首新候选，候选池耗尽即停播。改为只回避最近
- * RECENT_AVOID 首——既避免切歌后马上重复，又不会让会话越久越容易断流。
+ * 历史去重只回避最近 RECENT_AVOID 首：整段 history 去重会让长会话的补拉
+ * 全被挡成 0 首，候选池耗尽即停播
  */
 const RECENT_AVOID = 12
 
 export interface FetchFmPoolOptions {
   /**
-   * 允许与历史重复（仅避开池内与当前曲）。
-   * 候选池已经耗尽时的兜底：宁可再听一首老歌，也不要把自动续播停死。
+   * 允许与历史重复，仅避开池内与当前曲
+   * 候选耗尽时的兜底：宁可重听一首，也不让自动续播停死
    */
   allowRepeats?: boolean
 }
 
-/** 请求按代次去重；切模式、换曲、离房后的旧响应不能覆盖新候选。 */
+/** 请求按代次去重：切模式、换曲、离房后的旧响应不能覆盖新候选 */
 let pending: { key: string; promise: Promise<void> } | null = null
 export function fetchPersonalFmPool(
   request: (url: string) => Promise<FmSongItem[]>,
@@ -111,7 +108,7 @@ export function fetchPersonalFmPool(
 ): Promise<void> {
   const state = usePersonalFmStore.getState()
   const generation = state.generation
-  // 兜底请求与常规请求语义不同，不能互相复用（否则拿到被历史挡空的结果）
+  // 兜底请求与常规请求语义不同，不能复用同一结果
   const key = `${generation}:${options?.allowRepeats ? 'repeat' : 'fresh'}`
   if (pending?.key === key) return pending.promise
   const promise = (async () => {
@@ -188,9 +185,8 @@ export async function advancePersonalFm(
     next = pick()
   }
   if (!next) {
-    // 仍无候选：只避开池内与当前曲再拉一批（允许与历史重复）。
-    // 推荐批次偶尔全是近期听过的歌，此前会直接判定「没有新歌」并把
-    // 自动续播停死——续播断开才是真问题，重复听一首可以接受。
+    // 仍无候选：只避开池内与当前曲再拉一批，允许与历史重复
+    // 整批都听过时若判成没有新歌，自动续播会停死，重听一首可以接受
     await deps.refill({ allowRepeats: true })
     if (!valid()) return
     next = pick()

@@ -1,17 +1,4 @@
-/**
- * 添加视频弹窗（Hydrogen components/MusicVideo.vue 截图可见部分 1:1 复刻）。
- *
- * 黑色弹窗结构：标题（添加视频 / ADD VIDEO FOR {songName}）+ B站账号区
- * （未登录 NONE / 已登录头像+昵称+大会员水印 + 登录/退出按钮）+ BV号输入框
- * + 视频信息区（NONE / 封面+标题+UP主+分P chips）+ 右侧 搜索/删除 按钮列。
- *
- * 与 Hydrogen 的差异（Web 架构约束）：
- * - 登录复用 ZViewer 的 B站扫码链路（/api/stream/bilibili/*），二维码内嵌
- *   在账号区轮询（Hydrogen 为 Electron 窗口 API + session cookie）
- * - 无本地视频下载缓存与「视频插入点」时间段概念：搜索到视频后即写入
- *   本地关联（musicVideoStore，按 songId 保存），供完整播放器视频背景消费；
- *   删除按钮语义为解除当前歌曲的视频关联
- */
+/** 添加视频弹窗：登录 B站、按 BV 号搜索并关联视频背景到当前歌曲 */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getBilibiliLoginStatus,
@@ -35,12 +22,10 @@ import {
 } from '../musicVideoStore'
 import { t } from '@/i18n'
 
-/** 二维码轮询间隔（ms，Hydrogen 3s，ZViewer MoviePushPanel 为 2s） */
+/** 二维码轮询间隔（ms） */
 const QR_POLL_INTERVAL_MS = 2000
 
-/** B站 图片展示兜底：hdslb 直链在应用内被 Referer 防盗链拦截（403），
- *  统一走 /api/stream/proxy-image 代理（与队列/收藏/评论/一起看侧同一
- *  范式；账号头像与视频封面均为后端透传的原始直链） */
+/** B站 图片走 /api/stream/proxy-image 代理：hdslb 直链被 Referer 防盗链拦截（403） */
 function toDisplayableBiliImage(url: string): string {
   return isBilibiliImageUrl(url) ? buildBilibiliImageProxyUrl(url) : url
 }
@@ -48,7 +33,7 @@ function toDisplayableBiliImage(url: string): string {
 interface MusicVideoModalProps {
   /** 当前歌曲 songId（视频关联按歌曲保存） */
   songId: number
-  /** 当前歌曲名（标题 ADD VIDEO FOR 后的粉色文字） */
+  /** 当前歌曲名 */
   songName: string
   onClose: () => void
 }
@@ -84,7 +69,6 @@ export function MusicVideoModal({
   // 打开时按已保存的关联回填（BV号 + 视频信息 + 分P）
   const prefillSongIdRef = useRef<number | null>(null)
 
-  // 打开时加载账号状态（Hydrogen 打开弹窗时校验已存 cookie 同语义）
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -101,7 +85,7 @@ export function MusicVideoModal({
     }
   }, [])
 
-  // 二维码轮询：2s 一次；status 2=登录成功（后端已存 cookie）、3=过期重新生成
+  // 轮询二维码：status 2 为登录成功，3 为过期需重新生成
   useEffect(() => {
     if (!qrLogin) return
     let cancelled = false
@@ -143,7 +127,7 @@ export function MusicVideoModal({
     }
   }, [qrLogin])
 
-  // 打开时回填已保存的视频关联（每首歌曲只回填一次，避免覆盖用户编辑）
+  // 每首歌只回填一次，避免覆盖用户编辑
   useEffect(() => {
     if (prefillSongIdRef.current === songId) return
     prefillSongIdRef.current = songId
@@ -162,7 +146,6 @@ export function MusicVideoModal({
     })()
   }, [songId])
 
-  /** 登录 / 退出（Hydrogen loginOrLogout 同语义） */
   const handleLoginOrLogout = useCallback(async () => {
     if (biliUser) {
       try {
@@ -184,8 +167,7 @@ export function MusicVideoModal({
     }
   }, [biliUser, qrLogin])
 
-  /** 搜索（Hydrogen search/checkUrl 同语义：取 BV → x/web-interface/view）；
-      搜索成功即写入歌曲的视频关联（选定默认分 P），供视频背景消费 */
+  /** 搜索 BV 号并写入歌曲的视频关联，默认选第一个分 P */
   const handleSearch = useCallback(async () => {
     const bvid = extractBvid(videoUrl)
     if (!bvid) {
@@ -214,7 +196,7 @@ export function MusicVideoModal({
     }
   }, [videoUrl, songId])
 
-  /** 切换分 P：更新关联的 cid（视频背景下次解析生效） */
+  /** 切换分 P：更新关联 cid，下次解析生效 */
   const handleSelectPage = useCallback(
     (cid: number) => {
       setSelectedCid(cid)
@@ -230,7 +212,7 @@ export function MusicVideoModal({
     [videoInfo, loadedBvid, songId]
   )
 
-  /** 删除（解除当前歌曲的视频关联，视频背景回退封面模糊） */
+  /** 解除当前歌曲的视频关联 */
   const handleDelete = useCallback(() => {
     removeMusicVideo(songId)
     setVideoInfo(null)
@@ -245,7 +227,7 @@ export function MusicVideoModal({
       className="absolute left-1/2 top-1/2 z-[999] h-[600px] w-[450px] -translate-x-1/2 -translate-y-1/2"
       style={{ backgroundColor: 'rgba(44, 50, 51, 1)' }}
     >
-      {/* 关闭 X（Hydrogen .close 内联 SVG） */}
+      {/* 关闭按钮 */}
       <button
         type="button"
         aria-label={t('关闭')}
@@ -274,7 +256,7 @@ export function MusicVideoModal({
         </svg>
       </button>
 
-      {/* 标题区（.set-video-title） */}
+      {/* 标题区 */}
       <div
         className="flex flex-col text-left text-white"
         style={{ backgroundColor: 'rgba(0, 0, 0, 0.75)', padding: '10px 15px' }}
@@ -301,10 +283,10 @@ export function MusicVideoModal({
         </span>
       </div>
 
-      {/* 内容区（.set-video-info） */}
+      {/* 内容区 */}
       <div style={{ padding: '10px 15px' }}>
         <div className="flex flex-row justify-between">
-          {/* B站账号区（.bili-account .account-info） */}
+          {/* B站账号区 */}
           <div
             className="relative select-none overflow-hidden"
             style={{
@@ -329,7 +311,6 @@ export function MusicVideoModal({
               BILIBILI ACCOUNT
             </span>
             {qrLogin ? (
-              // 扫码登录：二维码 + 状态文字内嵌在账号区
               <div className="flex h-full w-full items-center gap-3 px-3 pt-2">
                 <img
                   src={qrLogin.qrDataUrl}
@@ -407,7 +388,7 @@ export function MusicVideoModal({
               </span>
             )}
           </div>
-          {/* 登录/退出按钮（.account-button） */}
+          {/* 登录/退出按钮 */}
           <button
             type="button"
             className="hover:bg-black/35 active:bg-black/65"
@@ -426,7 +407,7 @@ export function MusicVideoModal({
           </button>
         </div>
 
-        {/* 链接输入框（.video-url） */}
+        {/* 链接输入框 */}
         <div className="mt-[10px]">
           <input
             type="text"
@@ -450,9 +431,9 @@ export function MusicVideoModal({
           />
         </div>
 
-        {/* 视频信息 + 搜索/删除（.video-add） */}
+        {/* 视频信息与操作按钮 */}
         <div className="flex flex-row justify-between">
-          {/* 视频信息区（.video-info） */}
+          {/* 视频信息区 */}
           <div
             className="relative"
             style={{
@@ -525,7 +506,7 @@ export function MusicVideoModal({
                     </span>
                   </div>
                 </div>
-                {/* 分 P 列表（多 P 时横滚 chips） */}
+                {/* 分 P 列表，多 P 时横向滚动 */}
                 {videoInfo.pages.length > 1 && (
                   <div className="mt-[10px] flex flex-row overflow-x-auto overflow-y-hidden pb-[6px]">
                     {videoInfo.pages.map((p) => (
@@ -576,7 +557,7 @@ export function MusicVideoModal({
               </span>
             )}
           </div>
-          {/* 搜索/删除按钮列（.video-other） */}
+          {/* 搜索/删除按钮列 */}
           <div
             className="flex w-[18%] flex-col justify-between"
             style={{ marginTop: 10 }}

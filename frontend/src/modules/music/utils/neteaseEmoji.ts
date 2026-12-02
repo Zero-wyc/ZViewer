@@ -1,8 +1,5 @@
 /**
- * 网易云表情解析（Hydrogen emojiParser.js 一比一平移）。
- *
- * PC Web 官方映射：name → emoji_{ID}.png；Android 评论社区 CustomEmojiMap
- * 提供多多/西西系列直链；未公开图片资源的表情继续用 Unicode 兜底。
+ * 网易云表情解析：PC Web 用 name → emoji_{ID}.png，Android 评论区表情用直链，未公开资源的用 Unicode
  */
 
 const NETEASE_EMOJI_BASE_URL =
@@ -435,7 +432,7 @@ export interface EmojiTokenInfo {
   name: string
   canonicalName: string
   original: string
-  /** 文本兜底内容（image 加载失败时可降级显示） */
+  /** 文本内容，image 加载失败时降级显示 */
   content: string
   /** image 类型时的图片直链 */
   src?: string
@@ -496,7 +493,7 @@ export function resolveEmojiToken(token: string): EmojiTokenInfo | null {
   return null
 }
 
-/** 文本片段 / 表情 token 的混合结构（React 渲染用） */
+/** 文字与表情 token 的混合片段（React 渲染用） */
 export type TextEmojiSegment =
   | { type: 'text'; content: string }
   | {
@@ -508,7 +505,7 @@ export type TextEmojiSegment =
       src?: string
     }
 
-/** 将评论文本分割为【文字/表情 token】混合数组（Hydrogen parseTextWithEmoji 同语义） */
+/** 将评论文本切分为文字/表情 token 数组 */
 export function parseTextWithEmoji(text: string): TextEmojiSegment[] {
   if (!text) return [{ type: 'text', content: '' }]
   const result: TextEmojiSegment[] = []

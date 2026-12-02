@@ -1,9 +1,4 @@
-/**
- * 网易云扫码登录弹窗（逻辑迁移自 MusicSearchPanel 的二维码弹窗）。
- *
- * 由 MusicAppShell 挂载（store.loginModalOpen 控制），顶部出现、无全屏遮罩、
- * 圆角玻璃卡；useNcmLogin 驱动扫码状态机（800 失效自动重建 / 803 成功关闭）。
- */
+/** 网易云扫码登录弹窗；800 表示二维码失效需重建，803 表示登录成功 */
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/Button'
@@ -16,11 +11,9 @@ import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
 export interface MusicQrLoginModalProps {
-  /** 关闭弹窗（登录成功 / 用户点关闭时回调） */
   onClose: () => void
 }
 
-/** 扫码状态文案 */
 const QR_STATUS_TEXT: Record<string, string> = {
   generating: '正在生成二维码…',
   waiting: '请使用网易云音乐 App 扫码登录',
@@ -40,12 +33,10 @@ export function MusicQrLoginModal({ onClose }: MusicQrLoginModalProps) {
     loginStatus,
   } = useNcmLogin()
 
-  // 挂载即启动扫码登录
   useEffect(() => {
     void startLogin()
   }, [startLogin])
 
-  // 登录成功：提示并关闭弹窗
   useEffect(() => {
     if (status === 'success') {
       message.success(t('网易云登录成功'))
@@ -60,7 +51,7 @@ export function MusicQrLoginModal({ onClose }: MusicQrLoginModalProps) {
 
   return createPortal(
     <>
-      {/* 透明捕获层：点击外部关闭（不遮挡视觉） */}
+      
       <div
         className="fixed inset-0 z-[998]"
         onClick={handleClose}
@@ -137,7 +128,7 @@ export function MusicQrLoginModal({ onClose }: MusicQrLoginModalProps) {
               {t('重新获取二维码')}
             </Button>
           )}
-          {/* 已登录账号：提供退出入口（与 Hydrogen app-option 账号登录/退出一致） */}
+          
           {loginStatus.loggedIn && (
             <Button
               variant="ghost"

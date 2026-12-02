@@ -1,8 +1,6 @@
 /**
- * 网易云自建歌单的预取与模块级缓存（Hydrogen libraryStore 预载同思路）。
- *
- * 「添加到我的歌单」面板的数据源：触发按钮 hover 即预取，面板打开命中
- * 缓存零等待，列表挂载不与展开动画抢帧；TTL 5 分钟，新建歌单后失效。
+ * 网易云自建歌单的预取与模块级缓存：「添加到我的歌单」面板的数据源
+ * 按钮 hover 即预取，面板打开命中缓存；TTL 5 分钟，新建歌单后失效
  */
 import { apiGet } from './musicApi'
 import { t } from '@/i18n'
@@ -32,8 +30,7 @@ export function prefetchUserPlaylists(): Promise<UserPlaylistItem[]> {
   }
   if (userPlaylistInflight) return userPlaylistInflight
   userPlaylistInflight = (async () => {
-    // 注意端点是 /user/account（Hydrogen getUserProfile 同款），
-    // 新版 NCM API 包的 /account 端点已被移除（返回 404）
+    // 必须用 /user/account，新版 NCM API 包的 /account 已移除（返回 404）
     const acc = await apiGet<{
       account?: { id?: number }
       profile?: { userId?: number }

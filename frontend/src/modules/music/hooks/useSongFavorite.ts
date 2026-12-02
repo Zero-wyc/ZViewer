@@ -1,21 +1,7 @@
 /**
- * 播放页「喜欢 / 收藏」双子红心能力。
- *
- * 网易云与 B站 两套完全不同的红心语义，原先都内联在 ListenTogetherPanel：
- *
- * **网易云喜欢（likeSong）**
- * - 可用条件：已登录 + 有效 songId
- * - 初始态由 `/account` 取 uid 再 `/likelist` 取 ids 判定，失败静默（按钮
- *   仍可点，走乐观更新）
- * - 点击乐观更新，失败回滚
- * - 切歌重置乐观态（render 期派生，替代 effect 内同步 setState）
- *
- * **B站 收藏（歌词页工具栏红心）**
- * - 目标夹来自设置「红心收藏夹」，一键收藏/取消收藏
- * - 回显走官方 fav/folder/created/list-all：任意夹命中即点亮，**不限于设置
- *   的目标夹**（视频可能已被 B站 端收进别的夹 / 夹改名）
- * - 取消收藏时带「实际命中的夹 id」回传，避免按标题解析到别的夹
- * - 本地会话记忆 biliCollectedMark 与官方查询结果对齐
+ * 红心能力：网易云「喜欢」与 B站「收藏」两套独立语义
+ * 网易云：已登录 + 有效 songId 时可用，乐观更新失败回滚，切歌重置
+ * B站：收藏/取消走官方接口；回显任意收藏夹命中即点亮，取消时带实际命中的夹 id
  */
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../musicApi'
@@ -41,13 +27,12 @@ export function useSongFavorite({
   biliBvid,
   ncmLoggedIn,
 }: UseSongFavoriteOptions) {
-  // ===== 网易云喜欢：可用条件 = 已登录 + 有效 songId =====
   const canLike = ncmLoggedIn && songId != null && songId > 0
   /** 喜欢（乐观状态） */
   const [liked, setLiked] = useState(false)
   const [likeBusy, setLikeBusy] = useState(false)
 
-  // 切歌重置乐观态（render 期派生）
+  // 切歌重置乐观态
   const [prevSongId, setPrevSongId] = useState<number | null | undefined>(
     songId
   )
@@ -56,7 +41,6 @@ export function useSongFavorite({
     setLiked(false)
   }
 
-  // 查询当前喜欢状态（/account 取 uid → /likelist 取 ids）
   useEffect(() => {
     if (!canLike || songId == null) return
     let cancelled = false
@@ -75,7 +59,7 @@ export function useSongFavorite({
         const ids = list?.data?.ids ?? []
         if (Array.isArray(ids)) setLiked(ids.includes(songId))
       } catch {
-        // 静默失败：按钮仍可点（乐观更新），仅初始状态未知
+        // 查询失败仍可乐观更新
       }
     }
     void query()
@@ -84,7 +68,7 @@ export function useSongFavorite({
     }
   }, [canLike, songId])
 
-  /** 点击红心：乐观更新 + 失败回滚 */
+  /** 点击红心，失败回滚 */
   const toggleLike = useCallback(async () => {
     if (!canLike || songId == null || likeBusy) return
     const nextLiked = !liked
@@ -95,21 +79,18 @@ export function useSongFavorite({
         `/api/music/ncm/like?id=${songId}&like=${nextLiked}&timestamp=${Date.now()}`
       )
     } catch {
-      // 失败回滚乐观状态
       setLiked(!nextLiked)
     } finally {
       setLikeBusy(false)
     }
   }, [canLike, songId, liked, likeBusy])
 
-  // ===== B站 收藏：直接收藏到「红心收藏夹」+ 打开收藏夹选择弹窗 =====
   const biliLikeFavTitle = normalizeBiliLikeFavTitle(
     useMusicSettingsStore((s) => s.biliLikeFavTitle)
   )
   const [biliFavModalOpen, setBiliFavModalOpen] = useState(false)
   const [biliCollecting, setBiliCollecting] = useState(false)
-  /** 红心收藏标记：folder/folderId 为**实际命中**的收藏夹（官方接口查得，
-   *  可能不是设置的目标夹——视频可能被在 B站 端收进别的夹/夹改名） */
+  /** 收藏标记：folder/folderId 为实际命中的收藏夹，可能不是设置的目标夹 */
   const [biliCollectedMark, setBiliCollectedMark] = useState<{
     bvid: string
     folder: string
@@ -117,9 +98,7 @@ export function useSongFavorite({
   } | null>(null)
   const biliCollected = biliBvid != null && biliCollectedMark?.bvid === biliBvid
 
-  /** 收藏/取消收藏开关：已收藏（该视频在任意收藏夹中）时点击即取消收藏
-   *  （后端 resource/deal del_media_ids，定向到实际命中的收藏夹 id），
-   *  否则一键收藏到设置的目标夹 */
+  /** 已收藏则取消（定向实际命中的夹 id），否则收藏到设置的目标夹 */
   const toggleBiliCollect = useCallback(async () => {
     if (!biliBvid || biliCollecting) return
     const collected = biliCollectedMark?.bvid === biliBvid
@@ -134,7 +113,7 @@ export function useSongFavorite({
         bvid: biliBvid,
         folderTitle: biliLikeFavTitle,
         action: collected ? 'remove' : 'add',
-        // 取消收藏时带实际命中夹的 id，避免按标题解析到别的夹
+        // 取消时带命中夹 id，避免按标题解析错夹
         ...(collected && biliCollectedMark?.folderId
           ? { mediaId: biliCollectedMark.folderId }
           : {}),
@@ -173,10 +152,7 @@ export function useSongFavorite({
     }
   }, [biliBvid, biliCollecting, biliCollectedMark, biliLikeFavTitle])
 
-  // 红心回显：切到 B站 歌曲时用 B站 官方接口查询该视频是否已在收藏夹里
-  // （fav/folder/created/list-all 带 rid → fav_state，任意夹命中即点亮，
-  //  不限于设置的目标夹；未登录/失败静默，回显是辅助能力不弹错误——
-  //  本地会话内的 mark 仍以此查询结果对齐）
+  // 官方接口回显：任意收藏夹命中即点亮，失败静默
   useEffect(() => {
     if (!biliBvid) return
     let cancelled = false

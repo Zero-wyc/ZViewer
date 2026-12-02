@@ -7,20 +7,11 @@ import {
 } from './store-settings'
 
 /**
- * 一起听模块全局状态。
+ * 一起听模块全局状态
  *
- * 说明：
- * - queue / currentKey / isPlaying / playMode 为房间同步状态的本地镜像，
- *   由 useListenTogether 依据 socket 事件与 audio 元素事件维护
- * - currentKey 为当前曲目的权威标识（`ncm:<songId>`），与队列条目匹配；
- *   currentSongId 为其兼容字段
- * - positionSec 为本地 audio 进度镜像（timeupdate 驱动），供进度条/歌词消费
- * - hostOffline 为观众端的房主离线判定（host-disconnected / sharer-ready 事件
- *   + 服务器心跳与 get-state ack 的 hostOnline 持续校正），决定 canControl
- * - loginStatus 由 useNcmLogin 维护
- * - syncNotice 为播放器左上角提示文字（自动消失逻辑由组件实现）
- * - page / playerOverlayOpen / queuePopupOpen / loginModalOpen 为 Hydrogen
- *   主框架的 UI 状态（顶部导航多页切换 / 完整播放器覆盖层 / 队列弹窗 / 登录弹窗）
+ * queue / currentKey / isPlaying / playMode 是房间同步状态的本地镜像，由 useListenTogether 维护
+ * currentKey 是当前曲目的权威标识（ncm:<songId>），currentSongId 为兼容字段
+ * positionSec 是 timeupdate 驱动的进度镜像；hostOffline 决定 canControl
  */
 
 /** 主区域页面标识（MusicAppShell 内容区多页切换） */
@@ -50,9 +41,7 @@ function defaultMusicPage(): MusicPage {
 }
 
 /**
- * 从 localStorage 恢复上次所在的主区域页面（如哔哩哔哩页，刷新后仍停留）；
- * 无记录/非法值/隐私模式读取失败回退「进入一起听默认页」设置
- * （设置页「进入一起听默认页」，默认网易云首页）
+ * 恢复上次所在的主区域页面，无记录、非法值或读取失败时用「进入一起听默认页」设置
  */
 function loadInitialPage(): MusicPage {
   try {
@@ -61,7 +50,7 @@ function loadInitialPage(): MusicPage {
       return stored as MusicPage
     }
   } catch {
-    // ignore：隐私模式等场景读取失败
+    // 隐私模式下读取失败，用默认页
   }
   return defaultMusicPage()
 }
@@ -82,8 +71,7 @@ export function musicItemKey(item: MusicQueueItem): string {
   return `ncm:${item.songId}`
 }
 
-/** 从 key 解析来源与标识（无法解析时返回 null）。
- *  siren: 前缀为塞壬支持移除前的历史数据，解析为 null（不可播放） */
+/** 从 key 解析来源与标识，无法解析返回 null；siren: 前缀是移除支持前的历史数据，同样返回 null */
 export type ParsedMusicKey =
   | { source: 'ncm'; id: string; songId: number }
   | { source: 'bili'; bvid: string; cid: number }
@@ -110,10 +98,8 @@ export function parseMusicKey(
 }
 
 /**
- * 当前播放来源对应的活动播放列表（两源列表完全独立的视图/切歌语义）。
- * B站 播放列表已并入房间队列（source=bili 条目，全房间同步）：
- * - 当前为 B站 曲目 → 房间队列中的 B站 条目
- * - 当前为网易云曲目 / 未播放 → 房间队列去除 B站 条目（网易云播放列表）
+ * 当前播放来源对应的活动播放列表，两个源的列表相互独立
+ * 当前为 B站 曲目取队列中的 B站 条目，否则取非 B站 条目
  */
 export function activeQueueOf(state: {
   queue: MusicQueueItem[]
@@ -163,8 +149,7 @@ export interface MusicState {
    */
   biliRecommendedKeys: string[]
 
-  // ===== UI 状态（Hydrogen 主框架） =====
-  /** 主区域当前页面（切页即持久化，刷新/重开应用后恢复原页面） */
+  /** 主区域当前页面（切页即持久化，刷新后恢复） */
   page: MusicPage
   /** 顶部搜索关键词（搜索框回车写入，搜索页消费） */
   searchKeywords: string
@@ -186,8 +171,7 @@ export interface MusicState {
     cover?: string
   } | null
 
-  // ===== Actions =====
-  /** 覆盖队列（按 order 升序排序后写入） */
+  /** 覆盖队列（按 order 升序写入） */
   setQueue: (items: MusicQueueItem[]) => void
   /** 设置当前播放曲目 key（同步维护 ncm 兼容字段 currentSongId） */
   setCurrentKey: (key: string | null) => void
@@ -241,8 +225,7 @@ export interface MusicState {
   ) => void
   /** 重置为初始状态（离开房间时调用） */
   reset: () => void
-  /** 仅重置房间播放相关状态（queue/当前曲目/进度/播放标志），
-   *  保留登录态与 UI 状态（音乐页卸载时调用，不清网易云登录） */
+  /** 仅重置播放状态（queue/当前曲目/进度/播放标志），保留登录态与 UI 状态 */
   resetPlayback: () => void
 }
 
@@ -297,7 +280,7 @@ export const useMusicStore = create<MusicState>((set) => ({
   setSyncNotice: (notice, kind) =>
     set({
       syncNotice: notice,
-      // 清除时重置类别；设置时未指定默认为 info（纯状态提示）
+      // 清除时重置类别，设置时未指定默认为 info
       syncNoticeKind: notice == null ? 'info' : (kind ?? 'info'),
     }),
   pushSyncAck: (username) =>
@@ -306,7 +289,7 @@ export const useMusicStore = create<MusicState>((set) => ({
         ...s.syncAcks,
         { id: Date.now() + Math.random(), username, at: Date.now() },
       ]
-      // 上限 4 条：多人同时同步完成时提示区不会无限堆叠
+      // 上限 4 条，避免提示区堆叠
       return { syncAcks: next.slice(-4) }
     }),
   pruneSyncAcks: (ttlMs) =>
@@ -329,17 +312,16 @@ export const useMusicStore = create<MusicState>((set) => ({
   setBiliSearchKeyword: (keyword) => set({ biliSearchKeyword: keyword }),
   setPage: (page) => {
     set({ page })
-    // 记忆当前页面：刷新/重开应用后由 loadInitialPage 恢复
+    // 记住当前页面，刷新后由 loadInitialPage 恢复
     try {
       localStorage.setItem(MUSIC_PAGE_STORAGE_KEY, page)
     } catch {
-      // ignore：隐私模式等场景写入失败可忽略
+      // 隐私模式下写入失败可忽略
     }
   },
   setSearchKeywords: (keywords) => set({ searchKeywords: keywords }),
   setPlayerOverlayOpen: (open) => set({ playerOverlayOpen: open }),
-  /** 带滑出动画关闭完整播放器覆盖层：先标记 closing（0.5s 滑出动画），
-   *  动画结束后真正卸载（对应 Hydrogen .player-leave 过渡） */
+  /** 带滑出动画关闭完整播放器覆盖层：先标记 closing，0.5s 后真正卸载 */
   closePlayerOverlay: () => {
     set({ playerOverlayClosing: true })
     setTimeout(() => {
@@ -350,9 +332,7 @@ export const useMusicStore = create<MusicState>((set) => ({
   setLoginModalOpen: (open) => set({ loginModalOpen: open }),
   setPendingAlbumDetail: (d) => set({ pendingAlbumDetail: d }),
   setPendingMyDetail: (d) => set({ pendingMyDetail: d }),
-  /** 重置为初始状态（离开房间时调用；页面记忆仅应用加载时恢复，
-   *  此处回到「进入一起听默认页」设置对应页面：创建/切换/离开房间
-   *  再进入时恒落到用户配置的网易云首页或哔哩哔哩页） */
+  /** 重置为初始状态并回到「进入一起听默认页」对应页面 */
   reset: () => set({ ...defaultState, page: defaultMusicPage() }),
   resetPlayback: () =>
     set({

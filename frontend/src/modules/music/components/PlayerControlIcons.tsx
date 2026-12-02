@@ -1,16 +1,8 @@
-/**
- * 播放器原版 SVG 图标集（Hydrogen Player.vue / MusicWidget.vue 的 path 原样移植）。
- *
- * 与 lucide 近似版的差异：三键控制为「线条式」（< 形箭头 + 描边三角 +
- * 双竖线，stroke 8/200 viewBox）；song-control 的歌词类型切换（罗马音 A /
- * 翻译 译字 / 原词 方框T）、喜欢（描边心 ↔ 红心实心 #E5404F）、播放模式
- * 三态均来自 Hydrogen iconfont 的原始 path。颜色统一 currentColor，
- * active/inactive 由父级文字色控制（Hydrogen 原版为 #000 / #8a8a8a）。
- */
+/** 播放器 SVG 图标集：三键控制为线条式，颜色统一 currentColor 由父级文字色控制 */
 import type { PlayMode } from '../types'
 import { t } from '@/i18n'
 
-/** 上一首（< 形线条箭头，viewBox 200） */
+/** 上一首：线条箭头，viewBox 200 */
 export function ControlPrevIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 200 200" className={className} aria-hidden="true">
@@ -25,7 +17,7 @@ export function ControlPrevIcon({ className }: { className?: string }) {
   )
 }
 
-/** 下一首（> 形线条箭头，viewBox 200） */
+/** 下一首：线条箭头，viewBox 200 */
 export function ControlNextIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 200 200" className={className} aria-hidden="true">
@@ -40,7 +32,7 @@ export function ControlNextIcon({ className }: { className?: string }) {
   )
 }
 
-/** 播放（描边三角 ▷，viewBox 200） */
+/** 播放：描边三角，viewBox 200 */
 export function ControlPlayIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 200 200" className={className} aria-hidden="true">
@@ -55,7 +47,7 @@ export function ControlPlayIcon({ className }: { className?: string }) {
   )
 }
 
-/** 暂停（双竖线，viewBox 200） */
+/** 暂停：双竖线，viewBox 200 */
 export function ControlPauseIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 200 200" className={className} aria-hidden="true">
@@ -77,7 +69,7 @@ export function ControlPauseIcon({ className }: { className?: string }) {
   )
 }
 
-/** 罗马音切换图标（Hydrogen t=1673182533775 / p-id 47744 原版 path） */
+/** 罗马音切换图标 */
 export function RomanLyricIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -91,7 +83,7 @@ export function RomanLyricIcon({ className }: { className?: string }) {
   )
 }
 
-/** 翻译切换图标（Hydrogen t=1673182625534 / p-id 49286 原版 path：译字方框） */
+/** 翻译切换图标：译字方框 */
 export function TransLyricIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -105,7 +97,7 @@ export function TransLyricIcon({ className }: { className?: string }) {
   )
 }
 
-/** 原词切换图标（Hydrogen t=1673182198291 / p-id 11459 原版 path：方框 + T） */
+/** 原词切换图标：方框加 T */
 export function OriginalLyricIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -121,7 +113,7 @@ export function OriginalLyricIcon({ className }: { className?: string }) {
   )
 }
 
-/** 歌词模糊切换图标（水滴造型，呼应「雾化/模糊」意象；fill currentColor 随开关着色） */
+/** 歌词模糊切换图标：水滴造型，currentColor 随开关着色 */
 export function LyricBlurIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -135,7 +127,7 @@ export function LyricBlurIcon({ className }: { className?: string }) {
   )
 }
 
-/** 喜欢描边心（Hydrogen t=1668786418014 / p-id 1417 原版 path） */
+/** 喜欢：描边心 */
 export function LikeOutlineIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -149,7 +141,7 @@ export function LikeOutlineIcon({ className }: { className?: string }) {
   )
 }
 
-/** 喜欢红心实心（Hydrogen t=1668786896650 / p-id 9976 原版 path，#E5404F） */
+/** 喜欢：红心实心，#E5404F */
 export function LikeFilledIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 1025 1024" className={className} aria-hidden="true">
@@ -161,8 +153,7 @@ export function LikeFilledIcon({ className }: { className?: string }) {
   )
 }
 
-/** 播放模式：按顺序播放（不循环——列表行 + 箭头指向末尾竖线；
- *  B站 推荐连播仅在此模式启用） */
+/** 顺序播放（不循环），B 站推荐连播仅此模式启用 */
 export function ModeOrderIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -184,7 +175,7 @@ export function ModeOrderIcon({ className }: { className?: string }) {
   )
 }
 
-/** 播放模式：顺序循环（Hydrogen t=1670376314067 / p-id 3090 原版 path） */
+/** 播放模式：顺序循环 */
 export function ModeSequenceIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -198,7 +189,7 @@ export function ModeSequenceIcon({ className }: { className?: string }) {
   )
 }
 
-/** 播放模式：随机播放（Hydrogen t=1668787163705 / p-id 2181 原版 path） */
+/** 播放模式：随机播放 */
 export function ModeShuffleIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -212,7 +203,7 @@ export function ModeShuffleIcon({ className }: { className?: string }) {
   )
 }
 
-/** 播放模式：单曲循环（Hydrogen t=1668787191526 / p-id 2501 原版 path，带数字 1） */
+/** 播放模式：单曲循环，带数字 1 */
 export function ModeRepeatOneIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -227,9 +218,7 @@ export function ModeRepeatOneIcon({ className }: { className?: string }) {
   )
 }
 
-/** 弹幕开关图标：与「一起看」播放器控制栏的弹幕开关同款（PlayerControlBar
- *  DanmakuIcon）——圆角屏幕内带「弹」字，关闭时叠加斜线区分状态。
- *  checked = 弹幕开启（无斜线）；描边/文字走 currentColor 适配工具栏黑白切换 */
+/** 弹幕开关：checked 为开启（无斜线），描边与文字走 currentColor */
 export function DanmakuTvIcon({
   checked,
   className,
@@ -248,9 +237,9 @@ export function DanmakuTvIcon({
       strokeLinejoin="round"
       aria-hidden
     >
-      {/* 圆角屏幕机身 */}
+      {/* 屏幕机身 */}
       <rect x="3" y="4" width="18" height="16" rx="2" />
-      {/* 「弹」字（与一起看同款：text 渲染居中） */}
+      {/* 弹字 */}
       <text
         x="12"
         y="16.5"
@@ -263,16 +252,13 @@ export function DanmakuTvIcon({
       >
         {t('弹')}
       </text>
-      {/* 关闭态：叠加斜线（与一起看同款状态语言） */}
+      {/* 关闭态斜线 */}
       {!checked && <line x1="5" y1="5" x2="19" y2="19" />}
     </svg>
   )
 }
 
-/** 播放模式图标（四态自动切换；song-control / 手机工具行按钮共用。
- *  直接三元返回已知图标组件而非「选择器函数 + 变量」——render 期调用
- *  「返回组件的函数」会被 react-hooks/static-components 判为渲染期
- *  创建组件（state 每次重置），规则对组件内部同样生效 */
+/** 四态播放模式图标；直接返回图标组件，避免被 static-components 判为渲染期创建组件 */
 export function PlayModeIcon({
   mode,
   className,
