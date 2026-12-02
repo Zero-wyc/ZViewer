@@ -179,6 +179,8 @@ npm run lint:go && npm run test:go && npm test -w frontend
 
 发布构建通过 [.github/workflows/build.yml](.github/workflows/build.yml) 触发，更多开发与构建细节可参考 [英文文档](README.en.md) 或 [文档站](https://docx.zviewer.zero251.xyz)。
 
+前端 UI 统一从组件库取，尺寸/色调/组件分工见 [设计语言](frontend/src/components/ui/README.md)；`npm run ui:check` 会列出仍在手写控件骨架的位置。
+
 ---
 
 ## 文档与社区

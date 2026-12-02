@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Maximize2, Minimize2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { IconButton } from './IconButton'
 import { t } from '@/i18n'
 import { usePortalHost } from '@/lib/portal-host'
 
@@ -109,24 +110,22 @@ export function FullscreenOverlay({
               <span />
             )}
             <div className="flex shrink-0 items-center gap-1">
-              <button
+              <IconButton
+                size="md"
+                variant="ghost"
+                tone="muted"
                 onClick={() => setWebFullscreen((v) => !v)}
-                title={webFullscreen ? t('退出网页全屏') : t('网页全屏')}
-                aria-label={webFullscreen ? t('退出网页全屏') : t('网页全屏')}
-                className="rounded-[var(--md-sys-shape-corner)] p-1 text-[var(--md-sys-color-on-surface-variant)] transition-all hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
-              >
-                {webFullscreen ? (
-                  <Minimize2 className="h-4 w-4" />
-                ) : (
-                  <Maximize2 className="h-4 w-4" />
-                )}
-              </button>
-              <button
+                icon={webFullscreen ? <Minimize2 /> : <Maximize2 />}
+                label={webFullscreen ? t('退出网页全屏') : t('网页全屏')}
+              />
+              <IconButton
+                size="md"
+                variant="ghost"
+                tone="muted"
                 onClick={onClose}
-                className="rounded-[var(--md-sys-shape-corner)] p-1 text-[var(--md-sys-color-on-surface-variant)] transition-all hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
+                icon={<X />}
+                label={t('关闭')}
+              />
             </div>
           </div>
           <div className="flex-1 overflow-y-auto p-6">{children}</div>

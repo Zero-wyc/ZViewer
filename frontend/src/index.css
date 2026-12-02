@@ -2016,3 +2016,11 @@ body[data-no-hover-transform='true'] .zen-avatar-hover:hover {
   transform: scale(1);
   transition: 0.8s cubic-bezier(0.3, 0, 0.12, 1);
 }
+
+/* 图标按钮（components/ui/IconButton.tsx）：字形尺寸统一由 --zen-icon-glyph 注入，
+   调用方只传图标，不再各自写 h-4 w-4 / h-[max(2.5vh,20px)] 这类组合 */
+.zen-icon-btn > svg {
+  width: var(--zen-icon-glyph, 1em);
+  height: var(--zen-icon-glyph, 1em);
+  flex: none;
+}

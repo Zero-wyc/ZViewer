@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { IconButton } from '@/components/ui/IconButton'
 import { CommentPanel } from '@/components/CommentPanel'
 import { useHorizontalSwipeGuard } from '@/hooks/useHorizontalSwipeGuard'
 import { useSocket } from '@/hooks/useSocket'
@@ -95,15 +96,14 @@ export function CommentListSheet({
         >
           <span className="text-sm font-medium">{t('评论区')}</span>
           <span className="truncate text-[11px] opacity-50">{roomId}</span>
-          <button
-            type="button"
-            title={t('关闭')}
-            aria-label={t('关闭')}
+          <IconButton
+            className="ml-auto"
+            variant="ghost"
+            tone="muted"
             onClick={onClose}
-            className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-[var(--md-sys-color-surface-container-high)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+            icon={<X />}
+            label={t('关闭')}
+          />
         </div>
         <div className="flex min-h-0 flex-1 flex-col p-2">
           <CommentPanel

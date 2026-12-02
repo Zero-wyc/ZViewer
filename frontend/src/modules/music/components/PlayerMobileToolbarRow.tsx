@@ -16,6 +16,7 @@ import {
   Settings,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { IconButton } from '@/components/ui/IconButton'
 import { MusicQueuePopup } from './MusicQueuePopup'
 import {
   LikeFilledIcon,
@@ -126,167 +127,111 @@ export function PlayerMobileToolbarRow({
       }}
     >
       {/* 歌词视图开关，高亮跟随开关态且有歌词 */}
-      <button
-        type="button"
+      <IconButton
+        size="lg"
         onClick={onToggleMobileLyricView}
-        className="flex h-8 w-8 items-center justify-center transition-opacity active:scale-90"
-        style={{
-          color: mobileLyricViewActive
-            ? 'var(--md-sys-color-on-surface)'
-            : 'var(--md-sys-color-on-surface-variant)',
-        }}
-        title={mobileLyricViewActive ? t('隐藏歌词') : t('显示歌词')}
-        aria-label={t('切换歌词显示')}
+        icon={<AlignLeft />}
+        label={t('切换歌词显示')}
+        tooltip={mobileLyricViewActive ? t('隐藏歌词') : t('显示歌词')}
+        tone={mobileLyricViewActive ? 'default' : 'muted'}
         aria-pressed={mobileLyricViewActive}
-      >
-        <AlignLeft className="h-5 w-5" />
-      </button>
+      />
       {hasRomaLyric && (
-        <button
-          type="button"
+        <IconButton
+          size="lg"
           onClick={onToggleLyricRoma}
-          className="flex h-8 w-8 items-center justify-center transition-opacity active:scale-90"
-          style={{
-            color: lyricRoma
-              ? 'var(--md-sys-color-on-surface)'
-              : 'var(--md-sys-color-on-surface-variant)',
-          }}
-          title={lyricRoma ? t('隐藏罗马音') : t('显示罗马音')}
-          aria-label={t('切换罗马音显示')}
-        >
-          <RomanLyricIcon className="h-5 w-5" />
-        </button>
+          icon={<RomanLyricIcon />}
+          label={t('切换罗马音显示')}
+          tooltip={lyricRoma ? t('隐藏罗马音') : t('显示罗马音')}
+          tone={lyricRoma ? 'default' : 'muted'}
+        />
       )}
       {hasTransLyric && (
-        <button
-          type="button"
+        <IconButton
+          size="lg"
           onClick={onToggleLyricTrans}
-          className="flex h-8 w-8 items-center justify-center transition-opacity active:scale-90"
-          style={{
-            color: lyricTrans
-              ? 'var(--md-sys-color-on-surface)'
-              : 'var(--md-sys-color-on-surface-variant)',
-          }}
-          title={lyricTrans ? t('隐藏翻译') : t('显示翻译')}
-          aria-label={t('切换翻译显示')}
-        >
-          <TransLyricIcon className="h-5 w-5" />
-        </button>
+          icon={<TransLyricIcon />}
+          label={t('切换翻译显示')}
+          tooltip={lyricTrans ? t('隐藏翻译') : t('显示翻译')}
+          tone={lyricTrans ? 'default' : 'muted'}
+        />
       )}
       {/* 纯净模式 */}
       {bgVideoReady && (
-        <button
-          type="button"
+        <IconButton
+          size="lg"
           onClick={onEnterImmersive}
-          className="flex h-8 w-8 items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity active:scale-90"
-          title={t('纯净模式：隐藏全部界面，仅显示背景视频')}
-          aria-label={t('进入纯净模式')}
-        >
-          <MonitorPlay className="h-5 w-5" />
-        </button>
+          icon={<MonitorPlay />}
+          label={t('进入纯净模式')}
+          tooltip={t('纯净模式：隐藏全部界面，仅显示背景视频')}
+        />
       )}
       {canLike && (
-        <button
-          type="button"
+        <IconButton
+          size="lg"
           onClick={() => void onLike()}
-          className="flex h-8 w-8 items-center justify-center transition-opacity active:scale-90"
-          style={{
-            color: liked
-              ? 'var(--md-sys-color-error)'
-              : 'var(--md-sys-color-on-surface)',
-          }}
-          title={liked ? t('取消喜欢') : t('喜欢这首歌')}
-          aria-label={liked ? t('取消喜欢') : t('喜欢')}
-        >
-          {liked ? (
-            <LikeFilledIcon className="h-5 w-5" />
-          ) : (
-            <LikeOutlineIcon className="h-5 w-5" />
-          )}
-        </button>
+          icon={liked ? <LikeFilledIcon /> : <LikeOutlineIcon />}
+          label={liked ? t('取消喜欢') : t('喜欢')}
+          tooltip={liked ? t('取消喜欢') : t('喜欢这首歌')}
+          tone={liked ? 'danger' : 'default'}
+        />
       )}
       {isHost && (
-        <button
-          type="button"
+        <IconButton
+          tone="strong"
+          size="lg"
           onClick={onTogglePlayMode}
-          className="flex h-8 w-8 items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity active:scale-90"
-          title={t('{{label}}（点击{{next}}）', {
+          icon={<PlayModeIcon mode={playMode} />}
+          label={t('播放模式：{{label}}', {
+            label: t(PLAY_MODE_META[playMode].label),
+          })}
+          tooltip={t('{{label}}（点击{{next}}）', {
             label: t(PLAY_MODE_META[playMode].label),
             next: t(PLAY_MODE_META[playMode].next),
           })}
-          aria-label={t('播放模式：{{label}}', {
-            label: t(PLAY_MODE_META[playMode].label),
-          })}
-        >
-          <PlayModeIcon mode={playMode} className="h-5 w-5" />
-        </button>
+        />
       )}
       {/* 歌词/评论切换：歌词视图收起时点击带出面板 */}
       {canComment && (
-        <button
-          type="button"
+        <IconButton
+          size="lg"
           onClick={onToggleCommentPanel}
-          className="relative flex h-8 w-8 items-center justify-center transition-opacity active:scale-90"
-          style={{ color: 'var(--md-sys-color-on-surface)' }}
-          title={rightPanelMode === 1 ? t('查看歌词') : t('查看评论')}
-          aria-label={t('切换歌词/评论区')}
-        >
-          <MessageCircle className="h-5 w-5" />
-          {commentBadge !== '0' && (
-            <span
-              className="absolute right-0.5 top-0.5 min-w-[14px] rounded-full px-0.5 text-center text-[9px] font-bold leading-[14px]"
-              style={{
-                backgroundColor: 'var(--md-sys-color-on-surface)',
-                color: 'var(--md-sys-color-surface)',
-              }}
-            >
-              {commentBadge}
-            </span>
-          )}
-        </button>
+          icon={<MessageCircle />}
+          label={t('切换歌词/评论区')}
+          tooltip={rightPanelMode === 1 ? t('查看歌词') : t('查看评论')}
+          badge={commentBadge !== '0' ? commentBadge : undefined}
+        />
       )}
       {/* 添加视频入口 */}
       {songId != null && songId > 0 && (
-        <button
-          type="button"
+        <IconButton
+          size="lg"
           onClick={onAddMusicVideo}
-          className="flex h-8 w-8 items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity active:scale-90"
-          title={t('添加视频')}
-          aria-label={t('添加视频')}
-        >
-          <Film className="h-5 w-5" />
-        </button>
+          icon={<Film />}
+          label={t('添加视频')}
+        />
       )}
       {/* 前往 B站 原视频 */}
       {getBiliSourceUrl() && (
-        <button
-          type="button"
+        <IconButton
+          size="lg"
           onClick={() =>
             window.open(getBiliSourceUrl(), '_blank', 'noopener,noreferrer')
           }
-          className="flex h-8 w-8 items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity active:scale-90"
-          title={t('在哔哩哔哩打开原视频')}
-          aria-label={t('在哔哩哔哩打开原视频')}
-        >
-          <ExternalLink className="h-5 w-5" />
-        </button>
+          icon={<ExternalLink />}
+          label={t('在哔哩哔哩打开原视频')}
+        />
       )}
       {/* 播放队列，展开态按钮高亮 */}
-      <button
-        type="button"
+      <IconButton
+        size="lg"
         onClick={onToggleQueuePopup}
-        className={cn(
-          'flex h-8 w-8 items-center justify-center transition-opacity active:scale-90',
-          queuePopupOpen
-            ? 'text-[var(--md-sys-color-primary)]'
-            : 'text-[var(--md-sys-color-on-surface)]'
-        )}
-        title={queuePopupOpen ? t('收起播放队列') : t('播放队列')}
-        aria-label={t('切换播放队列')}
+        icon={<ListMusic />}
+        label={t('切换播放队列')}
+        tooltip={queuePopupOpen ? t('收起播放队列') : t('播放队列')}
+        tone={queuePopupOpen ? 'primary' : 'default'}
         aria-expanded={queuePopupOpen}
-      >
-        <ListMusic className="h-5 w-5" />
-      </button>
+      />
       {queuePopupOpen && (
         <MusicQueuePopup
           socket={socket}
@@ -297,43 +242,33 @@ export function PlayerMobileToolbarRow({
         />
       )}
       {/* 快捷设置 */}
-      <button
-        type="button"
+      <IconButton
+        size="lg"
         onClick={onOpenSettings}
-        className="flex h-8 w-8 items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity active:scale-90"
-        title={t('设置')}
-        aria-label={t('打开设置')}
-      >
-        <Settings className="h-5 w-5" />
-      </button>
+        icon={<Settings />}
+        label={t('打开设置')}
+        tooltip={t('设置')}
+      />
       {/* 播放页 UI 深浅色切换 */}
-      <button
-        type="button"
+      <IconButton
+        size="lg"
         onClick={onToggleUiTone}
-        className="flex h-8 w-8 items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity active:scale-90"
-        title={
+        icon={<Contrast />}
+        label={t('切换播放页 UI 深浅色')}
+        tooltip={
           uiTone === 'light'
             ? t('播放卡/歌词面板：浅色（点击切换为深色）')
             : t('播放卡/歌词面板：深色（点击切换为浅色）')
         }
-        aria-label={t('切换播放页 UI 深浅色')}
-      >
-        <Contrast className="h-5 w-5" />
-      </button>
+      />
       {/* 全屏切换，iOS 不支持时静默 */}
-      <button
-        type="button"
+      <IconButton
+        size="lg"
         onClick={onToggleFullscreen}
-        className="flex h-8 w-8 items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity active:scale-90"
-        title={isFullscreen ? t('退出全屏') : t('全屏')}
-        aria-label={isFullscreen ? t('退出全屏') : t('进入全屏')}
-      >
-        {isFullscreen ? (
-          <Minimize className="h-5 w-5" />
-        ) : (
-          <Maximize className="h-5 w-5" />
-        )}
-      </button>
+        icon={isFullscreen ? <Minimize /> : <Maximize />}
+        label={isFullscreen ? t('退出全屏') : t('进入全屏')}
+        tooltip={isFullscreen ? t('退出全屏') : t('全屏')}
+      />
     </div>
   )
 }

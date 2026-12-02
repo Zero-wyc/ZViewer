@@ -6,6 +6,7 @@
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { Music } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { IconButton } from '@/components/ui/IconButton'
 import { OverflowMarquee } from './OverflowMarquee'
 import { AudioVisualizer } from './AudioVisualizer'
 import { PlayerProgressBar } from './PlayerProgressBar'
@@ -211,20 +212,19 @@ export function PlayerCardFace({
             </span>
             {isLandscapeShort && (
               <div className="ml-auto flex shrink-0 items-center gap-0.5">
-                <button
-                  type="button"
-                  className="flex h-[max(3.6vh,28px)] w-[max(3.6vh,28px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
+                <IconButton
+                  size="fluid-sm"
                   onClick={onPrev}
-                  title={canControl ? t('上一首') : t('向房主申请切换上一首')}
-                  aria-label={t('上一首')}
-                >
-                  <ControlPrevIcon className="h-[max(3.6vh,28px)] w-[max(3.6vh,28px)]" />
-                </button>
-                <button
-                  type="button"
-                  className="flex h-[max(3.6vh,28px)] w-[max(3.6vh,28px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
+                  icon={<ControlPrevIcon />}
+                  label={t('上一首')}
+                  tooltip={canControl ? t('上一首') : t('向房主申请切换上一首')}
+                />
+                <IconButton
+                  size="fluid-sm"
                   onClick={onPlayPause}
-                  title={
+                  icon={isPlaying ? <ControlPauseIcon /> : <ControlPlayIcon />}
+                  label={t('播放或暂停')}
+                  tooltip={
                     canControl
                       ? isPlaying
                         ? t('暂停')
@@ -233,23 +233,14 @@ export function PlayerCardFace({
                         ? t('申请暂停')
                         : t('申请继续播放')
                   }
-                  aria-label={t('播放或暂停')}
-                >
-                  {isPlaying ? (
-                    <ControlPauseIcon className="h-[max(3.6vh,28px)] w-[max(3.6vh,28px)]" />
-                  ) : (
-                    <ControlPlayIcon className="h-[max(3.6vh,28px)] w-[max(3.6vh,28px)]" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="flex h-[max(3.6vh,28px)] w-[max(3.6vh,28px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
+                />
+                <IconButton
+                  size="fluid-sm"
                   onClick={onNext}
-                  title={canControl ? t('下一首') : t('向房主申请切换下一首')}
-                  aria-label={t('下一首')}
-                >
-                  <ControlNextIcon className="h-[max(3.6vh,28px)] w-[max(3.6vh,28px)]" />
-                </button>
+                  icon={<ControlNextIcon />}
+                  label={t('下一首')}
+                  tooltip={canControl ? t('下一首') : t('向房主申请切换下一首')}
+                />
               </div>
             )}
           </div>
@@ -281,20 +272,19 @@ export function PlayerCardFace({
           {/* 横屏矮窗口隐藏独立三键，已收纳到歌手行 */}
           {!isLandscapeShort && (
             <div className="flex shrink-0 items-center justify-evenly">
-              <button
-                type="button"
-                className="flex h-[max(5vh,36px)] w-[max(5vh,36px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
+              <IconButton
+                size="fluid-lg"
                 onClick={onPrev}
-                title={canControl ? t('上一首') : t('向房主申请切换上一首')}
-                aria-label={t('上一首')}
-              >
-                <ControlPrevIcon className="h-[max(5vh,36px)] w-[max(5vh,36px)]" />
-              </button>
-              <button
-                type="button"
-                className="flex h-[max(5vh,36px)] w-[max(5vh,36px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
+                icon={<ControlPrevIcon />}
+                label={t('上一首')}
+                tooltip={canControl ? t('上一首') : t('向房主申请切换上一首')}
+              />
+              <IconButton
+                size="fluid-lg"
                 onClick={onPlayPause}
-                title={
+                icon={isPlaying ? <ControlPauseIcon /> : <ControlPlayIcon />}
+                label={t('播放或暂停')}
+                tooltip={
                   canControl
                     ? isPlaying
                       ? t('暂停')
@@ -303,23 +293,14 @@ export function PlayerCardFace({
                       ? t('申请暂停')
                       : t('申请继续播放')
                 }
-                aria-label={t('播放或暂停')}
-              >
-                {isPlaying ? (
-                  <ControlPauseIcon className="h-[max(5vh,36px)] w-[max(5vh,36px)]" />
-                ) : (
-                  <ControlPlayIcon className="h-[max(5vh,36px)] w-[max(5vh,36px)]" />
-                )}
-              </button>
-              <button
-                type="button"
-                className="flex h-[max(5vh,36px)] w-[max(5vh,36px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
+              />
+              <IconButton
+                size="fluid-lg"
                 onClick={onNext}
-                title={canControl ? t('下一首') : t('向房主申请切换下一首')}
-                aria-label={t('下一首')}
-              >
-                <ControlNextIcon className="h-[max(5vh,36px)] w-[max(5vh,36px)]" />
-              </button>
+                icon={<ControlNextIcon />}
+                label={t('下一首')}
+                tooltip={canControl ? t('下一首') : t('向房主申请切换下一首')}
+              />
             </div>
           )}
 

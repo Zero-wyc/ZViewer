@@ -3,6 +3,7 @@ import { Maximize2, Minimize2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from './Button'
 import { ModalShell } from './ModalShell'
+import { IconButton } from './IconButton'
 import { t } from '@/i18n'
 
 export interface ModalProps {
@@ -62,25 +63,23 @@ export function Modal({
         )}
         <div className="flex shrink-0 items-center gap-1">
           {fullscreenable && (
-            <button
+            <IconButton
+              size="md"
+              variant="ghost"
+              tone="muted"
               onClick={() => setWebFullscreen((v) => !v)}
-              title={webFullscreen ? t('退出网页全屏') : t('网页全屏')}
-              aria-label={webFullscreen ? t('退出网页全屏') : t('网页全屏')}
-              className="rounded-[var(--md-sys-shape-corner)] p-1 text-[var(--md-sys-color-on-surface-variant)] transition-all hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)] hover:scale-110 active:scale-95"
-            >
-              {webFullscreen ? (
-                <Minimize2 className="h-4 w-4" />
-              ) : (
-                <Maximize2 className="h-4 w-4" />
-              )}
-            </button>
+              icon={webFullscreen ? <Minimize2 /> : <Maximize2 />}
+              label={webFullscreen ? t('退出网页全屏') : t('网页全屏')}
+            />
           )}
-          <button
+          <IconButton
+            size="md"
+            variant="ghost"
+            tone="muted"
             onClick={handleClose}
-            className="rounded-[var(--md-sys-shape-corner)] p-1 text-[var(--md-sys-color-on-surface-variant)] transition-all hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)] hover:scale-110 active:scale-95"
-          >
-            <X className="h-4 w-4" />
-          </button>
+            icon={<X />}
+            label={t('关闭')}
+          />
         </div>
       </div>
       {/* 内容超高时滚动，不裁切 */}

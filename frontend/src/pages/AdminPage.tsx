@@ -18,6 +18,7 @@ import { Title, Text } from '@/components/ui/Typography'
 import { Spinner } from '@/components/ui/Spinner'
 import { ConfirmModal } from '@/components/ui/Modal'
 import { userRoleLabel } from '@/lib/roles'
+import { Tabs } from '@/components/ui/Tabs'
 import { t } from '@/i18n'
 import { message } from '@/components/ui/message'
 import { useHideBodyScrollbar } from '@/hooks/useHideBodyScrollbar'
@@ -512,83 +513,40 @@ export default function AdminPage() {
           </Text>
         </div>
 
-        <div className="mb-6 flex flex-wrap items-center justify-center gap-2">
-          <button
-            onClick={() => setActiveTab('users')}
-            className="relative flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] px-3 py-2 text-sm font-medium transition-all sm:px-4"
-            style={{
-              backgroundColor:
-                activeTab === 'users'
-                  ? 'var(--md-sys-color-primary-container)'
-                  : 'var(--glass-bg)',
-              color:
-                activeTab === 'users'
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline)',
-            }}
-          >
-            <Users className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('用户管理')}</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('rooms')}
-            className="relative flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] px-3 py-2 text-sm font-medium transition-all sm:px-4"
-            style={{
-              backgroundColor:
-                activeTab === 'rooms'
-                  ? 'var(--md-sys-color-primary-container)'
-                  : 'var(--glass-bg)',
-              color:
-                activeTab === 'rooms'
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline)',
-            }}
-          >
-            <LayoutDashboard className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('房间管理')}</span>
-          </button>
-          {/* 全网搜片为 Beta 功能，关闭时标签不显示 */}
-          {settings.betaFeaturesEnabled && (
-            <button
-              onClick={() => setActiveTab('crawler')}
-              className="relative flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] px-3 py-2 text-sm font-medium transition-all sm:px-4"
-              style={{
-                backgroundColor:
-                  activeTab === 'crawler'
-                    ? 'var(--md-sys-color-primary-container)'
-                    : 'var(--glass-bg)',
-                color:
-                  activeTab === 'crawler'
-                    ? 'var(--md-sys-color-on-primary-container)'
-                    : 'var(--md-sys-color-on-surface)',
-                border: '1px solid var(--md-sys-color-outline)',
-              }}
-            >
-              <Globe2 className="h-4 w-4" />
-              <span className="hidden sm:inline">{t('全网搜片')}</span>
-            </button>
-          )}
-          <button
-            onClick={() => setActiveTab('settings')}
-            className="relative flex items-center gap-2 rounded-[var(--md-sys-shape-corner)] px-3 py-2 text-sm font-medium transition-all sm:px-4"
-            style={{
-              backgroundColor:
-                activeTab === 'settings'
-                  ? 'var(--md-sys-color-primary-container)'
-                  : 'var(--glass-bg)',
-              color:
-                activeTab === 'settings'
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface)',
-              border: '1px solid var(--md-sys-color-outline)',
-            }}
-          >
-            <Settings className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('基础设置')}</span>
-          </button>
-        </div>
+        <Tabs
+          className="mb-6"
+          ariaLabel={t('管理页标签')}
+          value={activeTab}
+          onChange={(value) => setActiveTab(value as typeof activeTab)}
+          collapseLabelOnMobile
+          items={[
+            {
+              value: 'users',
+              label: t('用户管理'),
+              icon: <Users className="h-4 w-4" />,
+            },
+            {
+              value: 'rooms',
+              label: t('房间管理'),
+              icon: <LayoutDashboard className="h-4 w-4" />,
+            },
+            // 全网搜片为 Beta 功能，关闭时不出现
+            ...(settings.betaFeaturesEnabled
+              ? [
+                  {
+                    value: 'crawler',
+                    label: t('全网搜片'),
+                    icon: <Globe2 className="h-4 w-4" />,
+                  },
+                ]
+              : []),
+            {
+              value: 'settings',
+              label: t('基础设置'),
+              icon: <Settings className="h-4 w-4" />,
+            },
+          ]}
+        />
 
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Text type="secondary" className="shrink-0">
@@ -602,57 +560,31 @@ export default function AdminPage() {
             <div className="flex flex-wrap items-center gap-2">
               {activeTab === 'rooms' && (
                 <>
-                  <div
-                    className="inline-flex shrink-0 rounded-[var(--md-sys-shape-corner)] border p-0.5"
-                    style={{ borderColor: 'var(--md-sys-color-outline)' }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRoomViewMode('list')
-                        localStorage.setItem('admin-rooms-view-mode', 'list')
-                      }}
-                      className="flex items-center gap-1.5 rounded-[calc(var(--md-sys-shape-corner)-2px)] px-2.5 py-1.5 text-sm font-medium transition-all"
-                      style={{
-                        backgroundColor:
-                          roomViewMode === 'list'
-                            ? 'var(--md-sys-color-primary-container)'
-                            : 'transparent',
-                        color:
-                          roomViewMode === 'list'
-                            ? 'var(--md-sys-color-on-primary-container)'
-                            : 'var(--md-sys-color-on-surface)',
-                      }}
-                      aria-label={t('列表视图')}
-                      title={t('列表视图')}
-                    >
-                      <List className="h-4 w-4" />
-                      <span className="hidden sm:inline">{t('列表')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRoomViewMode('tile')
-                        localStorage.setItem('admin-rooms-view-mode', 'tile')
-                      }}
-                      className="flex items-center gap-1.5 rounded-[calc(var(--md-sys-shape-corner)-2px)] px-2.5 py-1.5 text-sm font-medium transition-all"
-                      style={{
-                        backgroundColor:
-                          roomViewMode === 'tile'
-                            ? 'var(--md-sys-color-primary-container)'
-                            : 'transparent',
-                        color:
-                          roomViewMode === 'tile'
-                            ? 'var(--md-sys-color-on-primary-container)'
-                            : 'var(--md-sys-color-on-surface)',
-                      }}
-                      aria-label={t('平铺视图')}
-                      title={t('平铺视图')}
-                    >
-                      <LayoutGrid className="h-4 w-4" />
-                      <span className="hidden sm:inline">{t('平铺')}</span>
-                    </button>
-                  </div>
+                  <Tabs
+                    variant="segmented"
+                    ariaLabel={t('房间视图')}
+                    value={roomViewMode}
+                    onChange={(mode) => {
+                      const next = mode as typeof roomViewMode
+                      setRoomViewMode(next)
+                      localStorage.setItem('admin-rooms-view-mode', next)
+                    }}
+                    collapseLabelOnMobile
+                    items={[
+                      {
+                        value: 'list',
+                        label: t('列表'),
+                        ariaLabel: t('列表视图'),
+                        icon: <List className="h-4 w-4" />,
+                      },
+                      {
+                        value: 'tile',
+                        label: t('平铺'),
+                        ariaLabel: t('平铺视图'),
+                        icon: <LayoutGrid className="h-4 w-4" />,
+                      },
+                    ]}
+                  />
                   {selectedRoomIds.size > 0 && (
                     <Button
                       variant="danger"

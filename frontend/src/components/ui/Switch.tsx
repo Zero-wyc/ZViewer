@@ -1,47 +1,87 @@
 import { cn } from '@/lib/utils'
+import { DISABLED } from './tokens'
 
 export interface SwitchProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
   'type'
 > {
   label?: string
+  /**
+   * 色调：default 跟随主题主色；inverse 用于深色媒体面板（开=白轨+黑钮）
+   * 深色面板上主色轨道对比度不足，因此单独留一档而不是靠外层覆盖样式
+   */
+  tone?: 'default' | 'inverse'
 }
 
-export function Switch({ label, className, checked, ...props }: SwitchProps) {
+/** 开关：全站唯一实现，20×36 轨道 + 16px 圆钮，带键盘焦点环 */
+export function Switch({
+  label,
+  className,
+  checked,
+  tone = 'default',
+  disabled,
+  ...props
+}: SwitchProps) {
+  const inverse = tone === 'inverse'
+
+  const trackOn = inverse ? 'bg-white' : 'bg-[var(--md-sys-color-primary)]'
+  const trackOff = inverse
+    ? 'bg-white/22'
+    : 'bg-[var(--md-sys-color-outline-variant)]'
+  const knob = inverse
+    ? checked
+      ? 'bg-black'
+      : 'bg-white'
+    : 'bg-[var(--md-sys-color-surface)]'
+
   return (
     <label
-      className={cn('inline-flex cursor-pointer items-center gap-2', className)}
+      className={cn(
+        'group inline-flex items-center gap-2',
+        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+        className
+      )}
     >
-      <div className="relative group">
+      <div className="relative">
         <input
           type="checkbox"
-          className="sr-only"
+          className="peer sr-only"
           checked={checked}
+          disabled={disabled}
           {...props}
         />
         <div
           className={cn(
-            'h-5 w-9 rounded-full transition-all duration-300',
-            checked
-              ? 'bg-[var(--md-sys-color-primary)]'
-              : 'bg-[var(--md-sys-color-outline-variant)]'
+            'h-5 w-9 rounded-full transition-all duration-300 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--md-sys-color-primary)] peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[var(--md-sys-color-surface)]',
+            checked ? trackOn : trackOff,
+            DISABLED
           )}
           style={{
-            boxShadow: checked
-              ? '0 0 0 0 color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent), 0 2px 6px -1px color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)'
-              : 'inset 0 1px 2px rgba(0,0,0,0.08)',
+            boxShadow: inverse
+              ? 'none'
+              : checked
+                ? '0 0 0 0 color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent), 0 2px 6px -1px color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)'
+                : 'inset 0 1px 2px rgba(0,0,0,0.08)',
           }}
         />
         <div
           className={cn(
-            'absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-[var(--md-sys-color-surface)] shadow-sm',
+            'absolute left-0.5 top-0.5 h-4 w-4 rounded-full shadow-sm',
+            knob,
             checked ? 'zen-switch-knob-on' : 'zen-switch-knob-off'
           )}
           style={{ '--switch-travel': '16px' } as React.CSSProperties}
         />
       </div>
       {label && (
-        <span className="text-sm text-[var(--md-sys-color-on-surface-variant)] transition-colors group-hover:text-[var(--md-sys-color-on-surface)]">
+        <span
+          className={cn(
+            'text-sm transition-colors',
+            inverse
+              ? 'text-white/80 group-hover:text-white'
+              : 'text-[var(--md-sys-color-on-surface-variant)] group-hover:text-[var(--md-sys-color-on-surface)]'
+          )}
+        >
           {label}
         </span>
       )}

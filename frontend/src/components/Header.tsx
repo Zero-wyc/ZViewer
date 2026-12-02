@@ -6,6 +6,7 @@ import { useRoomStore } from '@/store/roomStore'
 import { useIsMobile } from '@/hooks/useMediaQuery'
 import { message } from '@/components/ui/message'
 import { cn } from '@/lib/utils'
+import { IconButton } from '@/components/ui/IconButton'
 import { useRoomExitGuard } from '@/hooks/useRoomExitGuard'
 import { AnnouncementButton } from '@/components/Announcement'
 import { ServerUrlModal } from '@/components/header/ServerUrlModal'
@@ -218,18 +219,14 @@ export function Header() {
           />
 
           {/* 界面语言：点一下在中/英之间切换 */}
-          <button
-            type="button"
+          <IconButton
+            size="lg"
+            glyph="16px"
+            variant="outline"
             onClick={toggleLanguage}
-            className="p-2 rounded-[var(--md-sys-shape-corner)] transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] bg-[var(--glass-bg)] text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]"
-            style={{
-              border: '1px solid var(--md-sys-color-outline)',
-            }}
-            title={t('界面语言')}
-            aria-label={t('界面语言')}
-          >
-            <Languages className="w-4 h-4" />
-          </button>
+            icon={<Languages />}
+            label={t('界面语言')}
+          />
 
           {isAuthenticated && user && (
             <UserMenu

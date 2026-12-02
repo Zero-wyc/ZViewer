@@ -17,6 +17,7 @@ import {
 import { cn } from '@/lib/utils'
 import { CloudModal } from './CloudModal'
 import { TinySlider } from './TinySlider'
+import { Switch } from '@/components/ui/Switch'
 import { t } from '@/i18n'
 
 /**
@@ -149,27 +150,12 @@ export function PlayerSettingsModal({ onDismiss }: { onDismiss: () => void }) {
                 <span className="text-[13px] font-bold text-white">
                   {t('毛玻璃封面背景')}
                 </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={coverBlur}
+                <Switch
+                  tone="inverse"
+                  checked={coverBlur}
                   aria-label={t('毛玻璃封面背景')}
-                  onClick={() => setSettings({ coverBlur: !coverBlur })}
-                  className="relative h-5 w-9 shrink-0 rounded-full transition-colors"
-                  style={{
-                    backgroundColor: coverBlur
-                      ? '#ffffff'
-                      : 'rgba(255, 255, 255, 0.22)',
-                  }}
-                >
-                  <span
-                    className="absolute top-0.5 h-4 w-4 rounded-full transition-all duration-200"
-                    style={{
-                      left: coverBlur ? '18px' : '2px',
-                      backgroundColor: coverBlur ? '#000000' : '#ffffff',
-                    }}
-                  />
-                </button>
+                  onChange={(e) => setSettings({ coverBlur: e.target.checked })}
+                />
               </div>
               {/* 封面模糊度，0 视为关闭 */}
               <div className="px-5 py-3.5">
@@ -567,27 +553,12 @@ export function PlayerSettingsModal({ onDismiss }: { onDismiss: () => void }) {
                 <span className="text-[13px] font-bold text-white">
                   {t('歌词模糊')}
                 </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={lyricBlur}
+                <Switch
+                  tone="inverse"
+                  checked={lyricBlur}
                   aria-label={t('歌词模糊')}
-                  onClick={() => setSettings({ lyricBlur: !lyricBlur })}
-                  className="relative h-5 w-9 shrink-0 rounded-full transition-colors"
-                  style={{
-                    backgroundColor: lyricBlur
-                      ? '#ffffff'
-                      : 'rgba(255, 255, 255, 0.22)',
-                  }}
-                >
-                  <span
-                    className="absolute top-0.5 h-4 w-4 rounded-full transition-all duration-200"
-                    style={{
-                      left: lyricBlur ? '18px' : '2px',
-                      backgroundColor: lyricBlur ? '#000000' : '#ffffff',
-                    }}
-                  />
-                </button>
+                  onChange={(e) => setSettings({ lyricBlur: e.target.checked })}
+                />
               </div>
               {/* 歌词模糊浓度，拖到 0 关闭 */}
               <div className="px-5 py-3.5">
@@ -638,31 +609,14 @@ export function PlayerSettingsModal({ onDismiss }: { onDismiss: () => void }) {
                       DANMAKU
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={biliDanmakuEnabled}
+                  <Switch
+                    tone="inverse"
+                    checked={biliDanmakuEnabled}
                     aria-label={t('B站弹幕')}
-                    onClick={() =>
-                      setSettings({ biliDanmakuEnabled: !biliDanmakuEnabled })
+                    onChange={(e) =>
+                      setSettings({ biliDanmakuEnabled: e.target.checked })
                     }
-                    className="relative h-5 w-9 shrink-0 rounded-full transition-colors"
-                    style={{
-                      backgroundColor: biliDanmakuEnabled
-                        ? '#ffffff'
-                        : 'rgba(255, 255, 255, 0.22)',
-                    }}
-                  >
-                    <span
-                      className="absolute top-0.5 h-4 w-4 rounded-full transition-all duration-200"
-                      style={{
-                        left: biliDanmakuEnabled ? '18px' : '2px',
-                        backgroundColor: biliDanmakuEnabled
-                          ? '#000000'
-                          : '#ffffff',
-                      }}
-                    />
-                  </button>
+                  />
                 </div>
                 {/* 弹幕层级：UI 上方或 UI 底部 */}
                 {biliDanmakuEnabled && (

@@ -3,6 +3,19 @@
 export { Avatar } from './Avatar'
 export { Button } from './Button'
 export type { ButtonProps } from './Button'
+export { IconButton } from './IconButton'
+export type { IconButtonProps } from './IconButton'
+export { Tabs } from './Tabs'
+export type { TabItem, TabsProps } from './Tabs'
+export { Chip } from './Chip'
+export type { ChipProps, ChipTone } from './Chip'
+export { CONTROL_HEIGHT, ICON_BUTTON_SIZE, RADIUS, FOCUS_RING } from './tokens'
+export type {
+  ControlSize,
+  IconButtonSize,
+  IconTone,
+  IconVariant,
+} from './tokens'
 export { Card } from './Card'
 export type { CardProps } from './Card'
 export { Dropdown } from './Dropdown'

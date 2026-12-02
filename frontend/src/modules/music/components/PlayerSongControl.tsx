@@ -20,6 +20,7 @@ import {
   Settings,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { IconButton } from '@/components/ui/IconButton'
 import { prefetchBiliFavFolders } from '@/modules/bilibili/bilibiliApi'
 import { MusicQueuePopup } from './MusicQueuePopup'
 import {
@@ -203,107 +204,71 @@ export function PlayerSongControl({
       }}
     >
       {/* 歌词显隐：无歌词曲目时面板收起，图标同步呈关闭态 */}
-      <button
-        type="button"
+      <IconButton
+        size="fluid"
         onClick={onToggleDesktopLyricView}
-        className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center transition-opacity hover:opacity-70 active:scale-90"
-        style={{
-          color:
-            desktopLyricView && lyricPanelVisible
-              ? 'var(--md-sys-color-on-surface)'
-              : 'var(--md-sys-color-on-surface-variant)',
-        }}
-        title={
+        icon={<AlignLeft />}
+        label={t('切换歌词显示')}
+        tooltip={
           desktopLyricView && lyricPanelVisible ? t('隐藏歌词') : t('显示歌词')
         }
-        aria-label={t('切换歌词显示')}
+        tone={desktopLyricView && lyricPanelVisible ? 'default' : 'muted'}
         aria-pressed={desktopLyricView && lyricPanelVisible}
-      >
-        <AlignLeft className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-      </button>
+      />
       {hasRomaLyric && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={onToggleLyricRoma}
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center transition-opacity hover:opacity-70 active:scale-90"
-          style={{
-            color: lyricRoma
-              ? 'var(--md-sys-color-on-surface)'
-              : 'var(--md-sys-color-on-surface-variant)',
-          }}
-          title={lyricRoma ? t('隐藏罗马音') : t('显示罗马音')}
-          aria-label={t('切换罗马音显示')}
-        >
-          <RomanLyricIcon className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        </button>
+          icon={<RomanLyricIcon />}
+          label={t('切换罗马音显示')}
+          tooltip={lyricRoma ? t('隐藏罗马音') : t('显示罗马音')}
+          tone={lyricRoma ? 'default' : 'muted'}
+        />
       )}
       {hasTransLyric && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={onToggleLyricTrans}
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center transition-opacity hover:opacity-70 active:scale-90"
-          style={{
-            color: lyricTrans
-              ? 'var(--md-sys-color-on-surface)'
-              : 'var(--md-sys-color-on-surface-variant)',
-          }}
-          title={lyricTrans ? t('隐藏翻译') : t('显示翻译')}
-          aria-label={t('切换翻译显示')}
-        >
-          <TransLyricIcon className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        </button>
+          icon={<TransLyricIcon />}
+          label={t('切换翻译显示')}
+          tooltip={lyricTrans ? t('隐藏翻译') : t('显示翻译')}
+          tone={lyricTrans ? 'default' : 'muted'}
+        />
       )}
       {/* 纯净模式：背景视频就绪时可用；immersive 时整个面板已隐藏 */}
       {bgVideoReady && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={onEnterImmersive}
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center text-[var(--md-sys-color-on-surface)] transition-opacity hover:opacity-70 active:scale-90"
-          title={t('纯净模式：隐藏全部界面，仅显示背景视频')}
-          aria-label={t('进入纯净模式')}
-        >
-          <MonitorPlay className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-        </button>
+          icon={<MonitorPlay />}
+          label={t('进入纯净模式')}
+          tooltip={t('纯净模式：隐藏全部界面，仅显示背景视频')}
+        />
       )}
       {canLike && (
-        <button
-          type="button"
+        <IconButton
+          size="fluid"
           onClick={() => void onLike()}
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center transition-opacity hover:opacity-70 active:scale-90"
-          style={{
-            color: liked
-              ? 'var(--md-sys-color-error)'
-              : 'var(--md-sys-color-on-surface)',
-          }}
-          title={liked ? t('取消喜欢') : t('喜欢这首歌')}
-          aria-label={liked ? t('取消喜欢') : t('喜欢')}
-        >
-          {liked ? (
-            <LikeFilledIcon className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-          ) : (
-            <LikeOutlineIcon className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]" />
-          )}
-        </button>
+          icon={liked ? <LikeFilledIcon /> : <LikeOutlineIcon />}
+          label={liked ? t('取消喜欢') : t('喜欢')}
+          tooltip={liked ? t('取消喜欢') : t('喜欢这首歌')}
+          tone={liked ? 'danger' : 'default'}
+        />
       )}
       {isHost && (
-        <button
-          type="button"
+        <IconButton
+          tone="strong"
+          size="fluid"
           onClick={onTogglePlayMode}
-          className="flex h-[max(2.5vh,20px)] w-[max(2.5vh,20px)] items-center justify-center transition-opacity hover:opacity-70 active:scale-90"
-          style={{ color: 'var(--md-sys-color-on-surface)' }}
-          title={t('{{label}}（点击{{next}}）', {
+          icon={<PlayModeIcon mode={playMode} />}
+          label={t('播放模式：{{label}}', {
+            label: t(PLAY_MODE_META[playMode].label),
+          })}
+          tooltip={t('{{label}}（点击{{next}}）', {
             label: t(PLAY_MODE_META[playMode].label),
             next: t(PLAY_MODE_META[playMode].next),
           })}
-          aria-label={t('播放模式：{{label}}', {
-            label: t(PLAY_MODE_META[playMode].label),
-          })}
-        >
-          <PlayModeIcon
-            mode={playMode}
-            className="h-[max(2.5vh,20px)] w-[max(2.5vh,20px)]"
-          />
-        </button>
+        />
       )}
       {/* 歌词/评论切换 */}
       {canComment && (

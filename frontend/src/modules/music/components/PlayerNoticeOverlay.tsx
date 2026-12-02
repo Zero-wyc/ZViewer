@@ -5,6 +5,7 @@
  */
 import { Check, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Chip } from '@/components/ui/Chip'
 import type { NoticeView } from '../hooks/useNoticeToast'
 import { t } from '@/i18n'
 
@@ -66,25 +67,25 @@ export function PlayerNoticeOverlay({
           {/* 退场期 pendingControl 已定，不再渲染审批按钮 */}
           {isHost && !noticeLeaving && noticeView.kind === 'approval' && (
             <span className="flex items-center gap-1.5">
-              <button
-                type="button"
+              <Chip
+                size="sm"
+                tone="media"
                 onClick={approveControl}
-                className="flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold text-[#111114] transition-all hover:opacity-85 active:scale-95"
-                style={{ backgroundColor: 'rgba(255, 255, 255, 0.92)' }}
                 title={t('通过申请')}
+                icon={<Check className="h-3 w-3" strokeWidth={2.5} />}
+                style={{ backgroundColor: 'rgba(255, 255, 255, 0.92)' }}
               >
-                <Check className="h-3 w-3" strokeWidth={2.5} />
                 {t('通过')}
-              </button>
-              <button
-                type="button"
+              </Chip>
+              <Chip
+                size="sm"
+                tone="mediaOutline"
                 onClick={rejectControl}
-                className="flex h-6 items-center gap-1 rounded-full border border-white/20 px-2.5 text-[11px] font-medium text-[#ff6b6b] transition-colors hover:border-white/35 hover:bg-white/10 active:scale-95"
                 title={t('拒绝申请')}
+                icon={<X className="h-3 w-3" />}
               >
-                <X className="h-3 w-3" />
                 {t('拒绝')}
-              </button>
+              </Chip>
             </span>
           )}
         </div>

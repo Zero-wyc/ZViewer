@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ChevronDown, Settings } from 'lucide-react'
 import { RoomInfoPanel } from './RoomInfoPanel'
 import { SectionHeader } from '@/components/ui/SectionHeader'
+import { IconButton } from '@/components/ui/IconButton'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
@@ -31,12 +32,15 @@ export function RoomInfoFab({ roomId, isHost }: RoomInfoFabProps) {
             subtitle="ROOM INFO"
             className="mb-2"
             extra={
-              <button
+              <IconButton
+                size="sm"
+                variant="ghost"
+                shape="circle"
+                tone="muted"
                 onClick={() => setExpanded(false)}
-                className="rounded-full p-1 text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-              >
-                <ChevronDown className="h-4 w-4" />
-              </button>
+                icon={<ChevronDown />}
+                label={t('收起房间状态')}
+              />
             }
           />
 
@@ -49,20 +53,18 @@ export function RoomInfoFab({ roomId, isHost }: RoomInfoFabProps) {
 
       {/* 悬浮触发按钮 */}
       {!expanded && (
-        <button
+        <IconButton
+          size="2xl"
+          variant="glass"
+          shape="circle"
           onClick={() => setExpanded(true)}
-          className={cn(
-            'glass-card flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition-all duration-200',
-            'hover:scale-105 hover:shadow-xl active:scale-95'
-          )}
+          icon={<Settings />}
+          label={t('房间状态')}
           style={{
             backgroundColor: 'var(--glass-bg)',
             color: 'var(--md-sys-color-on-surface)',
           }}
-          title={t('房间状态')}
-        >
-          <Settings className="h-5 w-5" />
-        </button>
+        />
       )}
     </div>
   )

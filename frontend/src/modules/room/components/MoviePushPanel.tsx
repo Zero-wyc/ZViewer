@@ -120,6 +120,7 @@ import {
   extractTitleFromUrl,
   type SubmitMovieContext,
 } from './movie-submit'
+import { Switch } from '@/components/ui/Switch'
 import { t } from '@/i18n'
 
 interface MoviePushPanelProps {
@@ -1621,28 +1622,12 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                   )}
                 </Text>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={serverProxy}
+              <Switch
+                checked={serverProxy}
                 disabled={!isHost}
-                onClick={() => setServerProxy((prev) => !prev)}
-                className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-                style={{
-                  backgroundColor: serverProxy
-                    ? 'var(--md-sys-color-primary)'
-                    : 'var(--md-sys-color-outline)',
-                }}
-              >
-                <span
-                  className="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform"
-                  style={{
-                    transform: serverProxy
-                      ? 'translateX(18px)'
-                      : 'translateX(2px)',
-                  }}
-                />
-              </button>
+                aria-label={t('服务器中转')}
+                onChange={(e) => setServerProxy(e.target.checked)}
+              />
             </div>
           )}
 
@@ -1663,28 +1648,12 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                   )}
                 </Text>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={playsvideoEnabled}
+              <Switch
+                checked={playsvideoEnabled}
                 disabled={!isHost}
-                onClick={() => setPlaysvideoEnabled((prev) => !prev)}
-                className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-                style={{
-                  backgroundColor: playsvideoEnabled
-                    ? 'var(--md-sys-color-primary)'
-                    : 'var(--md-sys-color-outline)',
-                }}
-              >
-                <span
-                  className="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform"
-                  style={{
-                    transform: playsvideoEnabled
-                      ? 'translateX(18px)'
-                      : 'translateX(2px)',
-                  }}
-                />
-              </button>
+                aria-label={t('浏览器转码引擎')}
+                onChange={(e) => setPlaysvideoEnabled(e.target.checked)}
+              />
             </div>
           )}
 
