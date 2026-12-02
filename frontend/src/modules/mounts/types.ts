@@ -10,12 +10,6 @@ export type MountType = 'webdav' | 'ftp' | 'openlist' | 'emby' | 'jellyfin'
 export type UnionMount =
   WebDAVMount | OpenListMount | FTPMount | EmbyMount | JellyfinMount
 
-export interface MountTypeMeta {
-  label: string
-  color: 'primary' | 'warning' | 'success'
-  icon: React.ReactNode
-}
-
 export function isWebDAVMount(m: UnionMount): m is WebDAVMount {
   return m.type === 'webdav'
 }

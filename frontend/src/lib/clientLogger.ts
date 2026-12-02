@@ -94,8 +94,7 @@ class ClientLogger {
       console[level] = (...args: unknown[]) => {
         try {
           original(...args)
-        } catch {
-        }
+        } catch {}
 
         if (this.shouldCollect(level)) {
           this.push(level, args)
@@ -141,8 +140,7 @@ class ClientLogger {
       }
       this.buffer.push(entry)
       this.scheduleFlush()
-    } catch {
-    }
+    } catch {}
   }
 
   private serializeMessages(args: unknown[]): unknown[] {
@@ -237,8 +235,4 @@ export function initClientLogger(options?: ClientLoggerOptions): ClientLogger {
 
 export function setClientLoggerRoomId(roomId: string | null | undefined): void {
   loggerInstance?.setRoomId(roomId)
-}
-
-export function getClientLogger(): ClientLogger | null {
-  return loggerInstance
 }

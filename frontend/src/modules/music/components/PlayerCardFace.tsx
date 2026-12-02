@@ -169,7 +169,6 @@ export function PlayerCardFace({
           />
         </div>
 
-        
         <div className="shrink-0 px-[max(1.5vh,10px)] pt-[max(1vh,6px)]">
           {/* 歌名行双击加入播放队列 */}
           <div
@@ -258,7 +257,6 @@ export function PlayerCardFace({
 
         {/* 控制区：进度 / 三键 / 音量，vh 尺寸 max() 保底 */}
         <div className="flex min-h-0 flex-1 flex-col justify-between px-[max(1.5vh,10px)] pb-[max(1vh,6px)] pt-[max(1.5vh,10px)]">
-          
           <div className="shrink-0">
             <PlayerProgressBar
               durationSec={durationSec}

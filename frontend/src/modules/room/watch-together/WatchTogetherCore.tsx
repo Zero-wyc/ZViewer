@@ -158,7 +158,7 @@ export function WatchTogetherCore({
   const subtitles = useSubtitles({ roomId, isHost })
 
   // 内嵌字幕源：server-files 走后端本地文件，webdav/openlist 中转或直链走前端 MKV demux，
-// emby/jellyfin 用自带字幕接口；直链失败静默
+  // emby/jellyfin 用自带字幕接口；直链失败静默
   const embeddedSource: EmbeddedSource | null = (() => {
     if (currentMovieSourceType === 'server-files' && currentMoviePath) {
       return { kind: 'server-files', path: currentMoviePath }
@@ -199,7 +199,7 @@ export function WatchTogetherCore({
   const canEnableEmbedded = isHost && embeddedSource !== null
 
   // 切影片时清空旧字幕；webdav/ftp/openlist/server-files 搜索同目录字幕并探测内嵌轨道
-// 观众不搜索外挂字幕，但本地提取内嵌字幕（seek 感知）
+  // 观众不搜索外挂字幕，但本地提取内嵌字幕（seek 感知）
   const supportedSubtitleSources = ['webdav', 'ftp', 'openlist', 'server-files']
   useEffect(() => {
     if (currentMovieId == null) return
@@ -312,7 +312,7 @@ export function WatchTogetherCore({
   } | null>(null)
 
   // 房主离线后观众进入自主控制；房主重连恢复申请模式。
-// 状态放 roomStore：心跳、加入 ack、socket 重连都可能写入，覆盖错过离线事件的场景
+  // 状态放 roomStore：心跳、加入 ack、socket 重连都可能写入，覆盖错过离线事件的场景
   const hostOffline = useRoomStore((state) => state.hostOffline)
   const setHostOffline = useRoomStore((state) => state.setHostOffline)
 
@@ -373,9 +373,9 @@ export function WatchTogetherCore({
   )
 
   // 音频编码提示：白名单见 lib/audioCodecs，与 needsBrowserTranscode 同源。
-// emby/jellyfin 由服务端转 HLS；playsvideo 在浏览器转 AAC（中转与直链均可）；
-// 引擎未接管时直推会无声，提示用户开启影片级开关。
-// 编码名先归一化：B站 mp4a.40.x 实为 AAC
+  // emby/jellyfin 由服务端转 HLS；playsvideo 在浏览器转 AAC（中转与直链均可）；
+  // 引擎未接管时直推会无声，提示用户开启影片级开关。
+  // 编码名先归一化：B站 mp4a.40.x 实为 AAC
   const lastAudioNoticeRef = useRef('')
   useEffect(() => {
     if (!watchTogether.sourceUrl) return
@@ -524,7 +524,7 @@ export function WatchTogetherCore({
       return
     }
     // 对 .zart-stage 全屏而非 video：控制栏、弹幕层、设置面板都在祖先容器上
-// 对 video 全屏会遮住这些 UI；stage 进入 top layer 后也不受 backdrop-filter 影响
+    // 对 video 全屏会遮住这些 UI；stage 进入 top layer 后也不受 backdrop-filter 影响
     const stage = stageRef.current
     if (!stage) return
     // 只在舞台自身全屏时退出，避免退掉整页全屏或别处的全屏

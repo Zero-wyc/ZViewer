@@ -121,9 +121,3 @@ export function hdrUnsupportedMessage(): string {
     ? t('当前浏览器无法解码 HDR，请用 Edge 或 Chrome 打开')
     : t('本机无法解码 HDR，已保持当前清晰度')
 }
-
-/** 测试/热更新用：清空探测缓存 */
-export function resetHdrCapabilityCache(): void {
-  cachedLevel = null
-  cachedHevc = null
-}

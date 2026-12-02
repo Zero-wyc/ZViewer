@@ -139,7 +139,6 @@ export function MusicQueuePopup({
       style={
         darkGlass
           ? ({
-              
               backgroundColor: 'rgba(8, 8, 8, 0.72)',
               backdropFilter: 'blur(28px)',
               WebkitBackdropFilter: 'blur(28px)',
@@ -149,7 +148,6 @@ export function MusicQueuePopup({
           : undefined
       }
     >
-      
       <div className="flex shrink-0 items-center justify-between pl-4 pr-3 pt-3">
         <div className="flex items-baseline gap-1.5">
           <span className="text-base font-semibold text-[var(--md-sys-color-on-surface)]">
@@ -158,7 +156,7 @@ export function MusicQueuePopup({
           <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
             ({list.length})
           </span>
-          
+
           <span
             className="ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
             style={{
@@ -233,7 +231,7 @@ export function MusicQueuePopup({
           </button>
         </div>
       </div>
-      
+
       <div
         className="mx-4 my-2 h-px shrink-0"
         style={{
@@ -242,7 +240,6 @@ export function MusicQueuePopup({
         }}
       />
 
-      
       <div
         ref={listRef}
         className="zen-scroll min-h-0 flex-1 overflow-y-auto pb-2"
@@ -280,7 +277,6 @@ export function MusicQueuePopup({
                 }
               >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  
                   {active && (
                     <span className="flex w-3.5 shrink-0 items-center justify-center text-[var(--md-sys-color-primary)]">
                       <EqBars paused={!isPlaying} />
@@ -296,7 +292,7 @@ export function MusicQueuePopup({
                   >
                     {item.name}
                   </span>
-                  
+
                   {(item.recommended ||
                     biliRecommendedKeys.includes(itemKey)) && (
                     <span
@@ -318,7 +314,7 @@ export function MusicQueuePopup({
                     {item.artist}
                   </span>
                 </div>
-                
+
                 {canManage && (
                   <button
                     type="button"

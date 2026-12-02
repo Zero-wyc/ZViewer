@@ -659,7 +659,6 @@ export async function fetchBiliFavListVideos(
   return { items: data.items ?? [], total: data.total ?? null }
 }
 
-
 /** B站 评论条目（主楼 / 楼中楼通用归一化结构） */
 export interface BiliCommentItem {
   rpid: number

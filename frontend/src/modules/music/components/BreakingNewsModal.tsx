@@ -6,7 +6,11 @@ import { apiGet } from '../musicApi'
 import { message } from '@/components/ui/message'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import type { NcmBannerItem, NcmSong } from '../types'
-import { songToUpsertItem, useQueueAdd } from '../hooks/useQueueAdd'
+import {
+  songToUpsertItem,
+  useQueueAdd,
+  songToQueueItem,
+} from '../hooks/useQueueAdd'
 import { useMusicPlayer } from '../hooks/useMusicPlayer'
 import { useMusicStore } from '../store'
 import { cn } from '@/lib/utils'
@@ -470,19 +474,7 @@ export function BreakingNewsModal({
         return
       }
       add(songToUpsertItem(song))
-      playSong({
-        id: -1,
-        roomId,
-        songId: song.songId,
-        name: song.name,
-        artist: song.artist,
-        album: song.album,
-        cover: song.cover,
-        durationMs: song.durationMs,
-        vip: song.vip,
-        order: 0,
-        addedBy: '',
-      })
+      playSong(songToQueueItem(song, roomId))
       onClose()
       return
     }
@@ -548,7 +540,6 @@ export function BreakingNewsModal({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
@@ -557,7 +548,7 @@ export function BreakingNewsModal({
               'linear-gradient(135deg, transparent 0%, transparent 43%, color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent) 43%, color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent) 44%, transparent 44%, transparent 100%)',
           }}
         />
-        
+
         {FRAME_CORNERS.map((pos) => (
           <span
             key={pos}
@@ -567,7 +558,6 @@ export function BreakingNewsModal({
           />
         ))}
 
-        
         <div className="mb-[18px] flex shrink-0 items-center justify-between">
           <span
             className="px-3.5 py-1 text-[13px] font-bold tracking-wider"
@@ -606,9 +596,7 @@ export function BreakingNewsModal({
           </div>
         </div>
 
-        
         <div className="flex min-h-0 flex-1 gap-[18px]">
-          
           <div
             className="w-[42%] shrink-0 overflow-hidden"
             style={{
@@ -634,7 +622,6 @@ export function BreakingNewsModal({
             )}
           </div>
 
-          
           <div className="flex min-w-0 flex-1 flex-col items-start">
             <h2 className="w-full break-words text-[28px] font-bold leading-[1.25] text-[var(--md-sys-color-on-surface)]">
               {displayTitle}
@@ -668,7 +655,6 @@ export function BreakingNewsModal({
               </div>
             )}
 
-            
             <div className="mt-auto flex w-full gap-2.5 pt-[18px]">
               <button
                 type="button"

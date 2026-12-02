@@ -89,17 +89,6 @@ export interface MusicSyncHeartbeatPayload {
   hostOnline?: boolean
 }
 
-/** 观众自检上行 payload（music:check-status） */
-export interface MusicCheckStatusPayload {
-  roomId: string
-  /** 观众本地播放进度（秒） */
-  positionSec: number
-  /** 观众是否正在播放 */
-  isPlaying: boolean
-  /** 观众发送时刻的 Unix 毫秒时间戳（服务器据此补偿传输延迟） */
-  clientTs?: number
-}
-
 /** 观众自检 ack 应答数据，与一起看 CheckStatusAckData 同构 */
 export interface MusicCheckStatusAckData {
   needsSync: boolean

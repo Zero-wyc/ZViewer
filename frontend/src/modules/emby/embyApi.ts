@@ -28,7 +28,6 @@ export const testEmbyMount = embyApi.testMount
 export const browseEmbyMount = embyApi.browseMount
 export const searchEmbyMount = embyApi.searchMount
 export const resolveEmby = embyApi.resolve
-export const buildEmbyProxyUrl = embyApi.buildProxyUrl
 
 export interface EmbyMovieSourceResult {
   title: string

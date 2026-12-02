@@ -260,9 +260,12 @@ function attachLiveHandlers(
     const now = performance.now()
     if (now - lastChaseAt < LIVE_LATENCY_CHASE_COOLDOWN_MS) return
     if (now - lastStallAt < LIVE_LATENCY_STALL_GUARD_MS) return
-    const latency = video.buffered.end(video.buffered.length - 1) - video.currentTime
+    const latency =
+      video.buffered.end(video.buffered.length - 1) - video.currentTime
     if (latency <= LIVE_LATENCY_CHASE_MAX_S) return
-    const target = video.buffered.end(video.buffered.length - 1) - LIVE_LATENCY_CHASE_TARGET_S
+    const target =
+      video.buffered.end(video.buffered.length - 1) -
+      LIVE_LATENCY_CHASE_TARGET_S
     if (target <= video.currentTime) return
     lastChaseAt = now
     console.log(

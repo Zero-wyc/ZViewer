@@ -121,7 +121,6 @@ function AuthInitializer() {
         // 验证失败时先确认没有手动登录
         const userIdNow = useAuthStore.getState().user?.id
         if (userIdNow !== userIdAtMount) {
-
           setAutoLoginStatus('done')
           markAuthResolved()
           return

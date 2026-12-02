@@ -99,10 +99,6 @@ const listeners = new Set<Listener>()
 /** 当前会话世代；引擎每次 attach 递增 */
 let generation = 0
 
-export function getPlaysVideoSubtitleGeneration(): number {
-  return generation
-}
-
 /**
  * 开启新会话，作废旧会话的提取结果
  * @returns 新世代号，发布时回传
@@ -126,14 +122,6 @@ export function publishPlaysVideoSubtitle(
     } catch (err) {
       console.error('[playsvideo-subtitles] 订阅者处理失败:', err)
     }
-  }
-}
-
-/** 订阅内嵌字幕提取结果，返回取消订阅函数 */
-export function subscribePlaysVideoSubtitles(listener: Listener): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
   }
 }
 

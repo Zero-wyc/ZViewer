@@ -20,18 +20,6 @@ export interface RequestJoinResponse {
   }
 }
 
-/** approve-join 回调响应 */
-export interface ApproveJoinResponse {
-  success: boolean
-  message?: string
-}
-
-/** close-room 回调响应 */
-export interface CloseRoomResponse {
-  success: boolean
-  message?: string
-}
-
 /** join-approved 事件 payload */
 export interface JoinApprovedPayload {
   roomId: string

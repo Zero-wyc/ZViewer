@@ -661,10 +661,10 @@ export function useListenTogether({
     streamRecoverInFlightRef.current = false
   }, [])
 
-/**
- * 流失效自愈：换新地址从断点续播；返回 true 表示已接管
- * 分级：瞬时中断同址重连 → 备用直链 → 作废缓存重解析（签名未变则换 MP4）→ 提示
- */
+  /**
+   * 流失效自愈：换新地址从断点续播；返回 true 表示已接管
+   * 分级：瞬时中断同址重连 → 备用直链 → 作废缓存重解析（签名未变则换 MP4）→ 提示
+   */
   const recoverPlayback = useCallback(
     (code?: number): boolean => {
       const store = useMusicStore.getState()
@@ -1532,10 +1532,10 @@ export function useListenTogether({
     })
   }, [])
 
-/**
- * 应用同步状态：曲目变化换源、isPlaying 对齐、进度差 >2s 才 seek
- * options.compensate=false（服务器权威路径）直接用 positionSec；true（旧路径）补偿传输延迟
- */
+  /**
+   * 应用同步状态：曲目变化换源、isPlaying 对齐、进度差 >2s 才 seek
+   * options.compensate=false（服务器权威路径）直接用 positionSec；true（旧路径）补偿传输延迟
+   */
   const applyViewerSync = useCallback(
     (payload: MusicSyncState, options?: { compensate?: boolean }) => {
       const store = useMusicStore.getState()

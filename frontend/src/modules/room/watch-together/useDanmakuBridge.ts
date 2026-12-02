@@ -123,9 +123,9 @@ export function useDanmakuBridge({
   }, [refreshSignal, videoRef, tracksRef])
 
   /**
- * 判断广播是否本端回显：服务端生成弹幕 id 无法预知，按内容 + 时间窗匹配。
- * 命中即消费，避免本地预上屏 + 回显导致同一条飘两次；连发同文按先后各消费一次
- */
+   * 判断广播是否本端回显：服务端生成弹幕 id 无法预知，按内容 + 时间窗匹配。
+   * 命中即消费，避免本地预上屏 + 回显导致同一条飘两次；连发同文按先后各消费一次
+   */
   const consumeSelfEcho = useCallback((text: string): boolean => {
     const now = Date.now()
     const pending = pendingSelfEchoRef.current

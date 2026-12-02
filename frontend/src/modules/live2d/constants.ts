@@ -62,9 +62,6 @@ export const LIVE2D_SCALE_COMMIT_MS = 250
  */
 export const LIVE2D_FACE_TTL_MS = 1200
 
-/** 房间内模型上限，与后端 live2dMaxModels 一致 */
-export const LIVE2D_MAX_MODELS = 12
-
 /**
  * 名字标签检查谁在说话的间隔
  *

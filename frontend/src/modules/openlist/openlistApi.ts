@@ -27,5 +27,4 @@ export const deleteOpenListMount = openlistApi.deleteMount
 export const testOpenListMount = openlistApi.testMount
 export const browseOpenListMount = openlistApi.browseMount
 export const resolveOpenList = openlistApi.resolveMount
-export const buildOpenListProxyUrl = openlistApi.buildProxyUrl
 export const fetchOpenListDirectUrl = openlistApi.fetchDirectUrl

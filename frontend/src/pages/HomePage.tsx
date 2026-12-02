@@ -136,8 +136,7 @@ function HomePage() {
     setRoomsPanelOpen(next)
     try {
       localStorage.setItem('home-rooms-panel-open', next ? '1' : '0')
-    } catch {
-    }
+    } catch {}
     if (next) void fetchQuickRooms()
   }
 
@@ -364,7 +363,6 @@ function HomePage() {
           </Fade>
         </div>
 
-        
         <div
           className="relative hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:block"
           style={{

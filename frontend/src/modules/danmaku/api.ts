@@ -11,22 +11,6 @@ import { t } from '@/i18n'
  * 弹幕 API 客户端：统一封装所有弹幕源的网络请求，与 UI 和渲染引擎解耦
  */
 
-/** 获取可用弹幕源列表 */
-export async function listDanmakuSources(): Promise<
-  Array<{ id: string; name: string }>
-> {
-  const res = await apiFetch('/api/stream/danmaku/sources')
-  const data = (await res.json()) as {
-    success: boolean
-    sources?: Array<{ id: string; name: string }>
-    message?: string
-  }
-  if (!res.ok || !data.success || !Array.isArray(data.sources)) {
-    throw new Error(data.message || t('获取弹幕源列表失败'))
-  }
-  return data.sources
-}
-
 /** 搜索弹幕 */
 export async function searchDanmaku(
   source: DanmakuSource,

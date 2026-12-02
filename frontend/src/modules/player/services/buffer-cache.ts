@@ -196,29 +196,3 @@ export async function evictIfOverLimit(): Promise<void> {
     console.warn('[buffer-cache] 清理缓存失败:', err)
   }
 }
-
-/** 估算缓存条数与总大小，失败返回 0 */
-export async function getCacheStats(): Promise<{
-  count: number
-  totalBytes: number
-}> {
-  try {
-    const db = await openDb()
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly')
-      const store = tx.objectStore(STORE_NAME)
-      const request = store.getAll()
-      request.onerror = () => reject(request.error)
-      request.onsuccess = () => {
-        const entries = request.result as BufferCacheEntry[]
-        const totalBytes = entries.reduce(
-          (sum, e) => sum + e.videoBlob.size + e.audioBlob.size,
-          0
-        )
-        resolve({ count: entries.length, totalBytes })
-      }
-    })
-  } catch {
-    return { count: 0, totalBytes: 0 }
-  }
-}

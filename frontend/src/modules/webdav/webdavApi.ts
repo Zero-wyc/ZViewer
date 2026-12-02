@@ -11,11 +11,6 @@ import type {
 } from './types'
 import { t } from '@/i18n'
 
-export interface WebDAVTestResult {
-  success: boolean
-  itemCount: number
-}
-
 export interface ResolvedSourceBase {
   title: string
   videoUrl: string
@@ -219,7 +214,6 @@ export function createMountApi<
   }
 }
 
-
 const webdavApi = createMountApi<
   WebDAVMount,
   WebDAVMountFormPayload,
@@ -239,5 +233,4 @@ export const deleteWebDAVMount = webdavApi.deleteMount
 export const testWebDAVMount = webdavApi.testMount
 export const browseWebDAVMount = webdavApi.browseMount
 export const resolveWebDAV = webdavApi.resolveMount
-export const buildWebDAVProxyUrl = webdavApi.buildProxyUrl
 export const fetchWebDAVDirectUrl = webdavApi.fetchDirectUrl

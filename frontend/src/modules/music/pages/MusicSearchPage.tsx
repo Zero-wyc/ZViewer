@@ -7,7 +7,11 @@ import { formatDurationMs } from '@/lib/utils'
 import { message } from '@/components/ui/message'
 import { useMusicStore } from '../store'
 import { useMusicPlayer } from '../hooks/useMusicPlayer'
-import { songToUpsertItem, useQueueAdd } from '../hooks/useQueueAdd'
+import {
+  songToUpsertItem,
+  useQueueAdd,
+  songToQueueItem,
+} from '../hooks/useQueueAdd'
 import type { NcmSong } from '../types'
 import { SongRow } from '../components/SongRow'
 import { PageBlockHeader } from './MusicLoginGate'
@@ -90,19 +94,7 @@ export function MusicSearchPage({
       return
     }
     add(songToUpsertItem(song))
-    playSong({
-      id: -1,
-      roomId,
-      songId: song.songId,
-      name: song.name,
-      artist: song.artist,
-      album: song.album,
-      cover: song.cover,
-      durationMs: song.durationMs,
-      vip: song.vip,
-      order: 0,
-      addedBy: '',
-    })
+    playSong(songToQueueItem(song, roomId))
   }
 
   // 关键词变化自动搜索；cloudsearch 失败时退回 /search

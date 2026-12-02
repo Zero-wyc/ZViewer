@@ -59,13 +59,6 @@ export function loadModelMeta(url: string): Promise<ModelMeta> {
   return task
 }
 
-/** 只取表情 */
-export function loadModelExpressions(
-  url: string
-): Promise<ModelExpressionEntry[]> {
-  return loadModelMeta(url).then((meta) => meta.expressions)
-}
-
 /**
  * 解析表情清单，导出供单测；纯函数，不碰网络与 i18n
  * 「表情 N」的兜底文案在渲染期生成（见 Live2DContextMenu）
@@ -82,10 +75,4 @@ export function parseExpressions(json: unknown): ModelExpressionEntry[] {
     out.push({ index: i, name })
   }
   return out
-}
-
-/** 清掉缓存，供测试与热更新使用 */
-export function resetModelExpressionsCache(): void {
-  cache.clear()
-  pending.clear()
 }

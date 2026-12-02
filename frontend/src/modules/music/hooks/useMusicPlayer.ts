@@ -5,7 +5,7 @@ import type { PlayMode } from '../types'
 import { t } from '@/i18n'
 
 export interface MusicPlayerContextValue extends UseListenTogetherResult {
-/**
+  /**
    * 是否播放（play/pause 事件镜像）
    * positionSec 不进 context：timeupdate 4-8Hz 更新会让所有消费者重渲染
    * 需要进度时用 usePlaybackPosition(quantum) 或 getPositionSec()

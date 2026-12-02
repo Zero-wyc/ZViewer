@@ -55,18 +55,6 @@ export function readElementId(
   return { id, length }
 }
 
-/** EBML 元素解析结果 */
-export interface EbmlElement {
-  /** 元素 ID（含前导位的原始值） */
-  id: number
-  /** 数据区相对 dataStart 的字节长度（unknown 时为 -1） */
-  size: number
-  /** 数据区起始绝对偏移 */
-  dataStart: number
-  /** 整个元素的结束偏移（unknown 元素为 -1） */
-  end: number
-}
-
 /** ID 常量（Matroska 规范） */
 export const EBML_IDS = {
   EBML_HEADER: 0x1a45dfa3,

@@ -78,9 +78,9 @@ export interface PlayerSource {
   /** 直链模式：直连失败不回退代理，错误直接抛给调用方（避免服务器带宽悄悄跑满） */
   noProxyFallback?: boolean
   /**
- * attach 进度回调：stage 为引擎阶段（probe/index/ffmpeg/seg0/decision/workers/segments）。
- * 用于 loading 态展示，区分慢源与死源；不可序列化，不参与广播/存储
- */
+   * attach 进度回调：stage 为引擎阶段（probe/index/ffmpeg/seg0/decision/workers/segments）。
+   * 用于 loading 态展示，区分慢源与死源；不可序列化，不参与广播/存储
+   */
   onAttachProgress?: (stage: string, detail?: string) => void
 }
 

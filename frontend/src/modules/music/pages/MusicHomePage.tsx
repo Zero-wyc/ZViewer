@@ -8,7 +8,11 @@ import type { Socket } from 'socket.io-client'
 import { apiGet } from '../musicApi'
 import { message } from '@/components/ui/message'
 import { useMusicStore } from '../store'
-import { songToUpsertItem, useQueueAdd } from '../hooks/useQueueAdd'
+import {
+  songToUpsertItem,
+  useQueueAdd,
+  songToQueueItem,
+} from '../hooks/useQueueAdd'
 import { useMusicPlayer } from '../hooks/useMusicPlayer'
 import type {
   NcmAlbumCard,
@@ -138,8 +142,7 @@ export function MusicHomePage({
           prefetchBreakingNewsDetails(data.banners)
         }
       })
-      .catch(() => {
-      })
+      .catch(() => {})
 
     // 路径必须是 personalized/newsong，写成 personal/newsong 会 502
     void apiGet<{ result?: NcmNewSongCard[] }>(
@@ -631,19 +634,7 @@ function NewestSongList({
     if (!addedKeys.has(`ncm:${song.songId}`)) {
       add(songToUpsertItem(song))
     }
-    playSong({
-      id: -1,
-      roomId,
-      songId: song.songId,
-      name: song.name,
-      artist: song.artist,
-      album: song.album,
-      cover: song.cover,
-      durationMs: song.durationMs,
-      vip: song.vip,
-      order: 0,
-      addedBy: '',
-    })
+    playSong(songToQueueItem(song, roomId))
   }
 
   return (

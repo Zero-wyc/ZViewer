@@ -5,9 +5,3 @@ export const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
 ]
-
-/** NAT 预测 survey 目的地：ICE_SERVERS 第二、第三个地址，恰好两个才启用预测；不可达只少一个观测点 */
-export const NAT_PREDICTION_AUX_STUN_URLS: readonly string[] = [
-  'stun:stun.cdnbye.com:3478',
-  'stun:stun.l.google.com:19302',
-]

@@ -283,7 +283,6 @@ export function NcmSearchModal({
     >
       {(unfoldDone) => (
         <div className="absolute inset-0 flex flex-col overflow-hidden">
-          
           <div
             className="pointer-events-none absolute left-5 top-9 select-none text-[52px] font-bold leading-none"
             style={{
@@ -295,7 +294,6 @@ export function NcmSearchModal({
             SEARCH
           </div>
 
-          
           <div
             className="relative z-[1] mt-7 shrink-0 text-center text-[15px] font-bold text-white"
             style={{ animation: 'cloud-add-title-in 0.2s 0.25s both' }}
@@ -370,7 +368,6 @@ export function NcmSearchModal({
                     key={song.songId}
                     className="flex items-center gap-2.5 rounded py-1.5 pr-1 transition-colors hover:bg-white/10"
                   >
-                    
                     <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-sm bg-white/8">
                       {song.cover ? (
                         <img
@@ -386,7 +383,7 @@ export function NcmSearchModal({
                         </span>
                       )}
                     </span>
-                    
+
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1">
                         <span className="truncate text-xs font-bold text-white">
@@ -402,11 +399,11 @@ export function NcmSearchModal({
                         {song.artist || '—'}
                       </span>
                     </span>
-                    
+
                     <span className="shrink-0 text-[10px] tabular-nums text-white/55">
                       {formatDurationMs(song.durationMs)}
                     </span>
-                    
+
                     <span className="flex shrink-0 items-center gap-0.5">
                       <button
                         type="button"

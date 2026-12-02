@@ -128,7 +128,7 @@ export function useWatchTogether({
   )
   const isHostRef = useRef(isHost)
   // 事件抑制用计数式：多流程重叠时各自释放，不会误伤其他进行中的流程。
-// useState 惰性初始化保证 ref 跨渲染稳定，且不在渲染期读写
+  // useState 惰性初始化保证 ref 跨渲染稳定，且不在渲染期读写
   const [suppressEventsRef] = useState(createSuppressRef)
   const lastLoadedMovieRef = useRef<{
     id: number
@@ -164,7 +164,7 @@ export function useWatchTogether({
   const loadSeqRef = useRef(0)
 
   // 自动重载治理：上次时间、当前影片连续次数、达上限后的提示标记。
-// 用 ref 保存，effect 重订阅时不归零
+  // 用 ref 保存，effect 重订阅时不归零
   const lastAutoReloadAtRef = useRef(0)
   const autoReloadCountRef = useRef(0)
   const autoReloadNotifiedRef = useRef(false)
@@ -175,9 +175,9 @@ export function useWatchTogether({
   const [loadMovieError, setLoadMovieError] = useState<string | null>(null)
   const [retryToken, setRetryToken] = useState(0)
   /**
- * 失败影片 id 集合：同一影片不再自动重试，避免列表同步频繁触发请求风暴。
- * 手动重试时清空
- */
+   * 失败影片 id 集合：同一影片不再自动重试，避免列表同步频繁触发请求风暴。
+   * 手动重试时清空
+   */
   const failedLoadMovieIdsRef = useRef<Set<number>>(new Set())
   const retryLoadMovie = useCallback(() => {
     setLoadMovieError(null)
@@ -238,10 +238,10 @@ export function useWatchTogether({
   })
 
   /**
- * 缓冲模式：B站 m4s 下载到 IndexedDB，供清晰度切换与影片加载共用。
- * 逻辑委托 buffer-mode service；这里管 AbortController、进度写入与错误提示。
- * @param state 播放状态  @param movie 影片元数据
- */
+   * 缓冲模式：B站 m4s 下载到 IndexedDB，供清晰度切换与影片加载共用。
+   * 逻辑委托 buffer-mode service；这里管 AbortController、进度写入与错误提示。
+   * @param state 播放状态  @param movie 影片元数据
+   */
   const fetchBlobsForBufferModeLocal = useCallback(
     async (
       state: WatchTogetherState,
@@ -461,7 +461,7 @@ export function useWatchTogether({
   )
 
   // 自引用用 ref 持有：finish 需补跑最新请求，直接引用自身会触发声明前访问。
-// 补跑在 commit 后的异步回调中，无空窗
+  // 补跑在 commit 后的异步回调中，无空窗
   const reloadBilibiliRef = useRef<
     (options?: { preferMp4?: boolean }) => Promise<void>
   >(async () => {})
@@ -723,8 +723,7 @@ export function useWatchTogether({
         try {
           storeState.setViewerCliResolvedSource(null)
           await applySourceToVideo(video, state, video.currentTime)
-        } catch {
-        }
+        } catch {}
       } finally {
         suppressEventsRef.current = false
         isViewerReloadingRef.current = false
@@ -741,8 +740,8 @@ export function useWatchTogether({
   }, [pendingViewerSourceReload])
 
   // 影片级播放设置变更后重新解析并重挂载，让当前画面即时生效。
-// 服务器中转需重解析取新 URL；浏览器转码需重挂载才会重新选引擎。
-// 重挂载保留当前进度
+  // 服务器中转需重解析取新 URL；浏览器转码需重挂载才会重新选引擎。
+  // 重挂载保留当前进度
   useEffect(() => {
     if (pendingMovieSourceReload === 0) return
     const run = async () => {
@@ -833,7 +832,7 @@ export function useWatchTogether({
   }, [currentMovieId])
 
   // 清晰度通过 state.currentQn 同步：旧 quality-change 事件后端无转发，已移除。
-// 房主广播完整 state，观众由 syncFromState 自动更新 UI
+  // 房主广播完整 state，观众由 syncFromState 自动更新 UI
 
   // 响应影片列表面板的清晰度切换请求
   useEffect(() => {
@@ -1254,8 +1253,8 @@ export function useWatchTogether({
   }, [cleanupMedia, videoRef])
 
   // B站 CDN 地址 deadline 过期后 MSE fetch 返回 403、播放器 stalled。
-// 房主自动重新解析：10s→20s→40s→60s 退避，连续 3 次后停并提示一次。
-// 冷却用 ref 保存，effect 重订阅不归零；换影片时计数重置
+  // 房主自动重新解析：10s→20s→40s→60s 退避，连续 3 次后停并提示一次。
+  // 冷却用 ref 保存，effect 重订阅不归零；换影片时计数重置
   useEffect(() => {
     if (!isHostRef.current) return
     const video = videoRef.current
@@ -1368,7 +1367,7 @@ export function useWatchTogether({
   ])
 
   // 自动连播仅房主生效，开关是本地状态；观众跟随 play-movie 广播。
-// movies/currentMovieId 经 getState() 读取，避免监听器反复重挂
+  // movies/currentMovieId 经 getState() 读取，避免监听器反复重挂
   const autoContinueEnabled = useRoomStore((s) => s.autoContinueEnabled)
   const roomMode = useRoomStore((s) => s.mode)
   useEffect(() => {

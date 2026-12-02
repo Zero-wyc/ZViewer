@@ -234,7 +234,6 @@ function ShellInner({
         } as React.CSSProperties
       }
     >
-      
       {(syncAcks.length > 0 || leavingAcks.length > 0) &&
         (() => {
           const leavingIds = new Set(leavingAcks.map((a) => a.id))
@@ -266,7 +265,6 @@ function ShellInner({
           )
         })()}
 
-      
       <div className="pointer-events-none absolute left-4 top-4 z-[60] flex max-w-[calc(100%-2rem)] flex-col items-start gap-2 max-md:left-3 max-md:top-3">
         {hostOffline && !canControl && (
           <div className="zen-notice-bar zen-stagger-fade-up pointer-events-auto flex items-center gap-2 rounded-[14px] px-3.5 py-2 text-xs font-medium">
@@ -313,10 +311,8 @@ function ShellInner({
         )}
       </div>
 
-      
       <MusicTopNav isHost={isHost} roomModeMenu={roomModeMenu} />
 
-      
       <main className="zen-scroll min-h-0 flex-1 overflow-y-auto pb-[118px] max-md:pb-[calc(96px+env(safe-area-inset-bottom))]">
         {page === 'home' && <MusicHomePage {...pageProps} />}
         {page === 'search' && <MusicSearchPage {...pageProps} />}
@@ -334,7 +330,6 @@ function ShellInner({
         {page === 'settings' && <MusicSettingsPage />}
       </main>
 
-      
       <div
         className={cn(
           'fixed left-1/2 z-30 w-[722px] max-w-[calc(100%-2rem)] -translate-x-1/2 transition-[bottom] duration-500 ease-[cubic-bezier(0.14,0.91,0.58,1)]',
@@ -355,7 +350,6 @@ function ShellInner({
         )}
       </div>
 
-      
       {!playerOverlayOpen && !playerOverlayClosing && (
         <MusicSideDock
           socket={socket}
@@ -366,7 +360,6 @@ function ShellInner({
         />
       )}
 
-      
       {playerOverlayOpen && (
         <div
           onPointerDown={flashOverlayClose}
@@ -383,7 +376,7 @@ function ShellInner({
             username={username}
             canManage={canManage}
           />
-          
+
           <div className="group/hide absolute right-3 top-3 z-[70] h-16 w-16 max-md:right-2 max-md:top-2">
             <button
               type="button"
@@ -403,12 +396,10 @@ function ShellInner({
         </div>
       )}
 
-      
       {loginModalOpen && (
         <MusicQrLoginModal onClose={() => setLoginModalOpen(false)} />
       )}
 
-      
       {isModeSwitching && (
         <div
           className="absolute inset-0 z-[90] flex items-center justify-center"

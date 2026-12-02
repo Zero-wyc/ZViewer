@@ -21,6 +21,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { Input } from '@/components/ui/Input'
 import { Text } from '@/components/ui/Typography'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { EntrySkeleton } from '@/components/ui/EntrySkeleton'
 import { cn } from '@/lib/utils'
 import {
   browseEmbyMount,
@@ -69,16 +70,6 @@ export interface MediaLibraryBrowserProps {
 interface Crumb {
   name: string
   path: string | undefined
-}
-
-function EntrySkeleton() {
-  return (
-    <div className="flex animate-pulse items-center gap-3 rounded-lg p-2.5">
-      <div className="h-5 w-5 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      <div className="h-4 flex-1 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      <div className="h-3 w-12 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-    </div>
-  )
 }
 
 const FOLDER_ICONS: Record<string, React.ReactNode> = {

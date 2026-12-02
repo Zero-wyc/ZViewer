@@ -15,22 +15,9 @@ import {
 } from '@/modules/movie-source/resolveSource'
 import { FrameCorners, LIKE_PATH } from './comments/CommentChrome'
 import { CommentsShell } from './comments/CommentsShell'
-import {
-  hasCommentTotal,
-  setCommentTotal,
-} from './comments/comment-total-cache'
+import { setCommentTotal } from './comments/comment-total-cache'
 import { formatCommentTimeFromSeconds } from './comments/format'
 import { t } from '@/i18n'
-
-/** 预取评论总数写入 commentTotalCache，供播放器评论徽章使用 */
-export async function prefetchBiliCommentTotal(bvid: string): Promise<void> {
-  if (!bvid || hasCommentTotal(`bili:${bvid}`)) return
-  try {
-    const page = await fetchBiliComments(bvid, '2', 0)
-    setCommentTotal(`bili:${bvid}`, page.total)
-  } catch {
-  }
-}
 
 interface FloorState {
   expanded: boolean
@@ -408,11 +395,10 @@ function BiliCard({
   const replyCount = comment.replyCount
   return (
     <div className={cn('ac-comment-card relative', isHot && 'ac-hot-card')}>
-      
       <div className="pointer-events-none absolute inset-0">
         <FrameCorners />
       </div>
-      
+
       <div className="ac-comment-meta">
         <div className="ac-user-avatar">
           <img
@@ -431,7 +417,7 @@ function BiliCard({
           </span>
         </div>
       </div>
-      
+
       <BiliCommentText
         text={comment.content}
         emote={comment.emote}
@@ -450,7 +436,7 @@ function BiliCard({
           </span>
         </div>
       </div>
-      
+
       {replyCount > 0 && (
         <div className="ac-floor-replies">
           <button

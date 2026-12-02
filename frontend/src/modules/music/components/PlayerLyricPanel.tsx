@@ -254,8 +254,7 @@ export function PlayerLyricPanel({
       if (typeof DOMMatrixReadOnly === 'function') {
         return new DOMMatrixReadOnly(transform).m42 || 0
       }
-    } catch {
-    }
+    } catch {}
     const m3d = transform.match(/^matrix3d\((.+)\)$/)
     if (m3d) {
       const v = m3d[1].split(',').map((s) => Number(s.trim()))
@@ -284,8 +283,7 @@ export function PlayerLyricPanel({
       }
       try {
         prevAnim.cancel()
-      } catch {
-      }
+      } catch {}
       if (content) content.style.transform = ''
       scrollAnimRef.current = null
       scrollAnimTargetRef.current = null
@@ -507,7 +505,6 @@ export function PlayerLyricPanel({
           overflowAnchor: 'none',
         }}
       >
-        
         {showNodata ? (
           <div className="relative h-full w-full">
             <div
@@ -533,7 +530,6 @@ export function PlayerLyricPanel({
           </div>
         ) : (
           <div ref={contentRef} className="lyric-content">
-            
             <div
               className="lyric-spacer"
               style={{ height: topSpacer }}
@@ -592,7 +588,7 @@ export function PlayerLyricPanel({
                   />
                 )
               })}
-            
+
             <div
               className="lyric-spacer"
               style={{ height: bottomSpacer }}
@@ -639,7 +635,6 @@ export function PlayerLyricPanel({
         </span>
       ))}
 
-      
       {offsetMenu && onUpdateLineOffset && (
         <div
           ref={offsetMenuRef}
@@ -658,7 +653,6 @@ export function PlayerLyricPanel({
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
         >
-          
           <span
             aria-hidden="true"
             className="pointer-events-none absolute -bottom-1 right-2 text-[34px] font-bold tracking-normal"
@@ -772,7 +766,6 @@ const LyricRow = memo(function LyricRow({
             'cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_4.5%,transparent)]'
         )}
       >
-        
         <span
           aria-hidden="true"
           className="absolute inset-0 z-0 w-full transition-transform ease-[cubic-bezier(0.3,0,0.12,1)]"
@@ -784,7 +777,7 @@ const LyricRow = memo(function LyricRow({
             transitionDuration: active ? '620ms' : '550ms',
           }}
         />
-        
+
         <div
           className={cn('relative z-[1] min-w-0 origin-left')}
           style={{
@@ -896,7 +889,7 @@ const LyricRow = memo(function LyricRow({
                 >
                   MUSIC INTERLUDE
                 </span>
-                
+
                 <svg
                   width="49"
                   height="8"

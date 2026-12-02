@@ -72,9 +72,3 @@ export function loadBuiltinModels(): Promise<Live2DModelEntry[]> {
     })
   return pending
 }
-
-/** 清掉缓存，供测试与热更新使用 */
-export function resetBuiltinModelsCache(): void {
-  cache = null
-  pending = null
-}

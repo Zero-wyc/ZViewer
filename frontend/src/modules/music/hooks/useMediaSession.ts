@@ -18,7 +18,14 @@ function isMediaSessionSupported(): boolean {
 function toArtwork(cover: string | undefined): MediaImage[] {
   if (!cover) return []
   try {
-    return [{ src: new URL(musicCoverUrl(cover, 600, getApiUrl()), window.location.href).href }]
+    return [
+      {
+        src: new URL(
+          musicCoverUrl(cover, 600, getApiUrl()),
+          window.location.href
+        ).href,
+      },
+    ]
   } catch {
     return []
   }

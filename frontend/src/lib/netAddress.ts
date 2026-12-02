@@ -78,7 +78,3 @@ export function isIntranetHost(hostname: string): boolean {
 }
 
 /** 当前页面是否通过本机 / 局域网地址打开 */
-export function isIntranetLocation(): boolean {
-  if (typeof window === 'undefined') return false
-  return isIntranetHost(window.location.hostname)
-}

@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { Text } from '@/components/ui/Typography'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { EntrySkeleton } from '@/components/ui/EntrySkeleton'
 import { cn, formatFileSize } from '@/lib/utils'
 import { t } from '@/i18n'
 
@@ -31,16 +32,6 @@ interface MountBrowserBaseProps<T extends DirectoryEntry> {
   onClose: () => void
   onConfirm: (paths: string[]) => void
   browse: (mountId: number, path?: string) => Promise<T[]>
-}
-
-function EntrySkeleton() {
-  return (
-    <div className="flex animate-pulse items-center gap-3 rounded-lg p-2.5">
-      <div className="h-5 w-5 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      <div className="h-4 flex-1 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      <div className="h-3 w-12 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-    </div>
-  )
 }
 
 function getParentPath(path?: string): string | undefined {

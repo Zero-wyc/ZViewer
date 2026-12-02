@@ -71,9 +71,6 @@ export function resolveEffectiveSeed(
 /** 默认种子色 */
 export const DEFAULT_SEED = '#0066cc'
 
-/** 预设种子颜色项类型 */
-export type PresetSeed = (typeof PRESET_SEEDS)[number]
-
 /** 校验 hex 颜色（3/6/8 位，可带 #） */
 export function isValidSeedColor(color: unknown): color is string {
   if (typeof color !== 'string') return false

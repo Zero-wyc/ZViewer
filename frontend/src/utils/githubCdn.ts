@@ -22,8 +22,3 @@ export function proxyGitHubUrl(url: string): string {
 
   return url
 }
-
-/** 批量转换 URL 列表 */
-export function proxyGitHubUrls(urls: string[]): string[] {
-  return urls.map(proxyGitHubUrl)
-}

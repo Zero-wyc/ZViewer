@@ -414,7 +414,6 @@ export async function apiPost<T = unknown>(
   let data: T | null = null
   try {
     data = (await res.json()) as T
-  } catch {
-  }
+  } catch {}
   return { data, ok: res.ok, status: res.status, response: res }
 }

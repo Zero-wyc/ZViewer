@@ -5,9 +5,6 @@
 import type { LyricLine } from './lrc'
 import { t } from '@/i18n'
 
-/** 右键菜单单次步长（秒） */
-export const LYRIC_LINE_OFFSET_STEP_SEC = 0.5
-
 /** 本地持久化 key */
 const OFFSET_STORE_STORAGE_KEY = 'zviewer:lyricLineOffsets'
 /** 偏移精度（毫秒级四舍五入） */

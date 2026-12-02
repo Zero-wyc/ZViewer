@@ -40,8 +40,7 @@ export function installTrafficCounter(): void {
       }
     })
     observer.observe({ type: 'resource', buffered: false })
-  } catch {
-  }
+  } catch {}
 }
 
 export function getLocalTraffic(): LocalTraffic {
@@ -60,8 +59,7 @@ function estimateBodySize(body: unknown): number {
     if (body instanceof Blob) return body.size
     if (body instanceof ArrayBuffer) return body.byteLength
     if (ArrayBuffer.isView(body)) return body.byteLength
-  } catch {
-  }
+  } catch {}
   return 0
 }
 
@@ -88,8 +86,7 @@ function patchFetch(): void {
     try {
       const size = estimateBodySize(init?.body)
       if (size > 0) counters.upTotal += size
-    } catch {
-    }
+    } catch {}
     const response = await originalFetch(input, init)
     try {
       const url =
@@ -99,8 +96,7 @@ function patchFetch(): void {
             ? input.href
             : input.url
       if (url) noteResponse(url, response)
-    } catch {
-    }
+    } catch {}
     return response
   }
 }
@@ -129,8 +125,7 @@ function patchXHR(): void {
       }
       xhr.addEventListener('progress', onProgress)
       xhr.addEventListener('load', onProgress)
-    } catch {
-    }
+    } catch {}
     return originalSend.call(this, body)
   }
 }

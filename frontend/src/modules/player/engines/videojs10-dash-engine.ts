@@ -130,7 +130,7 @@ class EngineDashController implements PlayerController {
     ctx.attachAbort?.abort()
     ctx.attachAbort = null
     try {
-    ctx.adapter.destroy()
+      ctx.adapter.destroy()
     } catch {
       /* ignore */
     }

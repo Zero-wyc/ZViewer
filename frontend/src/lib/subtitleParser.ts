@@ -228,10 +228,8 @@ function extractAssPosition(
 
     // 无 \pos 时按 \an 垂直分量设 line
     if (line === undefined) {
-      if (an <= 3)
-        line = 100
-      else if (an <= 6)
-        line = 50
+      if (an <= 3) line = 100
+      else if (an <= 6) line = 50
       else line = 0
     }
   }

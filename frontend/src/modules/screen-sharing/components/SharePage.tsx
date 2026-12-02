@@ -134,7 +134,6 @@ function SharePage({
 
   return (
     <div className="relative h-full w-full">
-      
       <div className="absolute left-1/2 top-3 z-20 -translate-x-1/2">
         <SegmentedToggle
           options={[

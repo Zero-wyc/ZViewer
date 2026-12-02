@@ -174,7 +174,6 @@ export function buildServerFileProxyUrl(
   return `/api/server-files/proxy?path=${encodeURIComponent(path)}`
 }
 
-
 /** 浏览系统任意目录（仅子目录），供添加自定义根目录选路径；无 absPath 时返回系统根 */
 export async function browseSystemDirs(
   absPath?: string
@@ -259,13 +258,6 @@ export function extractRootKey(path: string | undefined): string {
   const m = path.match(/^(uploads|custom:\d+):/)
   return m ? m[1] : 'uploads'
 }
-
-/** 切换根 key 并回到该根根目录 */
-export function withRootKey(rootKey: string): string {
-  // 切换根时总是回到该根的根目录
-  return `${rootKey}:/`
-}
-
 
 /** B站下载整体超时（毫秒）：覆盖解析与任意大小文件下载 */
 const BILIBILI_DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000

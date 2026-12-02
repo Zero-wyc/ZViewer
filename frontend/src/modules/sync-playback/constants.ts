@@ -46,11 +46,6 @@ export const SOCKET_EVENT = {
 } as const
 
 /**
- * 离散事件后状态广播的节流间隔（毫秒），正常 timeupdate 不触发广播
- */
-export const BROADCAST_THROTTLE_MS = 500
-
-/**
  * 观众进度跟随阈值（秒）：本地进度与房主状态差距超过该值时 seek
  * 实际阈值按倍速自适应放大：max(SEEK_FOLLOW_THRESHOLD, playbackRate * 1.5)
  */
@@ -69,19 +64,7 @@ export const PLAY_PAUSE_DEBOUNCE_MS = 100
 export const HEARTBEAT_INTERVAL_MS = 5000
 
 /**
- * 房主心跳超时阈值（毫秒），超过即判定房主离线
- * 取 3 倍心跳间隔，避免网络抖动误判
- */
-export const HEARTBEAT_TIMEOUT_MS = 15000
-
-/**
  * 观众自检间隔（毫秒）：emit CHECK_STATUS 上报本地状态，服务端超差才纠偏
  * 远大于 2s 的服务器心跳周期，正常情况下几乎不触发
  */
 export const CHECK_STATUS_INTERVAL_MS = 10000
-
-/**
- * 状态广播的 currentTime 差异阈值（秒）：仅进度变化且差异小于该值时跳过广播
- * seek 或 isPlaying、playbackRate 变化仍会广播
- */
-export const STATE_BROADCAST_TIME_THRESHOLD = 2

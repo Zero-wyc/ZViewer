@@ -105,28 +105,13 @@ function getSocket(): Socket {
  * 语音媒体专用连接：同地址同认证，只走 WebSocket，只承载语音帧
  * 与主连接隔离，避免字幕、弹幕等大消息的队头阻塞波及音频帧
  */
-export function getVoiceMediaSocket(): Socket {
-  if (globalMediaSocket) return globalMediaSocket
-
-  globalMediaSocket = io(getSocketUrl(), {
-    transports: ['websocket'],
-    autoConnect: false,
-    withCredentials: true,
-    auth: (cb: (data: Record<string, string>) => void) => {
-      cb(buildSocketAuth())
-    },
-  })
-
-  return globalMediaSocket
-}
 
 /** 销毁语音媒体专用连接（后端地址变化等场景） */
 export function resetVoiceMediaSocket(): void {
   if (globalMediaSocket) {
     try {
       globalMediaSocket.disconnect()
-    } catch {
-    }
+    } catch {}
     globalMediaSocket = null
   }
 }
@@ -153,8 +138,7 @@ export function resetSocket(): void {
   if (globalSocket) {
     try {
       globalSocket.disconnect()
-    } catch {
-    }
+    } catch {}
     globalSocket = null
   }
   resetVoiceMediaSocket()

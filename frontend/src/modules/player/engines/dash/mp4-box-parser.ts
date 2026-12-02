@@ -57,29 +57,6 @@ export function findBox(boxes: Mp4Box[], type: string): Mp4Box | undefined {
   return undefined
 }
 
-/** 按路径查 box（如 ['moov','trak','mdia']） */
-export function findBoxByPath(
-  buffer: ArrayBuffer,
-  path: string[]
-): Mp4Box | undefined {
-  let boxes = parseMp4Boxes(buffer)
-  let found: Mp4Box | undefined
-
-  for (let i = 0; i < path.length; i++) {
-    found = findBox(boxes, path[i])
-    if (!found) return undefined
-    if (i < path.length - 1) {
-      const childBuffer = buffer.slice(found.dataOffset, found.end)
-      boxes = parseMp4Boxes(childBuffer)
-    }
-  }
-
-  if (found) {
-    return found
-  }
-  return undefined
-}
-
 /** sidx segment 索引条目 */
 export interface SidxReference {
   referenceType: number
@@ -236,16 +213,6 @@ export function findAllSidxInBuffer(
   }
 
   return result
-}
-
-/** 找第一个 sidx（向后兼容用，新代码用 findAllSidxInBuffer） */
-export function findSidxInBuffer(
-  buffer: ArrayBuffer
-): { range: string; info: SidxInfo | null } | null {
-  const all = findAllSidxInBuffer(buffer)
-  if (all.length === 0) return null
-  const first = all[0]
-  return { range: first.range, info: first.info }
 }
 
 /** 查 moov box 的字节范围 */

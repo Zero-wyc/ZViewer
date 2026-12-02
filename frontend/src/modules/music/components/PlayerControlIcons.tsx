@@ -97,36 +97,6 @@ export function TransLyricIcon({ className }: { className?: string }) {
   )
 }
 
-/** 原词切换图标：方框加 T */
-export function OriginalLyricIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 1024 1024"
-      className={className}
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M934.4 1024h-844.8c-49.152 0-89.6-40.448-89.6-89.6v-844.8c0-49.152 40.448-89.6 89.6-89.6h844.8c49.152 0 89.6 40.448 89.6 89.6v844.8c0 49.152-40.448 89.6-89.6 89.6z m-844.8-957.44c-12.8 0-23.04 10.24-23.04 23.04v844.8c0 12.8 10.24 23.04 23.04 23.04h844.8c12.8 0 23.04-10.24 23.04-23.04v-844.8c0-12.8-10.24-23.04-23.04-23.04h-844.8z" />
-      <path d="M803.84 283.648h-583.68c-18.432 0-33.28-14.848-33.28-33.28s14.848-33.28 33.28-33.28h583.68c18.432 0 33.28 14.848 33.28 33.28s-14.848 33.28-33.28 33.28z" />
-      <path d="M478.72 835.072v-583.68c0-18.432 14.848-33.28 33.28-33.28s33.28 14.848 33.28 33.28v583.68c0 18.432-14.848 33.28-33.28 33.28s-33.28-14.848-33.28-33.28z" />
-    </svg>
-  )
-}
-
-/** 歌词模糊切换图标：水滴造型，currentColor 随开关着色 */
-export function LyricBlurIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 1024 1024"
-      className={className}
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M512 96C460 208 224 464 224 656a288 288 0 0 0 576 0C800 464 564 208 512 96Z" />
-    </svg>
-  )
-}
-
 /** 喜欢：描边心 */
 export function LikeOutlineIcon({ className }: { className?: string }) {
   return (

@@ -371,7 +371,6 @@ export class FaceTracker {
     this.lastLandmarks = null
   }
 
-
   private async prepare(): Promise<void> {
     // 1) wasm SIMD 探测。我们只分发 SIMD 版运行时（见 prepare-live2d-face.mjs），
     //    老浏览器上与其加载出一堆 magic word 报错，不如直接说清楚

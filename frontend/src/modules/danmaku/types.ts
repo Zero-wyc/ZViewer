@@ -12,15 +12,6 @@ export interface DanmakuItem {
   size: number
 }
 
-/** 弹幕轨道 */
-export interface DanmakuTrack {
-  trackId: string
-  label: string
-  source: DanmakuSource
-  items: DanmakuItem[]
-  offset: number
-}
-
 /** 搜索结果统计数据（播放量/点赞/投币等） */
 export interface DanmakuSearchStats {
   play?: number

@@ -348,11 +348,6 @@ function assign(value: number | undefined, set: (v: number) => void): void {
   set(clamp01(value))
 }
 
-/** 面部姿态是否由动捕接管（数据新鲜），渲染器与平滑判据共用 */
-export function isFaceActive(entry: SceneEntry, ttlMs: number): boolean {
-  return entry.faceAt > 0 && Date.now() - entry.faceAt < ttlMs
-}
-
 /**
  * 写入语音口型（只有嘴），本机与远端共用
  *

@@ -104,7 +104,6 @@ export function BiliFavCollectModal({
         <>
           {unfoldDone && (
             <>
-              
               <div
                 className="relative shrink-0 border-b border-white/70 px-5 pb-3 pt-4"
                 style={{ animation: 'cloud-add-title-in 0.2s 0.25s both' }}
@@ -187,7 +186,7 @@ export function BiliFavCollectModal({
               </div>
             </>
           )}
-          
+
           <button
             type="button"
             onClick={() => modalRef.current?.requestClose()}

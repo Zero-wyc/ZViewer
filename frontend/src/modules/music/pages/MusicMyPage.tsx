@@ -10,7 +10,11 @@ import { apiGet } from '../musicApi'
 import { message } from '@/components/ui/message'
 import { LoadingLine } from '@/components/ui/LoadingLine'
 import { useMusicStore } from '../store'
-import { songToUpsertItem, useQueueAdd } from '../hooks/useQueueAdd'
+import {
+  songToUpsertItem,
+  useQueueAdd,
+  songToQueueItem,
+} from '../hooks/useQueueAdd'
 import { useMusicPlayer } from '../hooks/useMusicPlayer'
 import { useIsMobile } from '@/hooks/useMediaQuery'
 import type { NcmSong } from '../types'
@@ -258,19 +262,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
       return
     }
     add(songToUpsertItem(song))
-    playSong({
-      id: -1,
-      roomId,
-      songId: song.songId,
-      name: song.name,
-      artist: song.artist,
-      album: song.album,
-      cover: song.cover,
-      durationMs: song.durationMs,
-      vip: song.vip,
-      order: 0,
-      addedBy: '',
-    })
+    playSong(songToQueueItem(song, roomId))
   }
 
   /** 登录 uid 缓存，红心歌单回退路径复用 */
@@ -845,10 +837,8 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           )}
         </div>
 
-        
         <div className="flex w-full shrink-0 justify-between">
           <div className="flex w-[calc(100%-130px)] min-w-0 items-start max-md:w-full">
-            
             <div
               className="mr-2.5 h-[150px] w-[150px] shrink-0 overflow-hidden max-md:h-24 max-md:w-24"
               style={{
@@ -866,7 +856,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 />
               )}
             </div>
-            
+
             <div className="flex min-w-0 flex-1 flex-col items-start justify-around self-stretch py-1">
               <h2
                 className="line-clamp-2 w-[90%] break-all text-[22px] font-bold leading-tight text-[var(--md-sys-color-on-surface)]"
@@ -883,7 +873,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 <div className="truncate text-[11px] font-bold text-[var(--md-sys-color-on-surface-variant)]">
                   {numText}
                 </div>
-                
+
                 <div className="mt-2.5 min-h-[34px] w-full" />
               </div>
             </div>
@@ -911,7 +901,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
             >
               {t('查看详情')}
             </button>
-            
+
             <div
               className="song-search-box mt-2 flex h-6 w-full items-center border px-2.5 transition-colors duration-200 hover:border-[var(--md-sys-color-on-surface)] focus-within:border-[var(--md-sys-color-on-surface)]"
               style={{
@@ -936,7 +926,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           </div>
         </div>
 
-        
         <div className="shrink-0 px-1 pt-[15px]">
           <div className="my-2.5 flex items-center">
             <button
@@ -945,7 +934,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               onClick={handlePlayAll}
               title={t('播放全部（加入队列）')}
             >
-              
               <svg
                 viewBox="0 0 200 200"
                 className="h-[17px] w-[17px]"
@@ -1042,7 +1030,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           )}
         </div>
 
-        
         <style>{INTRODUCE_STYLE}</style>
         {introOpen && (
           <div
@@ -1067,7 +1054,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 {detailMeta?.description || t('暂无描述')}
               </p>
             </div>
-            
+
             <span
               className="absolute -left-1 -top-1 h-[9px] w-[9px] bg-white/90 opacity-0"
               style={{ animation: 'zen-introduce-corner 0.4s forwards' }}
@@ -1124,7 +1111,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           isMobile && detail && 'hidden'
         )}
       >
-        
         <div className="shrink-0 pt-2.5">
           <div className="flex items-end gap-5 px-1 pb-1 text-base font-bold leading-none">
             {TYPE_ONE.map((label, i) => (
@@ -1140,7 +1126,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 )}
               >
                 {label}
-                
+
                 <span
                   aria-hidden="true"
                   className={cn(
@@ -1152,7 +1138,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               </button>
             ))}
           </div>
-          
+
           <div
             className="h-px w-full"
             style={{
@@ -1160,7 +1146,7 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 'color-mix(in srgb, var(--md-sys-color-on-surface) 35%, transparent)',
             }}
           />
-          
+
           <div className="mt-1 flex items-center gap-2.5 px-1 text-xs font-bold">
             {(TYPE_TWO[listType1] ?? []).map((label, i) => (
               <button
@@ -1185,7 +1171,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
           className="zen-scroll mt-1 min-h-0 flex-1 overflow-y-auto pb-[15px] pt-1"
           style={{ scrollbarGutter: 'stable' }}
         >
-          
           {listType1 === 0 &&
             (playlistsLoading ? (
               <LoadingLine
@@ -1225,7 +1210,6 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
               )
             ))}
 
-          
           {listType1 === 1 &&
             (subLoading ? (
               <LoadingLine
@@ -1339,12 +1323,9 @@ export function MusicMyPage({ socket, roomId, canManage }: MusicMyPageProps) {
                 />
               ))
             ))}
-
-          
         </div>
       </div>
 
-      
       <div
         className={cn(
           'ml-[50px] flex min-h-0 min-w-0 flex-1 flex-col max-md:ml-0',
@@ -1394,7 +1375,6 @@ function LibraryItem({
       className="group relative flex cursor-pointer items-center overflow-hidden p-2"
       aria-selected={selected}
     >
-      
       <span
         aria-hidden="true"
         className={cn(
@@ -1455,7 +1435,6 @@ function MyMusicEmpty() {
             '1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent)',
         }}
       >
-        
         <span
           className="absolute -left-[4.5px] -top-[4.5px] h-[9px] w-[9px]"
           style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
@@ -1476,7 +1455,7 @@ function MyMusicEmpty() {
           style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
           aria-hidden="true"
         />
-        
+
         <div
           className="lyric-nodata-grow absolute inset-8"
           style={{

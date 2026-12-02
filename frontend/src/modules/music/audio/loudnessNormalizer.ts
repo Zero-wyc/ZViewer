@@ -124,7 +124,6 @@ class LoudnessNormalizer {
     this.listener = listener
   }
 
-
   private startTimer(): void {
     if (this.timer != null) return
     this.lastTickAt = performance.now()
@@ -180,7 +179,6 @@ class LoudnessNormalizer {
     this.gain = value
     this.listener?.(value)
   }
-
 
   private ensureContext(): AudioContext | null {
     if (this.ctx) {
@@ -314,7 +312,6 @@ class LoudnessNormalizer {
       void ctx.close().catch(() => {})
     }
   }
-
 
   private loadCache(): void {
     if (this.cacheLoaded) return

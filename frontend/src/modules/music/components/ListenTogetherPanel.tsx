@@ -45,7 +45,7 @@ import {
   getCommentTargetKey,
 } from './comments/comment-total-cache'
 import { prefetchSongCommentTotal } from './SongCommentsPanel'
-import { prefetchBiliCommentTotal } from './BiliCommentsPanel'
+import { prefetchBiliCommentTotal } from './comments/prefetch-bili-total'
 import { NcmSearchModal } from './NcmSearchModal'
 import { CARD_TONE_VARS } from '../utils/playerTone'
 import { LYRIC_ADVANCE_SEC, PLAY_MODE_ORDER } from '../constants'
@@ -418,7 +418,6 @@ function ListenTogetherInner({
   const { volumeTrackRef, volumeDragging, handleVolumePointerDown } =
     useVolumeSliderDrag(setVolume)
 
-
   const coverBlur = useMusicSettingsStore((s) => s.coverBlur)
   const coverBlurLevel = useMusicSettingsStore((s) => s.coverBlurLevel)
   const videoBlurLevel = useMusicSettingsStore((s) => s.videoBlurLevel)
@@ -549,10 +548,7 @@ function ListenTogetherInner({
         immersive={immersive}
       />
 
-      
-
       {queueEmpty ? (
-        
         <div
           className={cn(
             'relative z-[1] flex flex-1 flex-col items-center justify-center gap-3',
@@ -577,7 +573,6 @@ function ListenTogetherInner({
           </span>
         </div>
       ) : (
-        
         <div
           onPointerDown={isLandscapeShort ? flashLandscapeToolbar : undefined}
           className={cn(
@@ -586,7 +581,7 @@ function ListenTogetherInner({
             isWebFullscreen ? 'px-[60px]' : 'px-[45px]',
             isPortraitMobile &&
               'flex-col justify-start gap-2.5 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-16',
-            
+
             isLandscapeShort && 'px-4 pb-5 pt-9',
             immersive && 'invisible'
           )}
@@ -596,7 +591,6 @@ function ListenTogetherInner({
             } as React.CSSProperties
           }
         >
-          
           <div
             key={
               isPortraitMobile
@@ -626,7 +620,6 @@ function ListenTogetherInner({
               } as React.CSSProperties
             }
           >
-            
             <span
               className="pointer-events-none absolute -left-[max(0.75vh,4px)] -top-[max(0.75vh,4px)] z-[100] h-[max(1.5vh,8px)] w-[max(1.5vh,8px)]"
               style={{ backgroundColor: 'var(--md-sys-color-on-surface)' }}
@@ -710,7 +703,6 @@ function ListenTogetherInner({
               onClose={closePlayerOverlay}
             />
 
-            
             <PlayerCardFace
               uiTone={uiTone}
               uiFade={uiFade}
@@ -743,7 +735,6 @@ function ListenTogetherInner({
             />
           </div>
 
-          
           {isPortraitMobile && (
             <PlayerMobileToolbarRow
               toolbarTone={toolbarTone}
@@ -785,7 +776,7 @@ function ListenTogetherInner({
               onToggleFullscreen={toggleFullscreen}
             />
           )}
-          
+
           {/* wrapper 无 opacity/transform，避免成为 Backdrop Root */}
           {(isPortraitMobile ? mobileLyricViewActive : desktopLyricView) &&
             lyricPanelVisible && (
@@ -824,7 +815,7 @@ function ListenTogetherInner({
             )}
         </div>
       )}
-      
+
       {showMusicVideo && (
         <MusicVideoModal
           songId={songId ?? -1}
@@ -833,12 +824,10 @@ function ListenTogetherInner({
         />
       )}
 
-      
       {showSettings && !immersive && (
         <PlayerSettingsModal onDismiss={() => setShowSettings(false)} />
       )}
 
-      
       {ncmSearchOpen && (
         <NcmSearchModal
           open
@@ -847,7 +836,6 @@ function ListenTogetherInner({
         />
       )}
 
-      
       <BiliFavCollectModal
         open={biliFavModalOpen}
         bvid={currentSong?.biliBvid ?? ''}

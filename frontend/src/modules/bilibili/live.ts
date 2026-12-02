@@ -25,7 +25,7 @@ export function extractLiveRoomId(input: string): number {
   return Number.isSafeInteger(id) && id > 0 ? id : 0
 }
 
-/** 是否为 B站 直播间链接。 */
+/** 是否为 B站 直播间链接 */
 export function isBilibiliLiveUrl(input: string): boolean {
   return extractLiveRoomId(input) > 0
 }

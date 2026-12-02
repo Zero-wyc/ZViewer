@@ -618,7 +618,6 @@ export function BilibiliDownloadModal({
   )
 }
 
-
 interface VideoInfoCardProps {
   resolved: ResolvedSource
   duration: string
@@ -685,7 +684,6 @@ function VideoInfoCard({ resolved, duration }: VideoInfoCardProps) {
     </div>
   )
 }
-
 
 interface QualitySelectorProps {
   acceptQuality: QualityOption[] | undefined

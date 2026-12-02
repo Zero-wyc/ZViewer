@@ -78,7 +78,9 @@ export function AnimatedSidePanel({
           stretchHeight && 'zen-scroll h-full',
           className
         )}
-        style={stretchHeight ? { width, maxHeight: '100%' } : { width, maxHeight }}
+        style={
+          stretchHeight ? { width, maxHeight: '100%' } : { width, maxHeight }
+        }
       >
         {children}
       </div>

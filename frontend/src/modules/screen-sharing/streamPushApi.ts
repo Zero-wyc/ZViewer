@@ -1,7 +1,7 @@
 /** 推流模式（OBS RTMP + HTTP-FLV）的 API 层 */
 
 import { useEffect, useState } from 'react'
-import { apiFetch, getApiUrl, getRtmpHost, getRtmpPort } from '@/lib/api'
+import { apiFetch, getApiUrl } from '@/lib/api'
 import { t } from '@/i18n'
 
 /** A room admission grants viewing only. Publishing secrets never build FLV URLs. */
@@ -54,9 +54,6 @@ export function useWatchPlayback(
 }
 
 /** 推流地址仅用于显示：主机取自 getRtmpHost，端口取自 RTMP_PORT（默认 3334） */
-export function getRtmpPushUrl(): string {
-  return `rtmp://${getRtmpHost()}:${getRtmpPort()}/live`
-}
 
 export async function getPublishConfiguration(
   roomId: string,

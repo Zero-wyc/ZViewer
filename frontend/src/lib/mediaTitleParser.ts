@@ -126,8 +126,7 @@ function toFileName(raw: string): string {
   }
   try {
     s = decodeURIComponent(s)
-  } catch {
-  }
+  } catch {}
   return s
 }
 

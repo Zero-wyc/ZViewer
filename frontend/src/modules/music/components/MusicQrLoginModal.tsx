@@ -51,7 +51,6 @@ export function MusicQrLoginModal({ onClose }: MusicQrLoginModalProps) {
 
   return createPortal(
     <>
-      
       <div
         className="fixed inset-0 z-[998]"
         onClick={handleClose}
@@ -128,7 +127,7 @@ export function MusicQrLoginModal({ onClose }: MusicQrLoginModalProps) {
               {t('重新获取二维码')}
             </Button>
           )}
-          
+
           {loginStatus.loggedIn && (
             <Button
               variant="ghost"

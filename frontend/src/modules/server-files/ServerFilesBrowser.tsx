@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { Text } from '@/components/ui/Typography'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { EntrySkeleton } from '@/components/ui/EntrySkeleton'
 import {
   browseServerFiles,
   listServerRoots,
@@ -55,16 +56,6 @@ function getEntryName(path: string): string {
   if (!parts) return '/'
   const segs = parts.rel.split('/').filter(Boolean)
   return segs.length > 0 ? segs[segs.length - 1] : '/'
-}
-
-function EntrySkeleton() {
-  return (
-    <div className="flex animate-pulse items-center gap-3 rounded-lg p-2.5">
-      <div className="h-5 w-5 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      <div className="h-4 flex-1 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-      <div className="h-3 w-12 rounded bg-[var(--md-sys-color-surface-container-high)]" />
-    </div>
-  )
 }
 
 export default function ServerFilesBrowser({
@@ -115,8 +106,7 @@ export default function ServerFilesBrowser({
   const loadRoots = useCallback(async () => {
     try {
       setRoots(await listServerRoots())
-    } catch {
-    }
+    } catch {}
   }, [])
 
   // React Compiler 严格规则误报：Modal 打开时重置浏览状态并加载根目录

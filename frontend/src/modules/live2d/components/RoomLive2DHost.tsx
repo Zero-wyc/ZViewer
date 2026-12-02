@@ -196,7 +196,7 @@ export function RoomLive2DHost({
   const setEyeTrack = useLive2DStore((s) => s.setEyeTrack)
 
   // 生效模型/是否统一/是否已删除由 core/visibility.ts 统一解算
-// 包在 useMemo 里：裸调外部函数会让 React Compiler 放弃保留组件内的 memo
+  // 包在 useMemo 里：裸调外部函数会让 React Compiler 放弃保留组件内的 memo
   const eff = useMemo(
     () =>
       resolveEffectiveModel({
@@ -260,8 +260,8 @@ export function RoomLive2DHost({
   // 拖拽抓取层会挡住区域点击，只在主动开启时存在
   const [dragMode, setDragMode] = useState(false)
   // 菜单容器在打开那一刻决定：全屏时进 fullscreenElement，否则挂 body
-// body 级 fixed 会被 z-index:60 压到控制条与面板之下
-// 在事件回调里读 fullscreenElement，避免 effect 内同步 setState
+  // body 级 fixed 会被 z-index:60 压到控制条与面板之下
+  // 在事件回调里读 fullscreenElement，避免 effect 内同步 setState
   const [menu, setMenu] = useState<{
     open: boolean
     x: number
@@ -380,7 +380,7 @@ export function RoomLive2DHost({
   }, [patchPeerState])
 
   // 引擎生命周期在钩子里，这里只接住加载态与动作回调
-// 回调读本次渲染闭包值，钩子内部用 ref 转发，避免 WebGL 重建
+  // 回调读本次渲染闭包值，钩子内部用 ref 转发，避免 WebGL 重建
   const {
     setCanvasEl,
     renderer,
@@ -534,7 +534,7 @@ export function RoomLive2DHost({
   }, [myModelUrl])
 
   // 默认模型用 myModelId 判断：统一角色时生效模型是房间定的
-// removedNow 必须进依赖，否则「删除」会被默认模型 effect 立刻撤销
+  // removedNow 必须进依赖，否则「删除」会被默认模型 effect 立刻撤销
   useEffect(() => {
     if (removedNow || unifiedActive || myModelId || builtins.length === 0)
       return
@@ -579,8 +579,8 @@ export function RoomLive2DHost({
   )
 
   // 声明用「生效模型」：统一角色时名册也要统一
-// 大小已不同步，不进依赖，避免拖动触发全房间广播
-// ack 接住满 12 人、模型被删、标识非法、url 非房主等失败，同一错误只提示一次
+  // 大小已不同步，不进依赖，避免拖动触发全房间广播
+  // ack 接住满 12 人、模型被删、标识非法、url 非房主等失败，同一错误只提示一次
   const declareErrorRef = useRef('')
   useEffect(() => {
     if (!socket || !roomId) return
@@ -672,7 +672,7 @@ export function RoomLive2DHost({
   }, [renderer, settingsOpen, openMenuAt, mySid, peers])
 
   // 拖拽偏移只在场景里流转（不进 React），这里管开关与松手落盘
-// 位置按人记账，不上行
+  // 位置按人记账，不上行
   const nameOf = useCallback(
     (sid: string) => peers.find((item) => item.sid === sid)?.name ?? '',
     [peers]
@@ -715,9 +715,9 @@ export function RoomLive2DHost({
   }, [peers])
 
   /**
- * 回到默认站位：清场景偏移 + 清本机记录，两者缺一不可。
- * 角色被拖出画面后右键打不中，这是唯一的找回入口
- */
+   * 回到默认站位：清场景偏移 + 清本机记录，两者缺一不可。
+   * 角色被拖出画面后右键打不中，这是唯一的找回入口
+   */
   const handleResetPosition = useCallback(() => {
     handleResetOne(mySid)
     closeMenu()
@@ -847,9 +847,9 @@ export function RoomLive2DHost({
   )
 
   /**
- * 删除角色：状态位 removed 不会被默认模型 effect 撤销，也不被统一角色清理；
- * myModelId 保留，点一下即可恢复
- */
+   * 删除角色：状态位 removed 不会被默认模型 effect 撤销，也不被统一角色清理；
+   * myModelId 保留，点一下即可恢复
+   */
   const handleRemove = useCallback(() => {
     // 统一角色期间没有「删掉自己」，UI 与逻辑都挡住
     if (unifiedActive) return
@@ -1015,7 +1015,7 @@ export function RoomLive2DHost({
   // 拖拽模式：只要画面上有角色就能进（自己的删掉了也能摆别人的）
   const dragActive = canShowLayer && dragMode && visible.length > 0
   // 入口常驻：加载失败、pick 漏判、房主隐藏角色时都需要它
-// 只条件渲染画面，圆钮与设置弹窗始终存在
+  // 只条件渲染画面，圆钮与设置弹窗始终存在
 
   return createPortal(
     <div

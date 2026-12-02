@@ -27,7 +27,7 @@ function isSameKeySet(a: string[], b: string[]): boolean {
  * 状态全从 useMusicStore.getState() 实时读，零 props 依赖
  */
 export function useQueueAdvance() {
-/**
+  /**
    * 当前曲目在活动队列中的位置锚点（-1 未知）
    * 队列可含重复条目，按 key 只能锚到首个；用索引推进才能越过重复项
    */
@@ -116,10 +116,10 @@ export function useQueueAdvance() {
     shuffleListRef.current = nextList
   }, [])
 
-/**
- * 按播放模式算 next/prev 目标
- * sequence/repeat-one 按队列顺序循环；shuffle 沿洗牌序列推进，新一轮不以刚播曲目开头
- */
+  /**
+   * 按播放模式算 next/prev 目标
+   * sequence/repeat-one 按队列顺序循环；shuffle 沿洗牌序列推进，新一轮不以刚播曲目开头
+   */
   const computeTargetSong = useCallback(
     (direction: 'next' | 'prev'): MusicQueueItem | null => {
       const { currentKey, playMode } = useMusicStore.getState()

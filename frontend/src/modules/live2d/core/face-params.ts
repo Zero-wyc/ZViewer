@@ -43,6 +43,7 @@ export interface ParamBinding extends ParamRange {
   unitEnd: number
 }
 
+/** 各槽位的绑定结果，缺参数的槽为 null */
 export type FaceParamBindings = Record<FaceParamSlot, ParamBinding | null>
 
 /** 读不到模型行程时的标准回退范围（Cubism 常见取值） */

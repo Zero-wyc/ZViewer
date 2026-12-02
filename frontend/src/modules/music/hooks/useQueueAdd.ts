@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
 import { message } from '@/components/ui/message'
 import { musicItemKey, useMusicStore } from '../store'
-import type { NcmSong } from '../types'
+import type { MusicQueueItem, NcmSong } from '../types'
 import { t as translate } from '@/i18n'
 
 /** queue-upsert 的 item 载荷（与后端契约一致） */
@@ -45,13 +45,30 @@ export function upsertItemKey(item: QueueUpsertItem): string {
   return `ncm:${item.songId}`
 }
 
+/** 网易云歌曲 → 本地播放的队列条目（id=-1、order=0，不入库，仅作 playSong 入参） */
+export function songToQueueItem(song: NcmSong, roomId: string): MusicQueueItem {
+  return {
+    id: -1,
+    roomId,
+    songId: song.songId,
+    name: song.name,
+    artist: song.artist,
+    album: song.album,
+    cover: song.cover,
+    durationMs: song.durationMs,
+    vip: song.vip,
+    order: 0,
+    addedBy: '',
+  }
+}
+
 /** 「已添加」行内态的展示时长（毫秒） */
 const ADDED_STATE_MS = 2000
 
 export interface UseQueueAddResult {
   /** 已添加态集合（key: ncm:<songId>） */
   addedKeys: Set<string>
-/**
+  /**
    * 添加到队列（无权限/未连接时提示并忽略）
    * afterCurrent：插到当前曲目之后；notify：弹提示，重复曲目先确认
    */

@@ -53,7 +53,6 @@ export function MusicSideDock({
     )
   }, [clearCloseTimer])
 
-  
   useEffect(() => clearCloseTimer, [clearCloseTimer])
 
   return (

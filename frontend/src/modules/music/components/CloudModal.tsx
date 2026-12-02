@@ -161,7 +161,6 @@ export const CloudModal = forwardRef<CloudModalHandle, CloudModalProps>(
         >
           {cornerFlash === 'inner' && (
             <>
-              
               <span
                 aria-hidden="true"
                 className="absolute left-2 top-2 z-[2] h-2 w-2 bg-white"

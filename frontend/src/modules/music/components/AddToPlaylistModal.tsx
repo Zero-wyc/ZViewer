@@ -163,7 +163,6 @@ export function AddToPlaylistModal({
     >
       {(unfoldDone) => (
         <div className="absolute inset-0 flex flex-col overflow-hidden">
-          
           <div
             className="pointer-events-none absolute left-5 top-9 select-none text-[64px] font-bold leading-none"
             style={{
@@ -176,7 +175,6 @@ export function AddToPlaylistModal({
             ADD
           </div>
 
-          
           <div
             className="relative z-[1] mt-7 shrink-0 text-center text-[15px] font-bold"
             style={{
@@ -187,7 +185,6 @@ export function AddToPlaylistModal({
             {t('添加到我的歌单')}
           </div>
 
-          
           <div
             className="relative z-[1] mt-4 min-h-0 flex-1 overflow-y-auto px-6 pb-6 [&::-webkit-scrollbar]:hidden"
             style={{ scrollbarWidth: 'none' }}
@@ -210,7 +207,6 @@ export function AddToPlaylistModal({
             )}
             {unfoldDone && loadState === 'ready' && (
               <>
-                
                 {!createActive ? (
                   <button
                     type="button"
@@ -235,7 +231,6 @@ export function AddToPlaylistModal({
                     </span>
                   </button>
                 ) : (
-                  
                   <div className="flex flex-col gap-2.5 py-2">
                     <input
                       type="text"
@@ -321,7 +316,6 @@ export function AddToPlaylistModal({
                   </div>
                 )}
 
-                
                 {playlists.map((item) => {
                   const adding = addingId === item.id
                   return (

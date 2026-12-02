@@ -25,13 +25,11 @@ function equal(actual: unknown, expected: unknown, message: string) {
     )
 }
 
-
 test('毫秒转 ASS 时间码（H:MM:SS.CS）', () => {
   equal(msToAssTime(0), '0:00:00.00', '0ms')
   equal(msToAssTime(1234), '0:00:01.23', '1.234s')
   equal(msToAssTime(3661234), '1:01:01.23', '1h1m1.234s')
 })
-
 
 test('轨道头统一 LF 并去掉尾部空白', () => {
   equal(
@@ -52,7 +50,6 @@ test('脚本前部 = 轨道头 + 新开的 [Events] 段', () => {
     throw new Error('prologue 必须以 Format 行 + 换行结尾')
   if (!/\[Events\]/.test(prologue)) throw new Error('缺少 [Events] 段头')
 })
-
 
 test('剥离 Matroska 帧的 ReadOrder/Layer 两字段', () => {
   equal(
@@ -76,7 +73,6 @@ test('单帧 → Dialogue 行（10 字段）', () => {
     '时间码与字段顺序'
   )
 })
-
 
 test('prologue + Dialogue 行 → parseSubtitle 得到正确 cue', () => {
   const header = [

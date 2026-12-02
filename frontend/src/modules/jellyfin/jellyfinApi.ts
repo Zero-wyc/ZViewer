@@ -27,4 +27,3 @@ export const testJellyfinMount = api.testMount
 export const browseJellyfinMount = api.browseMount
 export const searchJellyfinMount = api.searchMount
 export const resolveJellyfin = api.resolve
-export const buildJellyfinProxyUrl = api.buildProxyUrl

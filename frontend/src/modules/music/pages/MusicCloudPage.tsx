@@ -22,7 +22,11 @@ import { cn } from '@/lib/utils'
 import { message } from '@/components/ui/message'
 import { LoadingLine } from '@/components/ui/LoadingLine'
 import { useMusicStore } from '../store'
-import { songToUpsertItem, useQueueAdd } from '../hooks/useQueueAdd'
+import {
+  songToUpsertItem,
+  useQueueAdd,
+  songToQueueItem,
+} from '../hooks/useQueueAdd'
 import { useMusicPlayer } from '../hooks/useMusicPlayer'
 import { useIsTouch } from '@/hooks/useMediaQuery'
 import type { NcmSong } from '../types'
@@ -544,19 +548,7 @@ export function MusicCloudPage({
         return
       }
       add(songToUpsertItem(song))
-      playSong({
-        id: -1,
-        roomId,
-        songId: song.songId,
-        name: song.name,
-        artist: song.artist,
-        album: song.album,
-        cover: song.cover,
-        durationMs: song.durationMs,
-        vip: song.vip,
-        order: 0,
-        addedBy: '',
-      })
+      playSong(songToQueueItem(song, roomId))
     },
     [loginStatus.loggedIn, roomId, add, playSong]
   )

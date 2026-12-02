@@ -67,7 +67,6 @@ export interface SystemDirBrowseResult {
   isRoot: boolean
 }
 
-
 /** B站下载进度行（NDJSON 流式响应）。 */
 export interface BilibiliDownloadProgress {
   status: 'parsing' | 'downloading' | 'done' | 'error'

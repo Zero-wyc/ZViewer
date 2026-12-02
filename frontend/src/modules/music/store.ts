@@ -262,7 +262,12 @@ export const useMusicStore = create<MusicState>((set) => ({
       queue: [...items]
         .sort((a, b) => a.order - b.order)
         .map((it) =>
-          it.cover ? { ...it, cover: musicCoverUrl(portableMusicCoverUrl(it.cover), 300) } : it
+          it.cover
+            ? {
+                ...it,
+                cover: musicCoverUrl(portableMusicCoverUrl(it.cover), 300),
+              }
+            : it
         ),
     }),
   setCurrentKey: (key) => {
@@ -298,7 +303,12 @@ export const useMusicStore = create<MusicState>((set) => ({
       const next = s.syncAcks.filter((ack) => ack.at > cutoff)
       return next.length === s.syncAcks.length ? s : { syncAcks: next }
     }),
-  setBiliItem: (item) => set({ biliItem: item ? { ...item, cover: portableMusicCoverUrl(item.cover) } : null }),
+  setBiliItem: (item) =>
+    set({
+      biliItem: item
+        ? { ...item, cover: portableMusicCoverUrl(item.cover) }
+        : null,
+    }),
   markBiliRecommended: (keys) =>
     set((s) => {
       const merged = [...s.biliRecommendedKeys]

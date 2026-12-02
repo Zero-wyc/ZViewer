@@ -343,8 +343,7 @@ export function useSfuVoice({
         }
         return
       }
-      void pc.addIceCandidate(candidate).catch(() => {
-      })
+      void pc.addIceCandidate(candidate).catch(() => {})
     },
     [answerOffer, enqueue]
   )
