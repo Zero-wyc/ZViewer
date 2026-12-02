@@ -1,7 +1,7 @@
 /** 语音聊天对外暴露的类型。两条实现（LiveKit / 自建 SFU）共用同一份形状。 */
 
 export interface VoiceMember {
-  /** 成员 id：LiveKit 是 participant identity，自建 SFU 是 socketId。 */
+  /** 成员 id：LiveKit 为 participant identity，SFU 为 socketId */
   id: string
   username: string
 }
@@ -9,17 +9,12 @@ export interface VoiceMember {
 /** 语音媒体实际生效的传输协议（ICE 选中候选的线路协议）。 */
 export type VoiceTransport = 'udp' | 'tcp'
 
-/**
- * 面板消费的控制器。
- *
- * 刻意定义成接口而不是让面板直接依赖某个 hook：语音有两条实现
- * 与「谁在实现它」解耦：面板不该知道媒体是走哪条线路。
- */
+/** 面板消费的控制器，与具体语音实现解耦 */
 export interface VoiceChatController {
   joined: boolean
   joining: boolean
   micEnabled: boolean
-  /** 媒体通道是否真正建立（ICE connected）；join 成功但 ICE 失败时为 false。 */
+  /** ICE 是否连通；join 成功但 ICE 失败时为 false */
   mediaConnected: boolean
   /** 自己的成员 id，面板用它判定「我」。 */
   selfId: string | null

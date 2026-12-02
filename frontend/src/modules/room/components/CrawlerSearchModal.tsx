@@ -1,10 +1,6 @@
 /**
- * 爬虫引擎「全网搜片」弹窗。
- *
- * 入口：添加影片面板 B站 来源输入框旁的「全网搜索」按钮。
- * 站点规则由桌面端爬虫引擎维护，后端只代理 search/sites；前端不做页面解析。
- * 支持一次搜索多个站点（并发 3 个），结果按站点分组，可切换站点只看某一个。
- * 规则返回可播放直链（play_url/m3u8 等）的结果可以直接加入一起看。
+ * 爬虫引擎全网搜片弹窗：站点规则与解析都在后端/爬虫引擎，前端只展示与发起请求
+ * 多站点并发搜索（3 个），可切换单站查看；可播放直链可直接加入一起看
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -79,7 +75,7 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
   )
   const [siteErrors, setSiteErrors] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<string[]>([])
-  // 分组剧集：展开哪一张结果卡、当前选中哪条线路。都是本地 UI 状态。
+  // 本地 UI 状态：展开的剧集卡片与选中的线路
   const [pickerKey, setPickerKey] = useState('')
   const [groupChoice, setGroupChoice] = useState<Record<string, number>>({})
   const [searched, setSearched] = useState(false)
@@ -92,7 +88,7 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
   const resultScrollRef = useRef<HTMLDivElement | null>(null)
   const scrollTopRef = useRef(0)
   const loadedRoomRef = useRef<string | null>(null)
-  // FullscreenOverlay 在打开后才挂载子树，用回调 ref 在新节点挂载时立刻恢复位置。
+  // 回调 ref：新节点挂载时恢复滚动位置
   const bindResultScroll = useCallback((node: HTMLDivElement | null) => {
     resultScrollRef.current = node
     if (node) node.scrollTop = scrollTopRef.current
@@ -105,7 +101,7 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
     try {
       const list = await fetchCrawlerSites(roomId)
       setSites(list)
-      // 记忆的站点可能刚被删掉；这时退回全部，避免打开后一片空白。
+      // 记忆的站点已删除时退回全部
       setActiveSite((current) =>
         current === 'all' || list.some((site) => site.id === current)
           ? current
@@ -119,8 +115,7 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
     }
   }, [roomId])
 
-  // 不在打开时重置状态：退出二级页再打开，保留关键词、结果、选中的站点和滚动位置。
-  // 只在切换房间时清掉上一间房的搜索记忆，避免串房。
+  // 重开保留搜索状态；仅切房时清空上一间房的记忆
   useEffect(() => {
     if (!open) return
     if (loadedRoomRef.current !== roomId) {
@@ -259,7 +254,7 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
     }
   }, [applyChallengeResult, challenge, verifying])
 
-  // 用户在验证页里操作时，后台每 8 秒试一次；只有验证通过才替换结果。
+  // 验证期间每 8s 轮询，通过后才替换结果
   useEffect(() => {
     if (!challenge) return
     const siteId = challenge.siteId
@@ -278,13 +273,13 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
       episode?: { name: string; url: string }
     ) => {
       if (!roomId) return
-      // 选集时用「集地址」作为忙碌键，避免同一影片的不同集互相覆盖状态。
+      // 选集时用集地址作忙碌键，避免各集互相覆盖状态
       const busyKey = episode
         ? `${itemKey(siteId, item)}#${episode.url}`
         : itemKey(siteId, item)
       setAdding(busyKey)
       try {
-        // 规则给了分组剧集时，目标地址就是这一集的地址（可能是直链也可能是播放页）。
+        // 分组剧集的目标地址是这一集的地址
         const target = episode ? episode.url : item.url
         let playUrl = episode
           ? detectMediaFormat(target) !== 'unknown'
@@ -297,7 +292,7 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
         let headers: Record<string, string> | undefined
         let sourceMeta: CrawlerSourceMeta | undefined
         if (!playUrl) {
-          // 详情页/播放页：交给引擎按规则解析成直链（解析逻辑全部在后端）。
+          // 播放页交给后端按规则解析成直链
           const resolved = await resolveCrawlerPlay(roomId, target)
           if (resolved.format === 'iframe') {
             message.info(
@@ -313,8 +308,7 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
           playUrl = resolved.url
           headers = resolved.headers
           title = resolved.title || title
-          // 站点规则给了多档清晰度时记下档位名，播放器据此出清晰度下拉；
-          // 只有一档就不用记。
+          // 多档清晰度才记档位名，播放器据此出下拉
           const qualities = (resolved.qualities || []).filter(
             (quality) => quality && quality.url && quality.name
           )
@@ -350,7 +344,7 @@ export function CrawlerSearchModal({ open, onClose }: CrawlerSearchModalProps) {
           source: 'mp4',
           format: format !== 'unknown' ? format : undefined,
           directLink: true,
-          // 落库的直链带时效签名，播放时要用详情页重新解析一遍规则。
+          // 直链带时效签名，播放时需按详情页重新解析
           sourceMeta,
         })
         message.success(t('影片已添加'))

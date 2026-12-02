@@ -1,10 +1,4 @@
-/**
- * 房间状态悬浮按钮（一起听模式）。
- *
- * 一起听模式没有下方控制卡片行，房间状态面板改为页面左下角的悬浮
- * 小按钮：默认仅显示圆形按钮，点击展开房间状态面板。挂载于
- * TrafficPanel 的 topSlot 插槽（位于流量统计按钮上方，同列堆叠）。
- */
+/** 一起听模式的房间状态悬浮按钮：挂在 TrafficPanel topSlot，点击展开状态面板 */
 import { useState } from 'react'
 import { ChevronDown, Settings } from 'lucide-react'
 import { RoomInfoPanel } from './RoomInfoPanel'
@@ -46,7 +40,7 @@ export function RoomInfoFab({ roomId, isHost }: RoomInfoFabProps) {
             }
           />
 
-          {/* 房间状态内容（自身可滚动，避免超出视口） */}
+          {/* 内容可滚动，避免超出视口 */}
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <RoomInfoPanel roomId={roomId} isHost={isHost} />
           </div>

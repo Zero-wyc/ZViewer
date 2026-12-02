@@ -1,16 +1,7 @@
 /**
- * B站 视频搜索弹窗（添加影片辅助）。
- *
- * 入口：添加影片面板 B站 来源 URL 输入框旁的「搜索」按钮。
- * 复用音乐模块 B站 页同款后端搜索（/api/stream/bilibili/search，
- * 关键词搜索 + 结果缓存），选中后把 BV 链接回填到添加面板并自动解析。
- *
- * UI 对标 Kazumi / ani-subs 番剧源面板（FullscreenOverlay 大面板），
- * 结果区采用瀑布流布局（CSS multi-column，卡片按列填充、高度不齐自然错落）。
- *
- * - 标题清洗：B站 搜索接口的 title 含 <em class="keyword"> 高亮标记，展示前剥离
- * - 封面经 buildBilibiliImageProxyUrl 代理（hdslb.com 防盗链）
- * - 分页：加载更多（pn 递增追加；total 为 null 时以本页非空继续提供）
+ * B站 视频搜索弹窗：复用音乐模块后端搜索，选中后回填 BV 链接
+ * 标题剥离 <em> 高亮标记；封面走图片代理（hdslb 防盗链）
+ * 结果瀑布流布局，分页加载更多
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Loader2, Search, SearchX, Tv } from 'lucide-react'
@@ -57,8 +48,7 @@ export function BiliSearchModal({
   /** 防止快速切页时旧响应覆盖新结果 */
   const requestSeqRef = useRef(0)
 
-  // 分 P 选择页：点击卡片后经 view 接口取分 P 列表；
-  // 单 P 直接回填链接（保持旧行为），多 P 进入面板内二级选择页
+  // 多 P 进入二级选择页，单 P 直接回填链接
   const [detailItem, setDetailItem] = useState<BilibiliVideoItem | null>(null)
   const [detailTitle, setDetailTitle] = useState('')
   const [detailPages, setDetailPages] = useState<
@@ -66,7 +56,6 @@ export function BiliSearchModal({
   >([])
   const [detailLoading, setDetailLoading] = useState(false)
 
-  // 关闭时退出分 P 页，重新打开回到结果列表
   useEffect(() => {
     if (!open) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 关闭时清理二级页
@@ -86,13 +75,13 @@ export function BiliSearchModal({
           setDetailTitle(stripEm(info.title) || stripEm(v.title))
           setDetailPages(info.pages)
         } else {
-          // 单 P：直接选中（无 ?p 参数，与旧行为一致）
+          // 单 P：直接选中根链接
           onSelect(`https://www.bilibili.com/video/${v.bvid}`)
           onClose()
           setDetailItem(null)
         }
       } catch (err) {
-        // view 拉取失败时回退为直接选中根链接，不阻断添加流程
+        // 拉取失败则回退为选中根链接
         console.error('[BiliSearchModal] load video pages error:', err)
         message.warning(
           err instanceof Error
@@ -145,8 +134,7 @@ export function BiliSearchModal({
     []
   )
 
-  // 不在打开时重置状态：重新打开保留上次搜索结果（误关可找回），
-  // 关键词保留可直接微调重搜；首次打开为干净的空态。
+  // 重新打开保留上次结果与关键词，便于微调重搜
 
   const hasMore =
     searched && items.length > 0 && (total == null || items.length < total)
@@ -159,7 +147,7 @@ export function BiliSearchModal({
       title={t('搜索 B站 视频')}
     >
       <div className="flex h-full flex-col">
-        {/* 搜索区：回车触发 */}
+        {/* 搜索区 */}
         <div className="mb-4 flex gap-3">
           <Input
             size="md"
@@ -187,7 +175,7 @@ export function BiliSearchModal({
         </div>
 
         {detailItem ? (
-          /* 分 P 选择页：返回 + 标题 + 分 P 列表 */
+          /* 分 P 选择页 */
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="mb-3 flex items-center gap-2">
               <Button
@@ -251,7 +239,7 @@ export function BiliSearchModal({
           </div>
         ) : (
           <>
-            {/* 工具栏：结果数提示 */}
+            {/* 工具栏 */}
             <div className="mb-3 flex items-center justify-between">
               <Text type="secondary" className="text-xs">
                 {items.length > 0
@@ -262,12 +250,12 @@ export function BiliSearchModal({
               </Text>
             </div>
 
-            {/* 结果区：瀑布流（外层滚动，内层 multi-column 平衡分列，
-            列内卡片 break-inside-avoid 不跨列截断） */}
+            {/* 结果区瀑布流：multi-column 分列，
+            卡片不跨列截断 */}
             <div className="zen-scroll min-h-0 flex-1 overflow-y-auto pr-0.5">
-              {/* column-width 180px 自适应列数：弹窗默认宽度（max-w-4xl，
-              内容区约 848px）下正好排 4 列视频卡片；网页全屏/高分辨率下
-              仍自动显示更多列（卡片更小），而不是固定列数把卡片拉大 */}
+              {/* 列宽 180px 自适应列数：默认宽度下排 4 列，
+              更宽视口自动增加列数，
+              不固定列数以免拉大卡片 */}
               <div className="[columns:auto_180px] gap-3">
                 {items.map((v) => (
                   <button
@@ -276,7 +264,7 @@ export function BiliSearchModal({
                     onClick={() => void handleCardClick(v)}
                     className="group mb-3 block w-full break-inside-avoid overflow-hidden rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline-variant)] text-left transition-all hover:-translate-y-0.5 hover:border-[var(--md-sys-color-primary)] hover:shadow-sm"
                   >
-                    {/* 封面：16:9 + 时长角标 */}
+                    {/* 封面与时长角标 */}
                     <div className="relative aspect-video w-full overflow-hidden bg-[var(--glass-bg)]">
                       <img
                         src={buildBilibiliImageProxyUrl(v.pic)}
@@ -338,7 +326,7 @@ export function BiliSearchModal({
                   </button>
                 ))}
 
-                {/* 加载中 / 空态：横跨所有列 */}
+                {/* 加载中与空态 */}
                 {loading && items.length === 0 && (
                   <div className="flex [column-span:all] flex-col items-center justify-center gap-3 py-16">
                     <div
@@ -375,7 +363,7 @@ export function BiliSearchModal({
                   </div>
                 )}
 
-                {/* 首次打开空态：横跨所有列 */}
+                {/* 首次打开空态 */}
                 {!searched && !loading && items.length === 0 && (
                   <div className="flex [column-span:all] flex-col items-center justify-center gap-3 py-16">
                     <div

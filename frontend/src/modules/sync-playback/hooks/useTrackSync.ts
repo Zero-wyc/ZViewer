@@ -27,23 +27,8 @@ export interface UseTrackSyncReturn {
 }
 
 /**
- * 轨道同步 Hook（合并弹幕与字幕）：统一处理 `track-change` 事件的广播与接收。
- *
- * 协议精简（v2）：
- * - 合并旧 `danmaku-track-change` + `subtitle-track-change` → `track-change`
- * - payload: `{ type: 'danmaku' | 'subtitle', value: string | number | null }`
- * - 后端新增转发 handler（旧版未转发导致功能失效）
- *
- * 房主：
- * - `broadcastDanmakuTrackChange(trackId)` → emit `{ type: 'danmaku', value: trackId }`
- * - `broadcastSubtitleTrackChange(trackIndex)` → emit `{ type: 'subtitle', value: trackIndex }`
- *
- * 观众：
- * - `onDanmakuTrackChange(handler)` → 订阅弹幕轨道变化
- * - `onSubtitleTrackChange(handler)` → 订阅字幕轨道变化
- *
- * 内部维护 danmakuTrackId / subtitleTrackIndex 状态，
- * 收到房主广播时更新状态并通知所有订阅者。
+ * 弹幕与字幕轨道同步：统一处理 track-change 事件的广播与接收
+ * payload: { type: 'danmaku' | 'subtitle', value: string | number | null }
  */
 export function useTrackSync({
   roomId,
@@ -64,7 +49,6 @@ export function useTrackSync({
     Set<TrackChangeHandler<number>>
   >(new Set())
 
-  // 房主：广播弹幕轨道切换
   const broadcastDanmakuTrackChange = useCallback(
     (trackId: string | null) => {
       setDanmakuTrackId(trackId)
@@ -78,7 +62,6 @@ export function useTrackSync({
     [socket, roomId, isHostRef]
   )
 
-  // 房主：广播字幕轨道切换
   const broadcastSubtitleTrackChange = useCallback(
     (trackIndex: number | null) => {
       setSubtitleTrackIndexState(trackIndex)
@@ -92,10 +75,8 @@ export function useTrackSync({
     [socket, roomId, isHostRef]
   )
 
-  // 房主用别名：等价于 broadcastSubtitleTrackChange
   const setSubtitleTrackIndex = broadcastSubtitleTrackChange
 
-  // 观众：注册弹幕轨道变化订阅
   const onDanmakuTrackChange = useCallback(
     (handler: TrackChangeHandler<string>) => {
       danmakuTrackChangeCallbacksRef.current.add(handler)
@@ -106,7 +87,6 @@ export function useTrackSync({
     []
   )
 
-  // 观众：注册字幕轨道变化订阅
   const onSubtitleTrackChange = useCallback(
     (handler: TrackChangeHandler<number>) => {
       subtitleTrackChangeCallbacksRef.current.add(handler)

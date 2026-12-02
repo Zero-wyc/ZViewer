@@ -1,22 +1,7 @@
 /**
- * useServerHeartbeat Hook
- *
- * 订阅服务器心跳事件（sync-heartbeat source='server'）——观众进度的唯一权威来源。
- *
- * 演进：
- * - 旧架构：房主每 2s 广播 host-heartbeat，房主断开后观众 6s 超时暂停。
- * - 中间态：服务器仅在房主离线时广播 server-heartbeat 接管。
- * - 当前（Step 2，服务器权威化）：服务器每 2s 恒定广播（房主在线/离线同一路径），
- *   观众进度校正统一走服务器推算值；房主侧 watch-together-state / control
- *   降级为「源信息 + 即时操作事件」通道。
- *
- * 行为：
- * - 收到 server-heartbeat 时，做两阶段自适应进度校正（软同步倍速追赶 / 硬 seek）
- * - 卡死自愈看门狗：房主播放中而本地进度 15s 零推进时自动重载视频（30s 冷却），
- *   避免 2s 心跳反复硬 seek 造成的无限转圈
- * - 房主离线（host-disconnected）后观众进入自主控制模式，不再应用服务器心跳
- * - 监听 host-disconnected 仅显示提示，不暂停
- * - 房主离线且媒体报错时检查 URL 过期；在线时等待房主推送续期源
+ * 订阅 sync-heartbeat（source='server'），服务器每 2s 恒定广播，房主在线/离线同一路径
+ * 进度差小则忽略、中则倍速追赶、大则硬 seek；直播源跳过校正
+ * 本地进度 15s 零推进时重载（30s 冷却）；房主离线后观众自主控制，不再应用心跳
  */
 import { useEffect, useRef, useCallback } from 'react'
 import { restoreStateSnapshot } from '@/modules/sync-playback/services/state-merge'
@@ -51,20 +36,15 @@ export interface UseServerHeartbeatOptions {
   setWatchTogether: (state: WatchTogetherState) => void
   /** 当前播放状态（用于 URL 过期检测） */
   watchTogether: WatchTogetherState
-  /** seek 到目标时间（MSE 流不重建 MediaSource，由 useVideoSource 提供） */
+  /** seek：MSE 流不重建 MediaSource，由 useVideoSource 提供 */
   seekTo: (video: HTMLVideoElement, targetTime: number) => Promise<SeekToResult>
-  /** MSE seek 失败时调用（如 video.error），用 forceReload 重新加载 */
+  /** MSE seek 失败时调用，用 forceReload 重新加载 */
   reloadVideo: (video: HTMLVideoElement) => Promise<void>
 }
 
 export type UseServerHeartbeatReturn = void
 
-/**
- * 判断两个状态除进度字段（currentTime）外是否等价。
- * 用于服务器心跳时跳过无意义的 setWatchTogether（避免每 2s 无谓重渲染）：
- * 进度由视频元素自身的播放自然推进，store 中的 currentTime 仅在
- * 非进度字段变化（换源/播放状态/倍速/清晰度等）时才需要更新。
- */
+/** 除 currentTime 外状态是否等价：心跳每 2s 到达，只在不进度字段变化时写 store */
 function isSameExceptProgress(
   a: WatchTogetherState,
   b: WatchTogetherState
@@ -91,48 +71,40 @@ export function useServerHeartbeat({
   reloadVideo,
 }: UseServerHeartbeatOptions): UseServerHeartbeatReturn {
   const { socket } = useSocket()
-  // 防止重复提示"房主已离开"
   const hostLeftNotifiedRef = useRef(false)
-  // 房主离线标记：房主离开后观众进入自主控制模式，不再应用服务器心跳
+  // 房主离线后观众自主控制，不再应用服务器心跳
   const hostOfflineRef = useRef(false)
-  // 房主重连过渡标记：重连后首次心跳判断是否需平滑同步（P3-Opt#15）
+  // 重连后首次心跳走平滑同步
   const reconnectTransitionRef = useRef(false)
-  // 重连后延迟 seek 的定时器 ref
   const reconnectSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   )
-  // URL 过期状态标记
   const urlExpiredRef = useRef(false)
-  // 已处理的 video error 签名，避免同一个 error 重复触发过期提示
+  // 已处理的 error 签名，避免同一个 error 重复提示
   const lastErrorSignatureRef = useRef<string | null>(null)
-  // 缓存最新的 watchTogether 供 callback 读取
   const watchTogetherRef = useRef(watchTogether)
   useEffect(() => {
     watchTogetherRef.current = watchTogether
   }, [watchTogether])
-  // 软同步追赶进行中标记（P2-Opt#9 策略移植自旧 host 心跳路径）
+  // 软同步追赶进行中标记
   const catchUpActiveRef = useRef(false)
   // 硬 seek 并发锁（executeSeek 要求）
   const isReloadingRef = useRef(false)
-  // 卡死看门狗：本地进度零推进检测（lastTime + 最近一次推进时刻 + 最近一次自动重载时刻）
+  // 卡死看门狗：记录上次进度、推进时刻与重载时刻
   const stallWatchRef = useRef({
     lastTime: -1,
     lastAdvancedAt: 0,
     lastReloadAt: 0,
   })
-  // 因事件抑制被跳过的心跳计数（可观测性：抑制泄漏时暴露问题）
+  // 事件抑制跳过的心跳计数，用于发现抑制泄漏
   const suppressedSkipCountRef = useRef(0)
 
-  // 处理服务器心跳：更新本地状态
   const handleServerHeartbeat = useCallback(
     (payload: ServerHeartbeatPayload) => {
-      // 缓冲下载期间跳过：useViewerStateSync/usePlaybackStateRequest 在下载时
-      // 设置 suppressEventsRef=true，若此处提前释放会破坏下载期间的抑制标记，
-      // 导致旧源触发的 video 事件回环。下载完成后下一帧心跳会自然应用最新状态。
+      // 下载期间抑制事件，提前释放会破坏抑制标记并让旧源 video 事件回环；
+      // 下载完成后下一帧心跳自然应用最新状态
       if (suppressEventsRef.current) {
-        // 可观测性：源切换/缓冲下载期间跳过属正常；若持续累计（超过抑制租约
-        // 上限 5min）说明存在 acquire/release 不配对泄漏，校正链会被静默拦截
-        // （症状：观众不再跟随房主，仅换源广播/刷新页面能恢复）。
+        // 累计超过 5min 抑制租约说明 acquire/release 不配对，校正链被静默拦截
         suppressedSkipCountRef.current += 1
         if (suppressedSkipCountRef.current % 15 === 0) {
           console.warn(
@@ -145,9 +117,7 @@ export function useServerHeartbeat({
         suppressedSkipCountRef.current = 0
       }
 
-      // 房主离线后观众进入自主控制模式：不再应用服务器推算的播放状态，
-      // 避免 isPlaying/currentTime 强制覆盖观众的 play/pause/seek 操作。
-      // URL 过期检测由 video error 事件兜底。
+      // 房主离线后不覆盖观众的 play/pause/seek；URL 过期由 video error 检测
       if (hostOfflineRef.current) return
 
       const state = restoreStateSnapshot(
@@ -156,13 +126,13 @@ export function useServerHeartbeat({
       )
       const video = videoRef.current
 
-      // P3-Opt#15：房主重连过渡——对比差异决定是否平滑同步
+      // 重连过渡：进度差大于 10s 时提示并延迟 seek
       if (reconnectTransitionRef.current) {
         reconnectTransitionRef.current = false
         if (video && !Number.isNaN(video.currentTime) && video.currentSrc) {
           const diff = Math.abs(video.currentTime - state.currentTime)
           if (diff > 10) {
-            // 大幅差异：显示提示并延迟 2s 后 seek，避免突兀跳转
+            // 差异大：提示后延迟 2s seek，避免突兀跳转
             message.info(t('房主已重连，即将同步进度，2 秒后自动同步'))
             if (reconnectSyncTimerRef.current) {
               clearTimeout(reconnectSyncTimerRef.current)
@@ -188,12 +158,11 @@ export function useServerHeartbeat({
             suppressEventsRef.current = false
             return
           }
-          // 小幅差异（≤10s）：走软同步逻辑，让余下代码自然处理
+          // 差异 ≤10s：交给后续软同步逻辑
         }
       }
 
-      // 更新 store：仅非进度字段变化时写入，进度由视频自然播放推进，
-      // 避免每 2s 心跳的 currentTime 差异触发无谓的全量重渲染
+      // 只在不进度字段变化时写 store，避免每 2s 心跳触发全量重渲染
       if (!isSameExceptProgress(watchTogetherRef.current, state)) {
         setWatchTogether(state)
       }
@@ -205,17 +174,15 @@ export function useServerHeartbeat({
         return
       }
 
-      // The online host renews Bilibili sources. Keep buffered playback going
-      // until its replacement arrives instead of latching the viewer as expired.
+      // The online host renews Bilibili sources; keep playback going until the replacement arrives
 
-      // ① 同步播放/暂停状态
       if (state.isPlaying && video.paused) {
         void safePlay(video)
       } else if (!state.isPlaying && !video.paused) {
         video.pause()
       }
 
-      // ② 同步倍速（软同步追赶期间跳过，避免覆盖追赶倍速打断收敛）
+      // 追赶期间不覆盖倍速，避免打断收敛
       if (
         !catchUpActiveRef.current &&
         state.playbackRate > 0 &&
@@ -224,11 +191,8 @@ export function useServerHeartbeat({
         video.playbackRate = state.playbackRate
       }
 
-      // ②.5 卡死自愈看门狗：房主在播而本地进度持续零推进（非暂停 / 非 seeking /
-      // 非重载中）达 15s，判定播放管线卡死（引擎停摆 / 数据饥饿 / 解码异常），
-      // 直接 reloadVideo 重建引擎自愈——等价于用户手动「重载视频」，避免
-      // 2s 心跳反复硬 seek 期间的无限转圈。30s 冷却防止不可恢复场景（如 URL
-      // 失效）下频繁重建；暂停/seeking 期间持续刷新计时，恢复播放后重新计数。
+      // 卡死自愈：房主在播而本地进度 15s 零推进时重载，30s 冷却防频繁重建
+      // 暂停 / seeking / 重载中刷新计时，恢复后重新计数
       if (state.isPlaying && !video.paused && !video.seeking) {
         const watch = stallWatchRef.current
         const now = Date.now()
@@ -255,16 +219,9 @@ export function useServerHeartbeat({
         stallWatchRef.current.lastAdvancedAt = Date.now()
       }
 
-      // ③ 两阶段自适应进度校正（服务器为进度权威，Step 2）：
-      //    diff ≤ 自适应阈值 → 忽略，自然播放；
-      //    阈值 < diff ≤ 硬 seek 阈值 且播放中 → 软同步倍速渐进追赶；
-      //    diff > 硬 seek 阈值 → 硬 seek（走统一 executeSeek，MSE Range seek
-      //    / 缓冲区检测 / 失败重载，与旧 host 心跳路径同策略）。
-      //
-      // 直播源跳过：直播没有可对齐的时间轴——心跳里的 currentTime 是房主
-      // MSE 时间轴上的位置，各端拉流起点不同，按它校正只会把观众反复拽回
-      // 旧画面（每次硬 seek 都要重新缓冲）。直播的延迟由 flv.js 的
-      // liveBufferLatencyChasing 自己收敛到直播边缘。
+      // 进度校正：差异 ≤ 阈值忽略，中差异倍速追赶，大差异硬 seek（executeSeek 统一处理）
+      // 直播源跳过：心跳 currentTime 是房主 MSE 时间轴位置，各端拉流起点不同；
+      // 直播延迟由 flv.js 的 liveBufferLatencyChasing 收敛
       if (state.isLive === true) {
         return
       }
@@ -273,7 +230,7 @@ export function useServerHeartbeat({
       const threshold = getAdaptiveSeekThreshold(rate)
 
       if (diff <= threshold) {
-        // 差异已收敛 → 结束软同步，恢复服务器权威基准倍速
+        // 差异收敛：结束追赶，恢复服务器倍速
         if (catchUpActiveRef.current) {
           catchUpActiveRef.current = false
           if (state.playbackRate > 0) {
@@ -284,7 +241,7 @@ export function useServerHeartbeat({
         state.isPlaying &&
         shouldSoftSync(video.currentTime, state.currentTime, rate)
       ) {
-        // 软同步：小幅差异通过微调倍速追赶（暂停态无进度推进，不适用）
+        // 软同步：小幅差异微调倍速，暂停态不适用
         if (!catchUpActiveRef.current) {
           catchUpActiveRef.current = true
         }
@@ -293,7 +250,6 @@ export function useServerHeartbeat({
           video.playbackRate = catchUpRate
         }
       } else {
-        // 硬 seek：大幅差异直接跳转
         if (catchUpActiveRef.current) {
           catchUpActiveRef.current = false
         }
@@ -322,22 +278,15 @@ export function useServerHeartbeat({
     [videoRef, suppressEventsRef, setWatchTogether, seekTo, reloadVideo]
   )
 
-  // 订阅服务器心跳
   useEffect(() => {
     if (!socket || isHostRef.current) return
 
-    // 统一心跳协议（#14）：只监听 sync-heartbeat（source='server'）。
-    // 后端双发 server-heartbeat 与 sync-heartbeat，两者都绑定会导致
-    // 每条心跳被处理两遍（setWatchTogether 双倍 notify → 渲染翻倍），故不绑旧事件。
+    // 只监听 sync-heartbeat（source='server'）：后端同时双发，绑两个事件会重复处理
     const handleSyncHeartbeat = (payload: SyncHeartbeatPayload) => {
       if (payload.source === 'server' && payload.state) {
-        // 持续校正房主离线标记（必须在 handleServerHeartbeat 的 hostOffline
-        // 早退守卫之前执行）：服务器心跳恒定广播，携带的 hostOnline 覆盖
-        // 「观众在房主离线后才加入/刷新/socket 重连而错过 host-disconnected
-        // 事件」的场景——否则观众误以为房主在线，暂停操作每 2s 被心跳的
-        // isPlaying=true 拉回播放（无法暂停 bug）。
-        // hostOnline=true 时恢复跟随（错过 sharer-ready 的兜底），并设置
-        // 重连过渡标记让恢复后的首次校正是平滑的（P3-Opt#15 同路径）。
+        // hostOnline 覆盖离线标记，处理观众在 host-disconnected 之后加入 / 刷新 / 重连
+        // 否则暂停操作每 2s 被心跳的 isPlaying=true 拉回播放
+        // hostOnline=true 时恢复跟随并置重连过渡标记
         if (payload.hostOnline === false && !hostOfflineRef.current) {
           hostOfflineRef.current = true
           hostLeftNotifiedRef.current = false
@@ -360,10 +309,8 @@ export function useServerHeartbeat({
     }
   }, [socket, isHostRef, handleServerHeartbeat])
 
-  // 观众主动自检（CHECK_STATUS，Step 3）：每 10s 上报本地播放状态，
-  // 服务端与权威推算状态比对（±10s 容差），分歧超限通过 ack 下发权威进度。
-  // 作为服务器心跳（2s）丢失（socket 重连窗口 / 网络抖动）时的自愈通道；
-  // 正常情况下自检不会触发纠偏（容差远大于心跳校正阈值 3s/6s）。
+  // 自检每 10s 上报本地状态，服务端比对（±10s 容差），超限由 ack 下发权威进度
+  // 用于心跳在 socket 重连 / 抖动期间丢失时自愈，正常容差大于心跳阈值
   useEffect(() => {
     if (!socket || isHostRef.current) return
 
@@ -371,7 +318,7 @@ export function useServerHeartbeat({
 
     const intervalId = setInterval(() => {
       const video = videoRef.current
-      // 守卫：源未就绪 / 抑制期（源切换、缓冲下载）/ 自主控制 / 过期 / seek 进行中 / 上一查在途
+      // 守卫：源未就绪 / 抑制期 / 自主控制 / 过期 / seek 中 / 上一查在途
       if (!video || !video.currentSrc) return
       if (suppressEventsRef.current) return
       if (hostOfflineRef.current) return
@@ -397,7 +344,7 @@ export function useServerHeartbeat({
           if (!state) return
           // ack 等待期间可能进入抑制 / 自主控制，应用前再校验一次
           if (suppressEventsRef.current || hostOfflineRef.current) return
-          // 复用服务器心跳的校正路径（两阶段软同步 / 硬 seek）
+          // 复用心跳的校正路径（软同步 / 硬 seek）
           handleServerHeartbeat({ roomId: '', state })
         }
       )
@@ -415,7 +362,7 @@ export function useServerHeartbeat({
     handleServerHeartbeat,
   ])
 
-  // 监听 host-disconnected：仅提示，不暂停播放
+  // host-disconnected 仅提示，不暂停播放
   useEffect(() => {
     if (!socket || isHostRef.current) return
 
@@ -424,17 +371,16 @@ export function useServerHeartbeat({
       useRoomStore.getState().setHostOffline(true)
       if (hostLeftNotifiedRef.current) return
       hostLeftNotifiedRef.current = true
-      // 仅提示，不暂停播放（观众进入自主控制模式）
       message.info(t('房主已离开，您可以自主控制播放'))
     }
 
-    // 房主重连时重置标记（通过 sharer-ready 事件判断）
+    // sharer-ready 重置离线标记
     const handleHostReconnect = () => {
       hostOfflineRef.current = false
       hostLeftNotifiedRef.current = false
       urlExpiredRef.current = false
       useRoomStore.getState().setHostOffline(false)
-      // P3-Opt#15：设置重连过渡标记，下次心跳判断是否需平滑同步
+      // 置重连过渡标记，下次心跳判断是否平滑同步
       reconnectTransitionRef.current = true
     }
 
@@ -444,36 +390,32 @@ export function useServerHeartbeat({
     return () => {
       socket.off(SOCKET_EVENT.HOST_DISCONNECTED, handleHostDisconnected)
       socket.off('sharer-ready', handleHostReconnect)
-      // 清理重连延迟定时器
       if (reconnectSyncTimerRef.current) {
         clearTimeout(reconnectSyncTimerRef.current)
       }
     }
   }, [socket, isHostRef])
 
-  // 切换视频源后重置过期标记与 error 签名，避免房主添加新视频或观众进入房间时
-  // 被旧状态误拦截。
+  // 换源后重置过期标记与 error 签名，避免旧状态误拦截
   useEffect(() => {
     urlExpiredRef.current = false
     lastErrorSignatureRef.current = null
   }, [watchTogether.sourceUrl])
 
-  // 监听 video error 事件（URL 过期兜底检测）
+  // URL 过期检测：监听 video error
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
 
     const handleError = () => {
       if (urlExpiredRef.current) return
-      // attach / reload / seek 等操作期间 suppressEventsRef 为 true，此时产生的
-      // transient error（如 resetVideoElement、切换 DASH/MP4 引擎）不应被判定为
-      // URL 过期，避免误报。
+      // attach / reload / seek 期间的 transient error 不算 URL 过期
       if (suppressEventsRef.current) return
 
       const error = video.error
       if (!error) return
 
-      // 同一个 error 不重复处理（MSE/DASH 切换或重试时可能触发相同 error）
+      // 同一个 error 不重复处理（MSE/DASH 切换或重试会触发相同 error）
       const signature = `${error.code}-${error.message ?? ''}-${video.currentSrc}`
       if (lastErrorSignatureRef.current === signature) return
       lastErrorSignatureRef.current = signature

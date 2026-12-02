@@ -102,7 +102,7 @@ export function RoomInfoPanel({
   const moviePermission = useRoomStore((state) => state.moviePermission)
   const setMoviePermission = useRoomStore((state) => state.setMoviePermission)
   const [moviePermissionBusy, setMoviePermissionBusy] = useState(false)
-  // 逐人开关按目标记忙碌态（u:<id> / g:<guestId>），避免连点同一行
+  // 忙碌态按目标记录（u:<id> / g:<guestId>），避免连点同一行
   const [moviePermissionBusyKey, setMoviePermissionBusyKey] = useState<
     string | null
   >(null)
@@ -116,35 +116,30 @@ export function RoomInfoPanel({
   /** 内网地址分享提示：确认后才复制 */
   const [showLinkWarning, setShowLinkWarning] = useState(false)
 
-  // 我的房间昵称（房间内显示名，随时可改）
   const { name: roomDisplayName, rename: renameDisplayName } =
     useRoomDisplayName(roomId)
   const [nicknameOpen, setNicknameOpen] = useState(false)
   const [nicknameDraft, setNicknameDraft] = useState('')
   const [nicknameError, setNicknameError] = useState('')
 
-  // 房间设置表单
   const [passwordValue, setPasswordValue] = useState('')
   const [maxViewersValue, setMaxViewersValue] = useState(10)
   const [savingSettings, setSavingSettings] = useState(false)
 
-  // 房主转交确认
   const [transferTarget, setTransferTarget] = useState<{
     socketId: string
     username?: string
   } | null>(null)
   const [transferring, setTransferring] = useState(false)
 
-  // 内部维护 isHost 状态：监听 host-transferred 事件后即时切换
-  // 转交房主后，原房主按钮立即隐藏；新房主按钮立即显示
+  // isHost 内部状态随 host-transferred 事件即时切换
   const [isHost, setIsHost] = useState(isHostProp)
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 同步 isHostProp 到内部状态
     setIsHost(isHostProp)
   }, [isHostProp])
 
-  // 当前用户是否为房管（房主身份由 sessionStorage 标记判定，
-  // 房管身份由服务器同步的 moderators / guestModerators 列表判定）
+  // 房管身份由服务端同步的 moderators / guestModerators 判定（游客按 socketId）
   const isModerator =
     (currentUserId != null && moderators.includes(Number(currentUserId))) ||
     (!!socket?.id && guestModerators.includes(socket.id))
@@ -154,7 +149,6 @@ export function RoomInfoPanel({
     setEditingNameValue(roomName)
   }, [roomName])
 
-  // 打开设置 Modal 时同步当前房间设置到表单
   useEffect(() => {
     if (showSettings) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 打开设置时同步房间设置到表单
@@ -165,7 +159,6 @@ export function RoomInfoPanel({
 
   const shareUrl = `${window.location.origin}/room/${roomId}`
 
-  // 监听权限相关事件
   useEffect(() => {
     if (!socket) return
 
@@ -176,7 +169,6 @@ export function RoomInfoPanel({
       } else {
         removeMutedViewer(payload.userId)
       }
-      // 自己被禁言/解禁时给出提示
       const isSelf =
         currentUserId != null &&
         String(payload.userId) === String(currentUserId)
@@ -195,8 +187,7 @@ export function RoomInfoPanel({
       newOwnerUserId: number | null
     }) => {
       if (!payload) return
-      // 判断当前 socket 是否为新房主：通过比较 socket.id
-      // socket.id 在 useSocket 内部维护，这里通过 socket?.id 获取
+      // 按 socket.id 判断自己是否为新房主
       const mySocketId = socket?.id
       if (payload.newHostSocketId === mySocketId) {
         setIsHost(true)
@@ -304,7 +295,6 @@ export function RoomInfoPanel({
     setIsEditingName(false)
   }
 
-  // --- 房主管理操作 ---
   const handleKick = (viewerSocketId: string) => {
     if (!socket) return
     socket.emit(
@@ -358,7 +348,7 @@ export function RoomInfoPanel({
     )
   }
 
-  // 房主任命/撤销房管（仅房主可操作）。游客 userId 恒为 0，改按 socketId 任命。
+  // 仅房主可任命/撤销房管；游客 userId 恒为 0，按 socketId 记账
   const handleToggleModerator = (
     userId: number,
     username?: string,
@@ -429,11 +419,8 @@ export function RoomInfoPanel({
   }
 
   /**
-   * 添加影片权限（房间级点片开关）总开关。
-   *
-   * 只影响「成员能不能往影片列表里加片」，不影响已加入影片的切换播放；
-   * 房主/root 与权限矩阵放行的人不受它约束。写库走 PUT movie-permission，
-   * 成功后后端广播 movie:permission-changed，观众端据此显示/隐藏「添加影片」。
+   * 房间级点片总开关：只管成员能否往列表加片，不影响已入列表影片的切换播放
+   * 房主/root 与权限矩阵放行的人不受约束；写库后后端广播 movie:permission-changed
    */
   const handleToggleMoviePermission = async () => {
     if (!roomId || moviePermissionBusy) return
@@ -454,10 +441,8 @@ export function RoomInfoPanel({
   }
 
   /**
-   * 逐人点片权限：白名单（总开关关闭时单独放开）/ 黑名单（总开关开启时单独禁止）。
-   *
-   * 登录用户按 userId 记账；游客没有 userId，改按 guestId（浏览器侧稳定标识）
-   * 记账，两种身份各有独立的名单，互不影响。
+   * 逐人点片权限：总开关关闭时为白名单，开启时为黑名单
+   * 登录用户按 userId、游客按 guestId 记账，两套名单独立
    */
   const handleToggleMemberMoviePermission = async (
     target: { userId?: number; guestId?: string },
@@ -501,7 +486,6 @@ export function RoomInfoPanel({
     )
   }
 
-  // 在线观众列表（带管理按钮）渲染
   const renderViewerItem = (
     viewer: (typeof viewers)[number],
     withActions: boolean
@@ -527,7 +511,7 @@ export function RoomInfoPanel({
       Number(viewer.userId) || 0,
       viewer.guestId
     )
-    // 管理权限（禁言/踢出/房管任命）：房主，或权限矩阵允许的观众
+    // 管理权限：房主或权限矩阵允许的观众
     const canManage =
       withActions &&
       !isSelf && // 不能操作自己
@@ -543,7 +527,7 @@ export function RoomInfoPanel({
           isModerator,
           role,
         }))
-    // 禁言 / 踢出分别按矩阵判定（与后端 canViewerPerform 同语义）
+    // 禁言与踢出分别按权限矩阵判定
     const canMuteTarget =
       (isHost ||
         canRoomViewerPerform(matrix, 'muteViewer', {
@@ -560,7 +544,7 @@ export function RoomInfoPanel({
         isModerator,
         role,
       })
-    // 房管额外限制：不可操作房主或其他房管（与后端校验一致）
+    // 房管不可操作房主或其他房管
     const canActOnTarget = isHost || !viewerIsModerator
     return (
       <div
@@ -611,8 +595,8 @@ export function RoomInfoPanel({
         </div>
         {canManage && (
           <div className="flex shrink-0 items-center gap-1">
-            {/* 禁言按 userId 存储，游客共享 userId=0 会误伤全体游客，
-                游客行不显示禁言按钮（引导使用踢出） */}
+            {/* 禁言按 userId 存储，游客共享 userId=0 会误伤全体
+                游客行不显示禁言按钮，改用踢出 */}
             {canMuteTarget && (
               <button
                 onClick={() => handleToggleMute(viewer.userId, isMuted)}
@@ -628,7 +612,7 @@ export function RoomInfoPanel({
                 )}
               </button>
             )}
-            {/* 点片权限：房主按人放行/禁止（登录用户按 userId、游客按 guestId） */}
+            {/* 按人放行/禁止点片（userId / guestId） */}
             {isHost && movieTarget && !isSelf && (
               <button
                 onClick={() =>
@@ -659,7 +643,7 @@ export function RoomInfoPanel({
                 />
               </button>
             )}
-            {/* 房管任命/撤销：仅房主可见（登录用户按 userId、游客按 socketId） */}
+            {/* 房管任命/撤销：仅房主可见（userId / socketId） */}
             {isHost && (
               <button
                 onClick={() =>
@@ -719,7 +703,7 @@ export function RoomInfoPanel({
   return (
     <>
       <div className="glass-card zen-card flex h-full min-w-0 flex-col overflow-hidden rounded-[var(--md-sys-shape-corner)]">
-        {/* 卡片头部：图标 + 标题 + 连接状态 */}
+        {/* 卡片头部与连接状态 */}
         <div className="flex items-center gap-2.5 border-b border-[var(--glass-border)] px-4 py-3">
           <div
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
@@ -889,7 +873,7 @@ export function RoomInfoPanel({
               </button>
             </div>
 
-            {/* 我的昵称（房间内显示名，随时可改） */}
+            {/* 我的房间昵称 */}
             <div className="flex flex-col gap-1">
               <Text
                 type="secondary"
@@ -998,7 +982,7 @@ export function RoomInfoPanel({
             </div>
           </div>
 
-          {/* 房主端在线观众列表（投屏模式为右列，其他模式为下方） */}
+          {/* 房主端在线观众列表（投屏模式右列，其他模式下方） */}
           {isHost && (
             <div
               className={cn(
@@ -1050,7 +1034,7 @@ export function RoomInfoPanel({
                         {viewer.username || viewer.socketId.slice(0, 8)}
                       </Text>
                       <RoleBadge role={viewer.role} />
-                      {/* 点片权限：房主按人放行/禁止（登录用户按 userId、游客按 guestId） */}
+                      {/* 按人放行/禁止点片（userId / guestId） */}
                       {isHost &&
                         viewer.userId != null &&
                         viewer.userId > 0 &&

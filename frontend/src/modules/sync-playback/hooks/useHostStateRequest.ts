@@ -14,17 +14,8 @@ export interface UseHostStateRequestOptions {
 export type UseHostStateRequestReturn = void
 
 /**
- * 房主状态请求响应 Hook：监听观众的 `watch-together-request-state` 事件，
- * 将当前 video 元素 + store 的最新状态广播给请求方。
- *
- * 触发时机：
- * - 观众加入房间时（useViewerStateSync emit REQUEST_STATE）
- * - 观众刷新页面后重新挂载
- * - 观众手动点击"请求同步"按钮（如有）
- *
- * 注意：若 video 元素尚未完成源恢复（例如房主刚切回一起看模式），
- * 回退到 roomStore 中保存的状态，避免把观众重置到 00:00。
- * 状态构建统一使用 `buildStateFromVideo` 服务函数。
+ * 响应观众 watch-together-request-state，把 video + store 的最新状态广播给请求方
+ * video 尚未完成源恢复时回退 store 状态，避免把观众重置到 00:00
  */
 export function useHostStateRequest({
   roomId,

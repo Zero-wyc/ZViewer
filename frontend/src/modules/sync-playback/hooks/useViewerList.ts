@@ -16,10 +16,8 @@ export type UseViewerListOptions = Record<string, never>
 export type UseViewerListReturn = void
 
 /**
- * 观众在线列表同步 Hook：房主与观众均监听 `viewer-joined` / `viewer-left` 事件，
- * 更新成员与房管状态，并用全量快照修复漏事件和旧 socket 身份。
- *
- * 挂在 RoomPage，覆盖所有房间模式，不依赖管理面板是否打开。
+ * 观众在线列表：监听 viewer-joined/left/renamed 与房管变更，并用全量快照修复漏事件与旧 socket 身份
+ * 挂在 RoomPage，覆盖所有房间模式
  */
 export function useViewerList(roomId?: string): UseViewerListReturn {
   const { socket } = useSocket()

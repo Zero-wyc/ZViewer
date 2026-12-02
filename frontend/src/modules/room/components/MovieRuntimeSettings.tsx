@@ -1,18 +1,6 @@
 /**
- * 影片级「播放设置」折叠区（影片卡片内）。
- *
- * 与「B站解析设置」同款交互：默认收起，展开后是两张子卡开关。
- * 与添加影片面板的区别：这里的改动直接写回影片记录（updateMovie）并广播
- * 给全房间，属性能实时生效的运行开关，而非「对下一次添加生效」。
- *
- * - 服务器中转：ani-subs / Kazumi / CMS 使用 movie.serverProxy；
- *   Emby / Jellyfin 使用 movie.directLink（取反），内网挂载隐藏切换项。
- *   解析链路每次播放都读该字段（resolveAnimeOnline / resolveKazumiOnline /
- *   resolveCmsOnline），所以改完需要重解析当前源。
- * - 浏览器转码（movie.playsvideoEnabled）：所有非 B站 影片。
- *   该字段是引擎门控（shouldUsePlaysVideo），改完需要重挂载才会重新选引擎。
- *
- * 仅房主可操作；观众看到的是房主设定后的当前状态。
+ * 影片级播放设置（影片卡片内）：服务器中转与浏览器转码
+ * 改动写回影片记录并广播，仅在播影片立即重解析/重挂载；Emby/Jellyfin 用 directLink 取反
  */
 import { useState } from 'react'
 import {
@@ -43,11 +31,7 @@ interface SwitchCardProps {
   onToggle: () => void
 }
 
-/**
- * 单个开关子卡：图标 + 标题/英文小标 + 右侧开关 + 一行状态说明。
- * 图标块用中性衬底（secondary-container），与「添加影片」等卡片头部的图标一致；
- * 开关状态由右侧开关与卡片描边体现，图标本身不再随状态变色。
- */
+/** 开关子卡：图标 + 标题 + 开关 + 状态说明；状态由开关与描边体现 */
 function SwitchCard({
   icon: Icon,
   title,
@@ -131,7 +115,7 @@ export function MovieRuntimeSettings({
 
   if (!movie) return null
 
-  // 内网 Emby/Jellyfin 沿用挂载策略，只能中转；其余地址均可切换。
+  // 内网 Emby/Jellyfin 只能中转；其余地址可切换
   const showServerProxy =
     movie.sourceType === 'anime' ||
     movie.sourceType === 'kazumi' ||
@@ -142,7 +126,7 @@ export function MovieRuntimeSettings({
   const serverProxy = isEmbyLike
     ? movie.directLink !== true
     : movie.serverProxy === true
-  // 缺省视为开启，与 shouldUsePlaysVideo 的 `!== false` 宽松语义一致
+  // 缺省视为开启，与引擎的 !== false 语义一致
   const playsvideoEnabled = movie.playsvideoEnabled !== false
 
   const summary = [
@@ -178,7 +162,7 @@ export function MovieRuntimeSettings({
       } else {
         await updateMovie(roomId, movieId, patch)
       }
-      // 正在播放的影片才需要即时重解析/重挂载；其余影片的值在下次加载时生效
+      // 仅在播影片即时重解析/重挂载，其余下次加载生效
       if (movieId === currentMovieId) {
         triggerMovieSourceReload()
       }

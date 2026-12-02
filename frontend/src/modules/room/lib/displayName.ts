@@ -1,9 +1,6 @@
 import { t } from '@/i18n'
 /**
- * 房间内显示名（昵称）的本地存储与校验。
- *
- * 昵称只对「当前房间」生效，保存在 localStorage 里（按 roomId 分开），
- * 后端不落库：重连/换设备时前端重新上报即可。
+ * 房间内昵称的本地存储与校验，按 roomId 存 localStorage，后端不落库，重连时前端重新上报
  */
 const STORAGE_PREFIX = 'zviewer.room-display-name:'
 
@@ -14,7 +11,7 @@ function storageKey(roomId: string): string {
   return `${STORAGE_PREFIX}${roomId}`
 }
 
-/** 昵称是否合法：去空白后非空且不超过 20 个字符（按 Unicode 字符计）。 */
+/** 昵称是否合法：去空白后非空且不超过 20 个 Unicode 字符 */
 export function isValidDisplayName(name: string): boolean {
   const trimmed = name.trim()
   if (!trimmed) return false
@@ -36,11 +33,11 @@ export function writeRoomDisplayName(roomId: string, name: string): void {
   try {
     window.localStorage.setItem(storageKey(roomId), name)
   } catch {
-    // 隐私模式下 localStorage 可能不可写：昵称只在本次会话生效即可。
+    // 隐私模式下 localStorage 不可写，昵称仅本次会话生效
   }
 }
 
-/** 游客默认昵称：游客 + 4 位大写字母/数字。 */
+/** 游客默认昵称：游客 + 4 位大写字母或数字 */
 export function guestDefaultDisplayName(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
   let suffix = ''
@@ -51,8 +48,7 @@ export function guestDefaultDisplayName(): string {
 }
 
 /**
- * 取本房间显示名：已保存过就用保存的；否则用账号名（登录用户）；
- * 游客则生成「游客XXXX」并写入 localStorage。
+ * 取本房间显示名：有保存则用，否则用账号名，游客生成「游客XXXX」并写入
  */
 export function ensureRoomDisplayName(
   roomId: string,

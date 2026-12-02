@@ -1,22 +1,7 @@
 /**
- * B站直播「解析设置」（影片卡片内，仅直播间影片显示）。
- *
- * 与点播的 BilibiliParseSettings 同款折叠交互，只有一个选项：播放线路。
- *
- * - CLI：媒体流由**每台设备自己的** ZViewer CLI 直连 B站 CDN，服务器出口
- *   带宽归零。直播是「每个观众各拉一条流」，中转意味着服务器出口 =
- *   观众数 × 码率，人一多就是硬瓶颈。
- *   B站 直播 CDN 有防盗链（Referer/Origin 必须是 live.bilibili.com），
- *   浏览器直连必被拒——所以「不经服务器」这条线路只能由 CLI 实现。
- * - 中转：媒体流经服务器转发（后端注入 Referer/Origin），兼容性最好，
- *   不要求任何本地程序。
- *
- * 线路属于播放源属性而非本机偏好，写回 movie.serverProxy 并随房间状态广播，
- * 保证全房间看的是同一条线路（解析与鉴权都用房主身份，线路也应该一致）。
- * 房主可切换；观众只读，显示房主当前选择。
- *
- * 注意 `serverProxy` 是历史字段名：false 现在表示「CLI 线路」，不再表示
- * 「浏览器直连」——后者在这条链路上已被证伪，见上。
+ * B站直播解析设置（仅直播间影片显示）：切换播放线路
+ * CLI 线路各端直连 CDN（直播每观众一条流，中转带宽随人数线性增长）；中转由服务器注入 Referer
+ * serverProxy 是历史字段名：false 现表示 CLI；线路写回影片属性全房间一致，房主可改
  */
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Settings2, Signal } from 'lucide-react'
@@ -38,23 +23,19 @@ export function BilibiliLiveSettings({
 }: BilibiliLiveSettingsProps) {
   const [expanded, setExpanded] = useState(false)
   const [saving, setSaving] = useState(false)
-  // 待生效的目标线路：updateMovie 只发 PUT、不回写本地 state，等后端
-  // movie-list 广播到达后才可靠；在此之前重载会读到旧 serverProxy，
-  // 解析出来的仍是旧线路（=切了没反应）。用 ref 保存，广播到达时由
-  // serverProxy 变化驱动 effect，不需要额外 setState 触发重渲染。
+  // 目标线路用 ref 暂存，等 movie-list 广播更新 serverProxy 后再触发重载
   const pendingRouteRef = useRef<boolean | null>(null)
   const movie = useRoomStore((s) => s.movies.find((m) => m.id === movieId))
   const roomId = useRoomStore((s) => s.roomId)
   const currentMovieId = useRoomStore((s) => s.currentMovieId)
   const updateMovie = useRoomStore((s) => s.updateMovie)
   const triggerReloadBilibili = useRoomStore((s) => s.triggerReloadBilibili)
-  // CLI 代理按账号归属注册，agents 非空即表示本机（或旧版无归属的）CLI
-  // 已连上服务器。播放层用的也是同一份数据，这里不另做判断。
+  // agents 非空表示本机 CLI 已连接（与播放层同源）
   const cliReady = useCliAgentStore((s) => s.agents.length > 0)
 
   const serverProxy = movie?.serverProxy === true
 
-  // 广播到达（store 里的值等于目标）后再重载：此时重新解析才会拿到新线路。
+  // 广播到达后再重载，才能解析出新线路
   useEffect(() => {
     const target = pendingRouteRef.current
     if (target === null || serverProxy !== target) return
@@ -64,16 +45,13 @@ export function BilibiliLiveSettings({
 
   if (!movie) return null
 
-  // serverProxy 缺省为 false：直播新建时显式写入 true（沿用既有中转行为），
-  // 因此这里 false 仅表示房主主动选了「CLI」。
+  // 缺省 false 仅表示房主主动选了 CLI
   const disabled = !isHost || saving
 
   const applyRoute = async (next: boolean) => {
     if (disabled || !roomId || next === serverProxy) return
     setSaving(true)
-    // 必须在发请求前登记：后端 movie-list 广播可能比 PUT 响应更早到达，
-    // 那时 effect 已经跑过一次（旧 ref 为 null 会直接返回），之后再赋值
-    // 就没有第二次触发机会，线路切换会静默失效。
+    // 必须在请求前登记：广播可能早于 PUT 响应，错过就不再触发重载
     pendingRouteRef.current = next
     try {
       await updateMovie(roomId, movieId, { serverProxy: next })

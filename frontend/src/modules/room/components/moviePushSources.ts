@@ -1,26 +1,11 @@
 import type { SourceType } from './source-forms'
 
-/**
- * 推送面板的「数据源目录」：选项、Beta 门控、全网搜片分组映射。
- *
- * 这些是纯数据与纯函数，和组件状态无关，放在单独模块里既可以给其他入口
- * （如快捷添加）复用，也避免改动交互时顺手改坏源清单。
- */
+/** 推送面板的数据源目录：选项、Beta 门控、全网搜片分组映射 */
 
-/**
- * 下拉里的「全网搜片」不是数据源，而是一个动作项。
- *
- * Dropdown 的 value 受控于 sourceType，所以这个值永远不会被选中；onChange 里
- * 单独拦截它、打开搜片弹窗后直接 return，select 看起来就停在原来的数据源上。
- */
+/** 全网搜片是动作项不是数据源；onChange 单独拦截，不会改变受控的 sourceType */
 export const CRAWLER_SEARCH_VALUE = '__crawler-search__'
 
-/**
- * 只在 Beta 模式开启时出现的选项：番剧源三件套 + 全网搜片。
- *
- * 全网搜片依赖爬虫规则与 LLM 生成的站点脚本，属于试验性能力，Beta 关掉后
- * 入口整体消失（管理页的「全网搜片」标签也一并收起）。
- */
+/** 仅 Beta 模式出现的选项：番剧源三件套与全网搜片 */
 export const BETA_ONLY_OPTIONS = new Set<string>([
   'anime',
   'kazumi',
@@ -29,13 +14,7 @@ export const BETA_ONLY_OPTIONS = new Set<string>([
   CRAWLER_SEARCH_VALUE,
 ])
 
-/**
- * 「全网搜片」是一个分组入口，子源决定真正走哪个库：
- * 本地规则（弹窗搜索）/ AniSubs / Kazumi / TVBox。
- *
- * 分组内仍然复用各库原有的组件与添加流程，sourceType 只是被映射成
- * anime / kazumi / cms / crawler，所以播放链与历史记录完全不受影响。
- */
+/** 全网搜片的子源映射：子源决定走哪个库，sourceType 映射回原有播放链 */
 export type CrawlLibrary = 'local' | 'anisubs' | 'kazumi' | 'cms' | 'hghub'
 
 export const CRAWL_GROUP_SOURCES = new Set<string>([
@@ -62,7 +41,7 @@ export const CRAWL_LIBRARY_OPTIONS: { value: CrawlLibrary; label: string }[] = [
   { value: 'hghub', label: 'HGhub 插件源' },
 ]
 
-/** 由当前 sourceType 反推子源（不在分组内时返回 local）。 */
+/** 由 sourceType 反推子源，不在分组内返回 local */
 export function crawlLibraryOf(sourceType: SourceType): CrawlLibrary {
   if (sourceType === 'anime') return 'anisubs'
   if (sourceType === 'kazumi') return 'kazumi'

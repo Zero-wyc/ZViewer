@@ -1,10 +1,8 @@
 /**
  * Sync Playback Services Barrel Export
  *
- * 服务划分：
- * - state-merge: 状态构建与比较（buildStateFromVideo / isStateEqual）
- * - seek-strategy: seek 判断函数（缓冲检测 / MSE 流检测 / 自适应阈值）
- * - seek-service: 统一 seek 入口（调用 引擎 seekTo，不重建 MediaSource）
+ * state-merge 负责状态构建与比较，seek-strategy 负责 seek 判断，
+ * seek-service 是统一 seek 入口（调用引擎 seekTo，不重建 MediaSource）
  */
 export {
   buildStateFromVideo,

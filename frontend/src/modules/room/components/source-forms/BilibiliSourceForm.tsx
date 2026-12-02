@@ -12,8 +12,7 @@ interface BilibiliSourceFormProps {
   disabled?: boolean
 }
 
-/** B站来源：地址输入（视频 / 番剧 / 直播间）+ 站内搜索入口。
- * 「全网搜片」入口已移到上方的数据源下拉里（见 MoviePushPanel 的 CRAWLER_SEARCH_VALUE）。 */
+/** B站来源：地址输入（视频/番剧/直播间）与站内搜索入口；「全网搜片」入口在数据源下拉里 */
 export function BilibiliSourceForm({
   url,
   onChangeUrl,

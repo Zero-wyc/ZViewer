@@ -1,19 +1,6 @@
 /**
- * useHostSync Hook
- *
- * 房主侧同步编排 Hook：组合所有房主需要的同步子 hook，提供统一入口。
- *
- * 组合的子 hook：
- * - useHostBroadcast: 状态广播 + 控制指令 + forceSync
- * - useHostStateRequest: 响应观众的状态请求
- * - useHostHeartbeat: 定时广播心跳
- * - useVideoEventBindings: video 元素事件 → 广播
- *
- * 调用方（useWatchTogether）只需调用一次 useHostSync 即可启用所有房主同步逻辑，
- * 无需分别调用 4 个子 hook。
- *
- * 返回值与 useHostBroadcast 一致（broadcastState / sendControl / forceSync），
- * 因为这些是 useWatchTogether 需要调用的主动 API；其他子 hook 仅产生副作用。
+ * 房主同步编排：组合广播、状态请求响应、心跳与 video 事件绑定四个子 hook
+ * 返回值只有主动 API，其余子 hook 仅产生副作用
  */
 import type { RefObject, MutableRefObject } from 'react'
 import type { WatchTogetherState, ControlAction } from '../types'

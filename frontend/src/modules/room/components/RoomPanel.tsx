@@ -26,8 +26,7 @@ export function RoomPanel({ onModeSelected }: RoomPanelProps) {
     reset: resetRoomStore,
     mode: storeMode,
   } = useRoomStore()
-  // 默认模式从 store 读取，不再从 URL 读取 mode 参数。
-  // 模式切换由后端房间状态管理，URL 只保留 /room/:roomId 形式。
+  // 模式从 store 读取；URL 只保留 /room/:roomId
   const initialMode: RoomMode = storeMode || 'watch-together'
   const [selectedMode, setSelectedMode] = useState<RoomMode>(initialMode)
   const [creating, setCreating] = useState(false)
@@ -55,9 +54,7 @@ export function RoomPanel({ onModeSelected }: RoomPanelProps) {
         setCreating(false)
         const roomId = response.data?.roomId
         if (response.success && roomId) {
-          // 若之前有一个保持中的房间（主动离开但未退出），创建新房间意味着
-          // 真正放弃旧房间：旧房间房主此时 emit host-leave 进入宽限期。
-          // 必须在 resetRoomStore() 清掉 activeRoomId 之前读取。
+          // 建新房即放弃旧房：须在 resetRoomStore 前读取 activeRoomId 并发 host-leave
           try {
             const prevActive = useRoomStore.getState().activeRoomId
             if (
@@ -71,23 +68,18 @@ export function RoomPanel({ onModeSelected }: RoomPanelProps) {
           } catch {
             // ignore
           }
-          // 创建新房间前先重置 store，清除上一个房间的 movies/currentMovieId 等残留状态。
-          // RoomPage 的 reset effect 是异步的（在渲染后执行），如果不在这里同步清理，
-          // navigate 后 MovieListPanel 等组件会在 reset 前渲染一帧旧数据。
+          // 同步重置 store，避免 navigate 后组件渲染一帧旧房间数据
           resetRoomStore()
           setRoomId(roomId)
           setMode(response.data?.mode || selectedMode)
-          // 同步 requireApproval 到 store：创建房间时房主选择的值必须与后端一致，
-          // 否则 RoomInfoPanel 显示的开关状态与后端实际审批逻辑不符。
+          // 同步 requireApproval，保持 UI 与后端审批逻辑一致
           setRoomSettings({ requireApproval })
           message.success(t('房间创建成功'))
-          // 在 sessionStorage 中标记当前用户为该房间的房主，
-          // 刷新页面后 RoomPage 据此判断身份并走 register-host 流程。
-          // URL 保持干净：/room/:roomId，不带任何查询参数。
+          // sessionStorage 标记房主身份，供刷新后 register-host 使用
           try {
             sessionStorage.setItem('zcontrol-host-room', roomId)
           } catch {
-            // sessionStorage 不可用时忽略，仅影响刷新后身份判断
+            // 存储不可用时忽略
           }
           navigate(`/room/${roomId}`, {
             replace: true,
@@ -176,7 +168,7 @@ export function RoomPanel({ onModeSelected }: RoomPanelProps) {
               </Paragraph>
             </button>
 
-            {/* 一起听：默认可用，不再受系统 Beta 开关门控 */}
+            {/* 一起听：默认可用 */}
             <button
               onClick={() => setSelectedMode('listen-together')}
               className="relative text-left p-5 rounded-2xl border-2 transition-all"

@@ -1,11 +1,6 @@
 /**
- * 流量统计悬浮面板（房间页左下角）
- *
- * - 普通用户：本次会话的浏览器 HTTP 下载/上传流量（总量 + 即时速度）
- * - root 用户：额外展示服务端网卡级收发流量（轮询 /api/stats/traffic）
- *
- * 交互与右下角的语音聊天面板一致：点击圆形按钮展开，再点收起；
- * 嵌入模式（embedded）渲染纯面板内容，供一起听右侧工具坞（MusicSideDock）复用。
+ * 流量统计悬浮面板：普通用户看浏览器 HTTP 流量，root 额外看服务端网卡流量
+ * embedded 模式渲染纯面板，供右侧工具坞复用
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -47,11 +42,9 @@ export function TrafficPanel({
   topSlot,
   embedded = false,
 }: {
-  /** 额外的悬浮操作插槽（如一起看的房间状态按钮）：渲染在流量按钮上方，
-   *  与展开面板同列堆叠（父级 flex-col + gap-3），展开互不遮挡 */
+  /** 额外悬浮操作插槽，渲染在流量按钮上方并同列堆叠 */
   topSlot?: ReactNode
-  /** 嵌入模式（一起听右侧工具坞）：不 portal / 不渲染触发按钮，直接渲染
-   *  展开态面板并填满父容器，收起按钮隐藏（显隐由工具坞 Tab 控制） */
+  /** 嵌入模式：不 portal、不渲染触发按钮，显隐由工具坞控制 */
   embedded?: boolean
 } = {}) {
   const [expanded, setExpanded] = useState(false)
@@ -59,14 +52,13 @@ export function TrafficPanel({
   const [speeds, setSpeeds] = useState({ downSpeed: 0, upSpeed: 0 })
   const [server, setServer] = useState<ServerTraffic | null>(null)
   const [serverAvailable, setServerAvailable] = useState(true)
-  // 上一次本地采样基线：在 effect 内惰性初始化（Date.now() 属于副作用，
-  // 不能出现在 render 期的 useRef 初始值中）
+  // 采样基线在 effect 内初始化，避免 render 期调用 Date.now()
   const prevLocalRef = useRef<(LocalTraffic & { at: number }) | null>(null)
 
   const user = useAuthStore((s) => s.user)
   const isRoot = user?.role === 'root'
 
-  // 安装全局流量打点（幂等）+ 本地速度采样（1s 差分，EMA 平滑）
+  // 安装流量打点并每秒采样速度（EMA 平滑）
   useEffect(() => {
     installTrafficCounter()
     prevLocalRef.current = { ...getLocalTraffic(), at: Date.now() }
@@ -90,8 +82,7 @@ export function TrafficPanel({
     return () => clearInterval(timer)
   }, [])
 
-  // root：轮询服务端网卡流量；403/501 等错误则隐藏该区块
-  //（悬浮模式展开时轮询；嵌入模式下工具坞常显，始终轮询）
+  // root 轮询服务端网卡流量，失败则隐藏该区块
   const active = expanded || embedded
   useEffect(() => {
     if (!isRoot || !active) return
@@ -142,8 +133,7 @@ export function TrafficPanel({
       },
     ]
 
-  /** 展开态面板内容（悬浮模式与嵌入模式共用；嵌入模式在工具坞内纵向堆叠，
-   *  高度自适应内容，无固定上限） */
+  /** 展开态面板内容，悬浮与嵌入模式共用 */
   const panel = (
     <div
       className={cn(
@@ -277,7 +267,7 @@ export function TrafficPanel({
     </div>
   )
 
-  // 嵌入模式（一起听右侧工具坞）：直接渲染展开态面板，显隐由工具坞控制
+  // 嵌入模式直接渲染面板，显隐由工具坞控制
   if (embedded) return panel
 
   return createPortal(
@@ -290,7 +280,7 @@ export function TrafficPanel({
       {/* 展开的流量面板 */}
       {expanded && panel}
 
-      {/* 额外悬浮操作（如一起看的房间状态按钮）：位于流量按钮上方 */}
+      {/* 额外悬浮操作：位于流量按钮上方 */}
       {topSlot}
 
       {/* 悬浮触发按钮 */}

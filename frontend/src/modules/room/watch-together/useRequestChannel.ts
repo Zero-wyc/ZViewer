@@ -1,17 +1,7 @@
 /**
- * useRequestChannel —— 一起看「观众申请 → 房主审批」通道。
- *
- * seek / pause / play 三类申请在协议上完全同构：
- * - 观众：emit `{kind}-request` → 等待 `{kind}-response`（15s 超时自动解除 pending）
- * - 房主：监听 `{kind}-request` → 自动通过或弹审批 → emit `{kind}-response`
- *
- * 差异只有三点，通过参数表达：
- * 1. 同意后对本地 <video> 的影响（seek 跳转 / pause / play；观众端 seek 由房主
- *    广播驱动，本地不重复设置 currentTime）
- * 2. 请求体附加字段（seek 带 time）
- * 3. 5s 合并窗口的合并键（seek 需同目标时间才合并，pause/play 直接合并）
- *
- * 本 hook 按 isHost 自行选择注册房主端（request 监听）或观众端（response 监听）。
+ * 观众申请 → 房主审批通道：seek/pause/play 协议同构。
+ * 观众 emit {kind}-request 等 15s；房主监听、审批后 emit {kind}-response。
+ * 差异由参数表达：同意后的本地动作、请求附加字段、5s 合并键
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
@@ -27,7 +17,7 @@ export interface RequestChannelDetail {
   time?: number
 }
 
-/** 房主端待审批申请（5s 窗口内的同键申请已合并） */
+// 5s 窗口内同键申请已合并
 export interface PendingApproval {
   /** 申请者 socket ID 列表 */
   viewerSocketIds: string[]
@@ -45,7 +35,7 @@ export interface RequestChannelOptions {
   roomId: string
   isHost: boolean
   videoRef: RefObject<HTMLVideoElement | null>
-  /** 自动通过开关（用 ref 读取最新值，避免监听闭包 stale） */
+  // 用 ref 读最新值，避免监听闭包 stale
   autoApproveRef: RefObject<boolean>
   addPlayerNotice: (text: string, type?: PlayerNoticeType) => void
   /** 房主同意（含自动通过）后在房主本地执行 */
@@ -80,7 +70,7 @@ export interface RequestChannel {
 interface ChannelSpec {
   /** 申请超时后的提示 */
   timeoutText: string
-  /** 服务器拒绝申请时的兜底提示（优先用服务器 message） */
+  /** 服务器拒绝时的提示（优先用服务器 message） */
   requestFailedText: string
   /** 申请已送达、等待房主确认 */
   waitingText: string
@@ -92,7 +82,7 @@ interface ChannelSpec {
   rejectedText: string
 }
 
-/** 各类申请的文案（与重构前逐字一致） */
+// 各类申请文案
 const CHANNEL_SPECS: Record<RequestChannelKind, ChannelSpec> = {
   seek: {
     timeoutText: '跳转申请已超时，房主未回应',
@@ -128,7 +118,7 @@ const MERGE_WINDOW_MS = 5000
 /** 房主 15s 未回应则解除 pending，允许再次申请 */
 const PENDING_TIMEOUT_MS = 15000
 
-/** 审批回包体：仅 seek 通道携带 time，保持与协议原有形态一致 */
+/** 回包体：仅 seek 携带 time */
 function buildResponsePayload(
   roomId: string,
   viewerSocketId: string,
@@ -160,8 +150,7 @@ export function useRequestChannel({
   const [request, setRequest] = useState<PendingApproval | null>(null)
   const [pending, setPending] = useState(false)
 
-  // 回调与 pending 镜像到 ref：监听 effect 仅依赖 socket/isHost/roomId，
-  // 避免每次渲染都重新订阅 socket 事件（也避免闭包读到旧值）
+  // 回调与 pending 镜像到 ref，避免每次渲染重新订阅
   const applyOnHostGrantRef = useRef(applyOnHostGrant)
   const applyOnViewerConfirmRef = useRef(applyOnViewerConfirm)
   const addPlayerNoticeRef = useRef(addPlayerNotice)
@@ -186,7 +175,6 @@ export function useRequestChannel({
     }
   }, [])
 
-  // ── 房主端：接收申请 ──────────────────────────────────
   useEffect(() => {
     if (!socket || !isHost) return
 
@@ -198,7 +186,7 @@ export function useRequestChannel({
       if (!data?.viewerSocketId) return
       const detail: RequestChannelDetail = { time: data.time }
 
-      // 自动通过：房主本地立即生效 + 直接回包
+      // 自动通过：本地生效并直接回包
       if (autoApproveRef.current) {
         const video = videoRef.current
         if (video) applyOnHostGrantRef.current?.(video, detail)
@@ -251,7 +239,6 @@ export function useRequestChannel({
     responseEvent,
   ])
 
-  // ── 房主端：审批操作 ──────────────────────────────────
   const approve = useCallback(() => {
     if (!request) return
     const { viewerSocketIds, detail } = request
@@ -290,7 +277,6 @@ export function useRequestChannel({
     setRequest(null)
   }, [])
 
-  // ── 观众端：监听房主回应 ──────────────────────────────
   useEffect(() => {
     if (!socket || isHost) return
 
@@ -303,7 +289,7 @@ export function useRequestChannel({
         if (video) {
           applyOnViewerConfirmRef.current?.(video, { time: data?.time })
         }
-        // 自动通过模式下申请时已提示，此处不再重复提示
+        // 自动通过时已提示，不再重复
         if (!autoApproveRef.current) {
           addPlayerNoticeRef.current(
             spec.approvedText({ time: data?.time }),
@@ -318,7 +304,7 @@ export function useRequestChannel({
     socket.on(responseEvent, handleResponse)
     return () => {
       socket.off(responseEvent, handleResponse)
-      // 组件卸载时清理 pending timeout，避免定时器残留
+      // 卸载时清理 pending 定时器
       clearPendingTimeout()
     }
   }, [
@@ -331,7 +317,6 @@ export function useRequestChannel({
     clearPendingTimeout,
   ])
 
-  // ── 观众端：发起申请 ──────────────────────────────────
   const sendRequest = useCallback(
     (detail: RequestChannelDetail = {}) => {
       if (!socket || isHost || pending) return
@@ -344,14 +329,13 @@ export function useRequestChannel({
       }, PENDING_TIMEOUT_MS)
       socket.emit(
         requestEvent,
-        // 只透传已知字段：sendRequest 可能被直接当作无参 onClick 回调使用，
-        // 避免把事件对象摊进请求体
+        // 只透传已知字段，避免把事件对象摊进请求体
         typeof detail?.time === 'number'
           ? { roomId, time: detail.time }
           : { roomId },
         (response: { success: boolean; message?: string }) => {
           if (!response.success) {
-            // 服务器拒绝（如房间非直播模式）：清除 pending 和 timeout
+            // 服务器拒绝：清除 pending 与定时器
             clearPendingTimeout()
             setPending(false)
             addPlayerNotice(
@@ -359,7 +343,7 @@ export function useRequestChannel({
               'error'
             )
           } else {
-            // 服务器已转发给房主，timeout 保留（由 response 事件或超时回退清除）
+            // 服务器已转发，等待 response 或超时
             addPlayerNotice(
               autoApproveRef.current
                 ? t(spec.autoDoneText)

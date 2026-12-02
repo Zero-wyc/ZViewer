@@ -138,14 +138,11 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   const [sourceType, setSourceType] = useState<SourceType>('bilibili')
   const [url, setUrl] = useState('')
   const [loading, setLoading] = useState(false)
-  // 影片级浏览器播放引擎（playsvideo）开关：默认关闭——强制原生直连播放
-  // （不兼容编码将无声），需要 MKV/DTS 等非常规格式重封装/转码时手动开启。
-  // 与系统级开关两级门控。
+  // playsvideo 影片级开关：默认关闭走原生直连（不兼容编码无声），MKV/DTS 等非常规格式才开启
+  // 与系统级开关两级门控
   const [playsvideoEnabled, setPlaysvideoEnabled] = useState(false)
-  // 包装 store 的 addMovie：为本面板全部添加路径统一注入 playsvideoEnabled，
-  // 调用点无需逐个传参。roomId 已在闭包内固定，保持原调用签名不变。
-  // B站 源保持启用：开关本就不显示（解析出的 MP4/DASH 必定原生可播），
-  // 且保留原生失败时的 playsvideo 管线回退保险；其余源跟随面板开关。
+  // 包装 addMovie 统一注入 playsvideoEnabled，保持原调用签名
+  // B站 源始终启用（解析结果原生可播，且保留失败回退）；其余源跟随面板开关
   const addMovie = useCallback(
     (
       _roomId: string,
@@ -158,9 +155,9 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       }),
     [addMovieStore, playsvideoEnabled]
   )
-  // B站 解析进度：在推送面板也展示后台解析过程
+  // 推送面板展示 B站 后台解析进度
   const [resolveProgress, setResolveProgress] = useState<string>('')
-  // B站 源解析流程（解析/切清晰度/切分P）与相关状态收敛在专用 hook
+  // B站 解析流程与状态收敛在专用 hook
   const {
     resolvedMovie,
     setResolvedMovie,
@@ -181,7 +178,6 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     setResolveProgress,
   })
 
-  // WebDAV / FTP / OpenList 表单状态
   const [webdav, setWebdav] = useState<{
     serverUrl: string
     path: string
@@ -191,8 +187,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   })
   const [webdavDirectLink, setWebdavDirectLink] = useState(false)
   const [openlistDirectLink, setOpenlistDirectLink] = useState(false)
-  // 直链模式的媒体传输方式：false（默认）强制直链直连，true 一律经服务器中转
-  // 数据源影片（ani/kazumi/cms）服务器中转模式：true 时媒体流一律经服务器
+  // 数据源影片的媒体传输：false 直连源站，true 经服务器中转
   const [serverProxy, setServerProxy] = useState(false)
   const [embyDirectLink, setEmbyDirectLink] = useState(false)
   const [jellyfinDirectLink, setJellyfinDirectLink] = useState(false)
@@ -210,12 +205,11 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     serverUrl: '',
     path: '',
   })
-  // OpenList 内网地址检测：浏览器无法直连内网 raw_url，必须强制使用服务器转发
+  // 内网 OpenList raw_url 浏览器无法直连，强制走服务器转发
   const isOpenlistInternal = isInternalOpenListServer(openlist.serverUrl)
-  // WebDAV 内网地址检测：浏览器无法直连内网服务器，必须强制使用服务器转发
+  // 内网 WebDAV 服务器浏览器无法直连，强制走服务器转发
   const isWebdavInternal = isInternalOpenListServer(webdav.serverUrl)
 
-  // 已保存挂载
   const [mounts, setMounts] = useState<UnionMount[]>([])
   const [selectedMountId, setSelectedMountId] = useState<string>('')
   const [browsingMount, setBrowsingMount] = useState<UnionMount | null>(null)
@@ -347,7 +341,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                     ? raw.playlistId
                     : undefined,
               })
-              // 代理决策与其它数据源一致：只由服务器中转开关决定
+              // 代理决策只由 serverProxy 决定
               const url = serverProxy
                 ? buildHghubProxyUrl(resolved.url, resolved.headers)
                 : resolved.url
@@ -357,8 +351,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 source: 'hghub',
                 format: resolved.format,
                 serverProxy,
-                // 播放时按这组 id 重新解析：插件给的是「怎么再问一次」，
-                // 不是一条长期有效的地址
+                // 播放时按这组 id 重新解析，插件地址非长期有效
                 sourceMeta: {
                   kind: 'hghub',
                   plugin: item.sourceId,
@@ -376,7 +369,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 item.sourceId,
                 item.episode
               )
-              // 代理决策：仅由服务器中转模式（serverProxy）决定，不自动兜底
+              // 代理决策只由 serverProxy 决定
               const url = serverProxy
                 ? buildKazumiProxyUrl(resolved.url, resolved.headers, true)
                 : resolved.url
@@ -386,8 +379,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 source: 'kazumi',
                 format: resolved.format,
                 serverProxy,
-                // 落元数据：播放时据此重新解析（服务器中转开关切换、
-                // 直链过期自愈都依赖它），结构与 ani-subs 元数据一致
+                // 落元数据供播放时重解析（中转开关切换、直链过期自愈），结构与 ani-subs 一致
                 sourceMeta: {
                   kind: 'kazumi',
                   sourceId: item.sourceId,
@@ -444,16 +436,13 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       try {
         const resolved = await resolveAniSubsEpisode(sourceId, episode)
 
-        // 防盗链处理：是否走服务器代理仅由服务器中转模式（serverProxy）
-        // 决定——开启时包装为代理 URL（携带 Referer/UA 等参数），关闭时
-        // 一律直连（浏览器无法为 video.src 设置 Referer/UA，带防盗链的
-        // 源不开中转无法播放）
+        // 代理与否只由 serverProxy 决定：开启时包装代理 URL（携带 Referer/UA）
+        // 关闭则直连，浏览器无法为 video.src 设置 Referer/UA
         const finalUrl = serverProxy
           ? buildAniSubsProxyUrl(resolved.url, resolved.headers, true)
           : resolved.url
 
-        // 1. 触发实时预览播放（通过 store 解耦 useWatchTogether）
-        //    代理 URL 已包含防盗链信息，无需再传 headers
+        // 触发实时预览播放；代理 URL 已含防盗链信息，无需再传 headers
         setPendingPreviewPlay({
           url: finalUrl,
           title,
@@ -463,11 +452,8 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           noProxyFallback: !serverProxy,
         })
 
-        // 2. 同时异步加入影片列表（不阻塞预览播放）
-        //    ani-subs 的视频地址带 token/signature，短期有效，
-        //    因此存储 sourceMeta 元数据而非解析后的 URL。
-        //    播放时（含刷新恢复）通过 sourceMeta 重新解析获取最新地址。
-        //    url 字段存储 sourceId 作为标识，便于调试和日志追踪。
+        // 异步加入影片列表，不阻塞预览
+        // 地址带短期签名，落 sourceMeta 供播放时重解析；url 存 sourceId 作标识
         void addMovie(roomId, {
           url: `anisubs://${sourceId}/${episode.id}`,
           title,
@@ -524,7 +510,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       try {
         const resolved = await resolveKazumiEpisode(sourceId, episode)
 
-        // 代理决策：仅由服务器中转模式（serverProxy）决定，不自动兜底
+        // 代理决策只由 serverProxy 决定
         const finalUrl = serverProxy
           ? buildKazumiProxyUrl(resolved.url, resolved.headers, true)
           : resolved.url
@@ -544,7 +530,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           source: 'kazumi',
           format: resolved.format,
           serverProxy,
-          // 落元数据供播放时实时重解析（中转开关 / 直链过期自愈）
+          // 落元数据供播放时重解析（中转开关 / 直链过期自愈）
           sourceMeta: {
             kind: 'kazumi',
             sourceId,
@@ -580,8 +566,6 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       serverProxy,
     ]
   )
-
-  // --- HPP 插件源（hghub） ---
 
   const handleSelectHghubEpisode = useCallback(
     async (plugin: string, episode: AniSubsEpisode, title: string) => {
@@ -669,8 +653,6 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     ]
   )
 
-  // --- CMS 采集源（TVBox） ---
-
   /** 从剧集 id 反解 CMS 播放定位参数（id = vodId|playFromIndex|episodeIndex） */
   const parseCmsParams = (
     episode: AniSubsEpisode
@@ -703,7 +685,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       url: `cms://${sourceId}/${params.vodId}|${params.playFromIndex}|${params.episodeIndex}`,
       title,
       source: 'cms',
-      // CMS 直链短时效/防盗链：只落 sourceMeta 元数据，播放时实时重解析
+      // CMS 直链短时效且防盗链，只落 sourceMeta，播放时重解析
       sourceMeta: {
         sourceId,
         vodId: params.vodId,
@@ -712,7 +694,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         episodeIndex: params.episodeIndex,
         episodeTitle,
       } satisfies CmsSourceMeta,
-      // 服务器中转模式：播放时实时重解析路径消费（resolveCmsOnline）
+      // serverProxy 供播放时 resolveCmsOnline 消费
       serverProxy,
     }),
     []
@@ -720,8 +702,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
 
   const handleSelectCmsEpisodes = useCallback(
     async (items: AnimeEpisodeSelection[]): Promise<string[]> => {
-      // 批量添加：不做逐集解析（CMS resolve 每次都是一次源站请求），
-      // 仅落 sourceMeta，播放时实时解析
+      // 批量添加不逐集解析，仅落 sourceMeta，播放时重解析
       if (!isHost || !roomId) {
         message.error(!isHost ? t('只有房主可以添加影片') : t('未连接房间'))
         return []
@@ -801,8 +782,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
 
       setLoading(true)
       try {
-        // 预览：实时解析直链；是否走服务器代理仅由服务器中转模式
-        // （serverProxy）决定，不自动兜底
+        // 预览实时解析直链；代理决策只由 serverProxy 决定
         const resolved = await resolveCmsEpisode(sourceId, params)
 
         const finalUrl = serverProxy
@@ -818,7 +798,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           noProxyFallback: !serverProxy,
         })
 
-        // 落库：sourceMeta 元数据（直链短时效），播放时实时重解析
+        // 落 sourceMeta（直链短时效），播放时重解析
         void addMovie(
           roomId,
           buildCmsMoviePayload(
@@ -878,7 +858,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         serverUrl: mount.serverUrl || '',
         path: normalizeMountPath('path' in mount ? mount.path || '' : ''),
       })
-      // 内网挂载强制使用服务器转发（后端已保证 directLink=false，前端双重保险）
+      // 内网挂载强制走服务器转发
       const rawDirectLink = 'directLink' in mount ? mount.directLink : false
       setWebdavDirectLink(
         rawDirectLink && !isInternalOpenListServer(mount.serverUrl || '')
@@ -900,7 +880,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         serverUrl: mount.serverUrl || '',
         path: normalizeMountPath('path' in mount ? mount.path || '' : ''),
       })
-      // 内网挂载强制使用服务器转发（后端已保证 directLink=false，前端双重保险）
+      // 内网挂载强制走服务器转发
       const rawDirectLink = 'directLink' in mount ? mount.directLink : false
       setOpenlistDirectLink(
         rawDirectLink && !isInternalOpenListServer(mount.serverUrl || '')
@@ -908,16 +888,15 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           : false
       )
     } else if (sourceType === 'emby') {
-      // emby 使用挂载自带的 API Key / 账号配置，无需回填表单字段
+      // Emby 用挂载自带的 API Key / 账号，无需回填表单
       setEmbyDirectLink('directLink' in mount ? mount.directLink : false)
     } else if (sourceType === 'jellyfin') {
       setJellyfinDirectLink('directLink' in mount ? mount.directLink : false)
     }
   }
 
-  // 切换到挂载型来源（或挂载列表加载完成）时，自动预选该类型的第一个挂载；
-  // 当前选中项不属于该类型时同样重选，避免下拉框显示空值。
-  // 选「手动填写」后不强制回弹（selectedMountId 不在依赖里，仅随类型/列表变化触发）
+  // 切换到挂载型来源时预选该类型第一个挂载，选中项类型不符时重选
+  // selectedMountId 不在依赖中，手动填写不回弹
   useEffect(() => {
     const mountTypes: SourceType[] = [
       'webdav',
@@ -931,7 +910,6 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     if (current && current.type === sourceType) return
     const first = mounts.find((m) => m.type === (sourceType as MountType))
     if (first) {
-      // React Compiler 严格规则误报：预选挂载需同步多个关联 state（表单回填）
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 类型切换时的挂载预选
       handleMountSelect(String(first.id))
     } else if (selectedMountId) {
@@ -940,12 +918,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceType, mounts])
 
-  /**
-   * 剧集整卡添加：枚举剧集全部分集（逐季 browse），解析第一集作为初始播放源，
-   * 生成单张剧集卡——pages 存分集列表（{page, part, path, mountId, duration}），
-   * 播放列表卡片内切换分集时按 path 重新解析并更新 movie.path。
-   * 传入 Season 条目时等价于「添加整季」（该目录下枚举到的 Episode 全部入列）。
-   */
+  /** 剧集整卡：逐季枚举分集，解析首集作初始源，pages 存分集列表；Season 条目等价整季 */
   const addEmbySeriesCard = useCallback(
     async (
       api: 'emby' | 'jellyfin',
@@ -987,7 +960,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
               (e.embyType === 'Episode' || e.embyType === 'Video')
           )
           .forEach((ep) => {
-            // 集号标签：优先 Emby IndexNumber（SxEy），缺失时从文件名解析集号兜底
+            // 集号优先用 Emby IndexNumber（SxEy），缺失则从文件名解析
             let label: string
             if (ep.indexNumber != null) {
               label = `S${ep.parentIndexNumber ?? '?'}E${ep.indexNumber}`
@@ -1014,7 +987,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         )
       }
 
-      // 解析第一集作为初始播放源（代理模式 url 会被后端重写为 stream URL）
+      // 解析首集作初始播放源；代理模式 url 由后端重写为 stream URL
       setResolveProgress(
         t('正在解析《{{name}}》第 1 集（共 {{length}} 集）...', {
           name: series.name,
@@ -1047,7 +1020,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     [embyDirectLink, jellyfinDirectLink, mounts, roomId, addMovie]
   )
 
-  /** 一键添加整部影片（海报墙/列表条目快捷按钮）：Series=整部剧，Season=整季 */
+  /** 一键添加整部影片：Series=整部剧，Season=整季 */
   const handleQuickAddSeries = useCallback(
     async (entry: EmbyDirectoryEntry) => {
       if (!isHost) {
@@ -1107,8 +1080,8 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         for (const path of paths) {
           const normalizedPath = normalizeMountPath(path)
           if (sourceType === 'webdav' || sourceType === 'openlist') {
-            // WebDAV 与 OpenList 共用同一套协议逻辑，仅 API 前缀与直链获取不同
-            // 内网地址强制使用服务器转发（浏览器无法直连内网服务器）
+            // WebDAV 与 OpenList 共用协议逻辑，仅 API 前缀与直链获取不同
+            // 内网地址强制走服务器转发
             const isDirect =
               sourceType === 'webdav'
                 ? isWebdavInternal
@@ -1130,7 +1103,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 : fetchOpenListDirectUrl
 
             if (isDirect) {
-              // 直链模式：后端通过挂载凭证获取直链 URL（OpenList 为 AList 签名直链，WebDAV 为拼接）
+              // 后端用挂载凭证取直链（OpenList 为 AList 签名直链，WebDAV 为拼接）
               const movieUrl = await fetchDirect(mountId, normalizedPath)
               const title = extractTitleFromUrl(normalizedPath)
               await addMovie(roomId, {
@@ -1175,10 +1148,10 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           } else if (sourceType === 'emby') {
             const entry = entries?.find((e) => e.path === normalizedPath)
             if (entry?.embyType === 'Series') {
-              // 剧集整卡添加：枚举全部分集 → 一张剧集卡（pages 装分集列表）
+              // 剧集整卡：枚举全部分集，pages 装分集列表
               await addEmbySeriesCard('emby', mountId, entry)
             } else {
-              // Emby：解析播放信息，支持服务器转发（默认）或直链直连
+              // Emby：解析播放信息，支持服务器转发或直链
               const resolved = await resolveEmby(mountId, normalizedPath)
               const title =
                 resolved.title || extractTitleFromUrl(normalizedPath)
@@ -1257,8 +1230,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     ]
   )
 
-  // 本地服务器文件批量添加：与挂载浏览（handleSelectFilesFromMount）行为对齐，
-  // 浏览选中后直接逐个 resolve + addMovie，不再回填路径输入框
+  // 本地服务器文件批量添加：选中即逐个 resolve + addMovie，不回填路径输入框
   const handleSelectFilesFromServer = useCallback(
     async (paths: string[]) => {
       if (!isHost) {
@@ -1317,9 +1289,8 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     setServerFilePath('')
   }
 
-  // 统一添加影片：对 webdav/ftp/openlist/mp4 合并 resolve+add 为单步操作
-  // bilibili 仍走两步：先 handleResolve 解析 → 选清晰度 → handleAddMovie 添加
-  // 各来源的添加流程拆为独立提交器（见 ./movie-submit），此处只做分发。
+  // webdav/ftp/openlist/mp4 一步 resolve+add；bilibili 先解析再选清晰度
+  // 添加流程拆到 ./movie-submit，此处只做分发
   const handleAddMovie = async () => {
     if (!isHost) {
       message.info(t('只有房主可以添加影片'))
@@ -1379,7 +1350,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     }
   }
 
-  // bilibili 需要先解析再选清晰度；anime 有独立搜索弹窗；其他源点击"添加"直接 resolve+add
+  // bilibili 先解析再选清晰度；anime 走独立搜索弹窗；其他源直接 resolve+add
   const renderActionButton = () => (
     <SourceActionButton
       sourceType={sourceType}
@@ -1552,7 +1523,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   return (
     <>
       <div className="glass-card zen-card flex h-full min-w-0 flex-col overflow-hidden rounded-[var(--md-sys-shape-corner)]">
-        {/* 卡片头部：图标 + 标题 */}
+        {/* 卡片头部 */}
         <div className="flex items-center gap-2.5 border-b border-[var(--glass-border)] px-4 py-3">
           <div
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
@@ -1589,9 +1560,9 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
             options={ALL_SOURCE_OPTIONS.filter(
               (opt) =>
                 (!opt.rootOnly || userRole === 'root') &&
-                // 三个内置库改由「全网搜片」的子源选择，顶层不再单列
+                // 内置库由「全网搜片」子源选择，顶层不单列
                 !CRAWL_GROUP_SOURCES.has(opt.value) &&
-                // Beta 关闭时番剧源与全网搜片一律不出现
+                // Beta 关闭时番剧源与全网搜片不显示
                 (betaFeaturesEnabled || !BETA_ONLY_OPTIONS.has(opt.value)) &&
                 // 挂载类型需有对应挂载才显示
                 !(
@@ -1625,13 +1596,13 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
 
           {renderSourceForm()}
 
-          {/* 本地规则库的搜索在主按钮里完成，不再显示通用「添加」按钮 */}
+          {/* 本地规则库用主按钮搜索，不显示通用添加按钮 */}
           {sourceType !== 'crawler' && renderActionButton()}
 
-          {/* 服务器中转开关：仅数据源类（ani/kazumi/cms）显示。默认关闭——
-              一律直连源站，服务器零媒体流量（带防盗链的源不开中转无法播放，
-              浏览器无法设置 Referer/UA）；开启后媒体流一律经服务器中转。
-              ani/cms 播放时实时重解析消费，kazumi 添加时物化为代理 URL。 */}
+          {/* 服务器中转开关：仅数据源类（ani/kazumi/cms/hghub）显示。默认关闭时
+              直连源站，服务器零媒体流量；带防盗链的源需开启才能播放
+              （浏览器无法设置 Referer/UA）；开启后媒体流经服务器中转。
+              ani/cms 播放时重解析消费，kazumi 添加时物化为代理 URL */}
           {(sourceType === 'anime' ||
             sourceType === 'kazumi' ||
             sourceType === 'cms' ||
@@ -1675,8 +1646,8 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
             </div>
           )}
 
-          {/* 浏览器转码引擎开关：仅挂载/文件类源显示。B站 源解析出的
-              MP4/DASH 浏览器必定原生可播，无转码需求，隐藏开关避免困惑。 */}
+          {/* 浏览器转码引擎开关：仅挂载/文件类源显示；B站 解析出的
+              MP4/DASH 原生可播，无需转码 */}
           {sourceType !== 'bilibili' && (
             <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-[var(--md-sys-shape-corner)] bg-[var(--md-sys-color-surface-container-high)]">
               <div className="min-w-0">

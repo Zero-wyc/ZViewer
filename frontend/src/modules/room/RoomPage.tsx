@@ -41,8 +41,7 @@ import type { MediaFormat } from '@/lib/mediaFormat'
 import { MusicAppShell, MusicPlayerProvider } from '@/modules/music'
 import { dispatchRoomMediaTeardown } from '@/lib/mediaTeardown'
 
-// 悬浮层按需加载：pixi + Cubism 引擎约 1MB，只有房间页用得上。
-// 进房就渲染，所以「进房即有角色」的体验不变，只是首帧晚一两百毫秒。
+// Live2D 宿主按需加载：引擎约 1MB，避免拖重主包
 const RoomLive2DHost = lazy(async () => {
   const mod = await import('@/modules/live2d')
   return { default: mod.RoomLive2DHost }
@@ -51,9 +50,7 @@ const RoomLive2DHost = lazy(async () => {
 import type { RoomMode } from '@/store/roomStore'
 import { t } from '@/i18n'
 
-// sessionStorage key：标记当前用户是哪个房间的房主。
-// 房主创建房间时写入，RoomPage 据此判断身份并走 register-host 流程。
-// 刷新页面后仍可恢复身份，URL 无需携带 role/mode 参数。
+// 房主身份标记，创建房间时写入 sessionStorage；刷新后仍可恢复，URL 不带角色参数
 const HOST_ROOM_KEY = 'zcontrol-host-room'
 
 function isHostOfRoom(roomId: string): boolean {
@@ -77,23 +74,16 @@ function clearHostRoomMark(roomId: string) {
 function RoomPage() {
   const { roomId } = useParams<{ roomId?: string }>()
   usePosterRefresh(roomId)
-  // 身份判断：仅通过 sessionStorage 标记判断房主身份，URL 不再携带 role/mode 参数。
-  // 房主创建房间时写入 sessionStorage，刷新后仍可识别；观众进入时 sessionStorage 无标记。
   const isHost = roomId ? isHostOfRoom(roomId) : false
 
-  // 房间右下角语音 / 左下角流量入口的显示开关（管理端「基础设置」可关）。
-  // 只影响悬浮按钮是否渲染，已建立的语音连接与统计口径都不受影响。
+  // 只控制悬浮按钮是否渲染，不影响已建立的连接与统计
   const showVoiceChatButton = useSystemSettingsStore(
     (state) => state.showVoiceChatButton
   )
   const showTrafficPanel = useSystemSettingsStore(
     (state) => state.showTrafficPanel
   )
-  // Live2D 角色开关（config/ui-prefs.json，默认开）+ Beta 总开关。
-  //
-  // 两道门是「与」关系：房间角色属于 Beta 功能，Beta 关闭时一律不出现；
-  // Beta 打开后再由「显示房间角色」决定具体房间里显不显示。
-  // 读到的是公开设置，App 启动时已拉过一次；管理员改完开关需要刷新才生效。
+  // 角色显示需 Beta 与 live2dEnabled 同时开启；读公开设置，管理员改后需刷新生效
   const live2dEnabled = useSystemSettingsStore((state) => state.live2dEnabled)
   const betaFeaturesEnabled = useSystemSettingsStore(
     (state) => state.betaFeaturesEnabled
@@ -101,7 +91,7 @@ function RoomPage() {
   const showRoomCharacter = betaFeaturesEnabled && live2dEnabled
 
   const storeMode = useRoomStore((state) => state.mode)
-  // 共享中才把「共享设置」摆到下方卡片区（由 WebrtcSharePage 上报）
+  // 共享中才显示共享设置卡片
   const storeIsSharing = useRoomStore((state) => state.isSharing)
   const setMode = useRoomStore((state) => state.setMode)
   const setShareMethod = useRoomStore((state) => state.setShareMethod)
@@ -117,8 +107,7 @@ function RoomPage() {
   const loadDanmakuMeta = useDanmakuStore((state) => state.loadMeta)
   const setDanmakuMeta = useDanmakuStore((state) => state.setMeta)
 
-  // 切换影片时强制整个播放器重挂载（跨引擎切换时彻底清理旧引擎残留，
-  // 避免复用同一 <video> 导致的卡死；首次加载不触发重挂载）
+  // 切换影片时重挂载播放器，清理跨引擎残留
   const playerRemountKey = usePlayerRemountKey()
 
   // 房主刷新/重连恢复时由后端返回的最近一次播放状态
@@ -140,23 +129,17 @@ function RoomPage() {
     headers?: Record<string, string>
     updatedAt: number
   } | null>(null)
-  // 房主 register-host 是否已完成回调。
-  // 必须等待回调完成后再渲染 WatchTogetherPanel，确保 useWatchTogether 挂载时
-  // initialPlayback 已可用，避免 fetchMovies/current-movie 先到达导致 loadMovie
-  // effect 在 initialPlayback=null 时执行，从而丢失播放进度恢复。
+  // register-host 回调完成后才渲染 WatchTogetherPanel，确保 initialPlayback 已就绪
   const [hostRegistered, setHostRegistered] = useState(false)
 
-  // roomId 变化时重置 roomStore（不包括首次挂载）。
-  // 注意：组件卸载时不再 resetRoomStore —— 保留房间状态用于"不离开房间"功能：
-  // 用户导航到个人中心等页面时 RoomPage 卸载但房间状态保留，右上角显示"回到房间"入口。
-  // 真正退出房间（点击返回按钮）由 RoomLayout/WatchPage 调用 exitRoom() 清除状态。
+  // roomId 变化时重置 store；卸载时保留状态供「回到房间」，真正退出由 exitRoom 清除
   const prevRoomIdRef = useRef(roomId)
   useEffect(() => {
     if (prevRoomIdRef.current !== roomId) {
       resetRoomStore()
       setDanmakuRoomId(roomId ?? null)
       setDanmakuTracks([])
-      // 重置弹幕辅助数据，避免上个房间的屏蔽词/已删除/实时弹幕记录残留
+      // 清除上个房间的弹幕辅助数据
       setDanmakuMeta({
         blockKeywords: [],
         deletedLog: [],
@@ -175,40 +158,33 @@ function RoomPage() {
   ])
   const { socket } = useSocket()
   useViewerList(roomId)
-  // 一起看「允许成员点片」权限：进房拉取一次 + 跟随 movie:permission-changed 实时更新
+  // 进房拉取一次，并跟随 movie:permission-changed 更新
   useRoomMoviePermission(socket, roomId)
 
-  // Beta 开关决定 Live2D 宿主挂不挂载。App 启动时会拉一次公开设置，但那次
-  // 失败（后端刚起来、短暂离线）会让 Beta 功能在整段会话里一直不出现，
-  // 用户只会觉得「功能没了」。这里补一次：fetchSettings 自带 loading/fetched
-  // 守卫，已经拉到过就是空操作。
+  // 补拉一次公开设置，避免启动时拉取失败导致 Beta 功能整段会话不可见
   const fetchSettings = useSystemSettingsStore((state) => state.fetchSettings)
   useEffect(() => {
     void fetchSettings()
   }, [fetchSettings])
 
-  // 房间模式切换（房主 emit + ack/超时/断线兜底）：状态上移到页面级，
-  // 滑块既渲染在 RoomLayout 顶栏（一起看/投屏），一起听时也注入音乐顶导航
-  // （MusicAppShell → MusicTopNav 的 modeSwitchSlot），两处共用同一份状态
+  // 状态上移到页面级，RoomLayout 顶栏与音乐顶导航共用同一份切换状态
   const { isModeSwitching, handleSwitchMode } = useRoomModeSwitch(
     socket,
     roomId ?? '',
     isHost
   )
-  // 其他模式仍用 RoomLayout 内置守卫；一起听底板无返回按钮（全局 Header 悬浮
-  // 显示后自带离开入口）
+  // 一起听底板无返回按钮，离开入口在全局 Header
   const accountName = useAuthStore((state) => state.user?.username)
   const currentUserId = useAuthStore((state) => state.user?.id)
   const moderators = useRoomStore((state) => state.moderators)
   const guestModerators = useRoomStore((state) => state.guestModerators)
-  // 房管观众：可管理影片与成员（含语音）。登录用户按 userId、游客按 socketId。
+  // 登录用户按 userId、游客按 socketId 判定房管
   const isModerator =
     (currentUserId != null && moderators.includes(Number(currentUserId))) ||
     (!!socket?.id && guestModerators.includes(socket.id))
-  // 房间内显示名（昵称）：登录用户默认账号名，游客默认「游客XXXX」，
-  // 进房后可以随时改；改名/重连时重新上报给后端，广播给房间内所有人。
+  // 房间内显示名：登录用户用账号名，游客用随机昵称，可修改并广播
   const { name: roomDisplayName } = useRoomDisplayName(roomId)
-  // 语音面板与一起听底板沿用 `username` 这个入参名，这里统一喂昵称。
+  // 语音与音乐面板的 username 入参统一喂昵称
   const username = roomDisplayName || accountName
   const pushedDisplayNameRef = useRef('')
   useEffect(() => {
@@ -229,24 +205,20 @@ function RoomPage() {
       socket.off('disconnect', reset)
     }
   }, [roomId, socket, roomDisplayName])
-  // 每条观众连接的用量（由 WebrtcSharePage 的会话采样提升，供 SharingStatusPanel 显示）
+  // 由 WebrtcSharePage 采样上报，供状态面板显示
   const [hostStatsEdges, setHostStatsEdges] = useState<ShareEdgeStats[]>([])
-  // 房主采集实测帧率（由 WebrtcSharePage 的帧率计提升，供 SharingStatusPanel 显示）
+  // 房主实测帧率，由 WebrtcSharePage 上报
   const [hostCaptureFps, setHostCaptureFps] = useState<number | null>(null)
-  // 媒体走向由共享页上报：中继开启时观众不直连房主，标签要如实标注。
+  // 中继开启时观众不直连房主，标签如实标注
   const [hostSharingMode, setHostSharingMode] = useState<'direct' | 'relay'>(
     'direct'
   )
   const [isWebFullscreen, setIsWebFullscreen] = useState(false)
 
-  // 将 URL 中的房间号同步到 store，确保刷新或直接访问房间链接时
-  // MoviePushPanel 等依赖 store.roomId 的组件能正常工作。
-  // 同时设置 activeRoomId，用于"不离开房间"功能：导航到其他页面时保留房间标记。
+  // 同步房间号到 store 供依赖组件使用；activeRoomId 用于「回到房间」
   useEffect(() => {
     if (!roomId) return
-    // 进入与当前活跃房间不同的房间（切换/创建新房间）时，先真正释放旧房间：
-    // 若用户是旧房间的房主，此时才 emit host-leave（房间进入 10 分钟宽限期）。
-    // 「主动离开房间」不再释放——离开后房间保持运行，可从右上角按钮返回。
+    // 切换到其他房间时才释放旧房主身份；主动离开不释放，房间保持运行可返回
     const prevActive = useRoomStore.getState().activeRoomId
     if (prevActive && prevActive !== roomId && isHostOfRoom(prevActive)) {
       socket?.emit('host-leave', () => {
@@ -269,23 +241,16 @@ function RoomPage() {
     loadDanmakuMeta,
   ])
 
-  // 组件卸载或 roomId 变化时清除日志上报中的房间标记
   useEffect(() => {
     return () => {
       setClientLoggerRoomId(null)
     }
   }, [])
 
-  // ── 房间关闭 / 断连流量兜底 ──────────────────────────────
-  // 房间被关闭（房主关房 / 管理员删房 / 不活跃房间自动清理）后，若本机
-  // <video>/<audio> 继续播放，浏览器会持续向后端请求媒体分片，服务端
-  // 相应持续代理上游流量。此处是 room-closed 的唯一响应点（房主与观众、
-  // 三种模式全覆盖）：收到后立即停掉本机全部媒体流再退房。
-  // socket 断连（含被服务端强制断开）先仅暂停媒体，重连后由同步流程恢复。
+  // room-closed 的唯一响应点：先停掉本机全部媒体流再退房，避免继续请求分片
+  // 断连只暂停媒体，重连后由同步流程恢复
   const navigate = useNavigate()
-  /** register-host ALREADY_IN_ROOM 重试计数：刷新/快速重进时旧 session 的
-   *  socket 在服务端的断开判定有延迟，期间恢复房主身份会被拒——延迟重试
-   *  即可成功，重试耗尽才回主页（真实的多标签页场景） */
+  /** ALREADY_IN_ROOM 重试计数：旧 session 断开判定有延迟，延迟重试可恢复 */
   const hostAlreadyInRoomRetriesRef = useRef(0)
   useEffect(() => {
     if (!roomId || !socket) return
@@ -391,10 +356,7 @@ function RoomPage() {
         }) => {
           if (!response?.success) {
             console.warn('[RoomPage] register-host failed:', response?.message)
-            // 同一账户已在另一个标签页进入此房间：显示提示并返回首页。
-            // 但刷新/快速重进时旧 session 的 socket 尚未被服务端判定断开
-            // （轮询传输的断开检测有延迟）也会命中此码——延迟重试恢复
-            // 房主身份，重试耗尽才回主页
+            // 旧 session 断开判定有延迟，先重试恢复房主身份，耗尽才回首页
             if (response?.code === 'ALREADY_IN_ROOM') {
               hostAlreadyInRoomRetriesRef.current += 1
               if (hostAlreadyInRoomRetriesRef.current <= 3) {
@@ -408,43 +370,36 @@ function RoomPage() {
               }, 2000)
               return
             }
-            // 房主身份恢复失败（房间被关闭/被接管等）：清除本地标记，回退到观众流程
+            // 恢复失败：清除本地标记，回退观众流程
             clearHostRoomMark(roomId)
-            // 即使失败也标记为已完成，避免 WatchTogetherPanel 永远不渲染
+            // 失败也标记完成，避免面板不渲染
             setHostRegistered(true)
             return
           }
-          // AckResponse 标准格式：业务数据在 data 字段内
+          // AckResponse 的业务数据在 data 字段内
           hostAlreadyInRoomRetriesRef.current = 0
           const data = response.data
-          // 使用后端返回的房间真实模式，避免 store 默认值 screen-share 导致 UI 错误。
-          // 模式不再写入 URL，由后端房间状态唯一确定。
+          // 模式由后端唯一确定，不写 URL
           if (data?.mode) {
             setMode(data.mode)
           }
           if (data?.name) {
             setRoomName(data.name)
           }
-          // 同步房间的 shareMethod（screen-share 子模式）
           if (data?.shareMethod) {
             setShareMethod(data.shareMethod)
           }
-          // 同步推流密钥（stream-push 子模式使用）
           if (data?.streamKey !== undefined) {
             setStreamKey(data.streamKey)
           }
-          // 同步 requireApproval 到 store：房主刷新/重连后 RoomInfoPanel 显示
-          // 必须与后端实际值一致，否则房主看到的开关状态与后端审批逻辑不符，
-          // 观众加入时后端按真实值判定，房主却以为开关已开/关，导致"开关无效"假象。
+          // 以后端实际值为准，避免房主看到的开关状态与审批逻辑不一致
           if (data?.requireApproval !== undefined) {
             setRoomSettings({ requireApproval: data.requireApproval })
           }
-          // 房主刷新恢复：保存 playback 传给 WatchTogetherPanel 应用
           if (data?.playback) {
             setRecoveredPlayback(data.playback)
           }
-          // 标记 register-host 已完成，WatchTogetherPanel 可以渲染
-          // 必须在 setRecoveredPlayback 之后设置，确保渲染时 initialPlayback 已就绪
+          // 必须在 setRecoveredPlayback 之后标记完成
           setHostRegistered(true)
         }
       )
@@ -478,7 +433,6 @@ function RoomPage() {
 
   const mode = storeMode
 
-  // 无房间号时展示创建面板，让房主选择共享方案
   if (!roomId) {
     return <RoomPanel />
   }
@@ -493,9 +447,7 @@ function RoomPage() {
     />
   )
 
-  // 左下角流量统计（本机 HTTP 流量；root 额外展示服务端网卡流量）。
-  // 一起听模式：房间状态面板不在下方控制卡片行，改为悬浮按钮
-  // （经 topSlot 渲染在流量按钮上方，房主/观众两侧共用本定义）
+  // 本机 HTTP 流量，root 额外显示服务端网卡流量；一起听时房间状态改走悬浮按钮
   const trafficPanel = (
     <TrafficPanel
       topSlot={
@@ -506,23 +458,18 @@ function RoomPage() {
     />
   )
 
-  // 三种模式收敛成一个 pageBody，Live2D 宿主挂在最外层：
-  // 一起听整树卸载 RoomLayout、换片按 playerRemountKey 重挂播放器，
-  // 宿主跟着它们走就会反复销毁重建 WebGL 上下文。
+  // 宿主挂最外层：一起听会卸载整棵树、换片会重挂播放器，避免反复重建 WebGL
   let pageBody: ReactNode
 
-  // 房主：使用 RoomLayout，根据模式渲染对应播放器
   if (isHost) {
-    // 一起听模式：MusicAppShell 作为整页底板直接渲染（默认可用，无需
-    // Beta 开关）；语音/流量悬浮面板照常叠加
+    // 一起听默认可用，无需 Beta 开关；语音与流量面板照常叠加
     const isListenTogether = mode === 'listen-together'
 
-    // 一起听：Hydrogen 应用框架升级为整页底板——不再套 RoomLayout
-    // 外框（玻璃卡片 + 顶部工具栏）
+    // 不套 RoomLayout 外框
     if (isListenTogether) {
       pageBody = (
         <>
-          {/* Provider 包裹底板与完整播放器覆盖层，共享同一音频引擎 */}
+          {/* 共享同一音频引擎 */}
           <MusicPlayerProvider
             socket={socket}
             roomId={roomId}
@@ -534,9 +481,9 @@ function RoomPage() {
               roomId={roomId}
               isHost
               username={username}
-              // 房主天然拥有队列管理权限（添加/切歌/删除）
+              // 房主天然有队列管理权限
               canManage
-              // 房间模式切换已收入账户菜单（M3 menu 内「房间模式」分组）
+              // 模式切换入口在账户菜单
               roomModeMenu={{
                 isHost: true,
                 onSwitch: handleSwitchMode,
@@ -549,14 +496,9 @@ function RoomPage() {
       )
     }
 
-    // 一起看 / 投屏：套 RoomLayout
     if (!isListenTogether) {
       const mainContent =
         mode === 'watch-together' ? (
-          // 等待 register-host 回调完成后再渲染 WatchTogetherPanel，
-          // 确保 useWatchTogether 挂载时 initialPlayback 已可用，
-          // 避免 fetchMovies/current-movie 先到达导致 loadMovie effect
-          // 在 initialPlayback=null 时执行而丢失播放进度恢复。
           hostRegistered ? (
             <WatchTogetherPanel
               key={playerRemountKey}
@@ -585,11 +527,11 @@ function RoomPage() {
         mode === 'screen-share' ? (
           <>
             <RoomInfoPanel roomId={roomId} isHost />
-            {/* 共享中才出：未共享时「开始共享」卡片里已有同一份设置。
-              观众端不渲染 WebrtcSharePage，桥里没有绑定，卡片自然不出现。 */}
+            {/* 共享中才渲染；未共享时「开始共享」卡片已有同一份设置
+              观众端不渲染 WebrtcSharePage，桥里无绑定 */}
             {storeIsSharing && <ShareSettingsPanel />}
           </>
-        ) : isListenTogether ? undefined : ( // 房间状态改为左下角悬浮按钮（见 trafficPanel 的 topSlot） // 一起听：搜索/队列面板已并入主区域框架（顶部导航 + widget 队列弹窗），
+        ) : isListenTogether ? undefined : ( // 一起听：搜索与队列已并入主区域框架
           <>
             <RoomInfoPanel roomId={roomId} isHost />
             <MovieListPanel isHost />
@@ -599,10 +541,10 @@ function RoomPage() {
 
       const controlLabels =
         mode === 'screen-share'
-          ? // 共享中的第三张卡片是 RoomLayout 追加的评论区（rightPanel）
+          ? // 第三张卡片是 RoomLayout 追加的评论区
             [t('房间状态'), t('共享设置'), t('评论区')]
           : isListenTogether
-            ? // 一起听：下方无控制卡片行
+            ? // 一起听下方无控制卡片行
               undefined
             : [t('房间状态'), t('影片列表'), t('添加影片')]
 
@@ -628,7 +570,7 @@ function RoomPage() {
         />
       )
 
-      // 到达此处的听模式只剩 Beta 关闭降级（提示页，不依赖音乐引擎），无需 Provider
+      // Beta 关闭时走提示页，无需 Provider
       pageBody = (
         <>
           {roomLayout}
@@ -639,16 +581,10 @@ function RoomPage() {
     }
   }
 
-  // 观众：统一由 WatchPage 处理加入与模式切换
-  // - 一起听模式：WatchPage 渲染 MusicAppShell，其内嵌的
-  //   MusicSideDock（右缘竖线把手 hover 滑出）已包含语音聊天 / 房间状态 /
-  //   流量统计三面板，不再额外叠加（默认可用，无需 Beta 开关）
-  // - 一起看 / 投屏：与房主端同形态——左下角流量监控 + 右下角语音聊天
-  //   独立悬浮面板（此前用 MusicSideDock 右缘竖线把手，观众难以发现入口）
+  // 一起听：WatchPage 内的音乐底板已含三面板，不额外叠加；其他模式与房主端同形态
   if (!isHost) {
     const audienceInMusic = mode === 'listen-together'
-    // 观众（一起看/投屏）的流量面板：topSlot 挂房间状态悬浮按钮，
-    // 保住原 MusicSideDock 工具坞中的房间状态入口
+    // topSlot 挂房间状态按钮，保留原工具坞入口
     const audienceTrafficPanel = (
       <TrafficPanel topSlot={<RoomInfoFab roomId={roomId} isHost={isHost} />} />
     )
@@ -668,11 +604,11 @@ function RoomPage() {
   return (
     <>
       {pageBody}
-      {/* 独立悬浮层：不随模式/换片卸载，房主与观众共用同一份实现。
-          Beta 关闭时**整个宿主不挂载**——不只是不显示，连事件订阅、15Hz 指针
-          上报和约 1MB 的 pixi/Cubism 引擎都不会加载。Beta 打开后再由「显示
-          房间角色」决定具体房间里显不显示。
-          用条件挂载而不是在宿主内部提前 return：后者仍会把模块拉下来。 */}
+      {/* 独立悬浮层：不随模式或换片卸载，房主与观众共用一份实现
+          Beta 关闭时整个宿主不挂载，事件订阅与约 1MB 引擎都不加载
+          Beta 打开后再由「显示房间角色」决定具体房间是否显示
+          条件挂载而非宿主内提前 return
+          后者仍会拉下模块 */}
       {showRoomCharacter && (
         <Suspense fallback={null}>
           <RoomLive2DHost

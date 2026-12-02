@@ -1,15 +1,6 @@
 /**
- * B站解析设置（按影片独立配置）。
- *
- * 每个哔哩哔哩影片独享一份解析偏好（preferMp4 / bufferMode / cliEnabled），
- * 配置存储在 localStorage 中，以 movieId 为 key，仅对该影片生效。
- * 编码格式由后端自动适配，无需用户手动选择。
- *
- * 折叠展开式，默认收起。修改后立即写入 localStorage 持久化，
- * 若该影片正在播放（即 currentMovieId === movieId）则触发重新解析以即时生效。
- *
- * 房主可操作全部选项；观众端仅可查看房主选择的播放模式 / 缓冲模式，
- * 并独立开启自己的 CLI 高画质代理以降低服务器带宽和提升画质。
+ * B站解析设置（按 movieId 独立存 localStorage）：播放模式、缓冲模式、CLI 高画质
+ * 改正在播影片时触发重新解析；房主可改全部，观众仅可独立开关自己的 CLI
  */
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -55,11 +46,10 @@ export function BilibiliParseSettings({
   const roomId = useRoomStore((state) => state.roomId)
   const updateMovie = useRoomStore((state) => state.updateMovie)
   const movie = movies.find((m) => m.id === movieId)
-  // 仅 B站 番剧/影视（PGC）显示：UGC MP4 直链免防盗链可直连，无此强制需求
+  // 仅 PGC 显示：UGC 的 MP4 直链无防盗链限制
   const isPgc = isBilibiliPgcMovie(movie)
   const cliOnly = movie?.cliOnly === true
-  // CLI 代理在服务器全局注册（不绑定房间）：配置页只需填服务器地址，
-  // 房间内「CLI 高画质代理」开启时自动使用已注册的代理
+  // CLI 代理在服务器全局注册，开启后自动使用
   const cliAgent = useCliAgent()
   const triggerReloadBilibili = useRoomStore(
     (state) => state.triggerReloadBilibili
@@ -150,8 +140,7 @@ export function BilibiliParseSettings({
     ]
   )
 
-  // React Compiler 严格规则误报：本 effect 根据外部 CLI 代理状态变化触发重载，
-  // setPendingCliReload 用于清除一次性等待标记，不存在级联渲染问题。
+  // effect 按外部 CLI 状态触发重载，清除一次性等待标记
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!pendingCliReload) return
@@ -185,7 +174,7 @@ export function BilibiliParseSettings({
       try {
         await updateMovie(roomId, movieId, { cliOnly: next })
         if (next) {
-          // 联动本机 CLI 偏好：cliOnly 模式下房主本机同样必须走 CLI
+          // cliOnly 模式下房主本机也须走 CLI
           setBilibiliParseOptions(movieId, { cliEnabled: true })
         }
         message.success(

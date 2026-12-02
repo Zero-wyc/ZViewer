@@ -13,7 +13,6 @@ import {
   UserX,
 } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
-// v7：LiveKit 版语音（SFU 由独立 LiveKit 服务承载）
 import { useVoiceChat, type VoiceMember } from '../hooks/useVoiceChat'
 import { useVoiceStatus } from '../hooks/useVoiceStatus'
 import { cn } from '@/lib/utils'
@@ -27,12 +26,11 @@ interface VoiceChatPanelProps {
   socket: Socket | null
   roomId: string | undefined
   username?: string
-  /** 是否为房主（已废弃，码率固定不再需要房主权限） */
+  /** 已废弃 */
   isHost?: boolean
-  /** 语音管理权限（房主或房管）：显示禁言/踢出按钮 */
+  /** 语音管理权限（房主或房管）：显示禁言、踢出按钮 */
   canManageVoice?: boolean
-  /** 嵌入模式（一起听右侧工具坞）：不 portal / 不渲染触发按钮，直接渲染
-   *  展开态面板并填满父容器，收起按钮隐藏（显隐由工具坞 Tab 控制） */
+  /** 嵌入模式（一起听工具坞）：不 portal、不渲染触发按钮，直接填满父容器 */
   embedded?: boolean
 }
 
@@ -69,8 +67,7 @@ export function VoiceChatPanel({
     kickVoiceMember,
   } = useVoiceChat({ roomId, username })
 
-  // 媒体面没起来时对端永远不会发 offer，点「加入」只会一直转圈——
-  // 那是用户最难自查的一种失败，所以在入口就拦住并说明。
+  // 媒体面未起时对端不发 offer，加入会一直转圈，入口先拦住
   const { available } = useVoiceStatus()
   const unavailable = available === false
 
@@ -86,8 +83,7 @@ export function VoiceChatPanel({
     return t('游客 {{value}}', { value: member.id.slice(-4).toUpperCase() })
   }
 
-  /** 展开态面板内容（悬浮模式与嵌入模式共用；嵌入模式在工具坞内纵向堆叠，
-   *  高度自适应并设上限：成员较多时面板内部滚动，不影响相邻面板可见性） */
+  /** 展开态面板：悬浮与嵌入模式共用，嵌入时高度自适应并在面板内部滚动 */
   const panel = (
     <div
       className={cn(
@@ -107,10 +103,8 @@ export function VoiceChatPanel({
         className="mb-2"
         subtitle={
           <div className="flex items-center gap-1.5">
-            {/* 媒体未连通时明确显示「连接中」而不是人数——connect 成功不等于
-                ICE 连通（代理/UDP 被拦时成员列表照常，但无声），避免误导。
-                独处房间没有可建的边（Piik 不下发 connections），此时
-                mediaConnected 直接是 true，正常显示「1 人在线」。 */}
+            {/* 媒体未连通时显示连接状态；connect 成功不等于 ICE 连通
+                独处房间没有 ICE 边，mediaConnected 直接为 true */}
             <span className="text-[10px] uppercase tracking-wide text-[var(--md-sys-color-on-surface-variant)]">
               {!joined
                 ? t('未连接')
@@ -120,8 +114,7 @@ export function VoiceChatPanel({
                     ? t('{{memberCount}} 人在线', { memberCount })
                     : t('媒体连接中…')}
             </span>
-            {/* 媒体传输协议徽标：ICE 选中线路（UDP 直连 / TCP 兜底），周期实测非配置值；
-                媒体未连通时无有效线路可测，一并隐藏 */}
+            {/* ICE 实测线路（UDP 直连 / TCP 兜底），媒体未连通时无有效线路 */}
             {joined && mediaConnected && transport && (
               <span
                 className="rounded-full px-1.5 py-px text-[9px] font-semibold tracking-wide"
@@ -182,7 +175,7 @@ export function VoiceChatPanel({
         </div>
       )}
 
-      {/* 麦克风音量（对所有远端用户生效） */}
+      {/* 麦克风音量对所有远端用户生效 */}
       {joined && (
         <div className="mb-1.5 rounded-[var(--md-sys-radius-small)] bg-[var(--glass-bg)] px-2 py-1.5">
           <div className="mb-0.5 text-xs font-medium text-[var(--md-sys-color-on-surface)]">
@@ -256,7 +249,7 @@ export function VoiceChatPanel({
                   {memberMuted && (
                     <VolumeX className="h-3 w-3 shrink-0 text-[var(--md-sys-color-error)]" />
                   )}
-                  {/* 横向实时音量条 */}
+                  {/* 实时音量条 */}
                   <div className="flex h-1.5 flex-1 items-center overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-high)]">
                     <div
                       className="h-full rounded-full transition-[width] duration-75"
@@ -289,7 +282,7 @@ export function VoiceChatPanel({
                       <Volume2 className="h-3.5 w-3.5" />
                     </button>
                   )}
-                  {/* 语音管理：房主/房管可禁言/踢出其他成员 */}
+                  {/* 语音管理按钮 */}
                   {canManageVoice && !me && (
                     <>
                       <button
@@ -415,18 +408,14 @@ export function VoiceChatPanel({
     </div>
   )
 
-  // 嵌入模式（一起听右侧工具坞）：直接渲染展开态面板，显隐由工具坞控制
   if (embedded) return panel
 
   return createPortal(
     <div
       className={cn(
         'fixed bottom-6 right-6 flex flex-col items-end gap-3',
-        // 展开时要压过 Live2D 的宿主层（fixed inset-0，z-60）：那一层虽然
-        // pointer-events 为 none，但它的入口圆钮（右下 right-6/bottom-84）
-        // 正好落在面板右上角，层级低一点就会被圆钮"贴"在面板上，看着像
-        // 面板被戳了个洞。折叠时只是个 48px 圆钮，不跟任何东西抢，保持
-        // 原来的 40，不必压过角色画布。
+        // 展开时压过 Live2D 宿主层（z-60）的入口圆钮，否则圆钮会贴在面板上
+        // 折叠时只是 48px 圆钮，保持 z-40
         expanded ? 'z-[70]' : 'z-40',
         'transition-all duration-300'
       )}

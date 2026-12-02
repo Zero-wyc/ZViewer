@@ -1,10 +1,6 @@
 /**
- * 房间模式切换（房主）：emit update-room-mode + ack / 超时 / 断线兜底。
- * 从 RoomLayout 上移为页面级 hook：滑块既渲染在 RoomLayout 顶栏
- * （一起看/投屏），也可注入音乐顶导航（一起听，经 MusicTopNav 的
- * modeSwitchSlot 插槽），两处共用同一份切换状态与事件监听。
- * 独立成文件以满足 react-refresh/only-export-components（组件文件
- * 只能导出组件，hook 需单独放置）。
+ * 房主房间模式切换：emit update-room-mode，处理 ack、超时与断线
+ * 顶栏与音乐导航共用同一份状态与监听
  */
 import { useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
@@ -32,17 +28,16 @@ export function useRoomModeSwitch(
 ) {
   const roomMode = useRoomStore((state) => state.mode)
   const setMode = useRoomStore((state) => state.setMode)
-  // 模式切换加载占位：房主点击切换后等待后端确认期间显示 Spinner
+  // 等待后端确认期间显示加载占位
   const [isModeSwitching, setIsModeSwitching] = useState(false)
 
-  // 用于保护模式切换过程中的竞态：记录当前请求的 id 与超时定时器
+  // 用请求 id 与超时定时器防止新旧切换竞态
   const switchingRef = useRef<{
     id: number
     timer: ReturnType<typeof setTimeout> | null
   } | null>(null)
 
-  // 监听 room-mode-changed：观众端跟随房主切换无需刷新；
-  // 同时清除本地加载占位（房主切换完成后）。
+  // 观众跟随房主切换，同时清除本地加载占位
   useEffect(() => {
     if (!socket) return
 
@@ -114,7 +109,7 @@ export function useRoomModeSwitch(
         }
         switchingRef.current = null
 
-        // 后端 AckResponse 标准格式：mode 在 data 字段内
+        // mode 在 ack 的 data 字段内
         const mode = response.data?.mode
         if (response.success && mode) {
           setMode(mode)

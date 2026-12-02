@@ -1,9 +1,6 @@
 /**
- * 语音是否可用，以及由哪条链路承载。
- *
- * `backend` 是服务端告诉前端的唯一事实：`piik` 走 `/signal` 的 P2P 树，
- * `sfu` 是旧的 socket.io + 服务端媒体面。单独问一次而不是等加入时报错：
- * 媒体面没起来时对端永远不会发 offer，用户点「加入语音」只会看到一直转圈。
+ * 语音可用性与承载链路：服务端返回的 backend 决定走 piik 还是 sfu
+ * 加入前单独查询，媒体面未起时对端不会发 offer
  */
 import { useEffect, useState } from 'react'
 
@@ -33,7 +30,7 @@ export function useVoiceStatus(): VoiceStatus {
         }
         if (cancelled) return
         setStatus({
-          // 字段缺失按可用处理：旧后端没有这个字段时不要把语音入口拦掉。
+          // 字段缺失按可用处理
           available: data.available !== false,
           backend: data.backend === 'piik' ? 'piik' : 'sfu',
         })
@@ -50,7 +47,7 @@ export function useVoiceStatus(): VoiceStatus {
   return status
 }
 
-/** 只取后端类型，给选择实现用。 */
+/** 只取后端类型 */
 export function useVoiceBackend(): VoiceBackend {
   return useVoiceStatus().backend
 }

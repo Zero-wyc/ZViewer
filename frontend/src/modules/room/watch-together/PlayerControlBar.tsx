@@ -1,10 +1,6 @@
 /**
- * PlayerControlBar —— 一起看播放器底部自定义玻璃拟态控制栏。
- *
- * 职责：
- * - 完全替代 ArtPlayer 原生控制栏（进度条、播放、音量、倍速、全屏等）。
- * - 复用 WatchTogetherCore 的业务回调：播放/暂停、seek、音量、倍速、弹幕、同步、重载、设置、全屏。
- * - 房主端可直接操作；观众端进度条只读并触发申请跳转，倍速下拉禁用。
+ * 一起看播放器底部自定义控制栏：替代 ArtPlayer 原生控制栏。
+ * 复用 Core 的业务回调；观众端进度条只读并触发申请跳转
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -171,22 +167,17 @@ function useVideoDuration(
     const video = videoRef.current
     if (!video) return
 
-    /** 获取有效时长：优先 storeDuration，其次 serverDuration（HEAD 请求获取），
-     *  再次 video.duration（有限时），最后回退到 video.seekable 末尾时间。 */
+    /** 有效时长：storeDuration → serverDuration → video.duration → seekable 末尾 */
     const getEffectiveDuration = (): number => {
-      // 1. storeDuration（来自后端探测 / 影片记录）
       if (Number.isFinite(storeDuration) && (storeDuration as number) > 0)
         return storeDuration as number
-      // 2. video.dataset.serverDuration（转码流场景，由 direct-engine HEAD 请求获取）
       const sd = video.dataset.serverDuration
       if (sd) {
         const d = parseFloat(sd)
         if (Number.isFinite(d) && d > 0) return d
       }
-      // 3. video.duration（原生支持的格式）
       if (Number.isFinite(video.duration) && video.duration > 0)
         return video.duration
-      // 4. video.seekable 末尾（fragmented MP4 无 moov 时长时的回退）
       if (video.seekable && video.seekable.length > 0) {
         const end = video.seekable.end(video.seekable.length - 1)
         if (Number.isFinite(end) && end > 0) return end
@@ -267,8 +258,7 @@ export function PlayerControlBar({
 }: PlayerControlBarProps) {
   const currentTime = useVideoCurrentTime(videoRef)
   const duration = useVideoDuration(videoRef, watchTogether.duration)
-  // 直播源：隐藏进度条/时间/倍速。直播没有总时长与可回看区间，
-  // 进度条本身既无意义又会诱导用户拖动（拖了只能看缓冲里的几秒）。
+  // 直播无总时长与回看区间，隐藏进度条/时间/倍速
   const isLive = watchTogether.isLive === true
   const progress =
     duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
@@ -317,8 +307,7 @@ export function PlayerControlBar({
     }, 200)
   }, [])
 
-  // 点外立即关闭：hover 延迟关闭只覆盖鼠标移出弹窗的场景，
-  // 点击控制栏其他按钮/页面空白处应直接收起音量弹层
+  // 点外立即关闭音量弹层；hover 延迟关闭只覆盖鼠标移出场景
   useEffect(() => {
     if (!volumeOpen) return
     const handleOutside = (e: PointerEvent) => {
@@ -338,11 +327,9 @@ export function PlayerControlBar({
   const [rateOpen, setRateOpen] = useState(false)
   const rateContainerRef = useRef<HTMLDivElement>(null)
 
-  // 移动端“更多”菜单：收纳使用频率较低的房间/视频操作
   const [moreOpen, setMoreOpen] = useState(false)
   const moreContainerRef = useRef<HTMLDivElement>(null)
 
-  // 初始化时从 localStorage 恢复音量
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
@@ -356,12 +343,10 @@ export function PlayerControlBar({
     }
   }, [videoRef])
 
-  // 音量变化时持久化
   useEffect(() => {
     localStorage.setItem(VOLUME_STORAGE_KEY, String(volume))
   }, [volume])
 
-  // 点击外部关闭倍速下拉
   useEffect(() => {
     if (!rateOpen) return
     const handleMouseDown = (e: MouseEvent) => {
@@ -377,7 +362,6 @@ export function PlayerControlBar({
     return () => document.removeEventListener('mousedown', handleMouseDown)
   }, [rateOpen])
 
-  // 点击外部关闭移动端“更多”菜单
   useEffect(() => {
     if (!moreOpen) return
     const handleMouseDown = (e: MouseEvent) => {
@@ -431,7 +415,6 @@ export function PlayerControlBar({
         const handleUp = (ev: PointerEvent) => {
           window.removeEventListener('pointerup', handleUp)
           if (!onRequestSeek) return
-          // 允许轻微拖拽，最终以 pointerup 位置计算
           const t = computeTimeFromClientX(ev.clientX)
           if (Number.isFinite(t)) onRequestSeek(t)
         }
@@ -446,12 +429,11 @@ export function PlayerControlBar({
     if (!video) return
     if (canControl) {
       if (video.paused) {
-        // 用户主动恢复播放：清除暂停意图，允许异步 attach 完成后自动起播
+        // 用户主动恢复播放：清除暂停意图
         clearUserPaused(video)
         void video.play().catch(() => {})
       } else {
-        // 用户主动暂停：打意图标记。MKV 的 playsvideo 管线 attach 需数秒，
-        // 完成后的补播逻辑会检查该标记，避免覆盖用户暂停（声音复活 bug）
+        // 用户主动暂停：打标记，避免 attach 完成后的补播覆盖
         markUserPaused(video)
         video.pause()
       }
@@ -486,12 +468,12 @@ export function PlayerControlBar({
     (e: React.PointerEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      // 页面锁定：拖动期间禁滚动（防触屏拖滑块带动整页），松手还原
+      // 拖动期间禁页面滚动
       const prevOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'
       handleVolumePointer(e.clientY)
       const handleMove = (ev: PointerEvent) => {
-        // 非 passive 监听，preventDefault 阻断拖出弹层后的文本选择
+        // 非 passive 监听，阻止拖出弹层后的文本选择
         ev.preventDefault()
         handleVolumePointer(ev.clientY)
       }
@@ -522,7 +504,7 @@ export function PlayerControlBar({
     }
   }, [videoRef])
 
-  // React Compiler 推断依赖与手动指定不一致，但 videoRef 为稳定 ref，无需重创建。
+  // videoRef 是稳定 ref；React Compiler 依赖推断与手动指定不一致
   /* eslint-disable react-hooks/preserve-manual-memoization */
   const handleRateSelect = useCallback(
     (rate: number) => {
@@ -553,7 +535,7 @@ export function PlayerControlBar({
           controlBarVisible ? 'zart-controlbar-enter' : 'zart-controlbar-exit'
         )}
       >
-        {/* 进度条：轨道 + 缓冲 + 已播放 + 服务器同步线（直播源不渲染） */}
+        {/* 进度条：轨道、缓冲、已播放、同步线 */}
         {!isLive && (
           <div
             ref={progressRef}
@@ -587,7 +569,7 @@ export function PlayerControlBar({
               className="absolute top-0 h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-100"
               style={{ width: `${progress * 100}%` }}
             />
-            {/* 服务器/房主进度同步线：始终显示，差异越大越明显，带平滑位移动画 */}
+            {/* 服务器进度同步线 */}
             {serverProgress !== null && duration > 0 && (
               <div
                 className="pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 flex-col items-center transition-all duration-150 ease-linear"
@@ -621,7 +603,7 @@ export function PlayerControlBar({
                 />
               </div>
             )}
-            {/* 拖动/悬停指示器（缩小尺寸） */}
+            {/* 拖动/悬停指示器 */}
             <div
               className={cn(
                 'absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-on-primary)] shadow transition-opacity duration-150',
@@ -634,7 +616,7 @@ export function PlayerControlBar({
           </div>
         )}
 
-        {/* 移动端弹幕输入行：放在进度条与按钮行之间，避免与按钮竞争空间 */}
+        {/* 移动端弹幕输入行 */}
         <div className="flex items-center gap-1 md:hidden">
           <DanmakuInput
             onSend={onSendDanmaku}
@@ -662,7 +644,7 @@ export function PlayerControlBar({
             icon={isPlaying ? <Pause size={18} /> : <Play size={18} />}
           />
 
-          {/* 时间：直播源显示 LIVE 徽标（无总时长可展示） */}
+          {/* 直播显示 LIVE 徽标 */}
           {isLive ? (
             <div className="flex items-center gap-1 select-none px-0.5 md:px-1">
               <span className="flex items-center gap-1 rounded-full bg-[var(--md-sys-color-error)] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[var(--md-sys-color-on-error)]">
@@ -702,7 +684,7 @@ export function PlayerControlBar({
             />
           </div>
 
-          {/* 倍速：直播源隐藏（直播流倍速会让延迟无限拉大） */}
+          {/* 倍速：直播隐藏（避免延迟拉大） */}
           {!isLive && (
             <div ref={rateContainerRef} className="relative">
               <IconButton
@@ -744,8 +726,7 @@ export function PlayerControlBar({
             </div>
           )}
 
-          {/* 音量：容器包含按钮和弹窗，使用延迟关闭避免移动鼠标到弹窗时隐藏；
-              点外立即关闭见 volumeContainerRef 的 document pointerdown 捕获 */}
+          {/* 音量：hover 延迟关闭，点外立即关闭 */}
           <div
             ref={volumeContainerRef}
             className="relative flex items-center"
@@ -786,7 +767,7 @@ export function PlayerControlBar({
             )}
           </div>
 
-          {/* 房主专属：同步进度（桌面端直接显示；直播无可对齐进度，隐藏） */}
+          {/* 同步进度：直播隐藏 */}
           {isHost && !isLive && (
             <div className="hidden md:block">
               <IconButton
@@ -856,7 +837,7 @@ export function PlayerControlBar({
             />
           </div>
 
-          {/* 移动端“更多”菜单：收纳同步/重载/网页全屏 */}
+          {/* 移动端“更多”菜单 */}
           <div ref={moreContainerRef} className="relative md:hidden">
             <IconButton
               size="bar"

@@ -9,7 +9,7 @@ export interface RoomDisplayNameValue {
   rename: (next: string) => boolean
 }
 
-/** 读取/修改「本房间内的显示名」。 */
+/** 读取 / 修改本房间内的显示名 */
 export function useRoomDisplayName(roomId?: string): RoomDisplayNameValue {
   const user = useAuthStore((state) => state.user)
   const accountName =

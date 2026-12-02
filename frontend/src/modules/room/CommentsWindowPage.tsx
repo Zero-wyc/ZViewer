@@ -1,17 +1,7 @@
 /**
- * 评论独立窗口页面(/room/:roomId/comments-window)。
- *
- * 由主窗口 CommentPanel 右下角的「独立窗口」按钮 window.open 打开,
- * 用于把「弹幕轨道 / 评论区 / 实时弹幕」面板放到副屏或独立小窗,
- * 主窗口继续看片。
- *
- * - 轻量加入:走 join-room-panel 事件(豁免重复加入限制,与主窗口并存;
- *   密码房间需在窗口内输入一次密码),仅注册 viewer session 供评论/弹幕
- *   事件的 isInRoom 校验通过
- * - 数据:评论区走 socket 事件(CommentPanel 自带历史拉取);弹幕轨道/
- *   实时弹幕先经 danmakuStore.loadTracks/loadMeta HTTP 拉快照,再监听
- *   danmaku-tracks-updated / danmaku-meta-updated 增量同步(与 RoomPage 同款)
- * - 布局极简:仅标题行 + 面板本体,适配独立小窗
+ * 评论独立窗口（/room/:roomId/comments-window）：把评论 / 弹幕面板放到副屏
+ * 走 join-room-panel 轻量加入，仅注册 viewer session 供 isInRoom 校验
+ * 弹幕先 HTTP 拉快照，再监听 danmaku-tracks-updated / danmaku-meta-updated 增量同步
  */
 import {
   useCallback,
@@ -39,8 +29,7 @@ type JoinState = 'connecting' | 'ready' | 'need-password' | 'closed' | 'error'
 export default function CommentsWindowPage() {
   const { roomId = '' } = useParams<{ roomId: string }>()
   const { socket } = useSocket()
-  // 本窗口是独立页面，必须自己把「房间内昵称」同步给服务端，
-  // 否则这里发出的评论会退化成账号名（评论名要显示房间内设置的名字）。
+  // 独立页面需自己同步房间昵称，否则评论显示账号名
   const { name: roomDisplayName } = useRoomDisplayName(roomId)
   const pushedDisplayNameRef = useRef('')
   useEffect(() => {
@@ -52,7 +41,7 @@ export default function CommentsWindowPage() {
       socket.emit('set-display-name', { roomId, name: roomDisplayName })
     }
     push()
-    // 重连后 socket.data 已重置，需要重新同步
+    // 重连后 socket.data 重置，需重新同步
     const onConnect = () => push(true)
     socket.on('connect', onConnect)
     return () => {
@@ -63,26 +52,19 @@ export default function CommentsWindowPage() {
   const [errorMsg, setErrorMsg] = useState('')
   const [password, setPassword] = useState('')
 
-  // 桌面端独立窗口：壳程序用 iframe 加载本页（后端拼的 URL 带 desktopWindow=1），
-  // 此时页面要透出桌面背景，并把自己的鼠标活动/关闭动作转给外壳。
+  // 桌面壳以 iframe 加载（desktopWindow=1），需透出背景并转发鼠标 / 关闭动作
   const isDesktopWindow =
     new URLSearchParams(window.location.search).get('desktopWindow') === '1'
-  // 真的被壳用 iframe 嵌着才启用歌词式行为：地址栏手敲参数打开时保持普通布局
+  // 仅被 iframe 嵌入时启用歌词式行为，手敲参数打开保持普通布局
   const isEmbedded = isDesktopWindow && window.parent !== window
-  /**
-   * 外壳（桌面歌词式窗口）下发的文字样式与悬停状态。
-   *
-   * 页面只负责文字本身：背景透明度由外壳的「背景」滑杆控制（见
-   * desktop/ui/comments-window.js）。因此这里把卡片底色置空、文字颜色与
-   * 描边换成外壳选的值，鼠标移开时收起发送区，只留评论内容。
-   */
+  /** 外壳下发的文字样式与悬停状态；背景透明度由壳控制，卡片底色置空 */
   const [lyricsStyle, setLyricsStyle] = useState<CSSProperties>({})
   const [hovered, setHovered] = useState(false)
 
   useEffect(() => {
     if (!isEmbedded) return undefined
     const onMessage = (event: MessageEvent) => {
-      // 只认外壳（父窗口）发来的消息：页面里任何 iframe/广告都可能是别的来源
+      // 只认父窗口消息，避免其它 iframe 来源
       if (event.source !== window.parent) return
       const data = event.data as {
         type?: string
@@ -97,7 +79,7 @@ export default function CommentsWindowPage() {
         setLyricsStyle({
           '--md-sys-color-on-surface': color,
           '--md-sys-color-on-surface-variant': color,
-          // 卡片底色交给外壳的透明度滑杆，页面不再叠一层不透明背景
+          // 底色交给外壳透明度滑杆
           '--glass-bg': 'transparent',
           textShadow: data.shadow,
         } as CSSProperties)
@@ -124,8 +106,7 @@ export default function CommentsWindowPage() {
         // 外壳未就绪，忽略
       }
     }
-    // 鼠标在页面内移动即通知外壳展开工具条（限频 1s，避免高频 postMessage）；
-    // 指针移出页面则通知外壳开始倒计时自动隐藏。
+    // 鼠标移动通知外壳展开工具条（限频 1s），移出则通知外壳倒计时隐藏
     const onMove = () => {
       const now = Date.now()
       if (now - lastSent < 1000) return
@@ -149,7 +130,7 @@ export default function CommentsWindowPage() {
     } catch {
       // 忽略
     }
-    // 外壳未响应时兜底（例如普通浏览器里手改 URL 带参数打开）
+    // 外壳未响应时 300ms 后关闭窗口
     window.setTimeout(() => window.close(), 300)
   }, [])
 
@@ -183,7 +164,7 @@ export default function CommentsWindowPage() {
     [socket, roomId]
   )
 
-  // socket 连接后发起 join-panel:未连接时等 connect 事件(带重试上限)
+  // 未连接时等 connect，最多重试 10 次
   useEffect(() => {
     if (!socket || !roomId) return
     let retries = 0
@@ -210,7 +191,7 @@ export default function CommentsWindowPage() {
     }
   }, [socket, roomId, attemptJoin])
 
-  // 房间关闭:提示并停在关闭态
+  // 房间关闭：提示并停在关闭态
   useEffect(() => {
     if (!socket || !roomId || joinState !== 'ready') return
     const handleRoomClosed = (data: { roomId: string }) => {
@@ -225,7 +206,7 @@ export default function CommentsWindowPage() {
     }
   }, [socket, roomId, joinState])
 
-  // 弹幕轨道 / 实时弹幕数据:HTTP 快照 + socket 增量(与 RoomPage 同款)
+  // 弹幕数据：HTTP 快照 + socket 增量
   useEffect(() => {
     if (joinState !== 'ready' || !roomId) return
     void useDanmakuStore.getState().loadTracks(roomId)
@@ -262,7 +243,7 @@ export default function CommentsWindowPage() {
       )}
       style={isEmbedded ? lyricsStyle : undefined}
     >
-      {/* 桌面独立窗口无系统边框，页面自己提供关闭入口（外壳收到消息后关窗） */}
+      {/* 独立窗口无系统边框，页面自己提供关闭入口 */}
       {isDesktopWindow && (
         <button
           type="button"

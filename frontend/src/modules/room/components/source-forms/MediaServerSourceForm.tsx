@@ -21,10 +21,7 @@ interface MediaServerSourceFormProps {
   onChangeDirectLink: (directLink: boolean) => void
 }
 
-/**
- * Emby / Jellyfin 共用的媒体服务器表单。
- * 两者字段、交互、提示文案完全同构，仅服务名不同。
- */
+/** Emby / Jellyfin 共用表单，两者字段与交互同构，仅服务名不同 */
 export function MediaServerSourceForm({
   name,
   mounts,

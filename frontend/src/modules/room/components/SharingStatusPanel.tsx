@@ -37,31 +37,17 @@ import type { ConnectionLogEntry } from '@/modules/piik-share/connection-log'
 import { t } from '@/i18n'
 
 export interface SharingStatusPanelProps {
-  /**
-   * 每条连接（边）的统计。
-   *
-   * Piik 链路没有「唯一一条 PC」：房主一位观众一条出边，观众一条入边。
-   * 面板先汇总成一份整体数字，再多连接时逐条列出——单条 PC 的旧口径在这里
-   * 已经不成立了。
-   */
+  /** 每条连接的统计；房主一位观众一条出边，观众一条入边，多连接时逐条展示 */
   edges: ShareEdgeStats[]
-  /**
-   * 采集实测帧率（发送端专属，来自 MediaStreamTrackProcessor 帧率计）。
-   * 与下方「帧率」（发送/接收帧率，来自 outbound/inbound-rtp）分离展示：
-   * 采集高而发送低 = 编码丢帧；码率上不去 = 网络不足。
-   */
+  /** 发送端采集帧率（来自帧率计）；与发送帧率分离以区分编码丢帧与网络不足 */
   captureFps?: number | null
   /** 当前角色：发送端 / 接收端 */
   mode: 'sender' | 'receiver'
   /** 共享模式标签：服务器中转 / P2P 直连 */
   sharingMode: SharingMode
-  /**
-   * P2P 连接日志（候选、STUN 可达性、打洞结果）。
-   *
-   * 目前只在观众侧接：房主的出边是「一对多」，日志会混在一起，暂时不展示。
-   */
+  /** P2P 连接日志（候选、STUN、打洞结果）；目前只在观众侧接，房主出边一对多日志会混合 */
   connectionLog?: ConnectionLogEntry[]
-  /** 清空本地日志；不传则不显示清空按钮。 */
+  /** 清空本地日志；不传则不显示清空按钮 */
   onClearLog?: () => void
 }
 
@@ -122,16 +108,11 @@ function StatRow({ icon, label, value, hint }: StatRowProps) {
 }
 
 function getSharingModeLabel(mode: SharingMode): string {
-  // 「直连」指媒体不过服务端（只借它换 SDP/ICE）；中继才真的占服务端带宽。
+  // 「直连」媒体不过服务端（仅借它换 SDP/ICE），中继才占服务端带宽
   return mode === 'relay' ? t('服务器转发') : t('浏览器直连')
 }
 
-/**
- * 编码受限原因。
- *
- * 这是定位「画面糊/掉帧」最关键的一列：带宽不足要降档位或换网络，CPU 不足
- * 要降分辨率或换硬件编码，两者处置完全不同，靠猜只会白折腾。
- */
+/** 编码受限原因文案：带宽不足与 CPU 不足的处置不同 */
 function getLimitationText(reason: QualityLimitationReason | null): string {
   switch (reason) {
     case null:
@@ -154,12 +135,7 @@ function getLimitationColor(
   return reason === 'none' ? 'success' : 'warning'
 }
 
-/**
- * 本窗口内占比最高的受限原因。
- *
- * 只看瞬时 `qualityLimitationReason` 会闪（浏览器每帧都可能换原因），
- * 窗口占比能回答「这一分钟到底卡在哪」，比瞬时值可靠得多。
- */
+/** 本窗口占比最高的受限原因；瞬时值每帧可能变，窗口占比更稳定 */
 function dominantLimitation(
   share: QualityLimitationDurations | null
 ): [QualityLimitationReason, number] | null {
@@ -217,10 +193,7 @@ function getConnectionStateText(state: RTCPeerConnectionState): string {
   }
 }
 
-/**
- * 质量等级 → 展示文案。等级判定本身在 core/peer-quality（有单测）。
- * 房主的出边才有观众回传的丢包与 RTT，入边退回连接状态。
- */
+/** 质量等级文案；等级判定在 core/peer-quality，出边才有丢包与 RTT */
 function peerQualityText(
   quality: PeerQuality,
   state: RTCPeerConnectionState
@@ -252,7 +225,7 @@ function peerQualityColor(
   return severity === 'good' ? 'success' : 'warning'
 }
 
-/** 一条边的摘要：分辨率 · 帧率 · 码率，多观众时一眼看出谁慢。 */
+/** 一条边的摘要：分辨率 · 帧率 · 码率 */
 function edgeSummary(edge: ShareEdgeStats): string {
   const parts: string[] = []
   const resolution = edge.stats.resolution
@@ -272,18 +245,17 @@ export function SharingStatusPanel({
   connectionLog,
   onClearLog,
 }: SharingStatusPanelProps) {
-  // 汇总口径写在 core/edge-stats：帧率/丢包取最差一条，码率求和。
+  // 汇总口径在 core/edge-stats：帧率/丢包取最差一条，码率求和
   const stats = aggregateEdgeStats(edges)
   const hasEdges = edges.length > 0
 
   const fpsText =
     stats.frameRate === null ? '-' : `${stats.frameRate.toFixed(1)} fps`
-  // 主值看本窗口：累计丢包率会把几分钟前的丢包摊薄，看不出「现在卡不卡」。
-  // 累计值降级成副标题，需要判断「一直不好还是刚好不好」时仍然可查。
+  // 主值用本窗口丢包率；累计值摊薄旧数据，只作副标题
   const lossText = formatPacketLoss(
     stats.windowPacketLossRate ?? stats.packetLossRate
   )
-  // 发送端没有入向流，丢包率一直是 `-`：这时别再挂一条「累计 -」的副标题。
+  // 发送端无入向流，丢包率为空时不显示累计副标题
   const lossHint =
     stats.windowPacketLossRate === null && stats.packetLossRate === null
       ? undefined
@@ -487,8 +459,8 @@ export function SharingStatusPanel({
         )}
       </div>
 
-      {/* 逐条连接的用量。只有一条边时上面的汇总就是它本身，列出来只是重复；
-          房主有多位观众时，这里能直接指出「谁的画面差」。 */}
+      {/* 多观众时逐条列出连接质量，直接指出谁的画面差
+          单条边的汇总已在上方展示 */}
       {edges.length > 1 && (
         <div
           className="flex flex-col gap-2 border-t pt-3"
@@ -510,7 +482,7 @@ export function SharingStatusPanel({
                   {edge.direction === 'inbound'
                     ? t('上游连接')
                     : t('观众 {{index}}', {
-                        // 观众序号只数出边：中继节点自己也有一条入边。
+                        // 观众序号只数出边：中继节点自己也有一条入边
                         index:
                           edges
                             .slice(0, index)

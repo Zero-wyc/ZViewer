@@ -1,20 +1,7 @@
 /**
- * 一起看全屏评论区侧边栏。
- *
- * 全屏播放时,鼠标移到屏幕右缘 → 右侧滑出毛玻璃评论区侧边栏
- * (UI 对标一起听的 MusicSideDock,但不带右缘竖线把手)。
- * 渲染为 .zart-stage 的直接子节点,原生全屏(stage 进入 top layer)
- * 与网页全屏两条路径下均可见。
- *
- * 交互:
- * - 仅响应鼠标(pointerType === 'mouse'),触屏不触发,避免误滑;
- * - 指针进入右缘触发区 → 立即展开;
- * - 离开触发区(且不在侧边栏内)320ms 后自动收起;
- * - 指针在侧边栏内移动时保持展开;
- * - 热键钉住(pinned):双击控制键强制展开/收起,不受鼠标移出影响。
- *
- * 由 WatchTogetherCore 在全屏状态(isFullscreen / isWebFullscreen)下挂载,
- * 退出全屏即卸载,评论 socket 监听随之释放。
+ * 一起看全屏评论区侧边栏：鼠标移到 stage 右缘滑出，仅响应鼠标。
+ * 渲染为 .zart-stage 子节点，原生全屏与网页全屏下均可见。
+ * 仅在全屏期间挂载，退出即卸载并释放 socket 监听
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
@@ -30,15 +17,9 @@ interface FullscreenCommentDockProps {
   socket: Socket | null
   roomId: string
   stageRef: React.RefObject<HTMLDivElement | null>
-  /**
-   * 热键钉住:双击设置的控制键后强制展开,不受鼠标移出自动收起影响;
-   * 再次双击解除钉住(由 WatchTogetherCore 管理,退全屏自动复位)。
-   */
+  /** 热键钉住：双击控制键强制展开或收起，不受鼠标移出影响 */
   pinned?: boolean
-  /**
-   * 鼠标移到屏幕右缘自动唤出(默认开启)。
-   * 关闭后不监听右缘触发,仅能通过双击快捷键(pinned)唤出。
-   */
+  /** 鼠标移到右缘自动唤出（默认开启）；关闭后只能通过双击唤出 */
   edgeHover?: boolean
 }
 
@@ -67,17 +48,15 @@ export function FullscreenCommentDock({
     )
   }, [clearCloseTimer])
 
-  // 右缘触发:监听 stage 上的指针移动(原生全屏时 stage 即全屏元素,
-  // getBoundingClientRect 与视口一致;网页全屏时 stage 铺满视口,同样成立)。
-  // edgeHover 关闭时完全不监听——侧边栏仅通过双击快捷键(pinned)唤出。
+  // 监听 stage 上的指针移动；原生全屏时 stage 即全屏元素，网页全屏时铺满视口
   useEffect(() => {
     const stage = stageRef.current
     if (!stage || !edgeHover) return
 
     const handlePointerMove = (e: PointerEvent) => {
-      // 触屏不触发(触摸拖动进度条/切弹幕时手指靠近右缘不应弹侧栏)
+      // 触屏不触发，避免拖进度条误滑出侧栏
       if (e.pointerType !== 'mouse') return
-      // 指针在侧边栏内:保持展开,不参与边缘判定
+      // 指针在侧栏内保持展开
       if (
         e.target instanceof Element &&
         e.target.closest('[data-fullscreen-comment-dock]')
@@ -132,8 +111,7 @@ export function FullscreenCommentDock({
         boxShadow: '0 8px 32px rgba(0, 0, 0, 0.35)',
       }}
     >
-      {/* 评论区:side-dock-body 作用域让内嵌 glass-card 去白底只留分隔描边
-          (与一起听 MusicSideDock 内嵌面板观感一致);弹幕开关保留(一起看有弹幕层) */}
+      {/* 评论区用 side-dock-body 作用域去白底；保留弹幕开关 */}
       <div className="side-dock-body flex min-h-0 flex-1 flex-col p-2">
         <CommentPanel socket={socket} roomId={roomId} commentsOnly />
       </div>

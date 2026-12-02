@@ -63,12 +63,7 @@ import {
 
 interface MovieListPanelProps {
   isHost: boolean
-  /**
-   * 影片管理权限（房管）：可切换/删除影片。
-   * 与 isHost 分离：isHost 还控制订阅方向（房主广播 vs 观众订阅）与
-   * B站清晰度/分集重解析（走房主 pendingQualityChange 消费链路），
-   * 这些保持房主专属，房管不接管。
-   */
+  /** 影片管理权限（房管）：可切换/删除影片；订阅方向与清晰度重解析仍属房主 */
   canManage?: boolean
 }
 
@@ -86,7 +81,7 @@ const SOURCE_LABELS: Record<string, string> = {
   cms: '采集源',
 }
 
-/** 格式标签映射，用于在影片卡片中显示真实媒体格式 */
+/** 卡片显示的媒体格式名 */
 const FORMAT_LABELS: Record<string, string> = {
   mp4: 'MP4',
   hls: 'HLS',
@@ -133,14 +128,13 @@ export function MovieListPanel({
   const clearMovies = useRoomStore((state) => state.clearMovies)
   const [search, setSearch] = useState('')
   const [removingId, setRemovingId] = useState<number | null>(null)
-  // 「移除全部」二次确认态：首次点击进入确认，再次点击才执行（3s 超时回退）
+  // 二次确认：再次点击才执行，3s 超时回退
   const [clearConfirming, setClearConfirming] = useState(false)
   const [clearingAll, setClearingAll] = useState(false)
   const [qualityLoadingId, setQualityLoadingId] = useState<number | null>(null)
   const [pageLoadingId, setPageLoadingId] = useState<number | null>(null)
   const isScreenShare = mode === 'screen-share'
 
-  // 弹窗显示完整影片列表
   const [showListModal, setShowListModal] = useState(false)
 
   const filteredMovies = useMemo(() => {
@@ -159,12 +153,11 @@ export function MovieListPanel({
       return
     }
     const movie = movies.find((m) => m.id === movieId)
-    // 爬虫引擎搜到的直链是站点即时解析出来的，带签名/时效，落库几分钟后
-    // 再播就会 402 或 403。播放前必须用详情页重新解析一次，把最新地址写回
-    // 影片记录（后端广播 movie-list），观众拿到的也是新地址。
+    // 爬虫直链带签名时效，播前重新解析并写回影片记录
+    // 后端广播 movie-list，观众拿到新地址
     if (movie && needsCrawlerRefresh(movie)) {
       try {
-        // 之前选过的清晰度要延续：不传档位名会退回引擎默认档
+        // 沿用已选清晰度，否则退回引擎默认档
         await refreshCrawlerMovie(
           roomId,
           movie,
@@ -202,10 +195,7 @@ export function MovieListPanel({
     }
   }
 
-  /**
-   * 移除全部影片（卡片与展开弹窗共用，权限由服务端校验）。
-   * 二次确认：首次点击进入「确认清空」态（3s 超时回退），再次点击才执行。
-   */
+  /** 清空全部影片（卡片与弹窗共用，服务端校验权限）；二次确认 3s 超时回退 */
   const handleClearAll = async () => {
     if (
       clearingAll ||
@@ -241,12 +231,7 @@ export function MovieListPanel({
     }
   }
 
-  /**
-   * 清空影片列表按钮，两种形态：
-   * - 'icon'：卡片头部纯图标按钮，与右侧「展开完整列表」图标按钮设计一致；
-   *   二次确认态以红色图标 + title 提示（3s 超时回退，逻辑在 handleClearAll）。
-   * - 'text'：展开弹窗内的文字按钮（保留原有带文案形态）。
-   */
+  /** 清空按钮：icon 为卡片图标态，text 为弹窗文字态；确认态由 handleClearAll 管理 */
   const renderClearButton = (style: 'icon' | 'text' = 'text') => {
     if (!((isHost || canManage) && !isScreenShare)) return null
     if (style === 'icon') {
@@ -305,8 +290,7 @@ export function MovieListPanel({
     const qn = Number(value)
     if (!Number.isFinite(qn) || qn === movie.currentQn) return
 
-    // cliOnly（仅允许CLI模式）：CLI 未连接时阻止切清晰度——切完也无法播放
-    // （解析/挂载链路均强制 CLI），提前给出可操作提示
+    // cliOnly 影片必须走 CLI，未连接时拦截切清晰度
     if (movie.cliOnly === true && !getActiveCliProxyUrl()) {
       message.error(
         t('该影片已开启「仅允许CLI模式」：请安装并连接 ZViewer CLI 后操作')
@@ -314,15 +298,13 @@ export function MovieListPanel({
       return
     }
 
-    // HDR 档位需要 HEVC Main10 解码能力。本机 MSE 明确不支持时直接拦截，
-    // 避免切过去黑屏（保持当前档位即等价于回退）。
+    // HDR 档需 HEVC Main10；本机 MSE 不支持时拦截，避免切过去黑屏
     if (isHdrQn(qn) && getHdrSupport() === 'none') {
       message.warning(hdrUnsupportedMessage())
       return
     }
 
-    // 直播间：每个清晰度对应一条独立的签名地址，切换 = 重新取流。
-    // 不走 playurl / DASH / CLI 那套点播解析（直播间没有 cid、没有 m4s）。
+    // 直播每档对应独立签名地址，不走点播的 playurl / DASH / CLI 解析
     if (extractLiveRoomId(movie.url) > 0) {
       setQualityLoadingId(movie.id)
       try {
@@ -333,8 +315,7 @@ export function MovieListPanel({
         if (live.liveStatus !== 1 || !live.videoUrl) {
           throw new Error(t('主播当前未开播，请开播后再播放'))
         }
-        // 未登录/无权限时上游会把请求档位降级（如要原画只给超清），
-        // currentQn 回传的是实际档位——明确告知，避免用户反复点击却「没变化」。
+        // 上游可能降级档位，currentQn 是实际值，据此提示用户
         if (live.currentQn !== qn) {
           const actual = live.qualities.find((q) => q.id === live.currentQn)
           message.info(
@@ -380,13 +361,13 @@ export function MovieListPanel({
 
     setQualityLoadingId(movie.id)
     try {
-      // cliOnly 时强制走 CLI 解析分支（CLI 未连接已在上方拦截）
+      // cliOnly 强制走 CLI 分支（未连接已在上方拦截）
       const { proxyUrl } = resolveBilibiliCliProxyDecision(movie)
       let resolved: ResolvedSource
 
       if (proxyUrl) {
-        // CLI 已连接：使用本地 CLI 代理解析，强制 DASH，不再降级 MP4
-        // PGC（番剧 ep/ss 链接）按 epId 走 CLI 番剧解析分支
+        // CLI 代理解析强制 DASH，不降级 MP4
+        // PGC 按 epId 走 CLI 番剧解析
         const bangumiId = extractBangumiId(movie.url)
         if (bangumiId?.epId) {
           resolved = await resolveBangumiViaCli(
@@ -413,9 +394,8 @@ export function MovieListPanel({
           }
         }
       } else {
-        // CLI 未启用按影片偏好；CLI 启用未连接由 getEffectivePreferMp4
-        // 返回 true，回退服务器 MP4 直链。
-        // movieId：服务器解析统一以房间房主 Cookie 身份执行。
+        // CLI 未启用按影片偏好；已启用未连接时 getEffectivePreferMp4 返回 true 回退 MP4
+        // 服务端以房主 Cookie 解析
         resolved = await resolveBilibiliWithOptions(movie.url, qn, undefined, {
           preferMp4: getEffectivePreferMp4(movie.id),
           movieId: movie.id,
@@ -442,16 +422,10 @@ export function MovieListPanel({
     }
   }
 
-  /**
-   * 观众端通过本地 CLI 切换清晰度。
-   *
-   * 仅影响当前客户端：用观众自己的 B站 Cookie 解析所选清晰度的 DASH 地址，
-   * 覆盖房主广播的源，但不写入影片列表也不广播。
-   */
+  /** 观众端 CLI 切清晰度：用观众 Cookie 解析覆盖本地源，不写影片列表也不广播 */
   const handleViewerQualityChange = async (movie: Movie, value: string) => {
     if (isHost || isScreenShare) return
-    // 直播间的清晰度对应不同的取流地址，观众端拿不到房主的 B站 身份，
-    // 各自切档会与房主广播的源互相覆盖——统一由房主设置。
+    // 直播清晰度由房主统一设置：观众各自切档会与房主广播互相覆盖
     if (extractLiveRoomId(movie.url) > 0) {
       message.info(t('直播清晰度由房主统一设置'))
       return
@@ -465,7 +439,7 @@ export function MovieListPanel({
       return
     }
 
-    // PGC（番剧 ep/ss 链接）按 epId 走 CLI 番剧解析分支
+    // PGC 按 epId 走 CLI 番剧解析
     const bangumiId = extractBangumiId(movie.url)
     if (!bangumiId?.epId) {
       const bvid = extractBvid(movie.url)
@@ -508,19 +482,13 @@ export function MovieListPanel({
     }
   }
 
-  /**
-   * 切换分P（分集）。
-   *
-   * 多 P 视频每个分集有独立的 cid 和 m4s 文件，必须用对应 cid 重新请求 playurl。
-   * 切换后更新 movie 的 cid/duration/videoUrl/audioUrl 等字段，并触发当前播放影片的重新 attach。
-   */
+  /** 切换分P：每集有独立 cid/m4s，按对应 cid 重新请求 playurl 并更新影片 */
   const handlePageChange = async (movie: Movie, value: string) => {
     if (!isHost || isScreenShare || !roomId) return
     const page = Number(value)
     if (!Number.isFinite(page) || page === movie.currentPage) return
 
-    // cliOnly（仅允许CLI模式）：CLI 未连接时阻止切分P——切完也无法播放
-    // （解析/挂载链路均强制 CLI），提前给出可操作提示
+    // cliOnly 影片必须走 CLI，未连接时拦截切分P
     if (movie.cliOnly === true && !getActiveCliProxyUrl()) {
       message.error(
         t('该影片已开启「仅允许CLI模式」：请安装并连接 ZViewer CLI 后操作')
@@ -528,10 +496,8 @@ export function MovieListPanel({
       return
     }
 
-    // Emby/Jellyfin 剧集卡切集：按分集 itemId 重新解析并更新 movie.path。
-    // 代理模式 url 保持 stream URL 语义（/stream 端点每次请求实时读
-    // movie.path），追加 ep 参数仅用于触发房主端 loadMovie 重载并广播观众；
-    // 直链模式 url 换成分集的新鲜直链（旧 token 已随旧集失效）。
+    // Emby/Jellyfin 切集：按 itemId 重新解析并更新 movie.path
+    // 代理模式 url 保持 stream 语义（每次实时读 path）；直链模式换新集直链
     if (movie.sourceType === 'emby' || movie.sourceType === 'jellyfin') {
       const targetPage = movie.pages?.find((p) => p.page === page)
       if (!targetPage?.path || !targetPage.mountId) return
@@ -560,14 +526,13 @@ export function MovieListPanel({
 
     setPageLoadingId(movie.id)
     try {
-      // cliOnly 时强制走 CLI 解析分支（CLI 未连接已在上方拦截）
+      // cliOnly 强制走 CLI 分支（未连接已在上方拦截）
       const { proxyUrl } = resolveBilibiliCliProxyDecision(movie)
       const targetPage = movie.pages?.find((p) => p.page === page)
       let resolved: ResolvedSource
 
-      // PGC（番剧分集，page 带 epId）：按目标集 ep 链接重解析。
-      // 与 UGC 分P 的差异：每集是独立 ep_id，不能靠 page 序号定位，
-      // 且必须同步更新 movie.url，否则后续切清晰度仍会解析旧集。
+      // PGC 分集按 epId 重解析，不能靠 page 序号定位；须同步更新 movie.url，
+      // 否则后续切清晰度仍解析旧集
       if (targetPage?.epId) {
         const epUrl = `https://www.bilibili.com/bangumi/play/ep${targetPage.epId}`
         if (proxyUrl) {
@@ -617,7 +582,7 @@ export function MovieListPanel({
       }
 
       if (proxyUrl && targetPage) {
-        // CLI 已连接：使用本地 CLI 代理解析目标分P，强制 DASH，不再降级 MP4
+        // CLI 代理解析目标分P，强制 DASH，不降级 MP4
         const bvid = extractBvid(movie.url)
         if (bvid && targetPage.cid) {
           resolved = await resolveBilibiliViaCli(
@@ -632,9 +597,8 @@ export function MovieListPanel({
           throw new Error(t('无法提取 BV 号或 cid，无法使用 CLI 代理'))
         }
       } else {
-        // CLI 未启用按影片偏好；CLI 启用未连接由 getEffectivePreferMp4
-        // 返回 true，回退服务器 MP4 直链。
-        // movieId：服务器解析统一以房间房主 Cookie 身份执行。
+        // CLI 未启用按影片偏好；已启用未连接时 getEffectivePreferMp4 返回 true 回退 MP4
+        // 服务端以房主 Cookie 解析
         resolved = await resolveBilibiliWithOptions(
           movie.url,
           movie.currentQn,
@@ -668,10 +632,7 @@ export function MovieListPanel({
     }
   }
 
-  // ── 拖拽排序(仅展开二级页面,房主,无搜索过滤时)──
-  // dragOver 实时重排本地 movies 作预览(卡片跟手移动),dragEnd 提交
-  // reorderMovies 持久化(后端重排序后广播新列表)。逻辑统一经
-  // useRoomStore.getState() 读最新顺序,避免监听/回调闭包过期。
+  // 拖拽实时预览，dragEnd 提交；用 getState 读最新顺序避免闭包过期
   const [dragId, setDragId] = useState<number | null>(null)
   const canReorder = isHost && !isScreenShare && search.trim() === ''
 
@@ -704,7 +665,7 @@ export function MovieListPanel({
     setDragId(null)
   }
 
-  // 影片列表内容(侧边卡片 / 展开二级页面共用;拖拽排序仅二级页面启用)
+  // 侧边卡片与展开弹窗共用；拖拽排序仅在弹窗启用
   const renderMovieList = (draggable: boolean) => (
     <>
       {isScreenShare && (
@@ -725,11 +686,11 @@ export function MovieListPanel({
         </div>
       )}
 
-      {/* 搜索框仅存在于展开二级页面(弹窗),侧边卡片保持紧凑 */}
+      {/* 搜索框仅在弹窗中显示 */}
 
-      {/* 影片列表滚动区域 — pl-2.5 平衡左右剩余宽度,
-          scrollbar-gutter:stable 占右侧 10px，pl-2.5 补左侧 10px，
-          使视频卡片左右距面板边缘宽度一致 */}
+      {/* 影片列表滚动区：右侧 scrollbar-gutter:stable 占 10px，
+          pl-2.5 补左侧 10px，使卡片左右距面板边缘一致
+      */}
       <div className="movie-list-scroll min-h-[120px] min-w-0 flex-1 overflow-y-auto rounded-[var(--md-sys-shape-corner)] pl-2.5">
         {filteredMovies.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
@@ -932,8 +893,8 @@ export function MovieListPanel({
                     />
                   )}
                 </div>
-                {/* B站解析设置：点播影片是解析偏好（MP4/DASH/CLI/缓冲），
-                    直播间只有「播放线路」一项（CLI / 中转） */}
+                {/* B站解析设置：点播为解析偏好（MP4/DASH/CLI/缓冲），
+                    直播仅「播放线路」一项（CLI / 中转） */}
                 {movie.sourceType === 'bilibili' &&
                   !isScreenShare &&
                   (extractLiveRoomId(movie.url) > 0 ? (
@@ -941,7 +902,7 @@ export function MovieListPanel({
                   ) : (
                     <BilibiliParseSettings movieId={movie.id} isHost={isHost} />
                   ))}
-                {/* 影片级播放设置（服务器中转 / 浏览器转码）：即时生效的运行开关 */}
+                {/* 影片级运行开关：服务器中转 / 浏览器转码 */}
                 {movie.sourceType !== 'bilibili' && !isScreenShare && (
                   <MovieRuntimeSettings movieId={movie.id} isHost={isHost} />
                 )}
@@ -955,7 +916,7 @@ export function MovieListPanel({
 
   return (
     <div className="glass-card zen-card flex h-full min-w-0 flex-col overflow-hidden rounded-[var(--md-sys-shape-corner)]">
-      {/* 卡片头部：图标 + 标题 + 影片数量 + 清空/全屏按钮 */}
+      {/* 卡片头部：标题、影片数与操作按钮 */}
       <div className="flex items-center gap-2.5 border-b border-[var(--glass-border)] px-4 py-3">
         <div
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
@@ -1019,13 +980,13 @@ export function MovieListPanel({
         </button>
       </div>
 
-      {/* 卡片内容 — 外层 px-0.5(2px) + 内层 pl-2.5(10px)/scrollbar-gutter(10px) = 12px 左右剩余 */}
+      {/* 左右各留 12px：外层 px-0.5(2px) + 内层 pl-2.5(10px) */}
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-0.5 py-3">
         {renderMovieList(false)}
       </div>
 
-      {/* 完整影片列表弹窗(展开二级页面):顶部搜索过滤 + 自动连播开关 + 拖拽排序
-          尺寸与 openlist 浏览目录统一(max-w-4xl / 总高 624px = 内容区 532px + 标题/内边距) */}
+      {/* 完整列表弹窗：搜索过滤、自动连播、拖拽排序
+          尺寸与 openlist 目录统一（max-w-4xl，总高 624px） */}
       <Modal
         open={showListModal}
         onClose={() => setShowListModal(false)}
@@ -1063,13 +1024,7 @@ export function MovieListPanel({
   )
 }
 
-/**
- * B站清晰度选择器（响应式）。
- *
- * 每个影片的解析偏好（preferMp4）独立存储在 localStorage 中。
- * 使用 useBilibiliParsePreferences 订阅配置变化，确保在 BilibiliParseSettings
- * 中切换 MP4/DASH 模式时，当前影片的清晰度选择器能立即禁用/启用。
- */
+/** B站清晰度选择器：按影片订阅解析偏好，MP4/DASH 切换时即时更新禁用态 */
 interface BilibiliQualitySelectProps {
   movie: Movie
   isHost: boolean
@@ -1087,21 +1042,19 @@ function BilibiliQualitySelect({
   selectedQn,
   onChange,
 }: BilibiliQualitySelectProps) {
-  // 订阅该影片解析偏好的变化，确保在 BilibiliParseSettings 中切换 MP4/DASH 模式后
-  // 本组件能立即重新渲染，避免禁用状态停留在旧模式。
+  // 订阅解析偏好，MP4/DASH 切换后即时更新禁用态
   const parsePrefs = useBilibiliParsePreferences(movie.id)
 
-  // CLI 代理可用状态：观众端需要本地 CLI 在线才能切换清晰度。
+  // 观众端切清晰度需本地 CLI 在线
   const cliAgentAvailable = useCliAgentStore(
     (s) => s.localOnline && s.agents.length > 0
   )
 
-  // 使用生效的播放模式：CLI 未连接时强制 MP4，清晰度选择随之禁用。
-  // 直播间不受此约束：直播没有 DASH/MP4 之分，每个清晰度都是独立的流地址。
+  // CLI 未连接时强制 MP4，清晰度选择随之禁用
+  // 直播无 DASH/MP4 之分，每档是独立流地址，不受此约束
   const isLiveRoom = extractLiveRoomId(movie.url) > 0
   const effectivePreferMp4 = !isLiveRoom && getEffectivePreferMp4(movie.id)
 
-  // 观众端未启用 CLI 时不显示清晰度选择器
   if (!isHost && !parsePrefs.cliEnabled) {
     return null
   }
@@ -1109,7 +1062,7 @@ function BilibiliQualitySelect({
   const canChangeQuality =
     isHost || (parsePrefs.cliEnabled && cliAgentAvailable)
 
-  // HDR 档位在本机无法解码时给出后缀标注（仍可展开查看，选中时拦截并提示）
+  // 本机不支持的 HDR 档加后缀标注，选中时拦截
   const hdrLabel = hdrUnsupportedLabel()
 
   return (
@@ -1145,15 +1098,9 @@ function BilibiliQualitySelect({
 }
 
 /**
- * Emby/Jellyfin 多版本（多清晰度）选择器。
- *
- * 同一部影片在 Emby/Jellyfin 中可能有多个 MediaSource（如 1080P 与 4K 高码率版），
- * 添加影片时默认取服务器默认版本（通常最高码率），低清晰度无法选择。
- * 本选择器懒加载版本列表（首次点击下拉时请求 /api/{api}/movie-source），
- * 房主选中某版本后重新解析并 updateMovie：
- * - 代理模式：url 写为 /api/{api}/stream?movieId=N&ms=X（观众可访问，不依赖挂载归属）
- * - 直链模式：url 写为带 MediaSourceId 的 Emby 直链
- * 房主端检测到 movie.url 变化会自动重新加载并广播给观众（复用既有 loadMovie 链路）。
+ * Emby/Jellyfin 多版本选择器：首次点开懒加载版本列表，选中后重新解析并更新影片
+ * 代理模式 url 为 stream 端点（观众可访问）；直链模式用带 MediaSourceId 的直链
+ * 房主端 url 变化会自动重载并广播观众
  */
 interface EmbyVersionSelectProps {
   movie: Movie
@@ -1168,7 +1115,7 @@ function EmbyVersionSelect({ movie, api }: EmbyVersionSelectProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
 
-  // 懒加载版本列表：首次点开下拉时请求（避免列表里每个 Emby 影片都打 API）
+  // 首次点开才请求版本列表，避免列表里每部影片都打 API
   const ensureLoaded = () => {
     if (versions || loading || loadFailed) return
     setLoading(true)
@@ -1190,9 +1137,8 @@ function EmbyVersionSelect({ movie, api }: EmbyVersionSelectProps) {
     setSwitching(true)
     try {
       const data = await getEmbyApiMovieSource(api, movie.id, value)
-      // 代理模式影片 url 必须是 stream 形式（观众可访问）；直链模式用带
-      // MediaSourceId 的 Emby 直链。format/audioCodec 同步更新（切到的版本
-      // 音轨可能不兼容，format 会变为 hls 触发服务端转码）。
+      // 代理模式用 stream url（观众可访问）；直链模式用带 MediaSourceId 的直链
+      // 音轨不兼容时 format 变为 hls，触发服务端转码
       const nextUrl = movie.directLink
         ? data.directUrl || data.streamUrl || data.videoUrl
         : data.streamUrl || data.videoUrl
@@ -1213,7 +1159,7 @@ function EmbyVersionSelect({ movie, api }: EmbyVersionSelectProps) {
   }
 
   if (loadFailed) return null
-  // 单版本影片不渲染选择框：添加时已物化 multiVersion；懒加载后仅 1 个版本同样隐藏
+  // 单版本影片不渲染选择框（multiVersion=false 或加载后仅 1 个版本）
   if (movie.multiVersion === false) return null
   if (versions && versions.length <= 1) return null
 

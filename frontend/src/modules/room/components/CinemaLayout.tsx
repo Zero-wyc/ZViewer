@@ -10,17 +10,10 @@ interface CinemaLayoutProps {
   movieListPanel?: ReactNode
   /** 添加影片面板（watch-together 模式使用） */
   moviePushPanel?: ReactNode
-  /**
-   * 投屏状态面板（screen-share 模式使用）。
-   * 提供时替代三列网格，底部仅渲染此面板（与房主端布局一致）。
-   */
+  /** 投屏状态面板：提供时替代三列网格，底部只渲染此面板 */
   statsPanel?: ReactNode
   chatPanel: ReactNode
-  /**
-   * CSS 模拟的网页全屏状态。
-   * 为 true 时整个布局变为 fixed 铺满视口，隐藏底部面板和聊天区，
-   * 并移除 Card 的 backdrop-filter 以避免成为 fixed 定位的包含块。
-   */
+  /** CSS 模拟网页全屏：fixed 铺满视口并隐藏底部与聊天区 */
   webFullscreen?: boolean
 }
 
@@ -33,11 +26,9 @@ export function CinemaLayout({
   chatPanel,
   webFullscreen = false,
 }: CinemaLayoutProps) {
-  // 底部卡片容器统一样式
   const cardContainerClass = 'glass-card rounded-2xl p-4'
 
-  // 底部内容：screen-share 模式下渲染 statsPanel + roomInfoPanel；
-  // watch-together 模式渲染三列网格（roomInfo / movieList / moviePush）
+  // screen-share 模式渲染状态面板，其余模式渲染三列网格
   const bottomContent = statsPanel ? (
     <div className="flex flex-col gap-4">
       {roomInfoPanel && (
@@ -99,11 +90,11 @@ export function CinemaLayout({
               {children}
             </div>
 
-            {/* 底部信息/控制/添加区（或投屏状态面板）—— 网页全屏时隐藏 */}
+            {/* 底部信息与控制区，网页全屏时隐藏 */}
             {!webFullscreen && bottomContent}
           </div>
 
-          {/* 右侧聊天区 —— 网页全屏时隐藏 */}
+          {/* 右侧聊天区，网页全屏时隐藏 */}
           {!webFullscreen && (
             <div className="glass-card w-full flex-shrink-0 rounded-2xl lg:w-[340px]">
               <div className="p-4">{chatPanel}</div>

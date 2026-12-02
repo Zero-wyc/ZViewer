@@ -1,26 +1,15 @@
 /**
- * B站 URL 过期检测服务。
+ * B站 URL 过期检测
  *
- * 房主断开后，观众端继续使用缓存的 B站 URL 播放。
- * B站 CDN URL 包含 deadline 参数，过期后无法播放（403 Forbidden）。
- *
- * 检测策略：
- * 1. 优先解析 URL 中的 deadline 参数（B站特有）
- * 2. 兜底监听 video 元素 error 事件（MEDIA_ELEMENT_ERROR / 403）
- *
- * 过期后观众端暂停播放并提示"视频源已过期，等待房主重连"。
+ * B站 CDN URL 带 deadline 参数（Unix 秒），过期后返回 403。先解析 URL 里的
+ * deadline，解析不到再看 video error（MEDIA_ERR_SRC_NOT_SUPPORTED 或 403）。
+ * 过期后观众端暂停并提示等待房主重连。
  */
 
 /**
- * 检测 B站 URL 是否已过期。
+ * 解析 URL 中的 deadline 参数，返回毫秒时间戳
  *
- * B站 CDN URL 格式：
- *   https://*.bilivideo.com/upgcxcode/...?deadline=1234567890&...
- *
- * deadline 为 Unix 时间戳（秒），过期后 URL 返回 403。
- *
- * @param url 视频 URL
- * @returns true 表示已过期
+ * 无该参数或非 B站 URL 时返回 null
  */
 export function getBilibiliUrlDeadline(url: string): number | null {
   // Both the server proxy and the local CLI wrap CDN URLs in a `url` query.
@@ -37,7 +26,7 @@ export function getBilibiliUrlDeadline(url: string): number | null {
       url = parsed.searchParams.get('url') ?? ''
     }
   } catch {
-    // Invalid URLs have no usable expiry information.
+    // Invalid URL.
   }
   return null
 }
@@ -54,16 +43,12 @@ export function isBilibiliUrlExpired(url: string): boolean {
 }
 
 /**
- * 检测 video 元素错误是否为 URL 过期导致。
+ * video 错误是否由 URL 过期导致
  *
- * B站 URL 过期后，video 元素会触发 error 事件，code 通常是 4 (MEDIA_ERR_SRC_NOT_SUPPORTED)
- * 或网络层 403。
+ * 仅在 error.code 为 MEDIA_ERR_SRC_NOT_SUPPORTED 且 video 处于 NETWORK_NO_SOURCE
+ * 时为真，避免切换视频源与瞬时错误误报
  *
- * 为避免切换视频源、加载 transient error 等场景误报，仅在以下情况判定：
- * - error.code === 4 (MEDIA_ERR_SRC_NOT_SUPPORTED)
- * - video 已处于 NETWORK_NO_SOURCE 状态，说明当前 src 完全无法加载
- *
- * @param error MediaError 对象
+ * @param error MediaError
  * @param video video 元素
  * @returns true 表示可能是 URL 过期
  */
@@ -80,12 +65,10 @@ export function isVideoErrorFromExpiry(
 }
 
 /**
- * 综合判断视频源是否已过期。
- *
- * 优先检查 URL deadline，其次检查 video error。
+ * 综合判断视频源是否过期：优先 URL deadline，其次 video error
  *
  * @param url 视频 URL
- * @param videoError video 元素的 error 对象
+ * @param videoError video 元素的 error
  * @param video video 元素
  * @returns true 表示已过期
  */
@@ -94,10 +77,9 @@ export function isVideoSourceExpired(
   videoError?: HTMLMediaElement['error'] | null,
   video?: HTMLVideoElement | null
 ): boolean {
-  // 优先检查 URL deadline
   if (isBilibiliUrlExpired(url)) return true
 
-  // 兜底：video error + URL 包含 bilivideo.com + 视频已无法加载
+  // 无可用 deadline 时看 video error，且源站须为 bilivideo.com
   if (videoError && isVideoErrorFromExpiry(videoError, video)) {
     try {
       const urlObj = new URL(url)

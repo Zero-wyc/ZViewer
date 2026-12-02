@@ -18,7 +18,7 @@ interface SourceActionButtonProps {
   onResolve: () => void
 }
 
-/** 订阅源（ani-subs / Kazumi / TVBox）的主按钮文案 */
+/** 订阅源的主按钮文案 */
 const SEARCH_ACTIONS: Partial<
   Record<
     SourceType,
@@ -32,9 +32,8 @@ const SEARCH_ACTIONS: Partial<
 }
 
 /**
- * 来源表单下的主操作按钮。
- * 订阅源 → 打开搜索面板；B站 → 未解析时「解析」、已解析时「添加」；
- * 其余单步来源 → 「添加」。
+ * 来源表单下的主操作按钮
+ * 订阅源打开搜索面板；B站未解析时「解析」；其余单步来源「添加」
  */
 export function SourceActionButton({
   sourceType,
@@ -48,7 +47,7 @@ export function SourceActionButton({
   onAdd,
   onResolve,
 }: SourceActionButtonProps) {
-  // 本地规则库的入口在表单里（打开搜索弹窗），这里不出按钮
+  // 本地规则库的入口在表单里，这里不出按钮
   if (sourceType === 'crawler') return null
 
   const search = SEARCH_ACTIONS[sourceType]

@@ -1,16 +1,6 @@
 /**
- * 观众端「仅允许CLI模式」引导覆盖层。
- *
- * 当前影片 cliOnly（仅允许CLI模式）且本机 CLI 未连接时显示
- * （roomStore.viewerCliRequiredMovieId）：覆盖播放器区域，与
- * useVideoSource.applySourceToVideo 的同标志挂载拦截配合——cliOnly
- * 语义下不回退服务器转发（服务器零媒体流量），观众必须自备
- * ZViewer CLI；解析来源由 CLI 配置页决定（房主直链或本地 Cookie），
- * 两种模式下媒体流都由本地 CLI 直连 CDN 转发。
- *
- * 恢复路径：
- * - 手动：「我已连接，重试」触发观众端源重载；
- * - 自动：cliAgent.available 由未连接变为已连接时自动重载。
+ * 观众端 cliOnly 影片的 CLI 引导覆盖层：本机未连接 CLI 时显示，不回退服务器转发。
+ * 手动重试或 cliAgent.available 变为 true 时自动重载源
  */
 import { ExternalLink, Lock, RefreshCw } from 'lucide-react'
 import { useEffect, useRef } from 'react'
@@ -26,8 +16,7 @@ export function ViewerCliRequiredOverlay() {
   const movie = useRoomStore((s) => s.movies.find((m) => m.id === movieId))
   const cliAgent = useCliAgent()
 
-  // CLI 连接后自动重载：available false→true 时触发观众端源重载，
-  // ensureViewerLocalOverride 将清除标志并按 CLI 正常解析
+  // CLI 连接后自动重载，清除覆盖标志
   const prevAvailableRef = useRef(cliAgent.available)
   useEffect(() => {
     if (cliAgent.available && !prevAvailableRef.current && movieId != null) {

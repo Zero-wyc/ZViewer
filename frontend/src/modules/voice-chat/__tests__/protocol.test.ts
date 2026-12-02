@@ -8,7 +8,7 @@ import {
   type VoiceDescription,
 } from '../lib/protocol.ts'
 
-/** 造一份 offer：两条我收的（服务端 sendonly）+ 一条我发的（服务端 recvonly）。 */
+/** offer：两条服务端 sendonly、一条服务端 recvonly */
 function offer(
   tracks: Array<{ mid: string; publicationId: string }>
 ): VoiceDescription {

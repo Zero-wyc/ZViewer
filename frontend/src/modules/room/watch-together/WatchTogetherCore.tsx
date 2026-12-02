@@ -1,16 +1,6 @@
 /**
- * WatchTogetherCore —— 一起看播放器业务核心（ArtPlayer 版）。
- *
- * 由 WatchTogetherPanel（Shell）在 ArtPlayer 实例就绪后渲染。
- * 承担重构前 WatchTogetherPanel 的全部业务逻辑：
- * - useWatchTogether 同步编排（房主广播 / 观众跟随 / 心跳 / 状态恢复）
- * - 观众申请审批（加入 / 跳转 / 暂停 / 继续播放）
- * - B站 官方弹幕加载、多轨道弹幕同步、实时弹幕收发
- * - 字幕轨道管理（自定义 SubtitleOverlay 渲染，保留各格式位置/样式）
- * - B站 清晰度切换（ArtPlayer 原生 selector 控件）
- *
- * UI 通过 createPortal 挂载到 Shell 提供的 ArtPlayer 插槽（弹幕图层 / 覆盖层 / 设置面板），
- * 底部控制栏由 PlayerControlBar 直接渲染为覆盖层。
+ * 一起看播放器业务核心：同步编排、申请审批、弹幕、字幕、清晰度与控制栏。
+ * 由 WatchTogetherPanel 在 ArtPlayer 就绪后渲染，UI 通过 Portal 挂到 Shell 插槽
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -110,9 +100,7 @@ export function WatchTogetherCore({
   initialPlayback,
 }: WatchTogetherCoreProps) {
   const { socket } = useSocket()
-  // CLI 代理健康检查与 socket 事件监听提升到全局级别，
-  // 确保 localOnline/agents 始终更新，不依赖 BilibiliParseSettings 是否渲染。
-  // CLI 在服务器全局注册（不绑定房间），配置页只需填服务器地址。
+  // CLI 健康检查与事件监听提升到全局，不依赖设置面板是否渲染
   useCliAgent()
   const cliAgentsCount = useCliAgentStore((s) => s.agents.length)
   const triggerReloadBilibili = useRoomStore((s) => s.triggerReloadBilibili)
@@ -121,9 +109,9 @@ export function WatchTogetherCore({
   )
   const setMode = useRoomStore((state) => state.setMode)
   const isReloading = useRoomStore((state) => state.isReloading)
-  // 缓冲模式下载进度（房主/观众共享，由 useWatchTogether/useViewerStateSync 写入）
+  // 下载进度由同步 hook 写入，房主/观众共享
   const bufferProgress = useRoomStore((state) => state.bufferProgress)
-  // 观众端本地 CLI 代理覆盖的源（用于统计信息展示）
+  // 观众端本地 CLI 覆盖的源（用于统计展示）
   const viewerCliResolvedSource = useRoomStore(
     (state) => state.viewerCliResolvedSource
   )
@@ -134,18 +122,16 @@ export function WatchTogetherCore({
   const currentMovieDirectLink = currentMovie
     ? usesDirectMedia(currentMovie)
     : false
-  // 当前影片的源类型，用于判断是否支持自动搜索字幕
   const currentMovieSourceType = useRoomStore(
     (state) =>
       state.movies.find((m) => m.id === state.currentMovieId)?.sourceType ?? ''
   )
-  // 当前影片的服务器文件路径（仅 server-files 源有值），用于加载内嵌字幕
+  // 仅 server-files 源有值，用于加载内嵌字幕
   const currentMoviePath = useRoomStore(
     (state) =>
       state.movies.find((m) => m.id === state.currentMovieId)?.path ?? null
   )
-  // 当前影片的「浏览器转码引擎」开关（缺省视为开启，与 shouldUsePlaysVideo
-  // 的 `!== false` 宽松语义一致），用于音频编码提示的分支判断
+  // playsvideo 开关缺省视为开启，与 shouldUsePlaysVideo 的 !== false 一致
   const currentMoviePlaysvideoEnabled = useRoomStore((state) => {
     const m = state.movies.find((mv) => mv.id === state.currentMovieId)
     return m ? m.playsvideoEnabled !== false : true
@@ -169,19 +155,15 @@ export function WatchTogetherCore({
     initialPlayback,
   })
 
-  // 字幕状态：房主操作广播同步，观众监听应用
   const subtitles = useSubtitles({ roomId, isHost })
 
-  // 内嵌字幕：源可访问即可（提取已全部前端化，中转/直链均可用）。
-  // - server-files：后端本地文件（中转），前端 MKV demux 提取
-  // - webdav / openlist 中转或直链：前端 MKV demux 提取（直链时这是
-  //   唯一路径，失败静默）
-  // - emby / jellyfin：其自带字幕接口，不受直链/中转限制
+  // 内嵌字幕源：server-files 走后端本地文件，webdav/openlist 中转或直链走前端 MKV demux，
+// emby/jellyfin 用自带字幕接口；直链失败静默
   const embeddedSource: EmbeddedSource | null = (() => {
     if (currentMovieSourceType === 'server-files' && currentMoviePath) {
       return { kind: 'server-files', path: currentMoviePath }
     }
-    // emby / jellyfin：直接调其自带字幕接口，后端始终能访问，不受直链/中转限制
+    // emby/jellyfin 用自带接口，不受直链限制
     if (
       (currentMovieSourceType === 'emby' ||
         currentMovieSourceType === 'jellyfin') &&
@@ -206,9 +188,9 @@ export function WatchTogetherCore({
       return {
         kind: currentMovieSourceType as 'webdav' | 'openlist',
         movieId: currentMovieId,
-        // 播放 URL（中转或直链）：前端 MKV demux 探测/提取内嵌字幕直接复用
+        // 直链时前端 demux 是唯一路径
         url: watchTogether.sourceUrl,
-        // 直链标记：前端失败时不再回退后端 ffmpeg（后端访问不到直链）
+        // 直链失败不回退后端 ffmpeg（后端访问不到）
         directLink: currentMovieDirectLink,
       }
     }
@@ -216,29 +198,18 @@ export function WatchTogetherCore({
   })()
   const canEnableEmbedded = isHost && embeddedSource !== null
 
-  // ── 切换影片时自动搜索同目录字幕 + 内嵌字幕 ──────────────
-  // 当房主切换到新影片时，清空旧字幕并：
-  // - WebDAV/FTP/OpenList/服务器文件：在影片所在目录中搜索同名字幕文件
-  // - 服务器文件/挂载源：额外探测并提取视频内嵌字幕轨道（自研前端
-  //   MKV demux 提取器，与播放引擎解耦——只要文件 URL 就能跑）
-  // 其他源类型（如 bilibili）仅清空旧字幕。
-  // 观众端不搜索外挂字幕（跟随房主广播），但同样本地提取内嵌字幕
-  // （seek 感知：观众跟随房主跳转后字幕秒级可用，不依赖房主广播快照）。
+  // 切影片时清空旧字幕；webdav/ftp/openlist/server-files 搜索同目录字幕并探测内嵌轨道
+// 观众不搜索外挂字幕，但本地提取内嵌字幕（seek 感知）
   const supportedSubtitleSources = ['webdav', 'ftp', 'openlist', 'server-files']
   useEffect(() => {
     if (currentMovieId == null) return
     if (isHost) {
-      // 先清空旧字幕（切换影片时旧字幕不再适用）
       subtitles.clearTracks()
-      // 支持的源类型才触发自动搜索
       if (supportedSubtitleSources.includes(currentMovieSourceType)) {
         void subtitles.searchAutoSubtitles(currentMovieId)
       }
     }
-    // 内嵌字幕探测要预取数 MB 文件头，且与播放共用同源连接（HTTP/1.1
-    // 同源仅 6 并发）。固定等 3 秒在慢速挂载源上不够：首帧往往还没出来，
-    // 提取就开始和起播抢带宽。改为「等首帧（canplay）后再排队」，最多等
-    // 8 秒兜底——起播快的场景字幕几乎不延迟，起播慢的场景不拖慢首播。
+    // 内嵌提取预取数 MB 文件头：等首帧后再排队，最多 8 秒，避免与起播抢带宽
     let embeddedTimer: ReturnType<typeof setTimeout> | undefined
     let embeddedFallback: ReturnType<typeof setTimeout> | undefined
     let embeddedTarget: HTMLVideoElement | null = null
@@ -250,12 +221,12 @@ export function WatchTogetherCore({
         started = true
         if (embeddedTarget) embeddedTarget.removeEventListener('canplay', run)
         if (embeddedFallback) clearTimeout(embeddedFallback)
-        // 首帧已出，再让出 0.8s 给播放器填缓冲，随后才开始提取
+        // 首帧后再让出 0.8s 填缓冲
         embeddedTimer = setTimeout(() => {
           void subtitles.loadEmbeddedSubtitles(
             path,
             url,
-            // seek 感知：稀疏提取优先处理播放位置附近（跳转后字幕秒级可用）
+            // seek 感知：优先处理播放位置附近
             () => videoRef.current?.currentTime ?? null
           )
         }, 800)
@@ -274,8 +245,7 @@ export function WatchTogetherCore({
     if (currentMovieSourceType === 'server-files' && currentMoviePath) {
       extractEmbedded(currentMoviePath)
     }
-    // 挂载源（webdav/openlist，中转或直链）：前端 MKV demux 提取内嵌
-    // 字幕轨道（直链时这是唯一可用路径）
+    // 挂载源用前端 demux 提取内嵌字幕，直链时唯一路径
     if (
       (currentMovieSourceType === 'webdav' ||
         currentMovieSourceType === 'openlist') &&
@@ -289,11 +259,7 @@ export function WatchTogetherCore({
       if (embeddedTarget && embeddedRun) {
         embeddedTarget.removeEventListener('canplay', embeddedRun)
       }
-      // 影片切换/源变化时取消进行中的内嵌提取流：提取是独立于播放引擎的
-      // Range 拉流（中转源大文件可持续数分钟），若只在「下一次加载前取消」，
-      // 切到非挂载源影片（无新加载调用）或观众端早退路径（已有广播字幕）
-      // 时旧流无人取消，服务器中转流量会持续到提取自然完成。新影片为
-      // 挂载源时，首帧出来后会重新发起提取，不受影响。
+      // 切源时取消进行中的提取流（Range 拉流可达数分钟），否则中转流量持续到自然完成
       subtitles.cancelEmbeddedExtraction()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -305,29 +271,25 @@ export function WatchTogetherCore({
     watchTogether.sourceUrl,
   ])
 
-  // ── CLI 代理上线后自动重新加载 ──────────────────────────
-  // 页面刷新时 loadMovie 在 cliAgentStore.agents 填充之前就执行了，
-  // 导致 CLI 代理 URL 未被包装到视频源上（getActiveCliProxyUrl 返回 null）。
-  // 当 agents 从空变为非空时，若当前影片已启用 CLI 但视频源尚未走 CLI 代理，
-  // 自动触发重新加载以应用 CLI 代理。
+  // CLI 代理上线时自动重载：agents 由空变非空且当前源未走代理
   const prevCliAgentsCountRef = useRef(0)
-  // CLI 上线自动重载的冷却时间戳：CLI 掉线重连（1→0→1）等场景 60s 内不重复触发
+  // 60s 冷却，避免 CLI 掉线重连反复重载
   const lastCliAutoReloadAtRef = useRef(0)
   useEffect(() => {
     const prev = prevCliAgentsCountRef.current
     prevCliAgentsCountRef.current = cliAgentsCount
-    // 仅在 agents 从 0 变为 >0 时触发（CLI 代理刚上线）
+    // 仅 agents 从 0 变正时触发
     if (prev !== 0 || cliAgentsCount === 0) return
     if (currentMovieId == null) return
     const { cliEnabled } = getBilibiliParseOptions(currentMovieId)
     if (!cliEnabled) return
     const state = useRoomStore.getState().watchTogether
     if (state.sourceType !== 'bilibili' || !state.sourceUrl) return
-    // 当前源已经在走 CLI 代理：无需重载（避免 CLI 掉线重连时重复全量重解析）
+    // 当前源已走 CLI 代理则不再重载
     if (isCliProxyUrl(state.sourceUrl) || isCliProxyUrl(state.audioUrl ?? '')) {
       return
     }
-    // 冷却：60s 内只自动重载一次
+    // 60s 内只自动重载一次
     const now = Date.now()
     if (now - lastCliAutoReloadAtRef.current < 60_000) return
     lastCliAutoReloadAtRef.current = now
@@ -344,18 +306,13 @@ export function WatchTogetherCore({
     triggerViewerSourceReload,
   ])
 
-  // ── 观众申请状态（与重构前一致）─────────────────────────
+  // 观众申请状态（加入/跳转/暂停）
   const [confirmJoin, setConfirmJoin] = useState<{
     viewerSocketId: string
   } | null>(null)
 
-  // ── 房主离线状态 ──────────────────────────────────────
-  // 房主离开后观众进入自主控制模式，可直接 play/pause/seek，无需向房主申请。
-  // 房主重连后恢复申请模式。
-  // 状态放 roomStore 单一数据源：除本处事件监听外，useServerHeartbeat
-  // （服务器心跳 hostOnline 持续校正）与 usePlaybackStateRequest（加入时
-  // ack hostOnline 兜底）也会写入——覆盖观众在房主离线后才加入/刷新/
-  // socket 重连而错过 host-disconnected 事件的场景（无法暂停 bug）。
+  // 房主离线后观众进入自主控制；房主重连恢复申请模式。
+// 状态放 roomStore：心跳、加入 ack、socket 重连都可能写入，覆盖错过离线事件的场景
   const hostOffline = useRoomStore((state) => state.hostOffline)
   const setHostOffline = useRoomStore((state) => state.setHostOffline)
 
@@ -365,7 +322,6 @@ export function WatchTogetherCore({
     autoApproveRef.current = autoApproveRequests
   }, [autoApproveRequests])
 
-  // 监听房主离线/重连（仅观众）
   useEffect(() => {
     if (!socket || isHost) return
     const handleHostDisconnected = () => setHostOffline(true)
@@ -378,7 +334,7 @@ export function WatchTogetherCore({
     }
   }, [socket, isHost, setHostOffline])
 
-  // ── 弹幕桥接（官方弹幕加载/轨道同步/实时收发，见 useDanmakuBridge）──
+  // 弹幕桥接见 useDanmakuBridge
   const {
     danmakuLayerRef,
     danmakuEnabled,
@@ -399,10 +355,8 @@ export function WatchTogetherCore({
     sourceType: watchTogether.sourceType,
   })
 
-  // ── 面板开关 ─────────────────────────────────────────
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  // ── 播放器内通知（左上角文字提示）────────────────────────
   const [playerNotices, setPlayerNotices] = useState<
     { id: number; text: string; type: 'info' | 'success' | 'error' }[]
   >([])
@@ -418,28 +372,19 @@ export function WatchTogetherCore({
     []
   )
 
-  // ── 音频编码兼容性提示 ──────────────────────────────
-  // 浏览器 <video> 仅支持 AAC/MP3/Opus/Vorbis/FLAC 等少数音频编码
-  // （白名单口径统一引用 lib/audioCodecs，与引擎选择 needsBrowserTranscode
-  // 同源）。DTS/AC3/EAC3 等编码的处理方式：
-  // - emby/jellyfin 源：resolve 阶段自动切换为远端媒体服务器转码 HLS
-  // - 浏览器端转码引擎（playsvideo）：在浏览器内重封装容器并将不兼容
-  //   音轨实时转码为 AAC（中转与直链均支持，无需服务端 FFmpeg）
-  // - 引擎不会接管（影片级开关关闭 / 浏览器不支持运行）：直推原始流，
-  //   视频将无声——提示用户到影片解析设置开启开关。
-  // 只有真正不被浏览器支持的编码才提示：此前对任何非空编码都弹提示，
-  // AAC 等原生可播的轨道会被误报「不受浏览器支持」。
-  // 编码名经 normalizeAudioCodec 归一化（B站 DASH 的 mp4a.40.x 实为 AAC，
-  // 不归一化会误弹「不受浏览器支持」提示）。
+  // 音频编码提示：白名单见 lib/audioCodecs，与 needsBrowserTranscode 同源。
+// emby/jellyfin 由服务端转 HLS；playsvideo 在浏览器转 AAC（中转与直链均可）；
+// 引擎未接管时直推会无声，提示用户开启影片级开关。
+// 编码名先归一化：B站 mp4a.40.x 实为 AAC
   const lastAudioNoticeRef = useRef('')
   useEffect(() => {
     if (!watchTogether.sourceUrl) return
     const codec = normalizeAudioCodec(watchTogether.audioCodec)
     if (!codec) return
-    // 白名单内的编码浏览器原生可播，无需任何提示
+    // 白名单编码原生可播，不提示
     if (!needsBrowserTranscode(codec)) return
 
-    // 同一影片+编码只提示一次，避免每次 state 更新都弹
+    // 同一影片+编码只提示一次
     const key = `${currentMovieId ?? ''}:${codec}`
     if (lastAudioNoticeRef.current === key) return
     lastAudioNoticeRef.current = key
@@ -455,8 +400,7 @@ export function WatchTogetherCore({
         'info'
       )
     } else if (currentMoviePlaysvideoEnabled && isPlaysVideoSupported()) {
-      // playsvideo 将接管本源（影片级开关未关 + 浏览器具备 MSE/Worker
-      // 运行条件）：引擎起播时探测编码并自动转码为 AAC，无需干预。
+      // playsvideo 接管时会自动转 AAC，无需提示
       addPlayerNotice(
         t(
           '音轨编码 {{value}} 不受浏览器支持，浏览器转码引擎正在实时转码为 AAC',
@@ -465,7 +409,7 @@ export function WatchTogetherCore({
         'info'
       )
     } else {
-      // 引擎不会接管：直推原始流必然无声，给出可操作的修复指引
+      // 引擎未接管：直推无声，给出修复指引
       addPlayerNotice(
         t(
           '音轨编码 {{value}} 不受浏览器支持且浏览器转码引擎未启用，播放将无声；可在影片解析设置中开启「浏览器转码引擎」后重试',
@@ -483,9 +427,7 @@ export function WatchTogetherCore({
     currentMoviePlaysvideoEnabled,
   ])
 
-  // ── 观众申请通道（seek / pause / play）─────────────────
-  // 三类申请协议同构（emit {kind}-request → 房主审批 → {kind}-response），
-  // 差异仅「同意后本地生效动作」「请求附加字段」「合并键」，统一由 hook 承载。
+  // seek/pause/play 申请协议同构，差异由 useRequestChannel 参数表达
   const seekChannel = useRequestChannel({
     kind: 'seek',
     socket,
@@ -494,13 +436,13 @@ export function WatchTogetherCore({
     videoRef,
     autoApproveRef,
     addPlayerNotice,
-    // 房主同意后本地跳转；观众端由房主广播的 seek 驱动，不重复设置 currentTime
+    // 观众端不重复设置 currentTime，跟随房主广播
     applyOnHostGrant: (video, detail) => {
       if (typeof detail.time === 'number' && Number.isFinite(detail.time)) {
         video.currentTime = detail.time
       }
     },
-    // 只有目标时间相同的申请才在 5s 窗口内合并，避免不同跳转点混为一条
+    // 只合并目标时间相同的 seek 申请
     mergeKeyOf: (detail) => String(detail.time),
   })
   const pauseChannel = useRequestChannel({
@@ -512,8 +454,7 @@ export function WatchTogetherCore({
     autoApproveRef,
     addPlayerNotice,
     applyOnHostGrant: (video) => video.pause(),
-    // 观众收到同意后主动暂停：房主端 video 可能已暂停（重复申请），
-    // 此时不会广播 pause，观众端 isPlaying 不更新会让按钮一直显示「申请暂停」。
+    // 房主端已暂停时不会广播，观众需自行暂停避免按钮状态卡住
     applyOnViewerConfirm: (video) => {
       if (!video.paused) video.pause()
     },
@@ -541,7 +482,7 @@ export function WatchTogetherCore({
     },
   })
 
-  // ── 移动端检测：粗指针（触屏）或支持多点触控即视为移动端 ──
+  // 粗指针或支持多点触控视为移动端
   const isMobile = useMemo(
     () =>
       typeof window !== 'undefined' &&
@@ -550,17 +491,14 @@ export function WatchTogetherCore({
     []
   )
 
-  // ── 控制栏显隐状态机（pointer/touch 事件与冷却逻辑，见
-  // useControlBarVisibility）──
+  // 控制栏显隐状态机见 useControlBarVisibility
   const { controlBarVisible, controlBarHideMode, handleToggleHideMode } =
     useControlBarVisibility({
       stageRef,
       isMobile,
     })
 
-  // ── 原生全屏状态跟踪 ────────────────────────────────
-  // iOS 不支持容器全屏，全屏状态由 isWebFullscreen 提供；
-  // 非 iOS 使用跨平台 Fullscreen API 监听原生全屏状态变化。
+  // iOS 不支持容器全屏，用网页全屏；其他平台用 Fullscreen API
   const iosDevice = useMemo(() => isIOSDevice(), [])
   const [isNativeFs, setIsNativeFs] = useState(false)
 
@@ -569,35 +507,27 @@ export function WatchTogetherCore({
     const onFsChange = () => {
       const active = Boolean(getFullscreenElement())
       setIsNativeFs(active)
-      // 容器全屏切换后触发全局 resize，帮助 ArtPlayer / 浏览器
-      // 重新计算 video 容器尺寸，避免某些浏览器下 MSE video 黑屏。
+      // 全屏切换后派发 resize，避免某些浏览器下 MSE video 黑屏
       window.dispatchEvent(new Event('resize'))
     }
     const dispose = onFullscreenChange(onFsChange)
     return dispose
   }, [iosDevice])
 
-  // iOS 降级：原生全屏状态等同于网页全屏状态
+  // iOS 下原生全屏状态等同于网页全屏
   const isFullscreen = iosDevice ? Boolean(isWebFullscreen) : isNativeFs
 
   const handleToggleFullscreen = useCallback(() => {
-    // iOS 不支持对 div 容器的原生全屏，降级为网页全屏（CSS 模拟全屏）。
-    // 网页全屏保留自定义控制栏、弹幕层等所有 UI。
+    // iOS 降级为网页全屏，保留自定义控制栏与弹幕层
     if (iosDevice || !supportsContainerFullscreen()) {
       onToggleWebFullscreen?.()
       return
     }
-    // 对 .zart-stage 容器全屏，而非 video 元素本身。
-    // 原因：对 video 全屏后，ArtPlayer 的控制栏、弹幕层、设置面板等 UI
-    // 都在 video 的祖先容器上，全屏后被 video 遮挡导致用户无法操作（卡死）。
-    // 对 .zart-stage 全屏后，容器内所有 UI 可见可操作。
-    // 全屏元素进入 top layer 后脱离祖先合成层，不受 Card 的
-    // backdrop-filter / will-change: transform 影响。
+    // 对 .zart-stage 全屏而非 video：控制栏、弹幕层、设置面板都在祖先容器上
+// 对 video 全屏会遮住这些 UI；stage 进入 top layer 后也不受 backdrop-filter 影响
     const stage = stageRef.current
     if (!stage) return
-    // 只在自己（舞台）全屏时退出：若当前是整页全屏（音乐页那种
-    // documentElement 全屏）或别处全屏，按播放器全屏按钮应把播放器切进全屏，
-    // 而不是把别人退掉。
+    // 只在舞台自身全屏时退出，避免退掉整页全屏或别处的全屏
     if (isElementFullscreen(stage)) {
       void exitFullscreen()
     } else {
@@ -608,13 +538,12 @@ export function WatchTogetherCore({
     }
   }, [stageRef, iosDevice, onToggleWebFullscreen])
 
-  // 视频加载后，仅在 store 中尚未获得权威 duration 时，用 video.duration 兜底填充。
+  // 仅在 store 无权威 duration 时用 video.duration 填充
   useEffect(() => {
     const storeDuration = useRoomStore.getState().watchTogether.duration
     if (Number.isFinite(storeDuration) && storeDuration > 0) return
 
     const detectDuration = () => {
-      // 1. video.dataset.serverDuration（转码流场景，由 direct-engine HEAD 请求获取）
       const sd = video.dataset.serverDuration
       if (sd) {
         const d = parseFloat(sd)
@@ -623,12 +552,10 @@ export function WatchTogetherCore({
           return true
         }
       }
-      // 2. video.duration（原生支持的格式）
       if (video.duration && isFinite(video.duration) && video.duration > 0) {
         setWatchTogether({ duration: video.duration })
         return true
       }
-      // 3. video.seekable 末尾（fragmented MP4 转码流场景，duration=Infinity）
       if (video.seekable && video.seekable.length > 0) {
         const end = video.seekable.end(video.seekable.length - 1)
         if (isFinite(end) && end > 0) {
@@ -654,9 +581,7 @@ export function WatchTogetherCore({
     }
   }, [video, setWatchTogether])
 
-  // ── 字幕渲染 ────────────────────────────────────────────
-  // SubtitleLayer 负责分派：ASS/SSA 且脚本定型时走 libass（JASSUB），
-  // 其余（SRT/VTT/PGS、流式提取中途、能力不足）走兼容层（原 SubtitleOverlay）。
+  // 字幕分派由 useSubtitleRenderMode 决定：ASS/SSA 走 libass，其余走兼容层
   const subtitleRenderMode = useSubtitleRenderMode()
   const activeSubtitleTrack =
     subtitles.activeTrackIndex >= 0
@@ -666,15 +591,11 @@ export function WatchTogetherCore({
     subtitles.subtitleEnabled && activeSubtitleTrack
       ? activeSubtitleTrack.cues
       : []
-  /**
-   * 轨道标识：切影片 / 切轨 / 源文本长度变化（流式提取）都算新轨道，
-   * 让 SubtitleLayer 重建 libass 实例并重置就绪状态。
-   */
+  /** 轨道标识：切影片/切轨/源文本长度变化时重建 libass 实例 */
   const subtitleTrackKey = `${currentMovieId ?? 'live'}:${subtitles.activeTrackIndex}:${
     activeSubtitleTrack?.label ?? ''
   }:${activeSubtitleTrack?.source?.text.length ?? 0}`
 
-  // ── 观众申请处理（socket 逻辑与重构前一致）─────────────────
   useEffect(() => {
     if (!socket || !isHost) return
 
@@ -688,7 +609,7 @@ export function WatchTogetherCore({
     }
   }, [socket, isHost])
 
-  // 所有用户：监听房间模式切换
+  // 所有用户监听房间模式切换
   useEffect(() => {
     if (!socket) return
 
@@ -704,7 +625,6 @@ export function WatchTogetherCore({
     }
   }, [socket, setMode])
 
-  // ── 申请审批操作（与重构前一致）─────────────────────────
   const handleApproveJoin = useCallback(() => {
     if (!confirmJoin) return
     const viewerSocketId = confirmJoin.viewerSocketId
@@ -741,9 +661,7 @@ export function WatchTogetherCore({
     setConfirmJoin(null)
   }, [confirmJoin, socket])
 
-  // ── 观众申请审批 / 发起（统一走 useRequestChannel）─────────
-  // 房主端：request 为待审批申请（5s 合并），approve/reject 逐一回应申请者；
-  // 观众端：pending 为等待房主回应的状态，sendRequest 发起申请。
+  // 三类申请统一走 useRequestChannel；房主审批，观众等待回应
   const {
     request: seekRequest,
     approve: handleAcceptSeek,
@@ -768,7 +686,7 @@ export function WatchTogetherCore({
     sendRequest: handleRequestPlay,
   } = playChannel
 
-  // 跳转申请需携带目标时间，非法时间直接丢弃（不发申请）
+  // 跳转申请需合法目标时间
   const handleRequestSeek = useCallback(
     (time: number) => {
       if (!Number.isFinite(time)) return
@@ -791,15 +709,13 @@ export function WatchTogetherCore({
     void reloadVideo(videoRef.current)
   }, [isHost, watchTogether.sourceType, reloadBilibili, reloadVideo, videoRef])
 
-  // ── 面板外点击 / ESC 关闭 ──────────────────────────────
   const settingsAnchorRef = useRef<HTMLDivElement | null>(null)
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
     if (!settingsOpen) return
     const handleMouseDown = (e: MouseEvent) => {
       const target = e.target as Node
-      // portal 到 body 的浮动菜单（如 FontPicker 下拉）虽在 anchor 外，
-      // 但点击它们不应关闭设置面板（否则菜单瞬间卸载无法选中）
+      // portal 菜单内的点击不关闭设置面板
       if (target instanceof Element && target.closest?.('[data-portal-menu]')) {
         return
       }
@@ -826,9 +742,7 @@ export function WatchTogetherCore({
     }
   }, [settingsOpen, slots])
 
-  // ── 双击控制键开关全屏评论区侧边栏 ────────────────────
-  // 设置项在「高级设置 → 双击打开评论区」(playerPrefsStore 持久化);
-  // 仅全屏下生效(侧边栏只在全屏挂载),避免非全屏双击 Alt 触发浏览器菜单栏。
+  // 双击控制键开关评论区侧边栏；仅全屏生效，避免非全屏误触浏览器菜单
   const commentDockHotkey = usePlayerPrefsStore((s) => s.commentDockHotkey)
   const setCommentDockHotkey = usePlayerPrefsStore(
     (s) => s.setCommentDockHotkey
@@ -841,16 +755,13 @@ export function WatchTogetherCore({
   )
   const [commentDockPinned, setCommentDockPinned] = useState(false)
 
-  // 退全屏时解除钉住,避免下次进全屏时侧边栏莫名常开。
-  // 全屏状态由 Fullscreen API / 网页全屏外部驱动,无法在渲染期推导,
-  // 此处的同步属于「响应外部系统状态变化」的合法用法。
+  // 退全屏解除钉住；全屏状态由外部驱动，此处同步响应
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 全屏退出事件驱动
     if (!isFullscreen) setCommentDockPinned(false)
   }, [isFullscreen])
 
-  // 双击检测:400ms 内两次按下同一控制键且期间未按其他键(e.repeat 忽略长按)。
-  // 单击不 preventDefault,组合键(Ctrl+C / Alt+Tab 等)不受影响。
+  // 400ms 内两次按下同一控制键视为双击；单击不 preventDefault，不影响组合键
   useEffect(() => {
     if (!isFullscreen || commentDockHotkey === 'off') return
     const DOUBLE_PRESS_MS = 400
@@ -876,7 +787,7 @@ export function WatchTogetherCore({
         lastKey = e.key
         return
       }
-      // 按了其他键,打断连击窗口
+      // 按下其他键打断连击
       lastPressAt = 0
       lastKey = ''
     }
@@ -884,7 +795,7 @@ export function WatchTogetherCore({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isFullscreen, commentDockHotkey])
 
-  // ── 补充快捷键（F 全屏 / M 静音 / 方向键 跳转+音量）──
+  // 快捷键：F 全屏、M 静音、方向键跳转与音量
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName ?? '').toUpperCase()
@@ -898,7 +809,7 @@ export function WatchTogetherCore({
         video.muted = !video.muted
         return
       }
-      // 方向键：左右 5s 跳转，上下 5% 音量
+      // 方向键：左右 5s，上下 5% 音量
       const canControl = isHost || hostOffline
       if (e.key === 'ArrowLeft') {
         e.preventDefault()
@@ -945,14 +856,12 @@ export function WatchTogetherCore({
     handleRequestSeek,
   ])
 
-  // ── 观众申请按钮（渲染用）──────────────────────────────
   const isPlaying = useVideoPlayingState(video)
 
-  // 防息屏：移动/平板设备正在播放时保持屏幕常亮
-  // （移植自 mirotalk wakeLock；暂停/桌面设备/页面不可见时内部自动失效）
+  // 移动端播放时保持屏幕常亮（暂停/桌面/页面不可见时自动失效）
   useWakeLock(isPlaying)
 
-  // ── 房主端申请审批通知列表（与重构前一致）─────────────────
+  // 房主端审批通知列表
   const requestNotifications: RequestNotificationItem[] = useMemo(() => {
     const list: RequestNotificationItem[] = []
     if (confirmJoin) {
@@ -975,7 +884,7 @@ export function WatchTogetherCore({
         ),
       })
     }
-    // 三类播放申请共用同一审批卡片骨架，仅标题与动作文案不同
+    // 三类申请共用审批卡片骨架
     const pushViewerRequest = (
       req: PendingApproval | null,
       opts: {
@@ -1068,8 +977,7 @@ export function WatchTogetherCore({
 
   return (
     <>
-      {/* 原生 <track> 的兜底样式（正常播放走 SubtitleOverlay，字号在那里按
-          画面高度百分比换算；此处不再写死 px，避免与百分比字号冲突） */}
+      {/* 原生 track 样式，字号按画面高度百分比 */}
       <style>{`
         .zart-stage video::cue {
           background-color: transparent;
@@ -1100,9 +1008,7 @@ export function WatchTogetherCore({
           slots.danmakuRoot
         )}
 
-      {/* 字幕渲染层（Portal → ArtPlayer overlay layer）
-          libass（默认）与兼容 HTML 层的分派都在 SubtitleLayer 内完成：
-          libass 就绪前由兼容层顶着，失败自动降级，不会出现字幕消失。 */}
+      {/* 字幕渲染层：libass 与兼容层分派在 SubtitleLayer 内完成 */}
       {watchTogether.sourceUrl &&
         createPortal(
           <SubtitleLayer
@@ -1123,8 +1029,7 @@ export function WatchTogetherCore({
           slots.overlayRoot
         )}
 
-      {/* 影片加载失败重试层（房主端 loadMovie 失败时显示）：
-          之前失败只有 toast，用户没有重试入口，只能切别的影片再切回 */}
+      {/* 加载失败重试层 */}
       {loadMovieError &&
         isHost &&
         createPortal(
@@ -1166,9 +1071,7 @@ export function WatchTogetherCore({
         slots.overlayRoot
       )}
 
-      {/* 覆盖层：解析中 / 重载中加载动画。
-          挂载到 panelRoot（z-index: 70，直接 append 到 $player），
-          避免使用 ArtPlayer layer 系统导致 loading 状态下 layer 被隐藏 */}
+      {/* 解析/重载动画，挂到 panelRoot 避免 layer 被隐藏 */}
       {(isResolving || isReloading) &&
         createPortal(
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -1189,9 +1092,7 @@ export function WatchTogetherCore({
           slots.panelRoot
         )}
 
-      {/* 缓冲模式：下载进度覆盖层。
-          显示已下载/总字节数 + 进度条，告知用户正在缓存 B站 m4s 流到本地。
-          房主与观众共用同一 UI（数据来自 roomStore.bufferProgress）。 */}
+      {/* 缓冲下载进度（房主与观众共享） */}
       {bufferProgress &&
         createPortal(
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/60 backdrop-blur-sm">
@@ -1236,7 +1137,7 @@ export function WatchTogetherCore({
           slots.panelRoot
         )}
 
-      {/* 空源占位（覆盖整个播放器区域，与重构前行为一致：隐藏控制栏） */}
+      {/* 空源占位（隐藏控制栏） */}
       {!watchTogether.sourceUrl &&
         createPortal(
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black">
@@ -1252,9 +1153,7 @@ export function WatchTogetherCore({
           slots.panelRoot
         )}
 
-      {/* 设置面板锚点（右下角，控制栏上方）
-          bottom = 控制栏总高（外层 p-3 + 内层 p-2 + 进度条 + 按钮行 ≈ 88px），
-          使面板底边与控制栏顶边对齐，不再被控制栏遮挡 */}
+      {/* 设置面板锚点，底边与控制栏顶边对齐 */}
       {createPortal(
         <div
           ref={settingsAnchorRef}
@@ -1370,8 +1269,8 @@ export function WatchTogetherCore({
         />
       )}
 
-      {/* 视频统计信息（右键菜单，绑定 art.video） */}
-      {/* 观众端启用本地 CLI 代理时，统计信息应反映本地代理覆盖后的真实源。 */}
+      {/* 视频统计信息（右键菜单） */}
+      {/* 本地 CLI 代理时展示代理覆盖后的真实源 */}
       {(() => {
         const isCliOverrideActive =
           !isHost &&
@@ -1402,8 +1301,7 @@ export function WatchTogetherCore({
         )
       })()}
 
-      {/* 全屏评论区侧边栏:鼠标移到屏幕右缘滑出(仅全屏状态挂载,
-          原生全屏与网页全屏均覆盖;渲染为 stage 直接子节点保证 top layer 可见) */}
+      {/* 全屏评论区侧边栏：右缘滑出，仅全屏挂载 */}
       {(isFullscreen || Boolean(isWebFullscreen)) && (
         <FullscreenCommentDock
           socket={socket}

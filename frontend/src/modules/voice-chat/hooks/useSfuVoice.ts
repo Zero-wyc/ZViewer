@@ -1,19 +1,6 @@
 /**
- * 语音聊天（自建 SFU 版）。
- *
- * 与 LiveKit 版的对外形状完全一致（`VoiceChatController`），面板不需要知道
- * 当前跑的是哪条实现。媒体面是服务端的 `internal/share/sfu` 语音部分，
- * 信令走 socket.io 的单一 `voice` 事件（`internal/voicertc`）。
- *
- * 拓扑：每位成员一条到服务端的 RTCPeerConnection，上行自己的麦克风、
- * 下行其他人的全部。**服务端发 offer，客户端只应答**——客户端永远不主动
- * 协商，因此不可能出现 glare。
- *
- * 依赖的三个事实（改服务端前务必确认）：
- *  1. offer 的 `tracks[]` 列出每个 m-line 的 mid 与 publicationId；其中
- *     publicationId == `voice_<自己的 socketId>` 的那条就是「我发」的 m-line。
- *  2. answer 必须原样带回 offer 的 `revision`，否则服务端判定为过期直接拒绝。
- *  3. answer 的 `tracks[]` 只能列**自己真正发**的那一条，多列会被判非法。
+ * 语音聊天（自建 SFU）：每位成员一条到服务端的 RTCPeerConnection，服务端发 offer，客户端只应答。
+ * 信令走 socket.io 的 `voice` 事件；answer 必须带回 offer 的 revision，且只列自己发的那条 m-line。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
@@ -34,17 +21,17 @@ import type {
   VoiceTransport,
 } from '../types'
 
-/** 语音在 socket.io 上的唯一事件名，与服务端 `voicertc.Event` 一致。 */
+/** 语音在 socket.io 上的唯一事件名，与服务端一致 */
 const VOICE_EVENT = 'voice'
 
-/** 媒体通道（ICE）建立失败判定窗口：超过仍未连通即提示，不再傻等。 */
+/** ICE 连通判定窗口（ms） */
 const MEDIA_WATCHDOG_TIMEOUT_MS = 10_000
 
-/** 暂存上限：state 到达前 / 远端描述就位前的信令，防止对端灌爆内存。 */
+/** state 或远端描述到达前的信令暂存上限 */
 const MAX_PENDING_SIGNALS = 64
 const MAX_PENDING_CANDIDATES = 64
 
-/** 服务端下发的中继信令。 */
+/** 服务端下发的中继信令 */
 interface VoiceSignalMessage {
   t: 'voice.signal'
   roomId: string
@@ -53,7 +40,7 @@ interface VoiceSignalMessage {
   payload: unknown
 }
 
-/** 服务端下发的状态快照。 */
+/** 服务端下发的状态快照 */
 interface VoiceStateMessage {
   t: 'voice.state'
   roomId: string
@@ -110,9 +97,7 @@ export function useSfuVoice({
   const [mediaConnected, setMediaConnected] = useState(false)
   const [selfId, setSelfId] = useState<string | null>(null)
 
-  // socket 走 ref 是为了让 sendVoice 保持稳定引用（它被包进多个 useCallback）。
-  // 赋值放进 effect：render 期写 ref 会被 react-hooks/refs 拦下，
-  // 而且 render 期写入本来就不该有副作用。
+  // socket 走 ref 保持 sendVoice 引用稳定；赋值放 effect，避免 render 期写 ref
   const socketRef = useRef<Socket | null>(null)
   useEffect(() => {
     socketRef.current = socket
@@ -127,7 +112,7 @@ export function useSfuVoice({
   const localStreamRef = useRef<MediaStream | null>(null)
   const levelsCtxRef = useRef<AudioContext | null>(null)
   const localAnalyserRef = useRef<AnalyserNode | null>(null)
-  /** 成员 id → 播放/分析状态。 */
+  /** 成员 id → 播放 / 分析状态 */
   const remoteRef = useRef<
     Map<
       string,
@@ -138,24 +123,18 @@ export function useSfuVoice({
       }
     >
   >(new Map())
-  /** mid → publicationId，来自最近一次 offer 的 tracks。 */
+  /** mid → publicationId，来自最近一次 offer */
   const midMapRef = useRef<Map<string, string>>(new Map())
-  /**
-   * `voice.state` 到达之前收到的信令。
-   *
-   * 服务端要先算完计划才推状态，`voice.signal` 与 `voice.state` 的先后并不
-   * 由客户端控制：state 还没到就没有 connectionId 可比对，直接按「不认识」
-   * 丢掉的动作会把第一个 offer 一起丢掉——表现是「在语音里但永远连不上」。
-   */
+  /** state 到达前的信令：此时没有 connectionId，丢弃会丢掉首个 offer */
   const pendingSignalsRef = useRef<VoiceSignalMessage[]>([])
-  /** 早于 offer 到达的 ICE 候选（服务端 trickle，客户端可能先收到候选）。 */
+  /** 早于 offer 到达的 ICE 候选（服务端 trickle） */
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([])
-  /** 应答必须原样带回 offer 的 revision。 */
+  /** 应答必须原样带回 offer 的 revision */
   const offerRevisionRef = useRef(0)
   const lastRevisionRef = useRef(0)
-  /** 协商串行化：客户端只应答，但多次 re-offer 仍可能叠加。 */
+  /** 协商串行化：多次 re-offer 的应答需排队 */
   const descriptionTailRef = useRef<Promise<void>>(Promise.resolve())
-  /** 用户想待在语音里（socket 重连后据此自动恢复）。 */
+  /** 用户想待在语音里，socket 重连后据此恢复 */
   const wantJoinedRef = useRef(false)
   const globalVolumeRef = useRef(1)
   const peerVolumesRef = useRef<Map<string, number>>(new Map())
@@ -163,20 +142,12 @@ export function useSfuVoice({
   const micEnabledRef = useRef(true)
   const selfIdRef = useRef<string | null>(null)
 
-  // ==================== 发送 ====================
-
   const sendVoice = useCallback((payload: Record<string, unknown>): void => {
     const active = socketRef.current
     if (!active?.connected) return
-    // 直接发对象，**不要** JSON.stringify：Socket.IO 本身就是 JSON 传输，
-    // 再 stringify 一次会变成「字符串里裹着 JSON」，服务端 `DecodeClient`
-    // 收到的是 string 而不是 map，整条 voice 协议会被判 INVALID_MESSAGE 丢弃
-    //（实测报错：json: cannot unmarshal string into Go value of type
-    // map[string]json.RawMessage）。共享信令踩过同一个坑。
+    // 直接发对象：Socket.IO 已做 JSON 编码，再 stringify 会被服务端判 INVALID_MESSAGE
     active.emit(VOICE_EVENT, payload)
   }, [])
-
-  // ==================== 播放与音量 ====================
 
   const applyVolume = useCallback((id: string) => {
     const entry = remoteRef.current.get(id)
@@ -199,7 +170,7 @@ export function useSfuVoice({
     entry.audio.remove()
   }, [])
 
-  /** 把一条远端音轨挂到该成员专属的 <audio> 上（重订阅不重复建）。 */
+  /** 远端音轨挂到成员专属 <audio>，重订阅不重复建 */
   const attachRemote = useCallback(
     (id: string, track: MediaStreamTrack) => {
       let entry = remoteRef.current.get(id)
@@ -229,14 +200,11 @@ export function useSfuVoice({
         entry.stream.addTrack(track)
       }
       entry.audio.srcObject = entry.stream
-      // 自动播放可能被拦：加入动作本身是用户手势，通常能过；失败就静默，
-      // 面板上有「音量」可让用户再点一次。
+      // 自动播放可能被浏览器拦，失败静默；用户可点面板音量重试
       void entry.audio.play().catch(() => {})
     },
     [applyVolume]
   )
-
-  // ==================== 媒体通道监看 ====================
 
   const watchdogRef = useRef<number | null>(null)
 
@@ -272,9 +240,7 @@ export function useSfuVoice({
     }, 500)
   }, [clearWatchdog])
 
-  // ==================== 协商 ====================
-
-  /** 依次处理应答，避免两次 offer 的 createAnswer 交错。 */
+  /** 依次处理应答，避免两次 offer 的 createAnswer 交错 */
   const enqueue = useCallback((task: () => Promise<void>) => {
     descriptionTailRef.current = descriptionTailRef.current
       .then(task)
@@ -283,7 +249,7 @@ export function useSfuVoice({
       })
   }, [])
 
-  /** 把排队的候选补进已就位的远端描述。过期候选直接忽略。 */
+  /** 排队候选补进已就位的远端描述，过期候选忽略 */
   const flushCandidates = useCallback(async (pc: RTCPeerConnection) => {
     const candidates = pendingCandidatesRef.current.splice(0)
     for (const candidate of candidates) {
@@ -301,11 +267,9 @@ export function useSfuVoice({
       if (!pc) return
       if (pc.signalingState === 'have-local-offer') return
       if (description.revision <= lastRevisionRef.current) {
-        // 迟到的旧 offer：版本比已应用的低，直接丢。
         return
       }
-      // mid → publication 必须在 setRemoteDescription **之前**就位：
-      // ontrack 是在 setRemoteDescription 内部触发的。
+      // mid 映射必须在 setRemoteDescription 前就位，ontrack 在其中触发
       const midMap = new Map<string, string>()
       for (const track of description.tracks) {
         midMap.set(track.mid, track.publicationId)
@@ -316,8 +280,7 @@ export function useSfuVoice({
       await pc.setRemoteDescription(description.sdp)
       await flushCandidates(pc)
 
-      // 自己那条 m-line：把麦克风挂上去。必须在 createAnswer 之前，
-      // 否则 answer 会把它标成不发送，服务端就永远收不到我的声音。
+      // 麦克风必须在 createAnswer 前挂上，否则 answer 会标为不发送
       const self = selfIdRef.current
       const sendMid = ownSendMid(description, self)
       const track = micTrackRef.current
@@ -331,8 +294,7 @@ export function useSfuVoice({
           if (transceiver.sender.track !== track) {
             await transceiver.sender.replaceTrack(track)
           }
-          // 兜底：万一浏览器把这条 m-line 的方向留成了 recvonly
-          // （addTrack 未按预期关联），显式改成只发。
+          // 浏览器可能把 m-line 方向留成 recvonly，显式改为 sendonly
           if (transceiver.direction === 'recvonly') {
             transceiver.direction = 'sendonly'
           }
@@ -361,7 +323,7 @@ export function useSfuVoice({
     [flushCandidates, roomId, sendVoice]
   )
 
-  /** 真正把一条信令喂给 PC（connectionId 已确认过）。 */
+  /** 把一条已确认 connectionId 的信令喂给 PC */
   const dispatchSignal = useCallback(
     (incoming: VoiceSignalMessage) => {
       if (incoming.kind === 'description') {
@@ -374,9 +336,7 @@ export function useSfuVoice({
       if (!candidate?.candidate) return
       const pc = pcRef.current
       if (!pc) return
-      // 候选可能早于 offer 到达（服务端是 trickle）：此时 addIceCandidate 会
-      // 因为没有远端描述直接抛错，而候选本身完全有效。先排队，等
-      // setRemoteDescription 之后统一补——否则会整批丢掉连通性最关键的候选。
+      // trickle 候选可能早于 offer，先排队，setRemoteDescription 后再补
       if (!pc.remoteDescription) {
         if (pendingCandidatesRef.current.length < MAX_PENDING_CANDIDATES) {
           pendingCandidatesRef.current.push(candidate)
@@ -384,7 +344,6 @@ export function useSfuVoice({
         return
       }
       void pc.addIceCandidate(candidate).catch(() => {
-        // 候选晚到/已过期很常见，不需要打扰用户。
       })
     },
     [answerOffer, enqueue]
@@ -392,22 +351,19 @@ export function useSfuVoice({
 
   const handleSignal = useCallback(
     (incoming: VoiceSignalMessage) => {
-      // state 未到：还不知道自己的 connectionId，先存着，别把第一个 offer 丢掉。
+      // state 未到时先缓存信令，避免丢掉首个 offer
       if (!connectionIdRef.current) {
         if (pendingSignalsRef.current.length < MAX_PENDING_SIGNALS) {
           pendingSignalsRef.current.push(incoming)
         }
         return
       }
-      // 信令只认自己那条连接：拿别人的 connectionId 一律丢弃（回错误等于
-      // 确认这个 id 存在）。
+      // 只处理自己 connectionId 的信令；回错误会暴露 id 是否存在
       if (incoming.connectionId !== connectionIdRef.current) return
       dispatchSignal(incoming)
     },
     [dispatchSignal]
   )
-
-  // ==================== 状态与成员 ====================
 
   const applyState = useCallback(
     (state: VoiceStateMessage) => {
@@ -415,8 +371,7 @@ export function useSfuVoice({
       setSelfId(state.self.peerId)
       selfIdRef.current = state.self.peerId
 
-      // 身份坐实后，把 state 之前收到的信令补进协商队列。顺序很重要：
-      // `answerOffer` 要先知道自己是谁才能认出「我发」的那条 m-line。
+      // 身份确定后再处理缓存信令：answerOffer 需要 selfId 认出自己那条 m-line
       const buffered = pendingSignalsRef.current.splice(0)
       for (const signal of buffered) {
         if (signal.connectionId !== state.self.connectionId) continue
@@ -438,7 +393,7 @@ export function useSfuVoice({
       }
       setVoiceMutedIds(muted)
 
-      // 强制静音期间本地麦克风必须真的关掉，否则「被静音」只是 UI 上的字。
+      // 强制静音时同时关闭本地轨
       const selfMuted = muted.has(state.self.peerId)
       const track = micTrackRef.current
       if (track) {
@@ -447,7 +402,7 @@ export function useSfuVoice({
       if (selfMuted && micEnabledRef.current) setMicEnabled(false)
       if (!selfMuted && !micEnabledRef.current) setMicEnabled(true)
 
-      // 离开的人：把他的播放元素收掉，否则会留一条永久静音的轨。
+      // 清理离会成员的播放元素
       const alive = new Set(state.members.map((member) => member.peerId))
       for (const id of Array.from(remoteRef.current.keys())) {
         if (!alive.has(id)) cleanupRemote(id)
@@ -455,8 +410,6 @@ export function useSfuVoice({
     },
     [cleanupRemote, dispatchSignal]
   )
-
-  // ==================== 加入 / 离开 ====================
 
   const teardownMedia = useCallback(() => {
     clearWatchdog()
@@ -477,8 +430,7 @@ export function useSfuVoice({
     micGainRef.current = null
     monitorGainRef.current = null
     localAnalyserRef.current = null
-    // 采集没了就没有可用的电平：发出去的是 null，不是"静音"——Live2D 语音
-    // 口型据此停手，不然声音停了嘴还在动。
+    // 无采集时发布 null 电平，口型据此停止
     publishMicAnalyser(null)
     localStreamRef.current?.getTracks().forEach((track) => track.stop())
     localStreamRef.current = null
@@ -508,7 +460,7 @@ export function useSfuVoice({
     setAudioLevels(new Map())
   }, [releaseCapture, roomId, sendVoice, teardownMedia])
 
-  /** 采一条带增益与反送通路的麦克风流。 */
+  /** 采集带增益与反送通路的麦克风流 */
   const startCapture = useCallback(async (): Promise<MediaStreamTrack> => {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -519,8 +471,7 @@ export function useSfuVoice({
       } as MediaTrackConstraints,
     })
     localStreamRef.current = stream
-    // 不强制 AudioContext 采样率：硬件是 44.1k（蓝牙 HFP 尤其常见）时，
-    // 强制 48k 会造成采集→上下文双重重采样，反送和上行都会周期性卡顿。
+    // 不强制 AudioContext 采样率：44.1k 硬件强制 48k 会双重重采样导致卡顿
     const ctx = new AudioContext()
     const source = ctx.createMediaStreamSource(stream)
     const micGain = ctx.createGain()
@@ -543,26 +494,21 @@ export function useSfuVoice({
     localAnalyserRef.current = analyser
     const track = produceDest.stream.getAudioTracks()[0]
     track.enabled = micEnabledRef.current
-    // 默认是静音的：静音时不发布电平，否则角色会一边"闭麦"一边按嘴型说话，
-    // 等于把「我正在说话」这件事告诉全房间。
+    // 默认静音，静音时不发布电平
     publishMicAnalyser(track.enabled ? analyser : null)
     return track
   }, [])
 
-  /** 建 PC 并发出 join。麦克风轨在收到 offer 后由 answerOffer 挂上。 */
+  /** 建 PC 并发出 join，麦克风轨收到 offer 后挂上 */
   const startSession = useCallback(() => {
     const active = socketRef.current
     if (!active?.connected || !roomId || !micTrackRef.current) return
     teardownMedia()
 
-    // iceServers 留空：媒体面就在服务端，它对端给出的是可直接连通的候选。
-    // 服务端部署在 NAT 后面时由 SHARE_MEDIA_PUBLIC_IP 提供 1:1 地址。
+    // iceServers 留空，服务端直接给可连通候选；NAT 后由 SHARE_MEDIA_PUBLIC_IP 提供地址
     const pc = new RTCPeerConnection({ iceServers: [] })
     pcRef.current = pc
-    // 先 addTrack 再等 offer：从远端 recvonly 的 m-line 建出来的 transceiver
-    // 默认方向是 recvonly，只 replaceTrack 不会真的发送——answer 里那条 m-line
-    // 会变成 inactive，服务端永远收不到声音。提前 addTrack 让浏览器在应用
-    // offer 时把这条本地轨关联到可接收的 m-line 上，方向随之变成 sendonly。
+    // 先 addTrack 再等 offer：否则 recvonly m-line 只 replaceTrack 不会产生 sendonly，服务端收不到声音
     const track = micTrackRef.current
     if (track) pc.addTrack(track)
 
@@ -600,7 +546,7 @@ export function useSfuVoice({
   }, [armWatchdog, attachRemote, roomId, sendVoice, teardownMedia, username])
 
   const join = useCallback(async () => {
-    // enabled=false 表示这条链路没被选中（当前语音由 Piik 承载）。
+    // enabled=false 表示这条链路没被选中（当前语音由 Piik 承载）
     if (!enabled || !roomId || joining || joined) return
     if (!socketRef.current?.connected) {
       message.error(t('实时连接未就绪，请稍后重试'))
@@ -631,15 +577,11 @@ export function useSfuVoice({
     startSession,
   ])
 
-  // ==================== socket 事件 ====================
-
   useEffect(() => {
     if (!socket) return
 
     const onMessage = (raw: unknown) => {
-      // 服务端发的是 JSON **对象**（`hub.EmitTo` 直接传 Go struct）。只认字符串
-      // 会把整条下行丢弃——「加入了但永远收不到 state / offer」就是这么来的。
-      // 字符串分支留着兼容旧服务端/代理二次编码的形态。
+      // 服务端发 JSON 对象；字符串分支兼容二次编码的代理
       let parsed: VoiceServerMessage | null = null
       if (typeof raw === 'string') {
         try {
@@ -674,7 +616,7 @@ export function useSfuVoice({
           }
           return
         case 'voice.error':
-          // 语音的 `voice` 事件是即发即忘，失败只能靠这条回来。
+          // voice 事件即发即忘，失败靠 voice.error 返回
           if (parsed.message) message.error(parsed.message)
           return
         default:
@@ -683,8 +625,7 @@ export function useSfuVoice({
     }
 
     const onDisconnect = () => {
-      // socket 断了媒体也活不了：先摘掉 PC，但保留麦克风采集，
-      // 重连后直接重建会话，用户不用再授权一次。
+      // 断连时摘掉 PC 但保留采集，重连后直接重建会话
       teardownMedia()
       setMediaConnected(false)
       if (wantJoinedRef.current) {
@@ -710,8 +651,6 @@ export function useSfuVoice({
     }
   }, [applyState, handleSignal, leave, socket, startSession, teardownMedia])
 
-  // ==================== 控制方法 ====================
-
   const toggleMic = useCallback(() => {
     if (voiceMutedIds.has(selfIdRef.current ?? '')) {
       message.warning(t('您已被管理员语音禁言'))
@@ -722,7 +661,7 @@ export function useSfuVoice({
     track.enabled = !track.enabled
     setMicEnabled(track.enabled)
     micEnabledRef.current = track.enabled
-    // 静音即停止发布电平（见 lib/mic-level 的说明）
+    // 静音时停止发布电平
     publishMicAnalyser(track.enabled ? localAnalyserRef.current : null)
   }, [voiceMutedIds])
 
@@ -730,9 +669,7 @@ export function useSfuVoice({
     setMonitorEnabled((prev) => !prev)
   }, [])
 
-  // 反送按浏览器分派（与 LiveKit 版一致）：
-  // - Chromium：gUM 原始流经 <audio> 播放（单一采集时钟）
-  // - Firefox：元素播放实时 MediaStream 有缓冲积压缺陷，改走上下文直连
+  // 反送按浏览器分派：Firefox 元素播放实时流有缓冲积压，改走 AudioContext 直连
   const isFirefox = /firefox/i.test(navigator.userAgent)
   useEffect(() => {
     const on = joined && monitorEnabled
@@ -791,14 +728,11 @@ export function useSfuVoice({
     if (monitorAudioRef.current) monitorAudioRef.current.volume = clamped
   }, [])
 
-  // ==================== 管理操作 ====================
-
   const muteVoiceMember = useCallback(
     async (id: string, muted: boolean) => {
       if (!roomId) return { success: false, message: t('未在房间中') }
       sendVoice({ t: 'voice.mute', roomId, peerId: id, muted })
-      // 权限与结果由服务端推 voice.state / voice.error 回来；
-      // 面板不需要 await 一个可能永远不来的 ack。
+      // 结果由 voice.state / voice.error 推回，无 ack
       return { success: true }
     },
     [roomId, sendVoice]
@@ -812,8 +746,6 @@ export function useSfuVoice({
     },
     [roomId, sendVoice]
   )
-
-  // ==================== 电平检测 ====================
 
   useEffect(() => {
     if (!joined) return
@@ -838,8 +770,6 @@ export function useSfuVoice({
     return () => window.clearInterval(timer)
   }, [joined])
 
-  // ==================== 传输协议检测 ====================
-
   useEffect(() => {
     if (!joined) return
     let cancelled = false
@@ -857,7 +787,7 @@ export function useSfuVoice({
     }
   }, [joined])
 
-  // 卸载兜底：AudioContext.close 二次关闭走 Promise 拒绝，须显式 catch。
+  // 卸载时 close 可能二次调用，需 catch Promise 拒绝
   useEffect(() => {
     return () => {
       clearWatchdog()

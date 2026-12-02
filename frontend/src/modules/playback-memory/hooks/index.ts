@@ -1,6 +1,4 @@
-/**
- * Playback Memory Hooks Barrel Export
- */
+/** Playback Memory hooks barrel export */
 export { useServerHeartbeat } from './useServerHeartbeat'
 export type {
   UseServerHeartbeatOptions,

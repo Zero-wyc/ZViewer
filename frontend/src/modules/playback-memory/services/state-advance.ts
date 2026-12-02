@@ -1,20 +1,17 @@
 /**
- * 客户端进度推算服务。
+ * 客户端进度推算
  *
- * 当房主离线、服务器接管广播时，观众端在两次 server-heartbeat 之间
- * 也需要本地推算进度，保证播放流畅（避免每 2s 才更新一次 currentTime）。
- *
- * 推算公式与后端 playbackMemoryService.advanceState 一致：
- *   elapsed = (Date.now() - lastUpdatedAt) / 1000
- *   actualCurrentTime = currentTime + elapsed * playbackRate * (isPlaying ? 1 : 0)
+ * 房主离线、服务器接管广播时，观众端在两次 server-heartbeat 之间本地推算，
+ * 不必每 2s 才更新一次。公式与后端 playbackMemoryService.advanceState 一致：
+ * currentTime + elapsed(秒) * playbackRate，暂停时不加。
  */
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
 
 /**
- * 客户端推算当前播放进度。
+ * 推算当前播放进度
  *
- * @param state 最近一次收到的状态（含 updatedAt 时间戳）
- * @returns 推算后的 currentTime（秒）
+ * @param state 最近一次收到的状态，updatedAt 为毫秒时间戳
+ * @returns currentTime，秒
  */
 export function estimateCurrentTime(
   state: WatchTogetherState & { updatedAt?: number }
@@ -35,9 +32,7 @@ export function estimateCurrentTime(
   return estimated
 }
 
-/**
- * 判断视频是否已播放结束（基于推算进度）。
- */
+/** 基于推算进度判断是否已播完 */
 export function isPlaybackEnded(
   state: WatchTogetherState & { updatedAt?: number }
 ): boolean {

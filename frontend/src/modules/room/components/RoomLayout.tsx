@@ -41,33 +41,23 @@ interface RoomLayoutProps {
   rightPanel: ReactNode
   /** 控制卡片在移动端横向滚动时的标签，按 controls 子节点顺序提供 */
   controlLabels?: string[]
-  /**
-   * 每条共享连接（边）的统计。
-   * 共享状态下侧栏的「共享情况」面板直接消费；多观众时逐条列出。
-   */
+  /** 每条共享连接的统计，共享状态侧栏逐条展示 */
   edges?: ShareEdgeStats[]
-  /** 采集实测帧率（发送端，来自 WebrtcSharePage 帧率计；无观众时也有值） */
+  /** 发送端采集帧率（无观众时也有值） */
   captureFps?: number | null
   /** 共享角色：发送端 / 接收端 */
   sharingRole?: 'sender' | 'receiver'
   /** 共享模式标签，默认服务器中转 */
   sharingMode?: SharingMode
-  /** P2P 连接日志（观众侧）：候选、STUN 可达性、打洞结果。 */
+  /** P2P 连接日志（观众侧）：候选、STUN 可达性、打洞结果 */
   connectionLog?: ConnectionLogEntry[]
-  /** 清空连接日志。 */
+  /** 清空连接日志 */
   onClearConnectionLog?: () => void
-  /**
-   * 显式覆盖共享状态判断。
-   * 未提供时，自动判断为 `mode === 'screen-share' && store.isSharing`。
-   */
+  /** 显式覆盖共享状态；缺省时按 mode === 'screen-share' && store.isSharing 判断 */
   sharingActive?: boolean
-  /**
-   * CSS 模拟的网页全屏状态（由播放器组件如 WatchTogetherPanel 提升）。
-   * 用于在网页全屏时隐藏底部卡片等页面元素。
-   */
+  /** CSS 模拟的网页全屏状态，用于隐藏底部卡片等页面元素 */
   webFullscreen?: boolean
-  /** 模式切换回调（页面级 useRoomModeSwitch 提供）：
-   *  一起看/投屏时顶栏滑块触发；一起听时滑块已移至音乐顶导航 */
+  /** 模式切换回调；一起听时滑块在音乐顶导航 */
   onSwitchMode?: (mode: RoomMode) => void
   /** 模式切换进行中（页面级 hook 状态）：主区域加载占位 + 滑块禁用 */
   isModeSwitching?: boolean
@@ -81,12 +71,8 @@ interface RoomModeSwitchBarProps {
   isSwitching?: boolean
 }
 
-/**
- * 顶部模式切换栏：房主显示三模式滑块（当前模式高亮），观众只显示当前模式标签。
- * 一起看/投屏时渲染于 RoomLayout 顶栏；一起听时注入音乐顶导航
- * （MusicTopNav 的 modeSwitchSlot，位于账户按钮左侧）。
- */
-/** 模式滑块的选项：模块级常量，避免每次渲染都造一个新数组。 */
+/** 顶部模式切换栏：房主显示三模式滑块，观众只显示当前模式标签 */
+/** 模式滑块选项：模块级常量，避免每次渲染重建 */
 const MODE_OPTIONS = MODE_ORDER.map((mode) => ({
   value: mode,
   label: MODE_LABELS[mode],
@@ -143,10 +129,8 @@ export function RoomLayout({
   isModeSwitching = false,
 }: RoomLayoutProps) {
   const { guardNavigate, confirmModal: exitGuardModal } = useRoomExitGuard()
-  // defaultBack 由 guardNavigate 统一处理：
-  // 在房间内时弹出确认对话框，确认后仅导航离开——房间保持运行，
-  // activeRoomId 保留，右上角显示「回到房间」入口；
-  // 进入/创建新房间时才真正释放旧房间（见 RoomPage 挂载逻辑）。
+  // guardNavigate 在房间内只弹确认框并导航离开，保留 activeRoomId 供「回到房间」入口
+  // 进入/创建新房间时才真正释放旧房间（见 RoomPage）
   const defaultBack = () => guardNavigate('/')
   const handleBack = onBack ?? defaultBack
   // 移动端默认收起侧栏，给视频留出更多空间；桌面端默认展开
@@ -156,7 +140,7 @@ export function RoomLayout({
   })
   const toggleRightPanel = () => setIsRightPanelOpen((open) => !open)
 
-  // 检测浏览器原生全屏状态：原生全屏时右侧面板采用悬浮覆盖，非全屏时为固定侧边栏
+  // 原生全屏时侧栏悬浮覆盖，非全屏时为固定侧边栏
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false)
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -168,18 +152,16 @@ export function RoomLayout({
   }, [])
 
   const roomMode = useRoomStore((state) => state.mode)
-  // 一起听模式：无评论区/弹幕轨道/实时弹幕——整个右侧面板与展开按钮
-  // 一并隐藏（房主/观众两侧共用本布局，一处生效）
+  // 一起听模式隐藏整个右侧面板与展开按钮
   const hideRightPanel = roomMode === 'listen-together'
   const storeIsSharing = useRoomStore((state) => state.isSharing)
 
   const isSharing =
     sharingActive ?? (roomMode === 'screen-share' && storeIsSharing)
 
-  // 播放器容器使用固定高度（calc(100vh - 220px)），不使用 aspect-video，
-  // 避免右侧面板内容撑开导致播放器高度变化。
+  // 播放器容器用固定高度，避免侧栏内容撑开改变播放器高度
 
-  // 共享状态下：侧栏显示「共享情况」面板，评论区（rightPanel）移动到下方 controls 区域
+  // 共享时侧栏显示「共享情况」，评论区移到下方 controls
   const effectiveRightPanel = isSharing ? (
     <SharingStatusPanel
       edges={edges}
@@ -193,7 +175,7 @@ export function RoomLayout({
     rightPanel
   )
 
-  // 共享状态下：将评论区（rightPanel）追加到下方 controls 区域与原 controls 合并渲染
+  // 共享时评论区追加到下方 controls 合并渲染
   const effectiveControls = isSharing ? (
     controls ? (
       <>
@@ -207,7 +189,7 @@ export function RoomLayout({
     controls
   )
 
-  // 根据当前模式渲染主区域：切换中显示加载占位，否则渲染调用方传入的 mainContent
+  // 切换中显示加载占位，否则渲染 mainContent
   const renderMainContent = () => {
     if (isModeSwitching) {
       return (
@@ -220,9 +202,8 @@ export function RoomLayout({
     return mainContent
   }
 
-  // 顶部模式切换栏：渲染于顶栏中段（一起看/投屏）。
-  // 一起听模式滑块移至音乐顶导航（MusicTopNav 的 modeSwitchSlot），
-  // 由调用方经 MusicAppShell 的 topNavExtra 注入，此处不再渲染。
+  // 模式切换栏渲染于顶栏中段（一起看/投屏）
+  // 一起听时由调用方经 MusicAppShell.topNavExtra 注入音乐顶导航，此处不渲染
   const modeSwitchBar = (
     <RoomModeSwitchBar
       isHost={isHost}
@@ -231,13 +212,9 @@ export function RoomLayout({
     />
   )
 
-  // 右侧评论/弹幕面板：
-  // - 桌面端：固定宽度侧边栏（320px），独立卡片式设计（圆角 + 边框 + 阴影）。
-  //   高度通过外层 absolute 容器 h-full 与左侧视频严格等高；动画由父容器
-  //   的 translateX 与占位区 width 共同完成，避免直接对 panel 做 width/scale。
-  // - 移动端：从右侧滑入的全宽抽屉，覆盖在视频区域上方，避免 320px 超出窄屏。
-  // - 原生全屏：悬浮卡片从右侧滑入，带圆角和强阴影。
-  // - 一起听模式：不渲染（hideRightPanel）。
+  // 桌面端固定 320px 侧栏，与视频等高；移动端全宽抽屉覆盖视频
+  // 动画由父容器 translateX 与占位区 width 完成，不对 panel 做 width/scale
+  // 原生全屏为悬浮卡片；一起听模式不渲染
   const rightPanelNode = hideRightPanel ? null : (
     <div
       className={cn(
@@ -260,7 +237,7 @@ export function RoomLayout({
     </div>
   )
 
-  // 展开 Fragment，收集真实子节点，确保 controls 传入 Fragment 时仍能分成独立卡片
+  // 展开 Fragment 收集真实子节点，controls 传 Fragment 时仍能拆成独立卡片
   function flattenChildren(node: ReactNode): ReactNode[] {
     return Children.toArray(node).flatMap((child) => {
       if (isValidElement(child) && child.type === Fragment) {
@@ -274,16 +251,15 @@ export function RoomLayout({
     ? flattenChildren(effectiveControls)
     : []
 
-  // 移动端控制卡片的标签：调用方未提供时按索引生成默认文本
+  // 调用方未提供标签时按索引生成
   const mobileCardLabels = controlLabels?.length
     ? controlLabels.slice(0, controlChildren.length)
     : controlChildren.map((_, i) => t('卡片 {{value}}', { value: i + 1 }))
 
-  // 移动端控制卡片横向滚动的当前索引与滚动处理
   const mobileCardsScrollRef = useRef<HTMLDivElement>(null)
   const [activeControlIndex, setActiveControlIndex] = useState(0)
 
-  // React Compiler 无法保留现有手动 memoization，此处依赖已手动优化。
+  // 手动 memoization 已优化，React Compiler 规则不适用
   /* eslint-disable react-hooks/preserve-manual-memoization */
   const handleMobileCardsScroll = useCallback(() => {
     const el = mobileCardsScrollRef.current
@@ -315,7 +291,7 @@ export function RoomLayout({
 
   const roomContent = (
     <>
-      {/* 顶部工具栏：返回、模式切换、右侧操作在同一行，避免 absolute 重叠 */}
+      {/* 返回、模式切换与右侧操作同行，避免 absolute 重叠 */}
       <div className="z-30 flex flex-none items-center justify-between gap-2 px-2 pt-3 pb-2 md:px-4 md:pt-4">
         <Button
           variant="ghost"
@@ -332,8 +308,8 @@ export function RoomLayout({
           {t('返回')}
         </Button>
 
-        {/* 顶部模式切换栏（玻璃拟态 + Monet 主题变量，当前模式高亮）：
-            一起听模式下移至音乐顶导航，此处隐藏（返回按钮独占左，右侧操作收尾） */}
+        {/* 顶部模式切换栏：当前模式高亮
+            一起听时移至音乐顶导航，此处隐藏 */}
         {!hideRightPanel && (
           <div className="flex flex-1 justify-center px-2">{modeSwitchBar}</div>
         )}
@@ -380,10 +356,10 @@ export function RoomLayout({
       >
         {/* 左侧播放器：决定整个容器高度，flex-1 随侧栏开闭平滑改变宽度 */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {/* 不要给视频容器加 rounded / 圆角裁剪：border-radius + clip 会让
-              Chrome 把 <video> 画进离屏裁剪层，不再是独立视频层，NVIDIA RTX
-              VSR / HDR 等视频后处理会直接跳过（YouTube 播放器同款问题）。
-              播放器本身铺满黑底，直角与圆角在视觉上几乎无差别。 */}
+          {/* 视频容器不加圆角裁剪：border-radius + clip 会让 Chrome 把 <video>
+              放进离屏裁剪层，不再是独立视频层，NVIDIA RTX VSR / HDR
+              等视频后处理会跳过（YouTube 播放器同款问题）
+              播放器铺满黑底，直角与圆角视觉差异很小 */}
           <div className="relative aspect-[4/3] w-full overflow-hidden bg-black md:aspect-video">
             {renderMainContent()}
             {isNativeFullscreen && !webFullscreen && rightPanelNode}
@@ -438,15 +414,15 @@ export function RoomLayout({
             : 'h-[calc(100vh-64px)]'
         )}
       >
-        {/* 网页全屏时仍然使用 Card，避免容器类型切换导致 WatchTogetherPanel 重新挂载、
-          ArtPlayer 重建而重新加载视频。通过 !important 覆盖 glass 样式，使内部 fixed
-          定位的 .zart-stage 能相对于 viewport 铺满整个窗口。 */}
+        {/* 网页全屏仍用 Card，避免容器类型切换导致 WatchTogetherPanel
+          重新挂载、ArtPlayer 重建而重载视频；用 !important 覆盖 glass 样式
+          让内部 fixed 的 .zart-stage 相对 viewport 铺满窗口 */}
         <Card
           disableAnimation={webFullscreen}
           className={cn(
-            // zart-stage-host：见 art-overrides.css。播放器卡片的
-            // backdrop-filter 会让整棵子树进入离屏合成层，视频不再独立输出，
-            // RTX VSR 直接失效；卡片本身就是黑底舞台，模糊背景也看不到。
+            // zart-stage-host 见 art-overrides.css；backdrop-filter 会让子树
+            // 进入离屏合成层，视频不再独立输出，RTX VSR 失效
+            // 卡片本身是黑底舞台，模糊背景看不到
             'zart-stage-host relative flex flex-none flex-col overflow-hidden min-h-0 bg-transparent',
             webFullscreen
               ? 'h-full w-full !rounded-none !border-0 !bg-black !p-0 !shadow-none !backdrop-filter-none'
@@ -460,7 +436,7 @@ export function RoomLayout({
           <div className="w-full max-w-[1400px] flex-none mt-2 md:mt-4">
             {(() => {
               if (controlChildren.length === 1) {
-                // 共享状态下评论区单独在下方时限制高度，避免无限撑开
+                // 共享时评论区单独在下方时限制高度
                 return (
                   <div
                     className={isSharing ? 'h-[360px] md:h-[500px]' : 'h-full'}
@@ -469,8 +445,8 @@ export function RoomLayout({
                   </div>
                 )
               }
-              // 三个控制卡片固定等高 340px，内部内容各自滚动。
-              // 桌面端三列平铺；移动端改为横向滚动，避免纵向堆叠占用过多空间。
+              // 控制卡片固定等高 340px，内部各自滚动
+              // 桌面端三列平铺；移动端横向滚动
               return (
                 <>
                   {/* 移动端：横向滚动卡片，顶部显示 Tab 标签便于切换 */}
@@ -538,9 +514,9 @@ export function RoomLayout({
                       ))}
                     </div>
                   </div>
-                  {/* 桌面端：根据卡片数量动态列数，避免少量卡片时宽度过小。
-                    1 张 → 单列占满；2 张 → 两列；3 张及以上 → 三列。
-                    高度随容器放宽等比放大（clamp 视口自适应，上限 420px）。 */}
+                  {/* 桌面端按卡片数量动态列数，避免少量卡片宽度过小
+                    1 张占满，2 张两列，3 张及以上三列
+                    高度随容器放大（clamp 自适应，上限 420px） */}
                   <div
                     className={cn(
                       'hidden h-[clamp(340px,42vh,420px)] gap-4 lg:grid',

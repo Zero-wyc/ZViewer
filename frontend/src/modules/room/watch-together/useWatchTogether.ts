@@ -58,11 +58,7 @@ interface UseWatchTogetherOptions {
   roomId: string
   isHost: boolean
   videoRef: React.RefObject<HTMLVideoElement | null>
-  /**
-   * 房主刷新/重连恢复时由后端返回的最近一次播放状态。
-   * 提供时，loadMovie 加载完成后若 currentMovieId 与之匹配，
-   * 则将 currentTime 设置为 initialPlayback.currentTime 并强制暂停（不自动播放）。
-   */
+  /** 恢复的播放状态：loadMovie 完成后按 id 匹配并设时间、强制暂停 */
   initialPlayback?: {
     currentTime: number
     isPlaying: boolean
@@ -84,13 +80,8 @@ interface UseWatchTogetherOptions {
 }
 
 /**
- * 一起看聚合 Hook：组合 useVideoSource（视频源管理）与 useSyncPlayback（同步核心），
- * 并保留 B站 清晰度切换、影片列表/当前影片同步、pendingQualityChange 消费等业务逻辑。
- *
- * v2 重构：影片 → 播放源的解析决策抽取到 movie-source-resolver.ts，
- * loadMovie 只保留编排（状态构建 / attach / 恢复进度 / 失败回退）。
- *
- * 对外导出签名与重构前完全一致，WatchTogetherPanel.tsx 无需修改。
+ * 一起看聚合 hook：useVideoSource + useSyncPlayback，加清晰度、影片列表、恢复进度。
+ * 源解析决策在 movie-source-resolver.ts，loadMovie 只做编排
  */
 export function useWatchTogether({
   roomId,
@@ -99,8 +90,7 @@ export function useWatchTogether({
   initialPlayback,
 }: UseWatchTogetherOptions) {
   const { socket } = useSocket()
-  // 使用 useShallow 做浅比较，避免无 selector 订阅整个 store 导致任何字段变化都触发重渲染。
-  // 特别是无害字段（viewers/isReloading 等）变化不应触发本 hook 重执行。
+  // useShallow 浅比较，避免无关字段变化触发重渲染
   const {
     watchTogether,
     setWatchTogether,
@@ -137,20 +127,14 @@ export function useWatchTogether({
     }))
   )
   const isHostRef = useRef(isHost)
-  // 事件抑制采用计数式实现：多个异步流程（attach/恢复/seek/缓冲下载）重叠时，
-  // 任一流程完成只释放自己的一次抑制，不再误伤其他进行中的流程
-  // （旧单布尔实现存在"先完成者提前释放抑制窗口"导致事件泄漏广播的问题）。
-  // useState 惰性初始化持有：initializer 仅首渲染执行一次，引用跨渲染稳定
-  // （直接调用 createSuppressRef() 会每次渲染创建全新对象，count 归零），
-  // 且不在渲染期间读写 ref（react-hooks v6 refs 规则）。
+  // 事件抑制用计数式：多流程重叠时各自释放，不会误伤其他进行中的流程。
+// useState 惰性初始化保证 ref 跨渲染稳定，且不在渲染期读写
   const [suppressEventsRef] = useState(createSuppressRef)
   const lastLoadedMovieRef = useRef<{
     id: number
     url: string
   } | null>(null)
-  // 房主刷新恢复：用于在 loadMovie 完成后应用 initialPlayback.currentTime 并暂停
-  // 通过 ref 暂存，避免修改 effect 依赖导致 loadMovie 重新触发
-  // 采用 latest ref pattern：每次渲染同步，确保 loadMovie 内部读到最新值
+  // 恢复状态用 ref 暂存，latest ref pattern 保证 loadMovie 读到最新值
   const initialPlaybackRef = useRef(initialPlayback)
   useEffect(() => {
     initialPlaybackRef.current = initialPlayback
@@ -165,46 +149,35 @@ export function useWatchTogether({
   /** 同步当前缓冲模式 key，供观众端 attach 后清理标记 */
   const bufferedKeyRef = useRef<string | null>(null)
 
-  // reloadBilibili 并发重入保护：手动点击重载与 stalled/error 自动重载可能重叠，
-  // 若上一次解析尚未结束又发起新请求，会导致 suppressEventsRef 状态错乱
-  // （先结束的 finally 把 suppressEventsRef 重置为 false，但后结束的仍在解析中）
-  // 以及重复 UI 闪烁。ref 标记确保同一时刻只有一个 reloadBilibili 在执行。
+  // reloadBilibili 并发重入保护：同一时刻只跑一个，忙时请求记录后补跑
   const isReloadingBilibiliRef = useRef(false)
-  // reloadBilibili 执行期间收到的新请求不丢弃：记录后由 finally 补跑一次，
-  // 保证用户在解析期间切换 codec/CDN/CLI 偏好的最后一次也能生效。
+  // 忙期间的新请求不丢弃，由 finally 补跑最后一次
   const pendingBilibiliRerunRef = useRef<{
     options?: { preferMp4?: boolean }
   } | null>(null)
-  // 观众端 CLI 代理切换/清晰度覆盖的并发重入保护。
+  // 观众端 CLI 切换的并发重入保护
   const isViewerReloadingRef = useRef(false)
-  // 观众端 reload 忙时补跑标记（语义同 pendingBilibiliRerunRef）。
+  // 观众端忙时补跑标记
   const pendingViewerRerunRef = useRef(false)
 
-  // 加载代际：每次启动新的加载流程（loadMovie / reloadBilibili / previewPlay）递增。
-  // 旧流程在任意 await 恢复后若发现自己已过期（序号不再是最新）则静默放弃，
-  // 避免"快速切片 A(慢解析)→B(快)时 A 迟到完成覆盖 B"的竞态。
+  // 加载代际：旧流程在 await 后发现自己过期就静默放弃，避免慢 A 覆盖快 B
   const loadSeqRef = useRef(0)
 
-  // stalled/error 自动重载的治理状态（ref 保存，避免 effect 重订阅时归零）：
-  // - lastAutoReloadAtRef：上次自动重载时间戳
-  // - autoReloadCountRef：当前影片连续自动重载次数（达上限后停止自动重试）
-  // - autoReloadNotifiedRef：达到上限后仅提示一次
+  // 自动重载治理：上次时间、当前影片连续次数、达上限后的提示标记。
+// 用 ref 保存，effect 重订阅时不归零
   const lastAutoReloadAtRef = useRef(0)
   const autoReloadCountRef = useRef(0)
   const autoReloadNotifiedRef = useRef(false)
   const autoReloadSourceRef = useRef('')
   const autoReloadProgressRef = useRef<number | null>(null)
 
-  // loadMovie 失败信息与重试令牌：失败时在播放器上显示"重试"入口，
-  // retryLoadMovie 清除 lastLoadedMovieRef 并递增令牌重新触发加载 effect。
+  // 加载失败信息与重试令牌
   const [loadMovieError, setLoadMovieError] = useState<string | null>(null)
   const [retryToken, setRetryToken] = useState(0)
   /**
-   * 加载失败的影片 ID 集合：同一影片失败后不再自动重试。movies 列表引用
-   * 随房间同步频繁变化会反复触发本 effect，无此守卫时会对已失效影片形成
-   * 每秒数次的请求风暴（实测 11 分钟 2015 次对已删除影片的流请求）。
-   * 用户手动重试（retryLoadMovie）时清空。
-   */
+ * 失败影片 id 集合：同一影片不再自动重试，避免列表同步频繁触发请求风暴。
+ * 手动重试时清空
+ */
   const failedLoadMovieIdsRef = useRef<Set<number>>(new Set())
   const retryLoadMovie = useCallback(() => {
     setLoadMovieError(null)
@@ -217,7 +190,6 @@ export function useWatchTogether({
     isHostRef.current = isHost
   }, [isHost])
 
-  // 1. 视频源管理：applySourceToVideo / cleanupMedia / restoredRef / seekTo / reloadVideo
   const {
     applySourceToVideo,
     cleanupMedia,
@@ -231,7 +203,6 @@ export function useWatchTogether({
     isHostRef,
   })
 
-  // 2. 房主同步编排（组合广播+状态请求+心跳+事件绑定，内部按 isHostRef 判断）
   const { broadcastState, sendControl, forceSync } = useHostSync({
     roomId,
     isHostRef,
@@ -240,7 +211,6 @@ export function useWatchTogether({
     setWatchTogether,
   })
 
-  // 3. 观众同步编排（组合状态接收+服务器心跳，内部按 isHostRef 判断）
   useViewerSync({
     roomId,
     isHostRef,
@@ -253,7 +223,7 @@ export function useWatchTogether({
     reloadVideo,
   })
 
-  // 弹幕/字幕轨道同步（合并事件 track-change，后端新增转发 handler 修复功能失效 bug）
+  // 弹幕/字幕轨道同步走 track-change 事件
   const {
     broadcastDanmakuTrackChange,
     broadcastSubtitleTrackChange,
@@ -268,24 +238,17 @@ export function useWatchTogether({
   })
 
   /**
-   * 缓冲模式：从 B站 CDN 下载完整 m4s 流到 IndexedDB，缓存命中时直接复用。
-   *
-   * 提升到组件作用域以便 useBilibiliQuality（清晰度切换）与 loadMovie（影片加载）
-   * 共用同一实现。实际逻辑委托给 buffer-mode service，此处仅负责：
-   * - 创建 AbortController 供切换影片时取消
-   * - 进度回调更新 roomStore.bufferProgress（房主/观众共享 UI）
-   * - 错误分类提示
-   *
-   * @param state 当前播放状态（含 sourceUrl/audioUrl/cid/currentQn）
-   * @param movie 影片元数据（用于 bvid 与 title）
-   */
+ * 缓冲模式：B站 m4s 下载到 IndexedDB，供清晰度切换与影片加载共用。
+ * 逻辑委托 buffer-mode service；这里管 AbortController、进度写入与错误提示。
+ * @param state 播放状态  @param movie 影片元数据
+ */
   const fetchBlobsForBufferModeLocal = useCallback(
     async (
       state: WatchTogetherState,
       movie: Movie
     ): Promise<{ videoBlob: Blob; audioBlob: Blob }> => {
       const controller = new AbortController()
-      // 新下载开始前取消上一个未完成的下载，避免切影片/切清晰度后旧任务继续占用带宽
+      // 新下载前取消上一个
       downloadAbortRef.current?.abort()
       downloadAbortRef.current = controller
 
@@ -320,8 +283,7 @@ export function useWatchTogether({
         }
         throw err
       } finally {
-        // 仅当 ref 仍指向本次 controller 时才清理：
-        // 旧下载晚于新下载结束时，不能把新下载的引用与进度一并清掉
+        // 仅当 ref 仍指向本次 controller 才清理，避免旧下载清掉新任务
         if (downloadAbortRef.current === controller) {
           downloadAbortRef.current = null
           setBufferProgress(null)
@@ -331,17 +293,14 @@ export function useWatchTogether({
     [setBufferProgress]
   )
 
-  // 组件卸载时取消进行中的缓冲下载，避免退房/离开页面后继续占用带宽
+  // 卸载时取消下载
   useEffect(() => {
     return () => {
       downloadAbortRef.current?.abort()
     }
   }, [])
 
-  // B站 清晰度切换统一 Hook：封装 currentQuality/availableQualities/isSwitchingQuality
-  // 状态及房主/观众/列表触发的切换逻辑。
-  // 协议精简（v2）：不再传 socket/roomId，清晰度切换通过 broadcastState 推送完整 state 同步。
-  // 缓冲模式扩展（v3）：注入 fetchBlobsForBufferModeLocal，清晰度切换时下载新清晰度的 m4s。
+  // 清晰度切换统一 hook；通过 broadcastState 推送完整 state，缓冲模式注入下载函数
   const quality = useBilibiliQuality({
     videoRef,
     isHostRef,
@@ -353,22 +312,19 @@ export function useWatchTogether({
     fetchBlobsForBufferMode: fetchBlobsForBufferModeLocal,
   })
 
-  // 监听影片列表与当前播放影片的同步事件
+  // 监听影片列表与当前影片同步事件
   useEffect(() => {
     if (!socket) return
 
     const handleMovieList = (payload: { movies: MovieDto[] }) => {
-      // 后端广播的 movie-list 事件仅作实时刷新：直接覆盖本地缓存
-      // 防御性检查：仅接受属于当前房间的影片，避免切换房间时旧房间的事件
-      // 残留导致新房间显示其他房间的视频
+      // movie-list 事件只刷新当前房间影片，避免跨房间残留
       const currentRoomId = useRoomStore.getState().roomId
       const filtered = payload.movies.filter(
         (m) => !m.roomId || m.roomId === currentRoomId
       )
       const selectedMovieId = useRoomStore.getState().currentMovieId
       setMovies(filtered.map(mapDtoToMovie))
-      // The host ignores an empty current-movie during recovery, but an
-      // authoritative list that no longer contains the selection is a deletion.
+      // 恢复时空 current-movie 忽略，但权威列表已不含所选影片即视为删除
       if (
         selectedMovieId != null &&
         !filtered.some((m) => m.id === selectedMovieId)
@@ -378,8 +334,7 @@ export function useWatchTogether({
     }
 
     const handleCurrentMovie = (payload: { movieId: number | null }) => {
-      // 保留恢复时的旧影片，但接受有权限成员发起的非空切片事件。
-      // 否则服务端已选择新片，房主仍持续广播旧片源。
+      // 保留恢复时的旧影片，但接受有权限成员的非空切片
       if (
         isHostRef.current &&
         useRoomStore.getState().currentMovieId &&
@@ -389,7 +344,7 @@ export function useWatchTogether({
       setCurrentMovieId(payload.movieId)
     }
 
-    // 观众端：接收房主广播的预览源，直接加载播放（不经过影片列表）
+    // 观众端接收预览源直接播放，不经过影片列表
     const handlePreviewSource = (payload: { source: PreviewPlayRequest }) => {
       if (isHostRef.current) return
       const video = videoRef.current
@@ -436,15 +391,13 @@ export function useWatchTogether({
     socket.on(SOCKET_EVENT.CURRENT_MOVIE, handleCurrentMovie)
     socket.on(SOCKET_EVENT.PREVIEW_SOURCE, handlePreviewSource)
 
-    // 房间加入/刷新时优先通过 REST 接口加载影片列表
+    // 进房优先用 REST 加载影片列表
     fetchMovies(roomId).catch((err) => {
       console.error('[useWatchTogether] fetchMovies error:', err)
     })
     socket.emit(SOCKET_EVENT.REQUEST_CURRENT_MOVIE, { roomId })
 
-    // 房主刷新恢复：若 initialPlayback 中有 currentMovieId 且 store 中为 null，
-    // 主动写入 store 以触发 loadMovie effect（loadMovie 内部会应用 recovery.currentTime）
-    // 避免依赖后端 REQUEST_CURRENT_MOVIE 事件推送（房主断开期间后端可能已丢失 currentMovieId）
+    // 房主恢复时主动写入 currentMovieId，避免依赖可能丢失的后端事件
     const recovery = initialPlaybackRef.current
     if (
       isHostRef.current &&
@@ -475,8 +428,7 @@ export function useWatchTogether({
     setWatchTogether,
   ])
 
-  // 根据当前视频源类型计算可用清晰度列表。
-  // B站 DASH 流使用后端返回的真实 acceptQuality；其他单源类型返回空数组，由 UI 隐藏选择器。
+  // B站 DASH 用后端 acceptQuality；其他源返回空数组由 UI 隐藏选择器
   useEffect(() => {
     quality.syncFromState(watchTogether)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖已按字段列出，无需整个 watchTogether
@@ -489,7 +441,7 @@ export function useWatchTogether({
     quality.syncFromState,
   ])
 
-  // 房主：切换清晰度。重新解析对应 qn 的 URL、attach MSE 流并保留进度，同时广播给观众。
+  // 房主切清晰度：重新解析并 attach，保留进度，广播给观众
   const changeQuality = useCallback(
     async (qualityId: number) => {
       if (!isHostRef.current) return
@@ -508,29 +460,24 @@ export function useWatchTogether({
     [quality]
   )
 
-  // 房主：重新解析当前 B站 视频（用于解析偏好变更后即时生效）
-  // 自引用断开：finish 收尾闭包需补跑忙期间到达的最新请求，直接引用
-  // 自身 const 会触发声明前访问（react-hooks v6），以 ref 持有最新实现
-  //（与 usePlayerSource 的 attachInnerRef 同模式；补跑发生在 commit 后的
-  // 异步回调中，晚于 effect 同步，无空窗）。
+  // 自引用用 ref 持有：finish 需补跑最新请求，直接引用自身会触发声明前访问。
+// 补跑在 commit 后的异步回调中，无空窗
   const reloadBilibiliRef = useRef<
     (options?: { preferMp4?: boolean }) => Promise<void>
   >(async () => {})
   const reloadBilibili = useCallback(
     async (options?: { preferMp4?: boolean }) => {
-      // 并发重入保护：上一次解析仍在进行中（含超时未返回的挂起场景）时不并发执行，
-      // 避免多个解析请求并发导致 suppressEventsRef / isResolving 状态错乱。
-      // 忙时不丢弃请求：记录最新 options，由 finally 补跑一次（最后一次偏好生效）。
+      // 并发重入保护：忙时不并发，记录最新 options，最后补跑一次
       if (isReloadingBilibiliRef.current) {
         pendingBilibiliRerunRef.current = { options }
         return
       }
       isReloadingBilibiliRef.current = true
 
-      // 代际号：使进行中的 loadMovie / previewPlay 过期，自身也受更新代际约束
+      // 代际号使旧加载过期
       const seq = ++loadSeqRef.current
 
-      /** 统一收尾：释放重入锁并补跑忙期间到达的最新请求 */
+      /** 统一收尾：释放重入锁并补跑忙期间最新请求 */
       const finish = () => {
         isReloadingBilibiliRef.current = false
         if (pendingBilibiliRerunRef.current) {
@@ -562,7 +509,7 @@ export function useWatchTogether({
       }
 
       setIsResolving(true)
-      // 新代际重置旧抑制（计数清零防悬挂），随后重新获取
+      // 新代际重置旧抑制，再重新获取
       resetSuppression(suppressEventsRef)
       suppressEventsRef.current = true
 
@@ -573,12 +520,10 @@ export function useWatchTogether({
       const playbackRate = video.playbackRate
 
       try {
-        // 未显式传入 options 时，从 localStorage 读取该影片的播放模式偏好
-        // （BilibiliParseSettings 中切换播放模式触发 triggerReloadBilibili 走此路径）
-        // CLI 已启用但未连接时不抛错，由 getEffectivePreferMp4 回退服务器 MP4
+        // 未传 options 时读本地播放模式偏好；CLI 未连接由 getEffectivePreferMp4 回退 MP4
         const resolvedOptions = options ?? {
           preferMp4: getEffectivePreferMp4(movie.id),
-          // 用户主动触发重载（切清晰度/播放模式）：绕过解析缓存取新地址
+          // 用户主动重载：绕过解析缓存
           forceRefresh: true,
         }
         const resolved = await resolveBilibiliOnline(
@@ -586,7 +531,7 @@ export function useWatchTogether({
           undefined,
           resolvedOptions
         )
-        // 解析期间若已开始新的加载（切影片等），放弃本次结果
+        // 已有新加载则放弃本次结果
         if (loadSeqRef.current !== seq) return
 
         const newState: WatchTogetherState = {
@@ -602,35 +547,30 @@ export function useWatchTogether({
           currentQn:
             resolved.currentQn ?? quality.currentQuality ?? movie.currentQn,
           acceptQuality: resolved.acceptQuality,
-          // 重新评估 bufferMode：根据当前用户偏好与新源格式
-          // （DASH + bufferMode=true 才启用；MP4 模式强制 false）
+          // 重新评估缓冲模式：DASH + 偏好开启才启用
           bufferMode:
             resolved.format === 'dash' &&
             getBilibiliParseOptions(movie.id).bufferMode === true,
-          // 直播标记与线路随重新解析结果更新：线路切换（CLI ↔ 中转）走的就是
-          // 这条重载路径，只沿用旧 state 会让引擎继续用旧线路拉到超时。
+          // 重新解析后更新直播线路，避免继续用旧线路拉到超时
           isLive: resolved.isLive === true,
           liveDirect: resolved.liveDirect === true,
         }
         setWatchTogether(newState)
 
-        // 缓冲模式：重新解析后 cacheKey 变化（cid/qn 可能不同），需要重新下载 blobs
+        // 缓冲模式重新解析后需要重下 blobs
         let blobs: { videoBlob: Blob; audioBlob: Blob } | undefined
         if (newState.bufferMode) {
           try {
             blobs = await fetchBlobsForBufferModeLocal(newState, movie)
           } catch {
-            // 缓冲失败已通过 message.error 提示，保持 bufferMode=true 不降级
-            // 用户需手动重试（重载或切清晰度），避免自动回退到流式播放与用户意图相悖
+            // 缓冲失败已提示，不自动降级，等用户重试
             return
           }
         }
-        // 下载期间若已开始新的加载，放弃本次 attach（避免旧源覆盖新影片）
+        // 下载期间已有新加载则放弃 attach
         if (loadSeqRef.current !== seq) return
 
-        // 传入 preserveTime 作为 startTime：DASH 引擎会从该时间对应的字节位置
-        // 开始 Range 下载，而非从文件头 0 字节顺序下载。否则大跨度跳转后重载会
-        // 从头加载到目标位置才播放（用户看到的"加载跳转之前的部分"现象）。
+        // preserveTime 作为 startTime，从对应字节位置下载，避免大跨度跳转后从头加载
         await applySourceToVideo(video, newState, preserveTime, blobs)
         if (loadSeqRef.current !== seq) return
         video.currentTime = preserveTime
@@ -642,9 +582,7 @@ export function useWatchTogether({
         quality.setCurrentQuality(newState.currentQn ?? null)
         quality.setAvailableQualities(newState.acceptQuality ?? [])
 
-        // 同步更新 movie 对象的 acceptQuality/currentQn/format，
-        // 否则 BilibiliQualitySelect 仍使用旧的 MP4 过滤后的清晰度列表，
-        // 导致 CLI 开启后无法选择高画质。
+        // 同步 movie 的清晰度字段，否则选择器仍用旧列表
         try {
           await useRoomStore.getState().updateMovie(roomId, movie.id, {
             acceptQuality: newState.acceptQuality,
@@ -652,12 +590,12 @@ export function useWatchTogether({
             format: newState.format,
           })
         } catch {
-          // 持久化失败不阻塞播放，watchTogether state 已更新
+          // 持久化失败不阻塞播放
         }
 
         if (loadSeqRef.current === seq) broadcastState(newState)
       } catch (err) {
-        // 已过期的失败（被新加载取代）无需提示或回退，避免覆盖新状态
+        // 过期失败不提示，避免覆盖新状态
         if (loadSeqRef.current !== seq) return
         console.error('[useWatchTogether] 重新解析 B站 视频失败:', err)
         message.error(
@@ -675,9 +613,7 @@ export function useWatchTogether({
           // 忽略恢复失败
         }
       } finally {
-        // 仅当自身仍是最新加载代际时才释放事件抑制：
-        // 若已被新 loadMovie 取代，suppressEventsRef 由新流程管理，
-        // 此处提前释放会让新加载 attach 期间的事件泄漏广播。
+        // 仅最新代际释放抑制，避免旧流程提前释放导致事件泄漏
         if (loadSeqRef.current === seq) {
           suppressEventsRef.current = false
         }
@@ -697,33 +633,29 @@ export function useWatchTogether({
       suppressEventsRef,
     ]
   )
-  // 同步自引用（commit 后生效；finish 补跑均在异步回调中，晚于 commit）
+  // 自引用同步在 commit 后生效，补跑均在异步回调中
   useEffect(() => {
     reloadBilibiliRef.current = reloadBilibili
   }, [reloadBilibili])
 
-  // 响应 BilibiliParseSettings 中 codec / CDN 偏好变更触发的重新解析请求。
-  // 计数器模式：每次 triggerReloadBilibili() 都会递增 pendingReloadBilibili，
-  // effect 监听到值变化即调用 reloadBilibili。0 表示初始无请求，跳过。
+  // codec / CDN 偏好变更触发重新解析；计数器 0 表示无请求
   useEffect(() => {
     if (pendingReloadBilibili === 0) return
     const run = async () => {
       await reloadBilibili()
     }
     void run()
-    // reloadBilibili 是 useCallback，依赖已固定；pendingReloadBilibili 是触发信号
+    // reloadBilibili 依赖已固定，计数器是唯一触发信号
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingReloadBilibili])
 
-  // 观众：切换 CLI 等仅影响本客户端代理的设置后，重新 attach 当前源以生效。
-  // 若启用了本地 CLI 代理且当前为 B站 源，优先通过 CLI 重新解析 DASH 高画质地址，
-  // 覆盖房主广播的源（可能为 MP4），实现观众端独立走本地代理。
+  // 观众切 CLI 等本地设置后重新 attach；B站 源优先走本地 CLI 解析
   useEffect(() => {
     if (pendingViewerSourceReload === 0) return
     const run = async () => {
       if (isHostRef.current) return
       if (isViewerReloadingRef.current) {
-        // 上一次仍在执行：记录补跑，由其 finally 重新触发（最后一次设置生效）
+        // 上一次仍在执行则记录补跑
         pendingViewerRerunRef.current = true
         return
       }
@@ -754,13 +686,10 @@ export function useWatchTogether({
       suppressEventsRef.current = true
       try {
         if (cliEnabled && movie?.url && movie.cid && !hasOverride) {
-          // CLI 已连接走本地代理 DASH；未连接由 getEffectivePreferMp4
-          // 返回 true，回退服务器 MP4 直链（不要求必须已连接才重解析）。
-          // 服务器解析默认以房间房主 Cookie 身份执行（resolveBilibiliOnline
-          // 默认行为），会员专享集与房主看到的一致。
+          // CLI 已连走本地 DASH；未连回退服务器 MP4，解析默认用房主 Cookie
           const resolved = await resolveBilibiliOnline(movie, undefined, {
             preferMp4: getEffectivePreferMp4(movie.id),
-            // 多 P 视频：切 P 后 url 不变，按当前分 P 解析
+            // 多 P 视频按当前分 P 解析
             page: movie.currentPage,
           })
           const resolvedSource: ResolvedSource = {
@@ -780,7 +709,7 @@ export function useWatchTogether({
             resolved: resolvedSource,
           })
         } else if (!cliEnabled) {
-          // 关闭 CLI 时清除本地覆盖，恢复使用房主广播源
+          // 关闭 CLI 时清除本地覆盖
           storeState.setViewerCliResolvedSource(null)
         }
 
@@ -790,17 +719,16 @@ export function useWatchTogether({
         message.error(
           err instanceof Error ? err.message : translate('本地代理加载失败')
         )
-        // 出错时回退到房主广播源
+        // 出错回退房主广播源
         try {
           storeState.setViewerCliResolvedSource(null)
           await applySourceToVideo(video, state, video.currentTime)
         } catch {
-          // ignore
         }
       } finally {
         suppressEventsRef.current = false
         isViewerReloadingRef.current = false
-        // 执行期间又有新的重载请求：补跑一次（重新读取最新偏好与状态）
+        // 执行期间有新请求则补跑一次
         if (pendingViewerRerunRef.current) {
           pendingViewerRerunRef.current = false
           void run()
@@ -812,12 +740,9 @@ export function useWatchTogether({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingViewerSourceReload])
 
-  // 房主：影片级播放设置（服务器中转 / 浏览器转码）变更后重新解析并重挂载当前源。
-  // 设置本身已由 MovieRuntimeSettings 经 updateMovie 落库并广播，这里只负责让
-  // 正在播放的画面即时生效：
-  // - 服务器中转：ani-subs / CMS 每次解析都读 movie.serverProxy，需重解析取新 URL
-  // - 浏览器转码：引擎门控是 state.playsvideoEnabled，需重挂载才会重新选引擎
-  // 重挂载保留当前进度（applySourceToVideo 传入当前时间作为起播偏移）。
+  // 影片级播放设置变更后重新解析并重挂载，让当前画面即时生效。
+// 服务器中转需重解析取新 URL；浏览器转码需重挂载才会重新选引擎。
+// 重挂载保留当前进度
   useEffect(() => {
     if (pendingMovieSourceReload === 0) return
     const run = async () => {
@@ -830,7 +755,7 @@ export function useWatchTogether({
       )
       const state = storeState.watchTogether
       if (!movie || !state.sourceUrl) return
-      // 该链路只服务非 B站 影片：B站 的重解析由 reloadBilibili 负责
+      // 只服务非 B站影片
       if (state.sourceType === 'bilibili') return
 
       const seq = ++loadSeqRef.current
@@ -843,7 +768,7 @@ export function useWatchTogether({
           sourceType: state.sourceType,
           recovery: null,
         })
-        // 解析期间已开始新的加载（切影片等）：放弃本次结果
+        // 解析期间已有新加载则放弃
         if (loadSeqRef.current !== seq) return
 
         const nextState: WatchTogetherState = {
@@ -880,7 +805,7 @@ export function useWatchTogether({
         message.error(
           err instanceof Error ? err.message : translate('切换播放设置失败')
         )
-        // 回退到设置变更前的源，避免播放器停在半挂载状态
+        // 回退到变更前的源，避免半挂载
         try {
           await applySourceToVideo(video, state, preserveTime)
           if (preserveTime > 0) video.currentTime = preserveTime
@@ -895,11 +820,11 @@ export function useWatchTogether({
       }
     }
     void run()
-    // 计数器是唯一触发信号；applySourceToVideo / broadcastState 均为稳定 useCallback
+    // applySourceToVideo / broadcastState 是稳定 useCallback
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingMovieSourceReload])
 
-  // 观众：切换影片后清除本地 CLI 清晰度覆盖，避免旧影片的覆盖应用到新影片。
+  // 切影片后清除本地 CLI 清晰度覆盖
   useEffect(() => {
     const override = useRoomStore.getState().viewerCliResolvedSource
     if (override && override.movieId !== currentMovieId) {
@@ -907,20 +832,14 @@ export function useWatchTogether({
     }
   }, [currentMovieId])
 
-  // 观众：清晰度切换通过 watch-together-state.currentQn 同步。
-  // 旧版使用独立的 quality-change 事件，但后端无转发 handler 导致功能失效；
-  // 重构后移除该事件，房主切换清晰度时通过 applyQualityChange 内的
-  // broadcastState(newState) 立即推送完整状态（含 currentQn），
-  // 观众端 useViewerStateSync 接收后由 quality.syncFromState 自动更新 UI。
-  // 见上方 syncFromState effect（依赖 watchTogether.currentQn）。
+  // 清晰度通过 state.currentQn 同步：旧 quality-change 事件后端无转发，已移除。
+// 房主广播完整 state，观众由 syncFromState 自动更新 UI
 
-  // 响应 MovieListPanel 触发的清晰度切换请求：若对应影片正在播放，立即应用新源。
+  // 响应影片列表面板的清晰度切换请求
   useEffect(() => {
     if (!pendingQualityChange) return
 
-    // 立即捕获并清除 pending，防止 applyQualityChange 执行期间
-    // setWatchTogether 触发重新渲染导致 quality 对象变化、effect 重复触发、
-    // 多个 applyQualityChange 并发执行造成 MSE 流冲突白屏。
+    // 立即捕获并清除 pending，避免重渲染导致 effect 重复触发、MSE 冲突
     const pending = pendingQualityChange
     setPendingQualityChange(null)
 
@@ -949,17 +868,14 @@ export function useWatchTogether({
     videoRef,
   ])
 
-  // currentMovieId 变化时自动加载对应影片到 video 元素
-  // 仅房主执行加载逻辑：房主解析视频源并广播给观众。
-  // 观众端完全依赖 handleState 接收房主广播的 sourceUrl/audioUrl 进行 MSE attach，
-  // 不独立解析（避免与房主状态冲突导致黑屏）。
+  // currentMovieId 变化时仅房主加载；观众按广播 attach，不独立解析
   useEffect(() => {
     if (!currentMovieId) return
     if (!isHostRef.current) return
     const movie = movies.find((m) => m.id === currentMovieId)
     if (!movie) return
 
-    // 避免 movies 列表刷新时重复加载同一部影片。
+    // 列表刷新时不重复加载同一影片
     if (
       lastLoadedMovieRef.current?.id === movie.id &&
       lastLoadedMovieRef.current?.url === movie.url
@@ -967,7 +883,7 @@ export function useWatchTogether({
       return
     }
 
-    // 该影片此前已加载失败：等待用户手动重试，不自动循环重试
+    // 已失败的影片等用户手动重试
     if (failedLoadMovieIdsRef.current.has(movie.id)) return
 
     const video = videoRef.current
@@ -976,14 +892,13 @@ export function useWatchTogether({
     const sourceType: WatchTogetherState['sourceType'] =
       movie.sourceType === 'mp4' ? 'url' : movie.sourceType
 
-    // 加载代际：本次 loadMovie 使之前所有进行中的加载流程过期
+    // 新代际使之前所有加载过期
     const seq = ++loadSeqRef.current
-    // 新影片开始加载：重置自动重载治理状态与上一次的失败提示
+    // 重置自动重载治理状态与失败提示
     autoReloadCountRef.current = 0
     autoReloadNotifiedRef.current = false
     setLoadMovieError(null)
-    // 新代际全局重置：旧流程的抑制语义作废（计数清零防止悬挂），
-    // 随后由本次 loadMovie 重新获取抑制
+    // 新代际全局重置抑制，再由本次加载重新获取
     resetSuppression(suppressEventsRef)
 
     suppressEventsRef.current = true
@@ -992,13 +907,13 @@ export function useWatchTogether({
       url: movie.url,
     }
 
-    /** 带解析进度 UI 的在线解析（B站），读取 localStorage 中该影片的播放模式偏好 */
+    /** 带解析进度的 B站 在线解析，读取影片播放模式偏好 */
     const resolveOnline = async (
       forceRefresh = false
     ): Promise<ResolvedMovieSource> => {
       setIsResolving(true)
       try {
-        // CLI 已启用但未连接时不抛错，由 getEffectivePreferMp4 回退服务器 MP4
+        // CLI 未连接由 getEffectivePreferMp4 回退 MP4
         return await resolveBilibiliOnline(movie, undefined, {
           preferMp4: getEffectivePreferMp4(movie.id),
           forceRefresh,
@@ -1009,12 +924,9 @@ export function useWatchTogether({
     }
 
     const loadMovie = async () => {
-      // 直播影片：URL 里是房间号，每次播放都要重新取流（地址带签名且随开播变化），
-      // 也没有「上次看到第几秒」的概念——不参与刷新恢复。
+      // 直播 URL 带签名且随开播变化，也不记录进度，不参与恢复
       const liveMovie = extractLiveRoomId(movie.url) > 0
-      // 房主刷新恢复：若 initialPlayback.currentMovieId 与当前加载的影片 ID 匹配，
-      // 则使用 initialPlayback.currentTime 替代 0，并强制暂停而非自动播放。
-      // B站 URL 每次解析都会变，因此通过 currentMovieId 匹配而非 sourceUrl。
+      // 恢复按 currentMovieId 匹配（B站 URL 每次解析都变），设时间并暂停
       const recovery = initialPlaybackRef.current
       const isRecovery =
         !liveMovie &&
@@ -1027,12 +939,11 @@ export function useWatchTogether({
         appliedPlaybackRef.current = true
       }
 
-      // 重置加载失败标记的辅助：允许用户手动重试；errMsg 非空时记录失败原因供 UI 展示
+      // 重试辅助：清空失败标记并可记录原因
       const resetForRetry = (errMsg?: string) => {
         suppressEventsRef.current = false
         lastLoadedMovieRef.current = null
-        // 记入失败集合：本 effect 不会再自动重试该影片（防请求风暴），
-        // 用户点「重试」（retryLoadMovie 清空集合）后才再次尝试
+        // 记入失败集合，等用户点重试
         failedLoadMovieIdsRef.current.add(movie.id)
         if (isRecovery) {
           appliedPlaybackRef.current = false
@@ -1040,10 +951,7 @@ export function useWatchTogether({
         setLoadMovieError(errMsg ?? null)
       }
 
-      // 1. 解析播放源
-      // - B站：在线解析 playurl（带解析进度 UI），recovery 时优先复用旧 URL
-      // - ani-subs 番剧源：通过 sourceMeta 在线解析（URL 短期有效，每次重新解析）
-      // - 其他源：直接使用影片记录字段
+      // B站 在线解析 playurl；ani-subs/Kazumi 走 sourceMeta 重解析；其他用影片字段
       let resolved: ResolvedMovieSource
       try {
         if (
@@ -1056,8 +964,7 @@ export function useWatchTogether({
           sourceType === 'cms' ||
           sourceType === 'kazumi'
         ) {
-          // ani-subs 番剧源 / CMS 采集源 / Kazumi 番剧源：每次播放都通过
-          // sourceMeta 重新解析（URL 短期有效/防盗链，recovery 旧 URL 不复用）
+          // 番剧/CMS 源 URL 短期有效，每次重解析，不复用旧 URL
           setIsResolving(true)
           try {
             resolved = await resolveMovieSource({
@@ -1076,7 +983,7 @@ export function useWatchTogether({
           })
         }
       } catch (err) {
-        // 已被更新的加载取代（切影片等）：静默放弃，不提示也不重置（新流程自管理状态）
+        // 已被更新加载取代则静默放弃
         if (loadSeqRef.current !== seq) return
         console.error('[useWatchTogether] 解析视频源失败:', err)
         message.error(
@@ -1087,10 +994,10 @@ export function useWatchTogether({
         )
         return
       }
-      // 解析成功但已被更新的加载取代：放弃（不写 store、不 attach）
+      // 解析成功但已过期：不写 store、不 attach
       if (loadSeqRef.current !== seq) return
 
-      // 2. 在线解析成功后同步清晰度 UI 状态（recovery 复用时保持现有值）
+      // 同步清晰度 UI 状态（复用恢复 URL 时保持）
       if (sourceType === 'bilibili' && !resolved.reusedRecoveryUrl) {
         if (resolved.acceptQuality?.length) {
           quality.setAvailableQualities(resolved.acceptQuality)
@@ -1100,7 +1007,6 @@ export function useWatchTogether({
         )
       }
 
-      // 3. 构建播放状态
       const buildNewState = (r: ResolvedMovieSource): WatchTogetherState => ({
         sourceUrl: r.sourceUrl,
         sourceType,
@@ -1109,8 +1015,7 @@ export function useWatchTogether({
         videoCodec: r.videoCodec,
         audioCodec: r.audioCodec,
         cid: r.cid,
-        // Movie 类型不含 headers 字段，recovery 时从 initialPlayback.headers 获取，
-        // 确保 ani-subs 等依赖防盗链的源在刷新恢复后仍能正确 MSE attach。
+        // headers 从恢复状态取，保证防盗链源恢复后仍可 attach
         headers: r.headers,
         isPlaying: !isRecovery,
         currentTime: recoveryTime,
@@ -1120,8 +1025,7 @@ export function useWatchTogether({
         duration: r.duration,
         currentQn: r.currentQn,
         acceptQuality: r.acceptQuality,
-        // 缓冲模式：仅 B站 DASH 源启用，根据该影片的用户偏好决定
-        // （直播是无尽长连接，没有「完整下载」的概念，必须排除）
+        // 缓冲模式仅 B站 DASH 启用，直播是无尽流不适用
         bufferMode:
           sourceType === 'bilibili' &&
           r.isLive !== true &&
@@ -1137,21 +1041,18 @@ export function useWatchTogether({
         liveDirect: r.liveDirect === true,
       })
 
-      // 4. attach 并恢复进度 / 自动播放 / 广播
       const applyAndRecover = async (
         state: WatchTogetherState,
         blobs?: { videoBlob: Blob; audioBlob: Blob }
       ) => {
-        // 恢复进度时传入 recoveryTime 作为 startTime，引擎从该时间对应的
-        // 字节偏移开始下载，而非从文件头顺序下载到 recoveryTime 才播放。
+        // 恢复时间作为 startTime，引擎从对应字节位置下载
         const startTime =
           isRecovery && recoveryTime > 0 ? recoveryTime : undefined
         await applySourceToVideo(video, state, startTime, blobs)
-        // attach 已完成但本次加载已过期（新加载进行中）：不再恢复进度/广播/动
-        // suppressEventsRef（由新流程管理），避免旧状态覆盖新影片
+        // attach 完成后若已过期，不恢复进度也不动抑制
         if (loadSeqRef.current !== seq) return
         if (isRecovery && recoveryTime > 0) {
-          // 恢复进度：seek 到目标时间并强制暂停
+          // seek 到恢复时间并强制暂停
           try {
             video.currentTime = recoveryTime
           } catch {
@@ -1170,18 +1071,16 @@ export function useWatchTogether({
           )
         } else {
           video.currentTime = 0
-          // 用户在管线运行期间（MKV 的 playsvideo attach 可达 5-10s）按了
-          // 暂停时，不得强制起播，否则出现「已暂停但仍有声音输出」。
-          // 仅当用户没有暂停意图、且视频未在播放时才补 play。
+          // MKV attach 可达 5-10s；用户按了暂停就不补播，避免「已暂停仍有声音」
           const userPaused = wasUserPaused(video)
           if (!video.paused && !userPaused) {
-            // 已由引擎自动起播，无需处理
+            // 已自动起播则无需处理
           } else if (!userPaused) {
             void safePlay(video)
           }
           suppressEventsRef.current = false
           if (isHostRef.current) {
-            // 用户暂停了加载中的影片：广播暂停态，观众同步暂停
+            // 用户暂停加载中的影片：广播暂停态
             const broadcast = userPaused
               ? { ...state, isPlaying: false }
               : state
@@ -1191,25 +1090,20 @@ export function useWatchTogether({
         }
       }
 
-      /**
-       * 缓冲模式：从 B站 CDN 下载完整 m4s 流到 IndexedDB，缓存命中时直接复用。
-       *
-       * 实际逻辑委托给组件作用域的 fetchBlobsForBufferModeLocal（已提升），
-       * 此处直接复用，避免与 useBilibiliQuality 的清晰度切换路径实现重复。
-       */
+      /** 缓冲模式：复用组件作用域的下载函数，避免与清晰度切换实现重复 */
       const newState = buildNewState(resolved)
-      // 写入 store 前复查代际：过期则不覆盖新流程的状态
+      // 写 store 前复查代际
       if (loadSeqRef.current !== seq) return
       setWatchTogether(newState)
 
-      // 缓冲模式：在 attach 前先下载完整 m4s 流到 IndexedDB
+      // attach 前先下载 m4s 到 IndexedDB
       let blobs: { videoBlob: Blob; audioBlob: Blob } | undefined
       if (newState.bufferMode) {
         try {
           blobs = await fetchBlobsForBufferModeLocal(newState, movie)
         } catch {
           if (loadSeqRef.current === seq) {
-            // 缓冲失败已通过 message.error 提示，重置状态允许用户重试
+            // 缓冲失败已提示，重置状态允许重试
             resetForRetry(translate('缓冲下载失败'))
           }
           return
@@ -1217,20 +1111,16 @@ export function useWatchTogether({
       }
 
       void applyAndRecover(newState, blobs).catch(async (err: unknown) => {
-        // 已被新加载取代：失败无需处理（新流程自管理状态）
+        // 已过期的失败不处理
         if (loadSeqRef.current !== seq) return
-        // MSE attach 失败时必须释放 suppressEventsRef，否则房主端
-        // play/pause/seek/timeupdate 事件全部被吞，broadcastState 永不调用，
-        // 导致观众端永久黑屏。
+        // attach 失败必须释放抑制，否则事件全被吞、观众永久黑屏
         console.error('[useWatchTogether] applySourceToVideo 失败:', err)
 
-        // 房主刷新恢复 + 复用旧 B站 URL 失败（通常 403/404 deadline 过期）：
-        // 回退到重新解析 B站 获取最新 URL，attach 后再次 applyAndRecover。
-        // 非 B站 源或非 recovery 路径不回退（错误大概率不会自愈）。
+        // 恢复时复用旧 B站 URL 失败（403/404）才重新解析
         if (resolved.reusedRecoveryUrl) {
           console.log('[useWatchTogether] 复用旧 B站 URL 失败，回退到重新解析')
           try {
-            // 旧 URL 已失效（403/404 deadline 过期），必须绕过解析缓存强制取新地址
+            // 旧 URL 失效，绕过解析缓存
             const reResolved = await resolveOnline(true)
             if (loadSeqRef.current !== seq) return
             if (reResolved.acceptQuality?.length) {
@@ -1243,7 +1133,7 @@ export function useWatchTogether({
             const reResolvedState = buildNewState(reResolved)
             setWatchTogether(reResolvedState)
 
-            // 缓冲模式重新解析时也需要重新下载 m4s
+            // 重新解析后需要重下 m4s
             let reBlobs: { videoBlob: Blob; audioBlob: Blob } | undefined
             if (reResolvedState.bufferMode) {
               try {
@@ -1298,12 +1188,11 @@ export function useWatchTogether({
     retryToken,
   ])
 
-  // currentMovieId 被清空（删除当前播放影片等场景）时，立即暂停视频并清理媒体资源，
-  // 避免已删除的影片继续在播放器中播放。房主与观众端均生效。
+  // 清空 currentMovieId 时立即暂停并清理媒体，房主观众均生效
   useEffect(() => {
     if (currentMovieId !== null) return
     const state = useRoomStore.getState().watchTogether
-    // Preview playback intentionally has no library movie ID.
+    // 预览播放没有影片库 id
     if (state.isPreview) return
     const video = videoRef.current
     if (video) {
@@ -1316,8 +1205,7 @@ export function useWatchTogether({
     cleanupMedia()
     lastLoadedMovieRef.current = null
     failedLoadMovieIdsRef.current.clear()
-    // Clear the source snapshot as well as the element, otherwise a remount or
-    // state/heartbeat handler can attach the deleted movie again.
+    // 同时清掉源快照，避免重挂载或心跳把已删除影片再 attach
     if (state.sourceUrl || state.isPlaying) {
       setWatchTogether({
         sourceUrl: '',
@@ -1336,16 +1224,14 @@ export function useWatchTogether({
     setWatchTogether,
   ])
 
-  // 组件卸载或切换房间时释放 MSE blob URL 与音频同步资源
+  // 卸载/切房时释放 blob URL 与音频同步资源
   useEffect(() => {
     return () => {
       cleanupMedia()
     }
   }, [cleanupMedia])
 
-  // 房间关闭 / 断连媒体停止（RoomPage 收到 room-closed / disconnect 后
-  // dispatch，见 lib/mediaTeardown）：full=true 彻底停流防服务端空转代理；
-  // full=false 仅暂停，保留引擎与进度，重连后由同步流程恢复。
+  // 房间关闭：full=true 彻底停流；full=false 仅暂停，重连后恢复
   useEffect(() => {
     const handleTeardown = (e: Event) => {
       const detail = (e as CustomEvent<RoomMediaTeardownDetail>).detail
@@ -1354,7 +1240,7 @@ export function useWatchTogether({
       if (video) {
         video.pause()
         if (full) {
-          // 先释放引擎/blob URL，再清空 src 并 load()，终止浏览器网络栈拉流
+          // 先释放引擎资源，再清 src 并 load() 终止拉流
           cleanupMedia()
           video.removeAttribute('src')
           video.load()
@@ -1367,14 +1253,9 @@ export function useWatchTogether({
       window.removeEventListener(ROOM_MEDIA_TEARDOWN_EVENT, handleTeardown)
   }, [cleanupMedia, videoRef])
 
-  // Bug #14 修复：B站 CDN 地址 deadline 过期后，MSE 流式下载 fetch 会返回 403，
-  // 播放器进入 stalled 状态。监听 video 的 stalled/error 事件，
-  // 房主端自动触发 reloadBilibili 重新解析新地址（带去抖动 + 冷却 + 累计上限）。
-  // 治理策略（防重试风暴）：
-  // - 冷却时间指数退避：10s → 20s → 40s → 60s（封顶），且用 ref 保存，
-  //   避免 effect 因依赖变化重订阅时冷却被归零绕过
-  // - 连续自动重载达上限（3 次）后停止自动重试并提示一次，等待用户手动处理
-  // - 计数在换影片（loadMovie effect）时重置
+  // B站 CDN 地址 deadline 过期后 MSE fetch 返回 403、播放器 stalled。
+// 房主自动重新解析：10s→20s→40s→60s 退避，连续 3 次后停并提示一次。
+// 冷却用 ref 保存，effect 重订阅不归零；换影片时计数重置
   useEffect(() => {
     if (!isHostRef.current) return
     const video = videoRef.current
@@ -1414,7 +1295,7 @@ export function useWatchTogether({
         }
         return
       }
-      // 指数退避冷却：按已重载次数拉长间隔
+      // 按已重载次数指数退避
       const cooldown = Math.min(
         BASE_COOLDOWN_MS * 2 ** autoReloadCountRef.current,
         MAX_COOLDOWN_MS
@@ -1486,11 +1367,8 @@ export function useWatchTogether({
     watchTogether.audioUrl,
   ])
 
-  // ── 自动连播(房主端):当前影片播放结束后自动播放影片列表中的下一部 ──
-  // 开关在影片列表展开二级页面(roomStore.autoContinueEnabled,纯本地状态不广播);
-  // 观众端跟随房主的 play-movie 广播,本监听仅在房主生效。
-  // movies/currentMovieId 经 useRoomStore.getState() 读取最新值,
-  // 避免监听器随列表变化反复重挂。
+  // 自动连播仅房主生效，开关是本地状态；观众跟随 play-movie 广播。
+// movies/currentMovieId 经 getState() 读取，避免监听器反复重挂
   const autoContinueEnabled = useRoomStore((s) => s.autoContinueEnabled)
   const roomMode = useRoomStore((s) => s.mode)
   useEffect(() => {
@@ -1516,19 +1394,15 @@ export function useWatchTogether({
     return () => video.removeEventListener('ended', handleEnded)
   }, [isHost, autoContinueEnabled, roomMode, videoRef, socket, roomId])
 
-  /**
-   * 房主端：播放预览源（不写入影片列表，直接加载并广播给观众）。
-   * 用于 ani-subs / Kazumi 等番剧源选集后的实时播放。
-   */
+  /** 房主端播放预览源：不写入影片列表，直接加载并广播 */
   const previewPlay = useCallback(
     (params: PreviewPlayRequest) => {
       const video = videoRef.current
       if (!video) return
 
-      // 预览即新的加载代际：使进行中的 loadMovie / reloadBilibili 过期，
-      // 避免它们迟到完成后覆盖预览源
+      // 预览即新代际，使进行中的加载过期
       ++loadSeqRef.current
-      // 新代际重置旧抑制（计数清零防悬挂）
+      // 新代际重置旧抑制
       resetSuppression(suppressEventsRef)
 
       const newState: WatchTogetherState = {
@@ -1543,7 +1417,7 @@ export function useWatchTogether({
         playbackRate: watchTogether.playbackRate,
         duration: params.duration ?? 0,
         headers: params.headers,
-        // 预览源同样遵循影片级浏览器播放引擎开关（添加面板统一传入）
+        // 预览源遵循影片级引擎开关
         playsvideoEnabled: params.playsvideoEnabled !== false,
         noProxyFallback: params.noProxyFallback === true,
         isPreview: true,
@@ -1551,7 +1425,7 @@ export function useWatchTogether({
       }
 
       setWatchTogether(newState)
-      // 清除当前影片标记，避免 loadMovie effect 触发覆盖预览源
+      // 清空影片标记，避免 loadMovie 覆盖预览源
       setCurrentMovieId(null)
 
       suppressEventsRef.current = true
@@ -1564,7 +1438,7 @@ export function useWatchTogether({
           suppressEventsRef.current = false
           // 广播给观众
           broadcastState(newState)
-          // 通过专用事件通知观众加载预览源
+          // 专用事件通知观众加载预览源
           socket?.emit('play-preview-source', {
             roomId,
             source: {
@@ -1603,10 +1477,7 @@ export function useWatchTogether({
     ]
   )
 
-  // 监听 pendingPreviewPlay：由 MoviePushPanel 等外部组件触发，
-  // 通过 store 解耦后在此消费，调用内部 previewPlay 执行实际加载与广播。
-  // 捕获后立即清除 pending，防止 previewPlay 内部 setWatchTogether
-  // 触发重新渲染导致 effect 重复触发、多次 applySourceToVideo 并发。
+  // 消费 pendingPreviewPlay 并清除，避免重渲染导致多次 applySourceToVideo
   useEffect(() => {
     if (!pendingPreviewPlay) return
     const payload = pendingPreviewPlay
@@ -1627,7 +1498,6 @@ export function useWatchTogether({
     cleanupMedia,
     reloadVideo,
     previewPlay,
-    // 清晰度相关
     currentQuality: quality.currentQuality,
     availableQualities: quality.availableQualities,
     isSwitchingQuality: quality.isSwitchingQuality,
@@ -1636,12 +1506,9 @@ export function useWatchTogether({
     isResolving,
     // 浏览器转码引擎 attach 进度（spinner 下方展示，null = 无进度）
     attachProgress,
-    // B站 重新解析
     reloadBilibili,
-    // 影片加载失败信息与手动重试（供 UI 显示"重试"入口）
     loadMovieError,
     retryLoadMovie,
-    // 轨道同步（合并事件）
     broadcastDanmakuTrackChange,
     broadcastSubtitleTrackChange,
     setSubtitleTrackIndex,

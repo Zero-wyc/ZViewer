@@ -10,7 +10,7 @@ import type {
   ConnectionLogLevel,
 } from '@/modules/piik-share/connection-log'
 
-/** 级别只用于配色与复制时的标签，不翻译：贴给开发者看时英文更省事。 */
+/** 级别只用于配色与复制标签，不翻译 */
 const LEVEL_DOT: Record<ConnectionLogLevel, string> = {
   info: 'bg-[var(--md-sys-color-outline)]',
   ok: 'bg-emerald-500',
@@ -25,7 +25,7 @@ const LEVEL_LABEL: Record<ConnectionLogLevel, string> = {
   error: 'ERROR',
 }
 
-/** 毫秒也要显示：候选是成批到达的，只到秒看不出先后。 */
+/** 显示毫秒：候选成批到达，秒级精度看不出先后 */
 function formatClock(at: number): string {
   const date = new Date(at)
   const pad = (value: number, length = 2) => String(value).padStart(length, '0')
@@ -36,24 +36,18 @@ function formatClock(at: number): string {
 
 export interface ConnectionLogPanelProps {
   entries: ConnectionLogEntry[]
-  /** 清空本地记录；不传则不显示清空按钮。 */
+  /** 清空本地记录；不传则不显示清空按钮 */
   onClear?: () => void
 }
 
-/**
- * P2P 连接日志。
- *
- * 观众的共享出问题时只有两种描述：「一直转圈」和「黑屏」。这里把候选收集、
- * STUN 可达性、最终选中的地址对按时间列出来，能直接分清是没拿到公网候选
- * （STUN 被墙/端口没放通）还是打洞被 NAT 挡住（有 srflx 但选不中）。
- */
+/** P2P 连接日志：按时间列出候选收集、STUN 可达性与选中的地址对，用于定位打洞失败 */
 export function ConnectionLogPanel({
   entries,
   onClear,
 }: ConnectionLogPanelProps) {
   const [open, setOpen] = useState(true)
   const listRef = useRef<HTMLDivElement>(null)
-  /** 用户手动往上翻时不要把他拽回底部。 */
+  /** 手动上翻时不自动滚回底部 */
   const pinnedRef = useRef(true)
 
   useEffect(() => {
@@ -148,8 +142,8 @@ export function ConnectionLogPanel({
               ref={listRef}
               onScroll={handleScroll}
               className="flex max-h-[150px] flex-col gap-1 overflow-y-auto pr-1"
-              // 滚到底时最上面那行必然被裁一半：顶部渐隐比露半截字干净，
-              // 同时也暗示「上面还有更早的记录」。
+              // 顶部渐隐避免露出半截字
+              // 也暗示上方还有更早的记录
               style={{
                 maskImage:
                   'linear-gradient(to bottom, transparent 0, black 10px, black 100%)',

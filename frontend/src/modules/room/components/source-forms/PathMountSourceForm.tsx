@@ -8,7 +8,7 @@ import {
 } from './shared'
 
 interface PathMountSourceFormProps {
-  /** 挂载类型决定「已保存挂载」列表的过滤口径 */
+  /** 挂载类型决定「已保存挂载」的过滤口径 */
   mountType: 'webdav' | 'openlist'
   /** 挂载选择器标题 */
   mountLabel: string
@@ -20,7 +20,7 @@ interface PathMountSourceFormProps {
   onBrowseMount: (mount: UnionMount) => void
   value: { serverUrl: string; path: string }
   onPatch: (patch: Partial<{ serverUrl: string; path: string }>) => void
-  /** 路径回车提交（仅 OpenList 支持，保持既有交互差异） */
+  /** 路径回车提交，仅 OpenList 支持 */
   onSubmitPath?: () => void
   directLink: boolean
   onChangeDirectLink: (directLink: boolean) => void
@@ -28,10 +28,7 @@ interface PathMountSourceFormProps {
   isInternal: boolean
 }
 
-/**
- * WebDAV / OpenList 共用的路径型挂载表单。
- * 两者字段与交互完全一致，仅标题文案与是否支持回车提交不同。
- */
+/** WebDAV / OpenList 共用表单，仅标题文案与是否支持回车提交不同 */
 export function PathMountSourceForm({
   mountType,
   mountLabel,

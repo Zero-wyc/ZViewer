@@ -1,10 +1,4 @@
-/**
- * 添加影片面板的表单原语。
- *
- * 各来源表单（WebDAV / FTP / OpenList / Emby / Jellyfin / …）在交互上高度重合：
- * 挂载选择 + 路径输入 + 播放方式（服务器转发 / 直链直连）+ 内网地址提示。
- * 这些块在此统一实现，避免 10 个来源各写一遍。
- */
+/** 添加影片面板的表单原语：挂载选择、路径输入、播放方式与内网提示，各来源共用 */
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -184,9 +178,8 @@ interface PathPlaybackModeFieldProps {
 }
 
 /**
- * 路径型挂载（WebDAV / OpenList）的播放方式二选一。
- * - 服务器转发：resolve 返回代理流 URL，媒体由服务器实时读取挂载文件
- * - 直链直连：挂载直链解析，浏览器直接访问挂载服务器，失败不回退
+ * 路径型挂载的播放方式
+ * 服务器转发由服务器实时读取挂载文件；直链直连由浏览器直连挂载服务器，失败不回退
  */
 export function PathPlaybackModeField({
   directLink,
