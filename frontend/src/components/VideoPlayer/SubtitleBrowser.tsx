@@ -73,6 +73,7 @@ export function SubtitleBrowser({ movieId, onSelect }: SubtitleBrowserProps) {
   )
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 进入目录即置 loading 并发请求，与 MusicBilibiliPage 同范式
     void fetchDir()
   }, [fetchDir])
 
