@@ -69,7 +69,7 @@
 | `IconButton` | 只有图标的按钮：`plain` / `ghost` / `tonal` / `outline` / `glass` / `danger`，`tone` 控制图标色，`badge` 带角标 | 有文字的按钮 |
 | `Chip` | 短文案的可点小按钮（审批、过滤词）；`media` / `mediaOutline` 专供深色媒体浮层 | 只读徽章（用 `Tag`） |
 | `Tag` | 只读徽章：状态、分类 | 可点操作 |
-| `Tabs` | 一组互斥选项，**会切换下方内容**：`pill`（页面级）/ `segmented`（工具条视图切换，32px 与 `Button sm` 同高） | 只是取值的开关 |
+| `Tabs` | 一组互斥选项，**会切换下方内容**：`pill`（页面级，占满整行并居中）/ `segmented`（工具条视图切换，32px 与 `Button sm` 同高） | 只是取值的开关 |
 | `SegmentedToggle` | 设置项取值（不切换内容），带滑块指示器 | 页面级导航 |
 | `Switch` | 布尔开关；`tone="inverse"` 用于深色媒体面板。关闭态轨道描边 + 灰色旋钮，开启态主色轨道 + `on-primary` 旋钮 | 两个选项的互斥选择（用 Tabs） |
 | `Modal` / `ModalShell` | 标准弹窗（标题+内容+footer）/ 自定义外框 | 页面跳转 |
@@ -126,6 +126,6 @@
 
 已统一（本轮，图标按钮 389→332、`IconButton` 67 处、手写开关 5→0）：播放页侧边工具条整条（`PlayerSongControl`，17 个按钮）、移动端工具栏（`PlayerMobileToolbarRow`）、播放卡三键与歌手行（`PlayerCardFace`）、房间悬浮入口与收起（`RoomInfoFab`、`TrafficPanel`）、弹窗关闭/全屏（`Modal`、`FullscreenOverlay`、`CommentListSheet`）、顶栏语言（`Header`）、管理页页面级 tab 与列表/平铺分段（`AdminPage`）、审批浮层胶囊（`MusicAppShell`、`PlayerNoticeOverlay`）、推送面板与播放设置开关（`MoviePushPanel`、`PlayerSettingsModal`）。
 
-真机复核（2026-12-04）：在 `1366×900` / `390×844`、深浅两色下逐屏看过登录、首页、管理页（用户/房间/设置）、房间与播放卡，修了三处——开关关闭态在深浅两色下都不可辨（改为描边轨道 + `outline` 旋钮）、`segmented` 外框比并排按钮高 6px（固定 32px）、`pill` 选中态只靠填充与灰描边区分（描边同步主色）。
+真机复核（2026-12-04）：在 `1366×900` / `390×844`、深浅两色下逐屏看过登录、首页、管理页（用户/房间/设置）、房间与播放卡，修了三处——开关关闭态在深浅两色下都不可辨（改为描边轨道 + `outline` 旋钮）、`segmented` 外框比并排按钮高 6px（固定 32px）、`pill` 选中态只靠填充与灰描边区分（描边同步主色）。随后补正：`pill` 改成 `inline-flex` 后失去整行宽度，管理页标签从居中变贴左，现改为 `flex w-full justify-center`，与改造前的按钮组一致。
 
 待跟进（巡检脚本会持续列出）：`MusicBilibiliPage`、`MusicTopNav`、`MusicWidgetBar`、`MusicQueuePopup`、`RoomInfoPanel`、`Live2D*` 里仍有手写图标按钮。迁移方式就是上面的正例：换成 `IconButton`，尺寸从刻度选，删掉图标上的 `h-4 w-4`。

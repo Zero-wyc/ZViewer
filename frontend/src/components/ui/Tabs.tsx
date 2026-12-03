@@ -62,15 +62,18 @@ export function Tabs({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex items-center',
+        'items-center',
         isSegmented
           ? cn(
+              'inline-flex',
               // 与 Button sm / Input sm 同高（32），并排时不出现「容器比按钮高一头」
               'h-8 shrink-0 gap-0.5 border p-0.5',
               RADIUS.control,
               'border-[var(--md-sys-color-outline)]'
             )
-          : 'flex-wrap justify-center gap-2',
+          : // 页面级标签占满一行并居中（与改造前的按钮组一致），
+            // inline-flex 会在卡片块级流里贴左，视觉上从居中变成左对齐
+            'flex w-full flex-wrap justify-center gap-2',
         className
       )}
     >
