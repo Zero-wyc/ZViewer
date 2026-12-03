@@ -65,7 +65,8 @@ export function Tabs({
         'inline-flex items-center',
         isSegmented
           ? cn(
-              'shrink-0 gap-0.5 border p-0.5',
+              // 与 Button sm / Input sm 同高（32），并排时不出现「容器比按钮高一头」
+              'h-8 shrink-0 gap-0.5 border p-0.5',
               RADIUS.control,
               'border-[var(--md-sys-color-outline)]'
             )
@@ -99,14 +100,18 @@ export function Tabs({
               FOCUS_RING,
               DISABLED,
               isSegmented
-                ? cn('gap-1.5 px-2.5 py-1.5', RADIUS.inner)
+                ? cn('h-full gap-1.5 px-2.5', RADIUS.inner)
                 : cn(
                     'border border-[var(--md-sys-color-outline)] px-3 py-2 sm:px-4',
                     RADIUS.control
                   ),
               // 选中态：主色容器铺底；未选中 pill 用玻璃底
               selected
-                ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                ? cn(
+                    'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]',
+                    // 选中态描边同步主色，避免和未选中的灰描边混成一个「亮一点的按钮」
+                    !isSegmented && 'border-[var(--md-sys-color-primary)]'
+                  )
                 : cn(
                     'text-[var(--md-sys-color-on-surface)]',
                     !isSegmented &&

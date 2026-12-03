@@ -24,15 +24,24 @@ export function Switch({
 }: SwitchProps) {
   const inverse = tone === 'inverse'
 
-  const trackOn = inverse ? 'bg-white' : 'bg-[var(--md-sys-color-primary)]'
+  // 描边用 border 而不是 ring：轨道自带内联 boxShadow（开态光晕/关态内阴影），
+  // ring 也是 box-shadow，会被内联样式整个覆盖掉，看起来就是没有边。
+  const trackOn = inverse
+    ? 'border border-transparent bg-white'
+    : 'border border-transparent bg-[var(--md-sys-color-primary)]'
+  // 关闭态轨道与旋钮都要和面板拉开一档：只用 surface/outline-variant 时，
+  // 深色主题下轨道与旋钮都会沉进背景，看起来像一颗悬空的白点。
   const trackOff = inverse
-    ? 'bg-white/22'
-    : 'bg-[var(--md-sys-color-outline-variant)]'
+    ? 'border border-white/45 bg-white/20'
+    : 'border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-highest)]'
+  // 开启态用 on-primary 而非 surface：深色主题下 surface 也是深色，会和浅色轨道糊在一起
   const knob = inverse
     ? checked
       ? 'bg-black'
       : 'bg-white'
-    : 'bg-[var(--md-sys-color-surface)]'
+    : checked
+      ? 'bg-[var(--md-sys-color-on-primary)]'
+      : 'bg-[var(--md-sys-color-outline)]'
 
   return (
     <label

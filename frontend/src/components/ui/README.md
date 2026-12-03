@@ -3,6 +3,7 @@
 > 目标：同一件事只有一种写法。按钮、开关、标签、弹窗都从 `frontend/src/components/ui` 取，
 > 页面里不再手写 `flex h-8 w-8 items-center justify-center` 这类控件骨架。
 > 巡检：`node scripts/check-ui-consistency.mjs`（CI 用 `--fail`）。
+> 对照页：`npm run dev` 后打开 `/ui-gallery.html`，深浅两色与各档位一次铺开，改控件后先在这里过一眼。
 
 ## 1. 三条原则
 
@@ -68,9 +69,9 @@
 | `IconButton` | 只有图标的按钮：`plain` / `ghost` / `tonal` / `outline` / `glass` / `danger`，`tone` 控制图标色，`badge` 带角标 | 有文字的按钮 |
 | `Chip` | 短文案的可点小按钮（审批、过滤词）；`media` / `mediaOutline` 专供深色媒体浮层 | 只读徽章（用 `Tag`） |
 | `Tag` | 只读徽章：状态、分类 | 可点操作 |
-| `Tabs` | 一组互斥选项，**会切换下方内容**：`pill`（页面级）/ `segmented`（工具条视图切换） | 只是取值的开关 |
+| `Tabs` | 一组互斥选项，**会切换下方内容**：`pill`（页面级）/ `segmented`（工具条视图切换，32px 与 `Button sm` 同高） | 只是取值的开关 |
 | `SegmentedToggle` | 设置项取值（不切换内容），带滑块指示器 | 页面级导航 |
-| `Switch` | 布尔开关；`tone="inverse"` 用于深色媒体面板 | 两个选项的互斥选择（用 Tabs） |
+| `Switch` | 布尔开关；`tone="inverse"` 用于深色媒体面板。关闭态轨道描边 + 灰色旋钮，开启态主色轨道 + `on-primary` 旋钮 | 两个选项的互斥选择（用 Tabs） |
 | `Modal` / `ModalShell` | 标准弹窗（标题+内容+footer）/ 自定义外框 | 页面跳转 |
 | `Card` | 玻璃卡片容器 | 面板内的次级分区（用 `surface-container` 底） |
 
@@ -103,6 +104,18 @@
 <Switch tone="inverse" checked={on} onChange={(e) => setOn(e.target.checked)} aria-label={t('毛玻璃封面背景')} />
 ```
 
+### 状态色（真机复核补充）
+
+| 状态 | 轨道 | 旋钮 | 说明 |
+| --- | --- | --- | --- |
+| 开 · default | `primary` | `on-primary` | 深色主题下 `on-primary` 才是深色，用 `surface` 会与轨道糊在一起 |
+| 关 · default | `surface-container-highest` + `outline` 描边 | `outline` | 只靠 `outline-variant` 时轨道沉进背景，像一颗悬空圆点 |
+| 开 · inverse | 白 | 黑 | 深色媒体面板专用 |
+| 关 · inverse | `white/20` + `white/45` 描边 | 白 | 无描边时轨道在深底上不可见 |
+
+描边用 `border` 而不是 `ring`：轨道带内联 `box-shadow`（开态光晕 / 关态内阴影），
+`ring` 同样走 `box-shadow`，会被内联样式整个覆盖。
+
 ## 6. 全局样式类
 
 `index.css` 里的 `.glass-card`、`.zen-card`、`.zen-btn`、`.zen-scroll`、`.hide-scrollbar`、动画类（`zen-*-enter`）属于**样式基建**，可以继续用。
@@ -112,5 +125,7 @@
 ## 7. 现状与后续
 
 已统一（本轮，图标按钮 389→332、`IconButton` 67 处、手写开关 5→0）：播放页侧边工具条整条（`PlayerSongControl`，17 个按钮）、移动端工具栏（`PlayerMobileToolbarRow`）、播放卡三键与歌手行（`PlayerCardFace`）、房间悬浮入口与收起（`RoomInfoFab`、`TrafficPanel`）、弹窗关闭/全屏（`Modal`、`FullscreenOverlay`、`CommentListSheet`）、顶栏语言（`Header`）、管理页页面级 tab 与列表/平铺分段（`AdminPage`）、审批浮层胶囊（`MusicAppShell`、`PlayerNoticeOverlay`）、推送面板与播放设置开关（`MoviePushPanel`、`PlayerSettingsModal`）。
+
+真机复核（2026-12-04）：在 `1366×900` / `390×844`、深浅两色下逐屏看过登录、首页、管理页（用户/房间/设置）、房间与播放卡，修了三处——开关关闭态在深浅两色下都不可辨（改为描边轨道 + `outline` 旋钮）、`segmented` 外框比并排按钮高 6px（固定 32px）、`pill` 选中态只靠填充与灰描边区分（描边同步主色）。
 
 待跟进（巡检脚本会持续列出）：`MusicBilibiliPage`、`MusicTopNav`、`MusicWidgetBar`、`MusicQueuePopup`、`RoomInfoPanel`、`Live2D*` 里仍有手写图标按钮。迁移方式就是上面的正例：换成 `IconButton`，尺寸从刻度选，删掉图标上的 `h-4 w-4`。
