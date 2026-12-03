@@ -703,8 +703,15 @@ export function CrawlerTab() {
           title={t('站点规则')}
           subtitle={t('导入后即刻参与全网搜片；停用的规则不会被搜索')}
           extra={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
               <ViewModeToggle value={rulesView} onChange={setRulesView} />
+              {/* 刷新紧跟视图切换：窄屏折行时不会孤零零占一行 */}
+              <Button
+                size="sm"
+                icon={<RefreshCw className="h-4 w-4" />}
+                onClick={() => void loadAll()}
+                title={t('刷新')}
+              />
               <Button
                 size="sm"
                 icon={<Activity className="h-4 w-4" />}
@@ -742,12 +749,6 @@ export function CrawlerTab() {
               >
                 {t('批量删除')}
               </Button>
-              <Button
-                size="sm"
-                icon={<RefreshCw className="h-4 w-4" />}
-                onClick={() => void loadAll()}
-                title={t('刷新')}
-              />
             </div>
           }
         />
@@ -911,8 +912,16 @@ export function CrawlerTab() {
             '这些条目在各自的库里执行；导入后编译成本地规则，可以在这里编辑'
           )}
           extra={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
               <ViewModeToggle value={sourcesView} onChange={setSourcesView} />
+              {/* 刷新紧跟视图切换：窄屏折行时不会孤零零占一行 */}
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<RefreshCw className="h-4 w-4" />}
+                onClick={() => void fetchLibraries()}
+                title={t('刷新')}
+              />
               <Button
                 size="sm"
                 icon={<Activity className="h-4 w-4" />}
@@ -943,13 +952,6 @@ export function CrawlerTab() {
                   {t('恢复已移除')}
                 </Button>
               ) : null}
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<RefreshCw className="h-4 w-4" />}
-                onClick={() => void fetchLibraries()}
-                title={t('刷新')}
-              />
             </div>
           }
         />

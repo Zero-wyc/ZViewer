@@ -34,6 +34,8 @@ export interface SectionHeaderProps {
   tone?: SectionHeaderTone
   /** 外层容器类名（如 mb-3 控制与下方内容的间距） */
   className?: string
+  /** 右侧附加区的类名（窄屏想让操作整组换行时用 basis-full） */
+  extraClassName?: string
   titleClassName?: string
   subtitleClassName?: string
 }
@@ -46,18 +48,19 @@ export function SectionHeader({
   extra,
   tone = 'primary',
   className,
+  extraClassName,
   titleClassName,
   subtitleClassName,
 }: SectionHeaderProps) {
   return (
-    <div className={cn('flex min-w-0 items-center gap-2', className)}>
+    <div className={cn('flex min-w-0 flex-wrap items-center gap-2', className)}>
       <div
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--md-sys-shape-corner)]"
         style={toneStyles[tone]}
       >
         {icon}
       </div>
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <span
           className={cn(
             'text-sm font-medium text-[var(--md-sys-color-on-surface)]',
@@ -78,7 +81,16 @@ export function SectionHeader({
         )}
       </div>
       {extra && (
-        <div className="ml-auto flex shrink-0 items-center gap-2">{extra}</div>
+        // 窄屏放不下时整组换到下一行并自行折行：不加 shrink-0，
+        // 否则按钮多时（如站点规则 6 个操作）会撑破容器，把整页拉宽
+        <div
+          className={cn(
+            'ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2',
+            extraClassName
+          )}
+        >
+          {extra}
+        </div>
       )}
     </div>
   )

@@ -425,26 +425,29 @@ export function CrawlerLibrariesCard({
   return (
     <>
       <Card className="p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-2">
-          <SectionHeader
-            icon={<Database className="h-4 w-4" />}
-            title={t('来源库')}
-            subtitle={t('本地规则与四个内置库的配置入口；点片时按库搜索')}
-          />
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={
-              <RefreshCw
-                className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'}
-              />
-            }
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            {t('刷新')}
-          </Button>
-        </div>
+        {/* 刷新交给 SectionHeader 的 extra：窄屏时整组换行，
+            否则标题区会被按钮挤成一条竖窄列 */}
+        <SectionHeader
+          icon={<Database className="h-4 w-4" />}
+          title={t('来源库')}
+          subtitle={t('本地规则与四个内置库的配置入口；点片时按库搜索')}
+          extraClassName="basis-full justify-start sm:basis-auto sm:justify-end"
+          extra={
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={
+                <RefreshCw
+                  className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'}
+                />
+              }
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              {t('刷新')}
+            </Button>
+          }
+        />
         {error ? (
           <Text
             className="mt-3 block text-xs"
