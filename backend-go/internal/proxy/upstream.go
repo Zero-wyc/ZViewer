@@ -604,6 +604,14 @@ func applyResponseHeaders(h http.Header, resp *http.Response, client *http.Reque
 	if h.Get("Accept-Ranges") == "" {
 		h.Set("Accept-Ranges", "bytes")
 	}
+	// HLS 清单必须 no-store，且要看上游 Content-Type 而不是 URL 后缀。
+	//
+	// 直播清单是滑动窗口：Twitch 的子清单地址形如 .../v1/playlist/<token>，
+	// 不含 .m3u8，只按后缀判断会落到 max-age=300，播放器五分钟内一直拿同一份
+	// 旧清单，表现为「播几秒就停、延迟越积越大」。
+	if strings.Contains(strings.ToLower(upstreamType), "mpegurl") {
+		cacheControl = "private, no-store"
+	}
 	// 提示反向代理不要缓冲响应体，大体积长连接 Range 流会延迟、超时甚至耗尽内存/磁盘
 	h.Set("X-Accel-Buffering", "no")
 	h.Set("X-Proxy-Buffering", "no")

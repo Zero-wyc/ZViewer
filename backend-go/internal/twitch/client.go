@@ -3,8 +3,8 @@
 // Twitch 没有公开的取流接口：官方 Helix API 只给频道/直播元数据，拿不到
 // m3u8 地址。真正可用的链路是网页端自己在用的两条：
 //
-//	1. GQL（gql.twitch.tv）取 PlaybackAccessToken，得到 value + signature；
-//	2. 拼 usher.ttvnw.net/api/channel/hls/{login}.m3u8，由它返回主清单。
+//  1. GQL（gql.twitch.tv）取 PlaybackAccessToken，得到 value + signature；
+//  2. 拼 usher.ttvnw.net/api/channel/hls/{login}.m3u8，由它返回主清单。
 //
 // 这两步都是网页内部接口，不是稳定契约：Client-Id 与 persisted query hash
 // 都可能变。所以这里把它们做成可覆盖的字段，失效时给出可读错误，而不是
@@ -52,8 +52,12 @@ func New() *Client {
 	if clientID == "" {
 		clientID = defaultClientID
 	}
+	// GQL 走域前置：*.twitch.tv 的 SNI 在国内被阻断，只换 DNS 没用，
+	// 必须把 TLS 的 SNI 换成持有 *.twitch.tv 证书的伪装域名。usher 与
+	// 视频分片不在规则内，仍按系统代理 / 直连走。
+	transport := netproxy.NewFrontingTransport(netproxy.TwitchFrontingRules(), nil)
 	return &Client{
-		http:     netproxy.NewClient(0),
+		http:     &http.Client{Transport: transport},
 		clientID: clientID,
 	}
 }
