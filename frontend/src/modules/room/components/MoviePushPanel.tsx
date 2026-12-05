@@ -262,6 +262,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         sourceType === 'kazumi' ||
         sourceType === 'cms' ||
         sourceType === 'hghub' ||
+        sourceType === 'twitch' ||
         sourceType === 'crawler')
     ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 仅在 betaFeaturesEnabled 切换时回退一次，非每次渲染触发
@@ -1575,7 +1576,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 (!opt.rootOnly || userRole === 'root') &&
                 // 内置库由「全网搜片」子源选择，顶层不单列
                 !CRAWL_GROUP_SOURCES.has(opt.value) &&
-                // Beta 关闭时番剧源与全网搜片不显示
+                // Beta 关闭时番剧源、全网搜片与 Twitch 直播不显示
                 (betaFeaturesEnabled || !BETA_ONLY_OPTIONS.has(opt.value)) &&
                 // 挂载类型需有对应挂载才显示
                 !(

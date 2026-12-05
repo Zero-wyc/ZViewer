@@ -5,12 +5,14 @@ import type { SourceType } from './source-forms'
 /** 全网搜片是动作项不是数据源；onChange 单独拦截，不会改变受控的 sourceType */
 export const CRAWLER_SEARCH_VALUE = '__crawler-search__'
 
-/** 仅 Beta 模式出现的选项：番剧源三件套与全网搜片 */
+/** 仅 Beta 模式出现的选项：番剧源三件套、全网搜片与 Twitch 直播 */
 export const BETA_ONLY_OPTIONS = new Set<string>([
   'anime',
   'kazumi',
   'cms',
   'hghub',
+  // Twitch 直播：国内需域前置直连，稳定性仍在观察，先按 Beta 功能门控
+  'twitch',
   CRAWLER_SEARCH_VALUE,
 ])
 
