@@ -44,14 +44,12 @@
 
 ## 功能介绍
 
-### 1. 多人同步观影（核心）
-
-创建房间后把链接或房间号发给朋友就能一起看
+### 1. 多人同步观影
 
 - **同步观影**：多人同步播放，房主控制播放，观众可申请暂停 / 快进；支持多轨弹幕与字幕
 - **片源**：Bilibili（支持大会员画质）、MP4 直链、WebDAV / FTP / OpenList、Emby / Jellyfin、ANI、Kazumi、TVBOX、服务器本地目录；支持 MKV / AVI / TS / WMV 与 DTS / AC3 / EAC3 音轨等
 - **一起听**：网易云音乐 × 哔哩哔哩，支持哔哩哔哩PV背景和屏蔽词设置等等众多功能
-- **语音**：房间语音，成员之间直连（房主为树根），后端只负责信令与权限
+- **语音**：房间语音，默认成员之间P2P连接，不支持时候使用SFU服务端中转
 - **屏幕共享与推流**：WebRTC 屏幕共享（观众互助转发、按质量自动换路）与内置 RTMP 服务的 OBS 推流
 - **高画质代理**：使用 [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) 使用独立本地CLI本地获取哔站视频链接并支持高画质，极大减少服务器媒体流量
 - **Windows桌面端**：采用Windows GO启动台，托管后端与网络入口，支持 IPv6 / FRP / EasyTier / Cloudflare Tunnel 外网接入
@@ -62,15 +60,15 @@
 
 ### 2. 多源片库与全网搜片
 
-房间片单不绑定单一站点，可以把不同来源的视频混排进同一个播放列表：
+房间片单不绑定单一视频源，可以把不同来源的视频放在播放列表：
 
-- **Bilibili 与高画质代理**：自动解析 BV/AV 号、`b23.tv` 短链、番剧与直播间，支持分 P、整季选集及大会员画质 / HDR。配合 [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI)（Windows 桌面端内置、手机端内嵌）在观众本机用自己的账号 Cookie 直接拉流，不吃服务器带宽也能全房看高画质。
+- **Bilibili 与高画质代理**：自动解析 BV/AV 号、`b23.tv` 短链、番剧与直播间，支持分 P、整季选集及大会员画质 / HDR。配合 [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI)（手机端内置）在观众本机用自己的账号 Cookie 直接拉流，不吃服务器带宽也能全房看高画质。
 - **私有媒体库与存储挂载**：支持 **Emby / Jellyfin**、**WebDAV / FTP / OpenList**、**MP4 / m3u8 直链**，以及**本地文件**
 - **番剧库与全网搜片**：内置 `ani-subs`、`Kazumi`、`TVBox (CMS)`、`HGhub (HPP)` 四套片源库管理；同时在后端进程内集成 Go 原生**搜片引擎**，支持 HTML/JSON/JS（goja 沙箱）规则、离屏浏览器嗅探与大模型 Agent 自动生成和修复规则
 
 ### 3. 一起听音乐
 
-内置网易云音乐与 Bilibili ，切到「一起听」即可同步听歌：
+支持网易云音乐与 Bilibili ，切到「一起听」即可同步听歌：
 
 - **双音源与共享 VIP**：房主扫码或粘贴 Cookie 登录网易云后，VIP 歌曲凭据在当前房间共享；支持网易云歌单/每日推荐/私人漫游与 B站搜索/收藏
 - **播放页体验**：歌词页集成频谱可视化、翻译/罗马音歌词、音质、歌曲评论、房间聊天与弹幕等，并支持直接把 Bilibili PV 作为播放背景。
@@ -80,12 +78,12 @@
 音视频互动链路全部由Piik 承载
 
 - **房间语音**：默认使用` 3333/udp` 进行语音，udp不可用时候使用` 3337/tcp` 
-- **屏幕共享（需 HTTPS）**：可共享屏幕、窗口或摄像头，默认由观众之间p2p转发，并按编码和接收质量自动降档换路；遇对称 NAT 等打洞失败情况时，默认会自动切换由服务端中继。
-- **OBS 推流**：后端进程内监听 `3334/tcp` 接收 RTMP 推流，并直接从统一端口的 `/live` 路径输出 HTTP-FLV 给房间观众，推流端和观看端均可在网页内操作。
+- **屏幕共享（需 HTTPS）**：可共享屏幕、窗口或摄像头，默认由观众之间p2p转发，并按编码和接收质量自动降档换路；遇对称 NAT 等打洞失败情况时，默认会自动切换由服务端转发。
+- **OBS 推流**：后端进程内监听 `3334/tcp` 接收 RTMP 推流，并直接从统一端口的 `/live` 路径输出 HTTP-FLV 给房间观众
 
 ### 5. Live2D 与界面外观
 
-- **Live2D 角色层**：支持上传管理房间公共 Live2D 模型库，成员可在播放器画面上同屏互动；Windows 桌面端可把角色拆出成透明置顶独立窗口，支持面部捕捉联动。
+- **Live2D 角色（BETA）**：支持上传管理房间公共 Live2D 模型库，成员可在播放器画面上同屏互动；并可把角色拆出成透明置顶独立窗口，支持面捕
 - **主题外观**：支持 Material You 动态取色（从壁纸自动提取色板）、玻璃拟态透明度与模糊调节、自定义背景图、明暗模式自动适配，以及中英双语切换。
 
 ---
@@ -97,7 +95,7 @@
 | **Web 网页端** | 完整体验（一起看、一起听、屏幕共享、管理后台） | 后端直接托管静态资源，单端口访问 |
 | **Windows 桌面端** | Go + WebView2 启动台（`ZViewerDesktop.exe`），非 Electron | 一键启停后端与 ZViewerCLI、托盘驻留、签发本地 HTTPS 证书、按需下载组件实现 IPv6 / FRP / EasyTier / Cloudflare Tunnel 外网接入、在线检查更新与爬虫 Agent 管理 |
 | **手机 / 平板端** | [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP) | 支持 **Android 7.0+ (64位)**、**HarmonyOS 6.1+**、**iOS 16.4+（未签名 IPA 需自签侧载）**；内置 B站扫码与本地代理，手机无需另装 CLI 即可看高画质；接入系统媒体控件与后台播放；Android / HarmonyOS 支持手机端发起屏幕共享 |
-| **网页控制台** | 独立小控制台 `zviewer-webgui`（默认 `3332` 端口） | 运行包与 Docker 默认自带；与主后端解耦，后端未启动也能打开启停服务、查看日志或重启。不需要时可不映射 `3332` 端口 |
+| **网页控制台** | 独立小控制台 `zviewer-webgui`（默认 `3332` 端口） | 运行包与 Docker 默认自带；与主后端分离，后端未启动也能打开启停服务、查看日志或重启。不需要时可不映射 `3332` 端口 |
 
 ---
 
@@ -166,11 +164,11 @@ docker run -d --name zviewer --restart unless-stopped \
 
 ## 本地开发
 
-技术栈：**React 18 + Vite**（前端）、**Go + SQLite**（后端）、**Wails v2**（Windows 桌面壳）。环境需 **Go 1.26+** 与 **Node.js 22+**。
+技术栈：**React 18 + Vite**（前端）、**Go + SQLite**（后端）、**Wails v2**（Windows 桌面UI框架）。环境需 **Go 1.26+** 与 **Node.js 22+**。
 
 ```bash
 npm install && npm run db:init   # 安装依赖并初始化数据库
-npm run db:upgrade               # 4.x 旧库升级（先热备份再补全表结构）
+npm run db:upgrade               # 4.x 旧库升级
 npm run db:backup                # WAL 模式下安全热备份（VACUUM INTO）
 npm run dev                      # 同时启动前后端开发模式
 npm run build && npm start       # 构建产物并运行
@@ -178,8 +176,6 @@ npm run lint:go && npm run test:go && npm test -w frontend
 ```
 
 发布构建通过 [.github/workflows/build.yml](.github/workflows/build.yml) 触发，更多开发与构建细节可参考 [英文文档](README.en.md) 或 [文档站](https://docx.zviewer.zero251.xyz)。
-
-前端 UI 统一从组件库取，尺寸/色调/组件分工见 [设计语言](frontend/src/components/ui/README.md)；`npm run ui:check` 会列出仍在手写控件骨架的位置。
 
 ---
 
