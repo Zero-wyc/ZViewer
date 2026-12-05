@@ -21,6 +21,9 @@ func (s *Server) registerStreamRoutes(mux *http.ServeMux) {
 	// Twitch 直播：同样返回 JSON。取流地址是 usher 主清单，浏览器跨域必败，
 	// 前端会按源类型包服务器代理或本地 CLI
 	mux.HandleFunc("GET /api/stream/resolve-twitch-live", s.Auth.Require(s.handleResolveTwitchLive))
+	// Twitch 频道搜索与往期直播：给「添加影片」的搜索弹窗用
+	mux.HandleFunc("GET /api/stream/twitch/search", s.Auth.Require(s.handleTwitchSearch))
+	mux.HandleFunc("GET /api/stream/twitch/vods", s.Auth.Require(s.handleTwitchVODs))
 }
 
 // ndjsonWriter 逐行写 NDJSON 并 flush

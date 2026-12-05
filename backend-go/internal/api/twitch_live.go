@@ -9,7 +9,11 @@ import (
 	"zviewer/backend/internal/twitch"
 )
 
-// handleResolveTwitchLive 解析 Twitch 直播间取流地址。
+// handleResolveTwitchLive 解析 Twitch 取流地址。
+//
+// 同一个端点同时服务两种内容，靠 URL 形态区分：
+//   - twitch.tv/<login>          直播（usher /api/channel/hls/<login>.m3u8）
+//   - twitch.tv/videos/<vodID>   往期直播（usher /vod/<vodID>.m3u8）
 //
 // 与 B站 直播端点（handleResolveBilibiliLive）对称：返回 JSON 而不是 NDJSON，
 // 因为只有「频道信息 + 令牌 + 主清单」三步，没有可展示的长流程。
@@ -38,6 +42,24 @@ func (s *Server) handleResolveTwitchLive(w http.ResponseWriter, r *http.Request)
 		if !ok {
 			return
 		}
+	}
+
+	// 往期直播：独立链路，不看开播状态
+	if vodID := twitch.ExtractVOD(rawURL); vodID != "" {
+		if sharedMovie != nil && !twitchVODMatches(sharedMovie, vodID) {
+			httpx.FailWithCode(w, http.StatusBadRequest, "请求资源不属于当前影片", "MOVIE_RESOURCE_MISMATCH")
+			return
+		}
+		result, err := s.Twitch.ResolveVOD(r.Context(), vodID)
+		if err != nil {
+			code, message := twitch.NormalizeResolveError(err)
+			httpx.FailWithCode(w, http.StatusBadGateway, message, code)
+			return
+		}
+		payload := twitchVODPayload(result)
+		payload["success"] = true
+		httpx.JSON(w, http.StatusOK, payload)
+		return
 	}
 
 	login := twitch.ExtractLogin(rawURL)
@@ -118,4 +140,12 @@ func twitchMovieMatches(movie *store.Movie, login string) bool {
 	}
 	stored := twitch.ExtractLogin(movie.URL)
 	return stored != "" && strings.EqualFold(stored, login)
+}
+
+// twitchVODMatches 校验录播是否就是该影片记录的往期直播。
+func twitchVODMatches(movie *store.Movie, vodID string) bool {
+	if movie.Source == nil || *movie.Source != "twitch" {
+		return false
+	}
+	return twitch.ExtractVOD(movie.URL) == vodID
 }
