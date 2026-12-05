@@ -37,7 +37,7 @@ import {
 } from '@/modules/bilibili/cliApi'
 import type { ResolvedSource } from '@/modules/bilibili/types'
 import { BilibiliParseSettings } from './BilibiliParseSettings'
-import { BilibiliLiveSettings } from './BilibiliLiveSettings'
+import { LiveRouteSettings } from './LiveRouteSettings'
 import { MovieRuntimeSettings } from './MovieRuntimeSettings'
 import {
   getEffectivePreferMp4,
@@ -901,14 +901,29 @@ export function MovieListPanel({
                 {movie.sourceType === 'bilibili' &&
                   !isScreenShare &&
                   (extractLiveRoomId(movie.url) > 0 ? (
-                    <BilibiliLiveSettings movieId={movie.id} isHost={isHost} />
+                    <LiveRouteSettings
+                      movieId={movie.id}
+                      isHost={isHost}
+                      sourceType="bilibili"
+                    />
                   ) : (
                     <BilibiliParseSettings movieId={movie.id} isHost={isHost} />
                   ))}
-                {/* 影片级运行开关：服务器中转 / 浏览器转码 */}
-                {movie.sourceType !== 'bilibili' && !isScreenShare && (
-                  <MovieRuntimeSettings movieId={movie.id} isHost={isHost} />
+                {/* Twitch 直播与 B站 直播共用同一套「播放线路」面板：
+                    serverProxy=false 表示各端本地 CLI 直连 */}
+                {movie.sourceType === 'twitch' && !isScreenShare && (
+                  <LiveRouteSettings
+                    movieId={movie.id}
+                    isHost={isHost}
+                    sourceType="twitch"
+                  />
                 )}
+                {/* 影片级运行开关：服务器中转 / 浏览器转码 */}
+                {movie.sourceType !== 'bilibili' &&
+                  movie.sourceType !== 'twitch' &&
+                  !isScreenShare && (
+                    <MovieRuntimeSettings movieId={movie.id} isHost={isHost} />
+                  )}
               </div>
             )
           })}

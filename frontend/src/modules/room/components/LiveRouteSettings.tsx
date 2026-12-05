@@ -1,7 +1,12 @@
 /**
- * B站直播解析设置（仅直播间影片显示）：切换播放线路
- * CLI 线路各端直连 CDN（直播每观众一条流，中转带宽随人数线性增长）；中转由服务器注入 Referer
- * serverProxy 是历史字段名：false 现表示 CLI；线路写回影片属性全房间一致，房主可改
+ * 直播播放线路设置（B站 直播 / Twitch 直播共用同一套样式）
+ *
+ * CLI 线路各端直连 CDN（直播每观众一条流，中转带宽随人数线性增长）；
+ * 中转由服务器转发媒体流，B站 侧还会注入 Referer。
+ * serverProxy 是历史字段名：false 现表示 CLI；线路写回影片属性全房间一致，房主可改。
+ *
+ * 两个平台共用组件而不是各写一份：线路语义完全一致，只有文案和
+ * 「切换后重载哪个源」不同，靠 sourceType 区分。
  */
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Settings2, Signal } from 'lucide-react'
@@ -11,16 +16,21 @@ import { useCliAgentStore } from '@/store/cliAgentStore'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
-export interface BilibiliLiveSettingsProps {
+export type LiveRouteSourceType = 'bilibili' | 'twitch'
+
+export interface LiveRouteSettingsProps {
   movieId: number
   /** 当前用户是否为房主（决定线路是否可切换） */
   isHost: boolean
+  /** 决定折叠头标题、提示文案与切换后的重载动作 */
+  sourceType: LiveRouteSourceType
 }
 
-export function BilibiliLiveSettings({
+export function LiveRouteSettings({
   movieId,
   isHost,
-}: BilibiliLiveSettingsProps) {
+  sourceType,
+}: LiveRouteSettingsProps) {
   const [expanded, setExpanded] = useState(false)
   const [saving, setSaving] = useState(false)
   // 目标线路用 ref 暂存，等 movie-list 广播更新 serverProxy 后再触发重载
@@ -29,7 +39,11 @@ export function BilibiliLiveSettings({
   const roomId = useRoomStore((s) => s.roomId)
   const currentMovieId = useRoomStore((s) => s.currentMovieId)
   const updateMovie = useRoomStore((s) => s.updateMovie)
-  const triggerReloadBilibili = useRoomStore((s) => s.triggerReloadBilibili)
+  const isTwitch = sourceType === 'twitch'
+  // 两个重载动作语义一致（计数器递增），只是消费方不同
+  const reloadSource = useRoomStore((s) =>
+    isTwitch ? s.triggerMovieSourceReload : s.triggerReloadBilibili
+  )
   // agents 非空表示本机 CLI 已连接（与播放层同源）
   const cliReady = useCliAgentStore((s) => s.agents.length > 0)
 
@@ -40,8 +54,8 @@ export function BilibiliLiveSettings({
     const target = pendingRouteRef.current
     if (target === null || serverProxy !== target) return
     pendingRouteRef.current = null
-    if (movieId === currentMovieId) triggerReloadBilibili()
-  }, [serverProxy, movieId, currentMovieId, triggerReloadBilibili])
+    if (movieId === currentMovieId) reloadSource()
+  }, [serverProxy, movieId, currentMovieId, reloadSource])
 
   if (!movie) return null
 
@@ -68,12 +82,21 @@ export function BilibiliLiveSettings({
       }
     } catch (err) {
       pendingRouteRef.current = null
-      console.error('[BilibiliLiveSettings] update route error:', err)
+      console.error('[LiveRouteSettings] update route error:', err)
       message.error(err instanceof Error ? err.message : t('切换播放线路失败'))
     } finally {
       setSaving(false)
     }
   }
+
+  const title = isTwitch ? t('Twitch 直播') : t('B站解析设置')
+  const cliHint = isTwitch
+    ? t(
+        '媒体流由各端本地 ZViewer CLI 直连 Twitch，服务器不转发；要求本机网络可访问 Twitch'
+      )
+    : t(
+        '媒体流由各端本地 ZViewer CLI 直连 B站，服务器不转发；未开 CLI 的一端会自动退回中转'
+      )
 
   return (
     <div className="w-full">
@@ -86,7 +109,7 @@ export function BilibiliLiveSettings({
       >
         <span className="flex items-center gap-1 font-medium">
           <Settings2 className="h-3 w-3" />
-          {t('B站解析设置')}
+          {title}
         </span>
         <span className="flex items-center gap-1">
           <span className="text-[9px]">{serverProxy ? t('中转') : 'CLI'}</span>
@@ -186,9 +209,7 @@ export function BilibiliLiveSettings({
                 : serverProxy
                   ? t('媒体流经本服务器转发；观众越多，服务器出口带宽占用越大')
                   : cliReady
-                    ? t(
-                        '媒体流由各端本地 ZViewer CLI 直连 B站，服务器不转发；未开 CLI 的一端会自动退回中转'
-                      )
+                    ? cliHint
                     : t(
                         '未检测到本地 CLI：本机将退回服务器中转。启动 ZViewer CLI 后自动生效'
                       )}

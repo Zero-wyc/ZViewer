@@ -116,13 +116,11 @@ export function MovieRuntimeSettings({
   if (!movie) return null
 
   // 内网 Emby/Jellyfin 只能中转；其余地址可切换。
-  // Twitch 直播同样需要线路开关：中转（默认）或各端本地 CLI。
-  const isTwitch = movie.sourceType === 'twitch'
+  // Twitch 直播不走这里——它与 B站 直播共用 LiveRouteSettings 的「播放线路」面板。
   const showServerProxy =
     movie.sourceType === 'anime' ||
     movie.sourceType === 'kazumi' ||
     movie.sourceType === 'cms' ||
-    isTwitch ||
     canSwitchEmbyPlayback(movie)
   const isEmbyLike =
     movie.sourceType === 'emby' || movie.sourceType === 'jellyfin'
@@ -132,14 +130,11 @@ export function MovieRuntimeSettings({
   // 缺省视为开启，与引擎的 !== false 语义一致
   const playsvideoEnabled = movie.playsvideoEnabled !== false
 
-  // Twitch 的 false 表示「CLI 线路」，不是「直连源站」——两者语义不同，
-  // 文案必须区分，否则用户会以为浏览器能直接拉 Twitch 的流。
-  const routeLabel = serverProxy ? t('中转') : isTwitch ? 'CLI' : t('直连')
+  const routeLabel = serverProxy ? t('中转') : t('直连')
 
   const summary = [
     showServerProxy ? routeLabel : null,
-    // 直播流没有重封装需求，不展示转码状态
-    isTwitch ? null : playsvideoEnabled ? t('转码') : t('原生'),
+    playsvideoEnabled ? t('转码') : t('原生'),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -226,33 +221,27 @@ export function MovieRuntimeSettings({
                   ? t('由房主统一管理')
                   : serverProxy
                     ? t('媒体流经服务器转发，可绕过防盗链限制')
-                    : isTwitch
-                      ? t(
-                          '媒体流由各端本地 ZViewer CLI 直连 Twitch，服务器不转发；要求本机网络可访问 Twitch'
-                        )
-                      : t('直连源站，不占用服务器带宽')
+                    : t('直连源站，不占用服务器带宽')
               }
             />
           )}
-          {!isTwitch && (
-            <SwitchCard
-              icon={Cpu}
-              title={t('浏览器转码')}
-              subtitle="BROWSER TRANSCODE"
-              checked={playsvideoEnabled}
-              disabled={!isHost || saving}
-              onToggle={() =>
-                void applySetting({ playsvideoEnabled: !playsvideoEnabled })
-              }
-              hint={
-                !isHost
-                  ? t('由房主统一管理')
-                  : playsvideoEnabled
-                    ? t('MKV / DTS 等非常规格式由浏览器重封装后播放')
-                    : t('强制原生播放，浏览器不支持的编码会没有画面或声音')
-              }
-            />
-          )}
+          <SwitchCard
+            icon={Cpu}
+            title={t('浏览器转码')}
+            subtitle="BROWSER TRANSCODE"
+            checked={playsvideoEnabled}
+            disabled={!isHost || saving}
+            onToggle={() =>
+              void applySetting({ playsvideoEnabled: !playsvideoEnabled })
+            }
+            hint={
+              !isHost
+                ? t('由房主统一管理')
+                : playsvideoEnabled
+                  ? t('MKV / DTS 等非常规格式由浏览器重封装后播放')
+                  : t('强制原生播放，浏览器不支持的编码会没有画面或声音')
+            }
+          />
         </div>
       )}
     </div>
