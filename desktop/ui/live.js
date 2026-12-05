@@ -256,6 +256,9 @@
     ui.preview.syncUpdate(snapshot);
     ui.syncWorkspace?.();
     $('#footer-status').textContent = snapshot.backend === 'running' ? `本地服务运行中 · ${current().port}` : `本地服务 · ${labels[snapshot.backend]}`;
+    // 实时快照总会给出状态文案，状态点随之恢复显示（app.js 在无文案时会隐藏它）。
+    const statusDot = document.querySelector('.statusbar .status-dot');
+    if (statusDot) statusDot.style.display = '';
   }
   function tunnelKey(snapshot) { const t = snapshot?.tunnel; const c = snapshot?.components?.cloudflared; return t ? `${t.available}|${t.state}|${t.url}|${t.message}|${t.errorCode}|${snapshot.config?.cloudflaredSource}|${c?.available}|${c?.state}|${c?.progress}|${c?.message}` : ''; }
   // 外部访问地址由主服务端口与 HTTPS 决定，两者变化都要重绘入口卡片；

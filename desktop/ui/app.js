@@ -788,10 +788,14 @@
     // 网页端 iframe 独立于页面容器，切页不销毁浏览上下文。
     syncWebFrame();
     $('#tray-label').textContent = state.native ? '收起到托盘' : '托盘预览';
-    // 网页端没有原生窗口/托盘，页脚按浏览器模式给出独立文案。
+    // 页脚状态：实时模式下具体状态（含端口/启停中）由 live.js 按快照写入，
+    // 这里只在网页端与非实时预览给出文案，不再显示无意义的「原生托盘已启用」兜底。
     $('#footer-status').textContent = state.web
       ? (state.server?.backend === 'running' ? '本地服务运行中' : '网页控制台已连接')
-      : state.live ? (state.server?.backend === 'running' ? '本地服务运行中' : '原生托盘已启用') : state.native ? '原生托盘已启用' : '本地界面预览';
+      : state.live ? (state.server?.backend === 'running' ? '本地服务运行中' : '') : state.native ? '' : '本地界面预览';
+    // 没有状态文案时把绿点一并隐藏，避免页脚只剩一个孤点。
+    const statusDot = document.querySelector('.statusbar .status-dot');
+    if (statusDot) statusDot.style.display = $('#footer-status').textContent ? '' : 'none';
     icons();
     // 下拉列表改由页面渲染：原生 select 的弹出层不跟随暗色主题。
     window.ZViewerSelect?.enhance(document);
