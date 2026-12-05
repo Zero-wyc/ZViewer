@@ -66,37 +66,3 @@ export interface SystemDirBrowseResult {
   /** 是否为系统根（Windows 盘符列表 / Unix 根目录）。 */
   isRoot: boolean
 }
-
-/** B站下载进度行（NDJSON 流式响应）。 */
-export interface BilibiliDownloadProgress {
-  status: 'parsing' | 'downloading' | 'done' | 'error'
-  /** parsing 阶段的步骤标识 */
-  step?: string
-  /** 进度说明文本 */
-  message?: string
-  /** downloading 阶段已接收字节数 */
-  received?: number
-  /** downloading 阶段总字节数（未知时为 0） */
-  total?: number
-  /** downloading 阶段百分比 0-100 */
-  percent?: number
-  /** done 阶段的文件信息 */
-  file?: { name: string; path: string; size: number }
-  /** error 阶段的错误码 */
-  code?: string
-}
-
-/** B站下载完成后的文件信息。 */
-export interface BilibiliDownloadedFile {
-  name: string
-  path: string
-  size: number
-}
-
-/** B站下载进度回调。 */
-export interface BilibiliDownloadCallbacks {
-  /** 解析阶段进度（step + message） */
-  onParsing?: (step: string, message: string) => void
-  /** 下载阶段进度（received/total/percent） */
-  onDownloading?: (received: number, total: number, percent: number) => void
-}

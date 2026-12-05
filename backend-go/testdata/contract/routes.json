@@ -609,10 +609,6 @@
       "path": "/api/rooms/:roomId/name"
     },
     {
-      "method": "POST",
-      "path": "/api/server-files/bilibili-download"
-    },
-    {
       "method": "GET",
       "path": "/api/server-files/browse"
     },

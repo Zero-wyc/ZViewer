@@ -12,7 +12,6 @@ import {
   Crown,
   ImagePlus,
   Trash2,
-  Download,
   Cookie,
   Link2,
 } from 'lucide-react'
@@ -28,7 +27,6 @@ import { SectionHeader } from '@/components/ui/SectionHeader'
 import { Title, Text, Paragraph } from '@/components/ui/Typography'
 import { message } from '@/components/ui/message'
 import { useAuthStore, type User as AuthUser } from '@/store/authStore'
-import { useSystemSettingsStore } from '@/store/systemSettingsStore'
 import {
   getBilibiliUserInfo,
   loginBilibiliWithCookie,
@@ -39,7 +37,6 @@ import {
 import { useBilibiliQrLogin } from '@/modules/bilibili/useBilibiliQrLogin'
 import MountManager from '@/modules/mounts/MountManager'
 import ServerFileManager from '@/modules/server-files/ServerFileManager'
-import { BilibiliDownloadModal } from '@/modules/server-files/BilibiliDownloadModal'
 import { useNcmLogin, ncmVipLabel, type NcmQrStatus } from '@/modules/music'
 import { apiFetch } from '@/lib/api'
 import { CookieLoginModal } from './profile/CookieLoginModal'
@@ -67,7 +64,6 @@ function buildAvatarUrl(
 export default function ProfilePage() {
   const navigate = useNavigate()
   const { user, setUser } = useAuthStore()
-  const { betaFeaturesEnabled } = useSystemSettingsStore()
 
   useEffect(() => {
     if (user?.role === 'guest') {
@@ -79,9 +75,6 @@ export default function ProfilePage() {
     null
   )
   const [bilibiliLoading, setBilibiliLoading] = useState(true)
-
-  // B站视频下载入口，root 限定
-  const [biliDownloadOpen, setBiliDownloadOpen] = useState(false)
 
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -733,16 +726,6 @@ export default function ProfilePage() {
           ? !ncmChecking && ncmLoginInfo.loggedIn
           : !bilibiliLoading && bilibiliUser) && (
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end sm:gap-2">
-            {bindPlatform === 'bilibili' && betaFeaturesEnabled && (
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<Download className="h-4 w-4" />}
-                onClick={() => setBiliDownloadOpen(true)}
-              >
-                {t('下载 B站视频')}
-              </Button>
-            )}
             <Button
               variant="secondary"
               size="sm"
@@ -758,14 +741,6 @@ export default function ProfilePage() {
           </div>
         )}
       </Card>
-
-      {/* B站视频下载弹窗 */}
-      {user?.role === 'root' && betaFeaturesEnabled && (
-        <BilibiliDownloadModal
-          open={biliDownloadOpen}
-          onClose={() => setBiliDownloadOpen(false)}
-        />
-      )}
 
       <Modal
         open={qrModalOpen}

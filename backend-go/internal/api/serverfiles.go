@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"zviewer/backend/internal/auth"
-	"zviewer/backend/internal/bilibili"
 	"zviewer/backend/internal/httpx"
 	"zviewer/backend/internal/proxy"
 	"zviewer/backend/internal/serverfiles"
@@ -37,7 +36,6 @@ func (s *Server) registerServerFilesRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/server-files/folder", s.Auth.RequireRoot(s.handleSFCreateFolder))
 	mux.HandleFunc("POST /api/server-files/rename", s.Auth.RequireRoot(s.handleSFRename))
 	mux.HandleFunc("DELETE /api/server-files/file", s.Auth.RequireRoot(s.handleSFDeleteFile))
-	mux.HandleFunc("POST /api/server-files/bilibili-download", s.Auth.RequireRoot(s.handleSFBilibiliDownload))
 
 	mux.HandleFunc("GET /api/server-files/resolve", s.Auth.Require(s.handleSFResolve))
 	mux.HandleFunc("GET /api/server-files/proxy", s.Auth.Require(s.handleSFProxy))
@@ -638,153 +636,6 @@ func (s *Server) handleSFProxy(w http.ResponseWriter, r *http.Request) {
 	proxy.PipeRangeStream(w, r, opts)
 }
 
-// handleSFBilibiliDownload 解析 B站 视频并下载到服务器目录，进度走 NDJSON
-//
-// 只走 MP4 单文件直链（最高 720P）：DASH 分离流要服务端 FFmpeg 合并，
-// 而服务端 FFmpeg 已随「浏览器内转码」方案移除，高画质请用 CLI 模式下载
-func (s *Server) handleSFBilibiliDownload(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		URL       string   `json:"url"`
-		TargetDir string   `json:"targetDir"`
-		Filename  string   `json:"filename"`
-		Qn        *float64 `json:"qn"`
-		Page      *float64 `json:"page"`
-	}
-	if err := httpx.DecodeJSON(r, &body); err != nil {
-		httpx.BadRequest(w, "请求体格式错误")
-		return
-	}
-
-	rawURL := strings.TrimSpace(body.URL)
-	expanded := bilibiliExpand(r, rawURL)
-	if strings.TrimSpace(rawURL) == "" {
-		httpx.BadRequest(w, "缺少视频链接或 BV 号")
-		return
-	}
-	if bilibiliExtractBvid(expanded) == "" {
-		httpx.BadRequest(w, "无法解析 B站 BV 号")
-		return
-	}
-	targetDir := strings.TrimSpace(body.TargetDir)
-	if targetDir == "" {
-		httpx.BadRequest(w, "缺少目标目录")
-		return
-	}
-
-	writer := newNDJSONWriter(w)
-	fail := func(message string, code string) {
-		writer.send(map[string]any{
-			"success": false, "status": "error", "message": message, "code": code,
-		})
-	}
-
-	roots, err := s.Files.Load(r.Context())
-	if err != nil {
-		fail(err.Error(), "")
-		return
-	}
-	dirAbs, root, resolveErr := serverfiles.ResolveSafePath(targetDir, roots)
-	if resolveErr != nil {
-		fail(resolveErr.Error(), "")
-		return
-	}
-	if root.Readonly {
-		fail("该根目录为只读", "")
-		return
-	}
-	if mkErr := serverfiles.MkdirAll(root, dirAbs, 0o755); mkErr != nil {
-		fail(mkErr.Error(), "")
-		return
-	}
-
-	claims := claimsOf(r)
-	cookie := ""
-	if s.Bilibili != nil && claims != nil && claims.UserID > 0 {
-		cookie = s.Bilibili.Creds.GetCookie(r.Context(), itoa64(claims.UserID))
-	}
-
-	writer.send(map[string]any{"status": "parsing", "step": "resolve", "message": "正在解析视频地址..."})
-	qn := 0
-	if body.Qn != nil {
-		qn = int(*body.Qn)
-	}
-	page := 0
-	if body.Page != nil {
-		page = int(*body.Page)
-	}
-	result, resolveErr := s.Bilibili.Resolve(r.Context(), bilibili.ResolveOptions{
-		URL:       expanded,
-		Cookie:    cookie,
-		Qn:        qn,
-		Page:      page,
-		PreferMp4: true,
-		// 下载本身就是连通性验证，跳过 CDN HEAD 探测
-		SkipCdnCheck: true,
-		OnProgress: func(msg bilibili.ResolveProgress) {
-			writer.send(map[string]any{"status": "parsing", "step": msg.Step, "message": msg.Message})
-		},
-	})
-	if resolveErr != nil {
-		code, message := bilibili.NormalizeResolveError(resolveErr)
-		fail(message, code)
-		return
-	}
-	if result.VideoURL == "" {
-		fail("解析失败：未获取到视频直链", "")
-		return
-	}
-	// VIP 强校验：后端已按会员过滤清晰度，这里防前端绕过
-	if qn > 0 && bilibili.IsVipOnlyQn(qn) && result.VipStatus != 1 {
-		fail("该清晰度需要大会员账号，请先在个人中心绑定大会员账号后重试，或选择 1080P 及以下清晰度", "VIP_REQUIRED")
-		return
-	}
-
-	title := body.Filename
-	if title == "" {
-		title = result.Title
-	}
-	if title == "" {
-		title = "bilibili_" + itoa64(serverfiles.NowMillis())
-	}
-	title = illegalNameChars.ReplaceAllString(title, "_")
-	finalName := serverfiles.UniqueFilename(dirAbs, title+".mp4")
-	targetPath := filepath.Join(dirAbs, finalName)
-
-	writer.send(map[string]any{
-		"status": "downloading", "phase": "video", "message": "开始下载...",
-		"received": 0, "total": 0, "percent": 0,
-	})
-	headers := map[string]string{
-		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-		"Referer":    "https://www.bilibili.com",
-		"Origin":     "https://www.bilibili.com",
-	}
-	if cookie != "" {
-		headers["Cookie"] = cookie
-	}
-	if _, dlErr := serverfiles.DownloadToFile(r.Context(), result.VideoURL, targetPath, headers,
-		func(p serverfiles.DownloadProgress) {
-			writer.send(map[string]any{
-				"status": "downloading", "phase": "video",
-				"received": p.Received, "total": p.Total, "percent": p.Percent,
-			})
-		}, root); dlErr != nil {
-		_ = serverfiles.RemoveAll(root, targetPath)
-		fail("下载失败："+dlErr.Error(), "")
-		return
-	}
-
-	writer.send(map[string]any{
-		"success": true,
-		"status":  "done",
-		"file": map[string]any{
-			"name": finalName,
-			"path": serverfiles.ToPrefixedPath(root, targetPath),
-			"size": serverfiles.StatSize(targetPath),
-		},
-	})
-}
-
 // resolveWritable 解析路径并校验根可写，失败时已写好响应
 func (s *Server) resolveWritable(w http.ResponseWriter, r *http.Request, input string) (string, serverfiles.RootInfo, bool) {
 	roots, err := s.Files.Load(r.Context())
@@ -841,17 +692,6 @@ func itoa64(v int64) string { return strconv.FormatInt(v, 10) }
 
 // claimsOf 取当前请求的登录态，未登录返回 nil
 func claimsOf(r *http.Request) *auth.Claims { return auth.ClaimsFrom(r.Context()) }
-
-// bilibiliExpand 展开 b23.tv 短链，失败时原样返回
-func bilibiliExpand(r *http.Request, raw string) string {
-	if raw == "" {
-		return ""
-	}
-	return bilibili.ExpandShortLink(r.Context(), raw)
-}
-
-// bilibiliExtractBvid 提取 BV 或 av 号，空串表示无法识别
-func bilibiliExtractBvid(input string) string { return bilibili.ExtractBvid(input) }
 
 // A movie ID maps to the stored path after room admission
 // A supplied path is never an alternative fallback for an unapproved viewer

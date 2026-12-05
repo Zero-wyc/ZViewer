@@ -1,8 +1,5 @@
 import { apiFetch, getApiUrl } from '@/lib/api'
 import type {
-  BilibiliDownloadedFile,
-  BilibiliDownloadCallbacks,
-  BilibiliDownloadProgress,
   ServerBrowseResult,
   ServerFileEntry,
   ServerFileResolved,
@@ -259,89 +256,3 @@ export function extractRootKey(path: string | undefined): string {
   return m ? m[1] : 'uploads'
 }
 
-/** B站下载整体超时（毫秒）：覆盖解析与任意大小文件下载 */
-const BILIBILI_DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000
-
-/**
- * 下载 B站 视频到服务器：NDJSON 流式回调 parsing/downloading/done/error。
- * 仅 MP4 单文件（最高 720P）；先 res.text() 再逐行解析，避免流式读取报 net::ERR_ABORTED
- */
-export async function downloadBilibiliVideo(
-  params: {
-    url: string
-    targetDir: string
-    filename?: string
-    qn?: number
-    page?: number
-  },
-  callbacks?: BilibiliDownloadCallbacks
-): Promise<BilibiliDownloadedFile> {
-  const controller = new AbortController()
-  const timer = setTimeout(
-    () => controller.abort(),
-    BILIBILI_DOWNLOAD_TIMEOUT_MS
-  )
-
-  try {
-    const res = await apiFetch('/api/server-files/bilibili-download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-      signal: controller.signal,
-    })
-
-    const contentType = res.headers.get('content-type') || ''
-    if (!contentType.includes('application/x-ndjson')) {
-      // 兼容直接返回 JSON 错误
-      const data = (await res.json().catch(() => null)) as {
-        success?: boolean
-        message?: string
-      } | null
-      throw new Error(data?.message || t('下载 B站 视频失败'))
-    }
-
-    let text: string
-    try {
-      text = await res.text()
-    } catch (err) {
-      throw new Error(t('读取下载响应失败'), { cause: err })
-    }
-
-    let result: BilibiliDownloadedFile | null = null
-    let streamError: Error | null = null
-
-    const lines = text.split('\n')
-    for (const line of lines) {
-      if (!line.trim()) continue
-      try {
-        const data = JSON.parse(line) as BilibiliDownloadProgress
-        if (data.status === 'parsing' && data.step && data.message) {
-          callbacks?.onParsing?.(data.step, data.message)
-        } else if (data.status === 'downloading') {
-          callbacks?.onDownloading?.(
-            data.received ?? 0,
-            data.total ?? 0,
-            data.percent ?? 0
-          )
-        } else if (data.status === 'done' && data.file) {
-          result = data.file
-        } else if (data.status === 'error') {
-          streamError = new Error(data.message || t('下载 B站 视频失败'))
-        }
-      } catch (err) {
-        console.warn('[downloadBilibiliVideo] 解析进度行失败:', line, err)
-      }
-    }
-
-    if (streamError) throw streamError
-    if (result) return result
-    throw new Error(t('下载未完成'))
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error(t('下载 B站 视频超时，请稍后重试'), { cause: err })
-    }
-    throw err
-  } finally {
-    clearTimeout(timer)
-  }
-}
