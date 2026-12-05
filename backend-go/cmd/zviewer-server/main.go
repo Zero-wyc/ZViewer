@@ -47,6 +47,7 @@ import (
 	"zviewer/backend/internal/ssl"
 	"zviewer/backend/internal/store"
 	"zviewer/backend/internal/subtitle"
+	"zviewer/backend/internal/twitch"
 	"zviewer/backend/internal/updater"
 	"zviewer/backend/internal/voicertc"
 )
@@ -448,6 +449,7 @@ func main() {
 		Tokens:    tokens,
 		Auth:      auth.NewAuthenticator(tokens, users),
 		Bilibili:  biliService,
+		Twitch:    twitch.New(),
 		Bus:       hub,
 		RoomSvc:   roomSvc,
 		Socket:    socketSrv,

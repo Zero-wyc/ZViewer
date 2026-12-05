@@ -18,6 +18,9 @@ func (s *Server) registerStreamRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/resolve-bilibili", s.Auth.Require(s.handleResolveBilibili))
 	// 直播取流是独立端点，返回 JSON，不走 NDJSON 进度流
 	mux.HandleFunc("GET /api/stream/resolve-bilibili-live", s.Auth.Require(s.handleResolveBilibiliLive))
+	// Twitch 直播：同样返回 JSON。取流地址是 usher 主清单，浏览器跨域必败，
+	// 前端会按源类型包服务器代理或本地 CLI
+	mux.HandleFunc("GET /api/stream/resolve-twitch-live", s.Auth.Require(s.handleResolveTwitchLive))
 }
 
 // ndjsonWriter 逐行写 NDJSON 并 flush

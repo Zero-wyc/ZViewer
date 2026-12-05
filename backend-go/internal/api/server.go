@@ -36,6 +36,7 @@ import (
 	"zviewer/backend/internal/store"
 	"zviewer/backend/internal/subtitle"
 	"zviewer/backend/internal/ttlcache"
+	"zviewer/backend/internal/twitch"
 	"zviewer/backend/internal/updater"
 	"zviewer/backend/internal/voicertc"
 	"zviewer/backend/internal/webdav"
@@ -65,6 +66,8 @@ type Deps struct {
 	Auth     *auth.Authenticator
 	// Bilibili 是 B站 解析服务
 	Bilibili *bilibili.Service
+	// Twitch 是 Twitch 直播解析客户端（GQL 取流，出站走 netproxy）
+	Twitch *twitch.Client
 	// RoomSvc 是房间实时业务，管生命周期、会话与运行时状态
 	RoomSvc *room.Service
 	// ServerFolders 是服务器文件管理的自定义根目录表
