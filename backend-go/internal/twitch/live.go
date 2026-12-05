@@ -126,10 +126,10 @@ type Channel struct {
 	// Live 表示当前是否在直播。
 	Live bool `json:"live"`
 	// StreamID 是本次直播的 id（未开播为空）。
-	StreamID string `json:"streamId,omitempty"`
-	Title    string `json:"title,omitempty"`
-	Game     string `json:"game,omitempty"`
-	Viewers  int64  `json:"viewers,omitempty"`
+	StreamID  string `json:"streamId,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Game      string `json:"game,omitempty"`
+	Viewers   int64  `json:"viewers,omitempty"`
 	StartedAt string `json:"startedAt,omitempty"`
 	// Preview 是直播预览图（未开播时为空）。
 	Preview string `json:"preview,omitempty"`
@@ -163,10 +163,10 @@ type gqlUserData struct {
 			Title string `json:"title"`
 		} `json:"broadcastSettings"`
 		Stream *struct {
-			ID       string `json:"id"`
-			Viewers  int64  `json:"viewersCount"`
-			Created  string `json:"createdAt"`
-			Game     *struct {
+			ID      string `json:"id"`
+			Viewers int64  `json:"viewersCount"`
+			Created string `json:"createdAt"`
+			Game    *struct {
 				Name string `json:"name"`
 			} `json:"game"`
 			Preview string `json:"previewImageURL"`
@@ -237,7 +237,7 @@ type playbackToken struct {
 	Value     string
 	Signature string
 	// Expires 来自 value 里的 JSON，Unix 秒。
-	Expires int64
+	Expires  int64
 	Geoblock string
 }
 
@@ -247,8 +247,18 @@ type playbackToken struct {
 // PersistedQueryNotFound，上层会提示升级 CLI/后端。
 const tokenQueryHash = "0828119ded1c13477966434e15800ff57ddacf13ba1911c129dc2200705b0712"
 
-// playbackToken 取直播取流令牌。
-func (c *Client) playbackToken(ctx context.Context, login string) (*playbackToken, error) {
+// playerTypes 是依次尝试的取流身份，顺序即优先级。
+//
+// embed 必须排在 site 前面：Twitch 只对 site（网页播放器）身份做服务端
+// 广告拼接（#EXT-X-DATERANGE CLASS="twitch-stitched-ad"）。广告期间上游会
+// 改发一份 MEDIA-SEQUENCE 从 0 重开的「纯广告清单」，里面只有那张
+// "Commercial break in progress" 占位图，播放器时间线因此断裂、卡在广告图上
+// 不动（实测 2026-12）。embed 身份实测不下发拼接广告，清单序号连续推进。
+// site 留作兜底：万一某频道禁止嵌入，还能退回网页身份。
+var playerTypes = []string{"embed", "site"}
+
+// playbackToken 按指定取流身份取令牌。
+func (c *Client) playbackToken(ctx context.Context, login, playerType string) (*playbackToken, error) {
 	ext := &gqlExtensions{}
 	ext.PersistedQuery.Version = 1
 	ext.PersistedQuery.Sha256Hash = tokenQueryHash
@@ -260,7 +270,7 @@ func (c *Client) playbackToken(ctx context.Context, login string) (*playbackToke
 			"login":      login,
 			"isVod":      false,
 			"vodID":      "",
-			"playerType": "site",
+			"playerType": playerType,
 		},
 		Extensions: ext,
 	}})
@@ -367,30 +377,52 @@ func (c *Client) ResolveLive(ctx context.Context, login string) (*LiveResolveRes
 		return result, nil
 	}
 
-	token, err := c.playbackToken(ctx, login)
-	if err != nil {
-		return result, err
-	}
-	if token.Geoblock != "" {
-		result.Geoblock = token.Geoblock
-		return result, newResolveError("该频道在当前地区不可观看："+token.Geoblock, "TWITCH_GEOBLOCK")
-	}
-	result.ExpiresAt = token.Expires
-	result.VideoURL = usherURL(login, token)
+	// 依次尝试取流身份（见 playerTypes 的说明）：拿到 200 即胜出。
+	// 未开播是频道状态，换身份也没用，直接返回。
+	var (
+		manifest   string
+		status     int
+		lastErr    error
+		lastCode   = "TWITCH_PLAYBACK_FAILED"
+		lastReason = ""
+	)
+	for _, playerType := range playerTypes {
+		token, tokenErr := c.playbackToken(ctx, login, playerType)
+		if tokenErr != nil {
+			lastErr = tokenErr
+			continue
+		}
+		if token.Geoblock != "" {
+			result.Geoblock = token.Geoblock
+			return result, newResolveError("该频道在当前地区不可观看："+token.Geoblock, "TWITCH_GEOBLOCK")
+		}
+		result.ExpiresAt = token.Expires
+		result.VideoURL = usherURL(login, token)
 
-	manifest, status, err := c.fetchManifest(ctx, result.VideoURL)
-	if err != nil {
-		return result, err
+		manifest, status, err = c.fetchManifest(ctx, result.VideoURL)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		lastErr = nil
+		if status == http.StatusOK {
+			break
+		}
+		if status == http.StatusNotFound {
+			// 上游说不存在：通常刚下播（token 是下播前取的）
+			return result, newResolveError("主播当前未开播", "TWITCH_OFFLINE")
+		}
+		if status == http.StatusForbidden {
+			lastCode, lastReason = "TWITCH_FORBIDDEN", "Twitch 拒绝取流（可能需要订阅或地区受限）"
+			continue
+		}
+		lastCode, lastReason = "TWITCH_PLAYBACK_FAILED", fmt.Sprintf("获取直播流失败（HTTP %d）", status)
 	}
-	if status == http.StatusNotFound {
-		// 上游说不存在：通常刚下播（token 是下播前取的）
-		return result, newResolveError("主播当前未开播", "TWITCH_OFFLINE")
-	}
-	if status == http.StatusForbidden {
-		return result, newResolveError("Twitch 拒绝取流（可能需要订阅或地区受限）", "TWITCH_FORBIDDEN")
+	if lastErr != nil {
+		return result, lastErr
 	}
 	if status != http.StatusOK {
-		return result, newResolveError(fmt.Sprintf("获取直播流失败（HTTP %d）", status), "TWITCH_PLAYBACK_FAILED")
+		return result, newResolveError(lastReason, lastCode)
 	}
 	result.Qualities = parseQualities(manifest)
 	if len(result.Qualities) == 0 {
