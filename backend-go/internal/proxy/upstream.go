@@ -14,9 +14,11 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"zviewer/backend/internal/netproxy"
 	"zviewer/backend/internal/netutil"
 )
 
@@ -382,6 +384,58 @@ func defaultClient() *http.Client {
 var sharedClient = newProxyClient(false)
 var publicClient = newProxyClient(true)
 
+// publicHostCacheTTL 是公网校验结果的缓存时长。
+//
+// 媒体分片是每秒数个的高频请求，逐片做一次 DNS 会拖慢起播；缓存的是
+// 「这个域名解析出的地址都是公网」这个结论，不是连接本身
+const publicHostCacheTTL = 5 * time.Minute
+
+type publicHostEntry struct {
+	addrs  []net.IPAddr
+	expire time.Time
+}
+
+var publicHostCache sync.Map
+
+// proxyEndpointHosts 记录「刚刚被选中的代理主机名」。
+//
+// Transport 用同一个 DialContext 去连代理，而代理通常就在本机或内网
+// （127.0.0.1:7890），直接按内网拒绝会把代理本身挡死。目标地址在 Proxy()
+// 里已经校验过公网，所以这里只放行「确实是代理」的那一跳
+var proxyEndpointHosts sync.Map
+
+// publicIPs 解析 host 并校验其全部地址都是公网，返回解析结果。
+//
+// 失败不写缓存：DNS 抖动是瞬时的，把失败钉住会让源站长时间不可用
+func publicIPs(ctx context.Context, host string) ([]net.IPAddr, error) {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return nil, errors.New("目标没有主机名")
+	}
+	if v, ok := publicHostCache.Load(host); ok {
+		if e, ok := v.(publicHostEntry); ok && time.Now().Before(e.expire) {
+			return e.addrs, nil
+		}
+	}
+	if netutil.IsInternalNetworkHost(host) {
+		return nil, errors.New("不允许代理内网地址")
+	}
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(addrs) == 0 {
+		return nil, errors.New("目标没有可用地址")
+	}
+	for _, a := range addrs {
+		if !a.IP.IsGlobalUnicast() || netutil.IsInternalNetworkHost(a.IP.String()) {
+			return nil, errors.New("不允许代理内网地址")
+		}
+	}
+	publicHostCache.Store(host, publicHostEntry{addrs: addrs, expire: time.Now().Add(publicHostCacheTTL)})
+	return addrs, nil
+}
+
 func newProxyClient(publicOnly bool) *http.Client {
 	dial := (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	transport := &http.Transport{
@@ -390,28 +444,23 @@ func newProxyClient(publicOnly bool) *http.Client {
 		TLSHandshakeTimeout: 15 * time.Second, ExpectContinueTimeout: time.Second,
 	}
 	if publicOnly {
-		// Resolve and dial the same validated IP. Disable environment proxies, which
-		// would otherwise perform an unchecked second DNS resolution.
-		transport.Proxy = nil
+		// 解析出地址后拨校验过的那个 IP：DNS 只做一次，校验与连接落在同一结果上
 		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil {
 				return nil, err
 			}
-			if netutil.IsInternalNetworkHost(host) {
-				return nil, errors.New("不允许代理内网地址")
+			// 连代理的那一跳放行：代理几乎总在本机或内网，目标地址已在
+			// Proxy() 里校验完毕，这里放行的不是目标
+			if _, ok := proxyEndpointHosts.Load(strings.ToLower(host)); ok {
+				return dial(ctx, network, address)
 			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			addrs, err := publicIPs(ctx, host)
 			if err != nil {
 				return nil, err
 			}
-			for _, ip := range ips {
-				if !ip.IP.IsGlobalUnicast() || netutil.IsInternalNetworkHost(ip.String()) {
-					return nil, errors.New("不允许代理内网地址")
-				}
-			}
 			var last error
-			for _, ip := range ips {
+			for _, ip := range addrs {
 				conn, err := dial(ctx, network, net.JoinHostPort(ip.String(), port))
 				if err == nil {
 					return conn, nil
@@ -422,6 +471,28 @@ func newProxyClient(publicOnly bool) *http.Client {
 				last = errors.New("目标没有可用地址")
 			}
 			return nil, last
+		}
+		// 代理：媒体源站（Twitch 这类）常常只有借系统代理/环境变量才连得通，
+		// 一律禁代理等于把「服务器在境外或能出网」的部署方式也一起废掉。
+		//
+		// 代价是走代理时 Transport 不调用上面的 DialContext，代理会自行解析域名，
+		// 内网拦截会被整段绕过。所以把校验前移到选择代理之前：解析结果里只要
+		// 有一个非公网地址就拒绝，宁可失败也不把请求交给代理。
+		//
+		// 残余风险：代理侧二次解析理论上可被 DNS rebinding 利用，窗口在 TTL 内。
+		// 媒体代理本身就是「取任意公网 URL」，这个量级可接受
+		proxyFor := netproxy.ProxyFunc()
+		transport.Proxy = func(req *http.Request) (*url.URL, error) {
+			proxyURL, err := proxyFor(req)
+			if err != nil || proxyURL == nil {
+				return proxyURL, err
+			}
+			if _, err := publicIPs(req.Context(), req.URL.Hostname()); err != nil {
+				return nil, err
+			}
+			// 目标已确认是公网，记下代理主机名，让 DialContext 放行连代理的那一跳
+			proxyEndpointHosts.Store(strings.ToLower(proxyURL.Hostname()), struct{}{})
+			return proxyURL, nil
 		}
 	}
 	return &http.Client{
