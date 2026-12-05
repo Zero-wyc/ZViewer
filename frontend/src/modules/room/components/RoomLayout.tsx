@@ -390,7 +390,11 @@ export function RoomLayout({
         {!isNativeFullscreen && !webFullscreen && !hideRightPanel && (
           <div
             className={cn(
-              'pointer-events-none fixed inset-y-0 right-0 z-[9999] w-full overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:absolute md:top-0 md:h-full md:w-[320px]',
+              // z-index 必须低于模态弹窗（FullscreenOverlay z-999）：
+              // 原来用 z-[9999] 是为了压住全屏视频，但桌面端侧栏也继承了它，
+              // 结果「搜索 B站 视频」这类弹窗会被评论侧栏盖住。
+              // 130 仍高于全屏播放器 100、控制条 80、一起听 60，够用且不越级。
+              'pointer-events-none fixed inset-y-0 right-0 z-[130] w-full overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:absolute md:top-0 md:h-full md:w-[320px]',
               isRightPanelOpen ? 'translate-x-0' : 'translate-x-full'
             )}
             style={{ willChange: 'transform' }}
