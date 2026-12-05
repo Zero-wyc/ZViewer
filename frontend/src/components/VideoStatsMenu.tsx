@@ -560,7 +560,7 @@ export function VideoStatsMenu({
   return createPortal(
     <div
       ref={menuRef}
-      className="glass-strong fixed z-[60] w-[280px] rounded-[var(--md-sys-shape-corner)] p-3"
+      className="glass-strong fixed z-[150] w-[280px] rounded-[var(--md-sys-shape-corner)] p-3"
       style={{
         left: `${clampedX}px`,
         top: `${clampedY}px`,

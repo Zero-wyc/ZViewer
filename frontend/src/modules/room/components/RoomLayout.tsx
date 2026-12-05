@@ -390,10 +390,12 @@ export function RoomLayout({
         {!isNativeFullscreen && !webFullscreen && !hideRightPanel && (
           <div
             className={cn(
-              // z-index 必须低于模态弹窗（FullscreenOverlay z-999）：
-              // 原来用 z-[9999] 是为了压住全屏视频，但桌面端侧栏也继承了它，
-              // 结果「搜索 B站 视频」这类弹窗会被评论侧栏盖住。
-              // 130 仍高于全屏播放器 100、控制条 80、一起听 60，够用且不越级。
+              // z-index 层级谱（从下到上）：播放器列 40-80 / 全屏 100 /
+              // Live2D 宿主 60-110 / 本面板 130 / CommentListSheet 140 /
+              // 弹出菜单统一 150（UserMenu、ThemeMenu、Dropdown、右键菜单、
+              // 数据面板）/ 顶部通知 300 / 模态弹窗 999。
+              // 面板必须低于弹出菜单：右上角「个人中心」下拉与面板区域重叠，
+              // 原来 50 的下拉曾被本面板盖住。
               //
               // 高度只能靠 inset-y-0 的 top/bottom 撑满，不能再写 md:h-full：
               // 父容器高度是 auto（由左侧播放器的 aspect-ratio 撑开），

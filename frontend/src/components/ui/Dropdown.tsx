@@ -224,7 +224,8 @@ export function Dropdown({
               left: `${position.left}px`,
               width: `${position.width}px`,
               maxHeight: `${position.maxHeight}px`,
-              zIndex: 60,
+              // 弹出菜单统一层级 150：高于评论面板 z-130，低于模态 z-999
+              zIndex: 150,
               transformOrigin:
                 position.placement === 'top' ? 'bottom center' : 'top center',
               boxShadow:

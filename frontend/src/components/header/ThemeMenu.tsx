@@ -103,7 +103,8 @@ export function ThemeMenu({
             style={{
               top: `${position.top}px`,
               right: `${position.right}px`,
-              zIndex: 50,
+              // 与 UserMenu 同层：弹出菜单统一 150，高于评论面板 z-130
+              zIndex: 150,
               height: 'min(590px, calc(100vh - 32px))',
               // 宽度由子元素决定，不单独动画 width，避免与侧面板的 width 动画不同步抖动
               backdropFilter: 'blur(var(--glass-blur-strong))',

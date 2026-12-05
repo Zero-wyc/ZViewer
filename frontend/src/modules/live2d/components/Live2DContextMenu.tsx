@@ -19,7 +19,8 @@ import { PEER_SCALE_MAX, PEER_SCALE_MIN } from '../core/peer-scale'
 
 // 角色右键快捷菜单：表情、大小、动捕、拖拽；模型选择走「角色设置」
 // portal 到 body、fixed 定位，按实测内容高度夹紧视口
-// z-[120] 高于控制条 80、评论 85、一起听 100；全屏时宿主抬到 110
+// z-[150] 属「弹出菜单」统一层级：高于评论面板 130，低于通知 300 / 模态 999；
+// 全屏时宿主抬到 110，右键菜单仍在其上
 
 export interface Live2DContextMenuProps {
   open: boolean
@@ -224,7 +225,7 @@ export function Live2DContextMenu({
         role="menu"
         aria-label={t('角色互动')}
         data-live2d-menu=""
-        className="glass-strong zen-scroll pointer-events-auto fixed z-[120] overflow-y-auto rounded-[var(--md-sys-shape-corner)] p-2.5"
+        className="glass-strong zen-scroll pointer-events-auto fixed z-[150] overflow-y-auto rounded-[var(--md-sys-shape-corner)] p-2.5"
         style={{
           left: placement.left,
           top: placement.top,
@@ -313,7 +314,7 @@ export function Live2DContextMenu({
       role="menu"
       aria-label={t('角色设置')}
       data-live2d-menu=""
-      className="glass-strong zen-scroll pointer-events-auto fixed z-[120] overflow-y-auto rounded-[var(--md-sys-shape-corner)] p-2.5"
+      className="glass-strong zen-scroll pointer-events-auto fixed z-[150] overflow-y-auto rounded-[var(--md-sys-shape-corner)] p-2.5"
       style={{
         left: placement.left,
         top: placement.top,

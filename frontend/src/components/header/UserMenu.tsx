@@ -159,7 +159,10 @@ export function UserMenu({
             style={{
               top: `${position.top}px`,
               right: `${position.right}px`,
-              zIndex: 50,
+              // 弹出菜单统一层级：必须高于房间右侧评论面板（z-130）与
+              // CommentListSheet（z-140），否则面板会盖住「个人中心 / 房间列表」；
+              // 低于顶部通知（z-300）与模态弹窗（z-999）。
+              zIndex: 150,
               boxShadow:
                 '0 8px 24px -8px color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent)',
             }}
