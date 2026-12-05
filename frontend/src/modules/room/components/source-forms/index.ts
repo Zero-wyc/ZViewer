@@ -1,4 +1,5 @@
 export { BilibiliSourceForm } from './BilibiliSourceForm'
+export { TwitchSourceForm } from './TwitchSourceForm'
 export { Mp4SourceForm } from './Mp4SourceForm'
 export { PathMountSourceForm } from './PathMountSourceForm'
 export { FtpSourceForm } from './FtpSourceForm'

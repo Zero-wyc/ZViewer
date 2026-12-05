@@ -26,6 +26,8 @@ import {
   buildServerFileProxyUrl,
 } from '@/modules/server-files/serverFilesApi'
 import type { UnionMount } from '@/modules/mounts'
+import { extractTwitchLogin, twitchLiveUrl } from '@/modules/twitch/live'
+import { resolveTwitchLive } from '@/modules/twitch/api'
 import type { SourceType } from './source-forms'
 import { t } from '@/i18n'
 
@@ -152,6 +154,43 @@ export async function addMp4Movie(ctx: SubmitMovieContext) {
     format: detectedFormat !== 'unknown' ? detectedFormat : undefined,
     // 直链影片强制直连，失败不回退代理
     directLink: true,
+  })
+  ctx.resetForm()
+  message.success(t('影片已添加'))
+}
+
+/**
+ * Twitch 直播：一步解析入库。
+ *
+ * 未开播也允许添加——Twitch 主播的开播时间不固定，先收藏频道、开播后点开
+ * 即可看，比「必须先开播才能添加」顺手。
+ *
+ * 线路默认服务器中转：usher 主清单的 CORS 只回显 https://www.twitch.tv，
+ * 浏览器跨域必败；房主可在影片卡片切到 CLI 线路（各端本地代理）。
+ */
+export async function addTwitchMovie(ctx: SubmitMovieContext) {
+  const input = ctx.url.trim()
+  if (!input) {
+    message.warning(t('请输入 Twitch 频道链接或频道名'))
+    return
+  }
+  const login = extractTwitchLogin(input)
+  if (!login) {
+    message.warning(t('无法识别 Twitch 频道，请检查链接'))
+    return
+  }
+
+  ctx.setResolveProgress(t('正在解析 Twitch 直播间...'))
+  const live = await resolveTwitchLive(input)
+  await ctx.addMovie(ctx.roomId, {
+    url: live.resolvedUrl || twitchLiveUrl(live.login || login),
+    title: live.title || live.displayName || login,
+    source: 'twitch',
+    cover: live.cover || live.avatar,
+    format: 'hls',
+    // 直播没有总时长，播放端按 isLive 走直播模式
+    duration: 0,
+    serverProxy: true,
   })
   ctx.resetForm()
   message.success(t('影片已添加'))

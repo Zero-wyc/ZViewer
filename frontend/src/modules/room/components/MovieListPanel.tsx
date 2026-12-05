@@ -28,6 +28,7 @@ import {
   resolveBilibiliLive,
 } from '@/modules/bilibili/bilibiliApi'
 import { extractLiveRoomId } from '@/modules/bilibili/live'
+import { isTwitchLiveUrl } from '@/modules/twitch/live'
 import {
   extractBvid,
   extractBangumiId,
@@ -79,6 +80,7 @@ const SOURCE_LABELS: Record<string, string> = {
   anime: '番剧源',
   kazumi: 'Kazumi',
   cms: '采集源',
+  twitch: 'Twitch',
 }
 
 /** 卡片显示的媒体格式名 */
@@ -770,7 +772,8 @@ export function MovieListPanel({
                             movie.format.toUpperCase()
                           : SOURCE_LABELS[movie.sourceType] || movie.sourceType}
                       </Tag>
-                      {extractLiveRoomId(movie.url) > 0 && (
+                      {(extractLiveRoomId(movie.url) > 0 ||
+                        isTwitchLiveUrl(movie.url)) && (
                         <Tag
                           className="inline-flex items-center gap-1"
                           style={{

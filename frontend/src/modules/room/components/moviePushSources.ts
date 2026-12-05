@@ -56,6 +56,7 @@ export const ALL_SOURCE_OPTIONS: {
   rootOnly?: boolean
 }[] = [
   { value: 'bilibili', label: '哔哩哔哩' },
+  { value: 'twitch', label: 'Twitch 直播' },
   { value: 'mp4', label: '视频直链' },
   { value: 'webdav', label: 'WebDAV' },
   { value: 'ftp', label: 'FTP' },

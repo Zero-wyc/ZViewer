@@ -10,11 +10,13 @@ import {
   resolveBilibiliLive,
 } from '@/modules/bilibili/bilibiliApi'
 import {
+  buildCliProxyUrl,
   extractBvid,
   resolveBilibiliViaCli,
   wrapResolvedSourceWithCliProxy,
 } from '@/modules/bilibili/cliApi'
 import { extractLiveRoomId } from '@/modules/bilibili/live'
+import { resolveTwitchLive } from '@/modules/twitch/api'
 import { useCliAgentStore } from '@/store/cliAgentStore'
 import { getBilibiliParseOptions } from '@/modules/bilibili/parseOptions'
 import { useSystemSettingsStore } from '@/store/systemSettingsStore'
@@ -630,6 +632,44 @@ export async function resolveMovieSource({
       }
     }
     return resolveBilibiliOnline(movie, onProgress)
+  }
+
+  if (sourceType === 'twitch') {
+    // Twitch 直播：usher 地址带 sig/token 签名（约 4 小时），每次播放都重新解析。
+    // recovery 的旧地址一律不复用——它大概率已经过期，复用只会让播放器
+    // 对着 403 的分片反复重连。
+    const live = await resolveTwitchLive(movie.url, { movieId: movie.id })
+    if (live.liveStatus !== 1 || !live.videoUrl) {
+      throw new Error(live.message || t('主播当前未开播，请开播后再播放'))
+    }
+
+    // 线路（复用 B站 直播的影片级开关 movie.serverProxy）：
+    // - 默认中转：主清单 CORS 只回显 https://www.twitch.tv，浏览器跨域必败，
+    //   必须由后端转发并注入正确头；
+    // - CLI：各端本地代理自己拉流，服务器零出口带宽。要求本机网络本身可达
+    //   Twitch（子清单与分片是 ACAO *，由浏览器直连）。
+    const cliProxyUrl =
+      movie.serverProxy === false ? getActiveCliProxyUrl() : null
+    if (cliProxyUrl) {
+      return {
+        sourceUrl: buildCliProxyUrl(cliProxyUrl, live.videoUrl, { live: true }),
+        format: 'hls',
+        duration: 0,
+        headers: undefined,
+        reusedRecoveryUrl: false,
+        isLive: true,
+        liveDirect: true,
+      }
+    }
+    return {
+      sourceUrl: live.videoUrl,
+      format: 'hls',
+      duration: 0,
+      headers: undefined,
+      reusedRecoveryUrl: false,
+      isLive: true,
+      liveDirect: false,
+    }
   }
 
   if (sourceType === 'anime') {

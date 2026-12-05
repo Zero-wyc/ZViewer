@@ -95,6 +95,7 @@ import {
   ServerFilesSourceForm,
   SourceActionButton,
   SourceHint,
+  TwitchSourceForm,
   normalizeMountPath,
   type SourceType,
 } from './source-forms'
@@ -117,6 +118,7 @@ import {
   addMp4Movie,
   addPathMountMovie,
   addServerFilesMovie,
+  addTwitchMovie,
   extractTitleFromUrl,
   type SubmitMovieContext,
 } from './movie-submit'
@@ -1329,6 +1331,8 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       }
       if (sourceType === 'bilibili' && resolvedMovie) {
         await addBilibiliMovie({ ...ctx, resolvedMovie })
+      } else if (sourceType === 'twitch') {
+        await addTwitchMovie(ctx)
       } else if (sourceType === 'mp4') {
         await addMp4Movie(ctx)
       } else if (sourceType === 'webdav' || sourceType === 'openlist') {
@@ -1377,6 +1381,14 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
             disabled={!isHost}
             onResolve={() => void handleResolve()}
             onOpenSearch={() => setBiliSearchOpen(true)}
+          />
+        )
+      case 'twitch':
+        return (
+          <TwitchSourceForm
+            url={url}
+            onChangeUrl={setUrl}
+            onAdd={() => void handleAddMovie()}
           />
         )
       case 'mp4':
