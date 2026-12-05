@@ -634,10 +634,28 @@ export async function resolveMovieSource({
   }
 
   if (sourceType === 'twitch') {
-    // Twitch 直播：usher 地址带 sig/token 签名（约 4 小时），每次播放都重新解析。
-    // recovery 的旧地址一律不复用——它大概率已经过期，复用只会让播放器
-    // 对着 403 的分片反复重连。
+    // Twitch 直播与往期直播：usher 地址都带 sig/token 签名（约 4 小时），
+    // 每次播放都重新解析。recovery 的旧地址一律不复用——它大概率已经过期，
+    // 复用只会让播放器对着 403 的分片反复重连。
     const live = await resolveTwitchLive(movie.url, { movieId: movie.id })
+
+    // 往期直播是点播：有时长、可 seek，isLive 必须为 false，
+    // 否则播放器会按直播处理（不显示进度条、不允许拖动）。
+    if (live.isVod) {
+      if (!live.videoUrl) {
+        throw new Error(live.message || t('往期直播解析失败'))
+      }
+      return {
+        sourceUrl: live.videoUrl,
+        format: 'hls',
+        duration: live.duration ?? movie.duration ?? 0,
+        headers: undefined,
+        reusedRecoveryUrl: false,
+        isLive: false,
+        liveDirect: movie.serverProxy === false,
+      }
+    }
+
     if (live.liveStatus !== 1 || !live.videoUrl) {
       throw new Error(live.message || t('主播当前未开播，请开播后再播放'))
     }

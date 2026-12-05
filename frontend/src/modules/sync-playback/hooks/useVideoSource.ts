@@ -204,8 +204,12 @@ function toPlayerSource(
     duration: state.duration,
     // 直播源：FLV 引擎据此启用 isLive（延迟追赶 / 断线重连 / 缓冲清理）
     isLive: state.isLive === true,
-    // 直播线路 CLI：本机直连 CDN，失败不回退代理；下面按本机 CLI 可用性再校正
-    liveDirect: state.isLive === true && state.liveDirect === true,
+    // 线路 CLI：本机直连 CDN，失败不回退代理；下面按本机 CLI 可用性再校正。
+    // Twitch 的往期直播也是 HLS + 同一批 CDN 域名，CLI 的清单改写对它同样生效，
+    // 所以 isLive 为 false 时也允许走 CLI（否则卡片上的线路开关对录播是死开关）。
+    liveDirect:
+      state.liveDirect === true &&
+      (state.isLive === true || state.sourceType === 'twitch'),
   }
   // 直播中断提示：FLV 引擎指数退避重连，耗尽后要让用户知道不是卡了
   // 重载会重新取流；CLI 线路的失败文案由引擎给出，这里如实透传
@@ -255,12 +259,16 @@ function toPlayerSource(
   // - Twitch：master 里的子清单是**绝对 URL** 且 ACAO *，CLI 只代理主清单，
   //   子清单与分片由浏览器直连（ProxyLoader 的 liveDirect 分支原样放行），可行；
   // - B站：子清单用相对路径，包装后 hls.js 会基于代理 URL 拼错分片地址，退回中转。
-  if (state.isLive === true && state.liveDirect === true) {
+  if (source.liveDirect === true) {
     const cli = getActiveCliProxyUrl()
     const hlsCliSupported =
       state.format === 'hls' && state.sourceType === 'twitch'
     if (cli && (state.format !== 'hls' || hlsCliSupported)) {
-      source.url = buildCliProxyUrl(cli, state.sourceUrl, { live: true })
+      // 往期直播按点播包装（不带 ref=live）：CLI 的 Referer 与清单改写按 host 判定，
+      // 与直播同一套逻辑，但不应标成直播流
+      source.url = buildCliProxyUrl(cli, state.sourceUrl, {
+        live: state.isLive === true,
+      })
     } else {
       // 无本地 CLI（或该源不支持 HLS+CLI）时退回服务器中转，liveDirect 必须一起改
       // false，否则按直连 CDN 处理必被防盗链拒绝

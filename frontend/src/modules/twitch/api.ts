@@ -8,7 +8,7 @@
  */
 import { apiFetch } from '@/lib/api'
 import { t } from '@/i18n'
-import type { TwitchLiveSource } from './types'
+import type { TwitchChannelSummary, TwitchLiveSource, TwitchVOD } from './types'
 
 /** 解析超时：两次上游请求，正常 2~4s */
 const RESOLVE_TIMEOUT_MS = 20000
@@ -55,6 +55,11 @@ export async function resolveTwitchLive(
       qualities: data.qualities ?? [],
       expiresAt: data.expiresAt,
       resolvedUrl: data.resolvedUrl,
+      isVod: data.isVod === true,
+      vodId: data.vodId,
+      duration: data.duration,
+      createdAt: data.createdAt,
+      views: data.views,
       message: data.message,
       code: data.code,
     }
@@ -66,4 +71,58 @@ export async function resolveTwitchLive(
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** 搜索超时：单次 GQL 查询 */
+const SEARCH_TIMEOUT_MS = 15000
+
+/** 带超时的 JSON 请求，错误信息优先用后端返回的 message */
+async function fetchTwitchJSON<T>(url: string, fallback: string): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS)
+  try {
+    const res = await apiFetch(url, { signal: controller.signal })
+    const data = (await res.json()) as T & { message?: string }
+    if (!res.ok) {
+      throw new Error(data.message || fallback)
+    }
+    return data
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(t('请求 Twitch 超时，请稍后重试'), { cause: err })
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 搜索频道/主播，包含未开播的频道。
+ *
+ * 未开播的频道也返回，因为离线主播的往期直播同样可播（见 listTwitchVODs）。
+ */
+export async function searchTwitchChannels(
+  keyword: string,
+  limit = 20
+): Promise<TwitchChannelSummary[]> {
+  const data = await fetchTwitchJSON<{ channels?: TwitchChannelSummary[] }>(
+    `/api/stream/twitch/search?query=${encodeURIComponent(
+      keyword
+    )}&limit=${limit}`,
+    t('搜索 Twitch 频道失败')
+  )
+  return data.channels ?? []
+}
+
+/** 列出某频道的往期直播（按开播时间倒序） */
+export async function listTwitchVODs(
+  login: string,
+  limit = 20
+): Promise<TwitchVOD[]> {
+  const data = await fetchTwitchJSON<{ vods?: TwitchVOD[] }>(
+    `/api/stream/twitch/vods?login=${encodeURIComponent(login)}&limit=${limit}`,
+    t('获取 Twitch 往期直播失败')
+  )
+  return data.vods ?? []
 }

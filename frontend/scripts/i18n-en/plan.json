@@ -1,5 +1,5 @@
 {
-  "total": 3067,
+  "total": 3079,
   "chunk": 120,
   "parts": [
     {
@@ -235,7 +235,7 @@
     {
       "id": "47-room",
       "bucket": "modules/room",
-      "count": 28
+      "count": 40
     },
     {
       "id": "48-screen-sharing",

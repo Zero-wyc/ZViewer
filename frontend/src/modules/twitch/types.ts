@@ -28,6 +28,46 @@ export interface TwitchLiveSource {
   /** 签名过期时间（Unix 秒） */
   expiresAt?: number
   resolvedUrl?: string
+  /** 是否为往期直播（录播）：true 时 liveStatus=0、duration 有效 */
+  isVod?: boolean
+  vodId?: string
+  /** 往期直播的总时长（秒） */
+  duration?: number
+  /** 往期直播的开播时间 */
+  createdAt?: string
+  /** 往期直播的播放量 */
+  views?: number
   message?: string
   code?: string
+}
+
+/** 搜索结果里的频道（含未开播的） */
+export interface TwitchChannelSummary {
+  login: string
+  displayName: string
+  avatar?: string
+  description?: string
+  live: boolean
+  /** 直播标题（未开播时是频道的默认标题） */
+  title?: string
+  game?: string
+  viewers?: number
+  /** 直播预览图 */
+  preview?: string
+  startedAt?: string
+  /** 频道规范链接 */
+  url: string
+}
+
+/** 一条往期直播 */
+export interface TwitchVOD {
+  id: string
+  title: string
+  /** 总时长（秒） */
+  lengthSeconds: number
+  thumbnail?: string
+  createdAt?: string
+  views?: number
+  game?: string
+  url: string
 }

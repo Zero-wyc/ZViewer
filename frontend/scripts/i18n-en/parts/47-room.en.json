@@ -27,6 +27,18 @@
     "P2P connection log",
     "RTT",
     "Socket not connected",
-    "WebDAV server address, e.g. https://example.com/dav (required for direct-link mode)"
+    "WebDAV server address, e.g. https://example.com/dav (required for direct-link mode)",
+    "Search Twitch channels",
+    "Search channels or streamers",
+    "Past broadcasts",
+    "No past broadcasts",
+    "{{count}} viewers",
+    "{{count}} views",
+    "Failed to load Twitch past broadcasts",
+    "Failed to search Twitch channels",
+    "Twitch request timed out, please try again later",
+    "Resolving Twitch past broadcast...",
+    "Failed to resolve Twitch past broadcast",
+    "Twitch past broadcasts"
   ]
 }

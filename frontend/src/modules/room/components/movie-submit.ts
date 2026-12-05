@@ -26,7 +26,12 @@ import {
   buildServerFileProxyUrl,
 } from '@/modules/server-files/serverFilesApi'
 import type { UnionMount } from '@/modules/mounts'
-import { extractTwitchLogin, twitchLiveUrl } from '@/modules/twitch/live'
+import {
+  extractTwitchLogin,
+  extractTwitchVodId,
+  twitchLiveUrl,
+  twitchVodUrl,
+} from '@/modules/twitch/live'
 import { resolveTwitchLive } from '@/modules/twitch/api'
 import type { SourceType } from './source-forms'
 import { t } from '@/i18n'
@@ -174,6 +179,30 @@ export async function addTwitchMovie(ctx: SubmitMovieContext) {
     message.warning(t('请输入 Twitch 频道链接或频道名'))
     return
   }
+
+  // 往期直播：独立链路（录播令牌 + usher /vod/<id>.m3u8），时长来自上游
+  const vodId = extractTwitchVodId(input)
+  if (vodId) {
+    ctx.setResolveProgress(t('正在解析 Twitch 往期直播...'))
+    const vod = await resolveTwitchLive(input)
+    if (!vod.videoUrl) {
+      throw new Error(vod.message || t('往期直播解析失败'))
+    }
+    await ctx.addMovie(ctx.roomId, {
+      url: vod.resolvedUrl || twitchVodUrl(vodId),
+      title: vod.title || `Twitch ${vodId}`,
+      source: 'twitch',
+      cover: vod.cover || vod.avatar,
+      format: 'hls',
+      // 录播有点播总时长，播放端据此显示进度条
+      duration: vod.duration ?? 0,
+      serverProxy: true,
+    })
+    ctx.resetForm()
+    message.success(t('影片已添加'))
+    return
+  }
+
   const login = extractTwitchLogin(input)
   if (!login) {
     message.warning(t('无法识别 Twitch 频道，请检查链接'))

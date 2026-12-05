@@ -81,3 +81,41 @@ export function isTwitchLiveUrl(input: string): boolean {
 export function twitchLiveUrl(login: string): string {
   return `https://www.twitch.tv/${login}`
 }
+
+/** Twitch 录播 id 是纯数字 */
+const VOD_ID_PATTERN = /^\d{1,20}$/
+
+/**
+ * 从录播链接提取 vodID，非录播返回空串。
+ *
+ * 只认 twitch.tv/videos/<数字>（可带 ?t= 查询串）；裸数字也接受，
+ * 与后端 internal/twitch/browse.go 的 ExtractVOD 保持同一套规则。
+ */
+export function extractTwitchVodId(input: string): string {
+  const trimmed = (input || '').trim()
+  if (!trimmed) return ''
+  if (!trimmed.includes('/') && VOD_ID_PATTERN.test(trimmed)) return trimmed
+
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    return ''
+  }
+  if (!TWITCH_HOSTS.has(url.hostname.toLowerCase())) return ''
+  const segments = url.pathname.replace(/^\/+|\/+$/g, '').split('/')
+  if (segments.length < 2 || segments[0].toLowerCase() !== 'videos') return ''
+  return VOD_ID_PATTERN.test(segments[1]) ? segments[1] : ''
+}
+
+/** 录播对应的规范链接 */
+export function twitchVodUrl(vodId: string): string {
+  return `https://www.twitch.tv/videos/${vodId}`
+}
+
+/** 是否为 Twitch 录播链接 */
+export function isTwitchVodUrl(input: string): boolean {
+  const trimmed = (input || '').trim()
+  if (!trimmed.includes('/')) return false
+  return extractTwitchVodId(trimmed) !== ''
+}

@@ -50,6 +50,7 @@ import {
 } from '@/modules/movie-source/resolveSource'
 import { useBilibiliQrLogin } from '@/modules/bilibili/useBilibiliQrLogin'
 import { BiliSearchModal } from './BiliSearchModal'
+import { TwitchSearchModal } from './TwitchSearchModal'
 import { CrawlerSearchModal } from './CrawlerSearchModal'
 import {
   resolveOpenList,
@@ -249,6 +250,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
     logTag: 'MoviePushPanel',
   })
   const [biliSearchOpen, setBiliSearchOpen] = useState(false)
+  const [twitchSearchOpen, setTwitchSearchOpen] = useState(false)
   const [crawlerSearchOpen, setCrawlerSearchOpen] = useState(false)
 
   useEffect(() => {
@@ -1295,7 +1297,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
 
   // webdav/ftp/openlist/mp4 一步 resolve+add；bilibili 先解析再选清晰度
   // 添加流程拆到 ./movie-submit，此处只做分发
-  const handleAddMovie = async () => {
+  const handleAddMovie = async (overrideUrl?: string) => {
     if (!isHost) {
       message.info(t('只有房主可以添加影片'))
       return
@@ -1314,7 +1316,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         resetForm,
         setResolveProgress,
         sourceType,
-        url,
+        url: overrideUrl ?? url,
         resolvedMovie,
         resolvedViaCli: resolvedViaCliRef.current,
         webdav,
@@ -1390,6 +1392,8 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
             url={url}
             onChangeUrl={setUrl}
             onAdd={() => void handleAddMovie()}
+            onOpenSearch={() => setTwitchSearchOpen(true)}
+            disabled={!isHost}
           />
         )
       case 'mp4':
@@ -1974,6 +1978,18 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
             setUrl(videoUrl)
             setBiliSearchOpen(false)
             void handleResolve(videoUrl)
+          }}
+        />
+      )}
+
+      {sourceType === 'twitch' && (
+        <TwitchSearchModal
+          open={twitchSearchOpen}
+          onClose={() => setTwitchSearchOpen(false)}
+          onSelect={(pickedUrl) => {
+            setUrl(pickedUrl)
+            setTwitchSearchOpen(false)
+            void handleAddMovie(pickedUrl)
           }}
         />
       )}

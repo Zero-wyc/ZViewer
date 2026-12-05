@@ -13,6 +13,7 @@ import { ChevronDown, Settings2, Signal } from 'lucide-react'
 import { message } from '@/components/ui/message'
 import { useRoomStore } from '@/store/roomStore'
 import { useCliAgentStore } from '@/store/cliAgentStore'
+import { isTwitchVodUrl } from '@/modules/twitch/live'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
@@ -89,7 +90,13 @@ export function LiveRouteSettings({
     }
   }
 
-  const title = isTwitch ? t('Twitch 直播') : t('B站解析设置')
+  // 往期直播是点播，折叠头不能写「直播」
+  const isTwitchVod = isTwitch && isTwitchVodUrl(movie.url)
+  const title = isTwitch
+    ? isTwitchVod
+      ? t('Twitch 往期直播')
+      : t('Twitch 直播')
+    : t('B站解析设置')
   const cliHint = isTwitch
     ? t(
         '媒体流由各端本地 ZViewer CLI 直连 Twitch，服务器不转发；要求本机网络可访问 Twitch'
