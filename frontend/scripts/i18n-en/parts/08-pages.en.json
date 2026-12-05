@@ -115,7 +115,7 @@
     "Hides Live2D characters in rooms; the renderer is not loaded either. Only applies while beta features are on.",
     "Turns off the voice entry in the bottom-right corner of the room.",
     "Turns off the traffic stats in the bottom-left corner of the room.",
-    "Hides Kazumi, AniSubs sources, Bilibili downloads, the Live2D character in rooms, and \"Search all sites\" (both the in-room entry and the admin tab disappear).",
+    "Hides Kazumi, AniSubs sources, the Live2D character in rooms, \"Search all sites\" (both the in-room entry and the admin tab disappear), and the Twitch live source.",
     "Failed to close",
     "Viewer response code (paste it back)",
     "Manage plugins",

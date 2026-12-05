@@ -354,7 +354,7 @@ export function SettingsTab({
           <div className="mb-6">
             <Switch
               label={t(
-                '启用 Beta 功能（Kazumi / AniSubs 番剧源 / B站视频下载 / 房间角色 / 全网搜片）'
+                '启用 Beta 功能（Kazumi / AniSubs 番剧源 / 房间角色 / 全网搜片 / Twitch 直播）'
               )}
               checked={settings.betaFeaturesEnabled}
               onChange={(e) =>
@@ -366,7 +366,7 @@ export function SettingsTab({
             />
             <p className="mt-1.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
               {t(
-                '关闭后隐藏 Kazumi、AniSubs 番剧源、B站视频下载、房间里的 Live2D 角色，以及「全网搜片」（房间内的搜片入口与管理页标签一并收起）。'
+                '关闭后隐藏 Kazumi、AniSubs 番剧源、房间里的 Live2D 角色、「全网搜片」（房间内的搜片入口与管理页标签一并收起），以及「Twitch 直播」数据源。'
               )}
             </p>
           </div>
