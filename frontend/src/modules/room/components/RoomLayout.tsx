@@ -394,7 +394,13 @@ export function RoomLayout({
               // 原来用 z-[9999] 是为了压住全屏视频，但桌面端侧栏也继承了它，
               // 结果「搜索 B站 视频」这类弹窗会被评论侧栏盖住。
               // 130 仍高于全屏播放器 100、控制条 80、一起听 60，够用且不越级。
-              'pointer-events-none fixed inset-y-0 right-0 z-[130] w-full overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:absolute md:top-0 md:h-full md:w-[320px]',
+              //
+              // 高度只能靠 inset-y-0 的 top/bottom 撑满，不能再写 md:h-full：
+              // 父容器高度是 auto（由左侧播放器的 aspect-ratio 撑开），
+              // 百分比高度会退化成「内容高度」，面板就会比播放器高出一截、
+              // 压到下方卡片上。height 与 top/bottom 同时存在时 height 优先，
+              // 正是它把拉伸效果顶掉的。
+              'pointer-events-none fixed inset-y-0 right-0 z-[130] w-full overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:absolute md:w-[320px]',
               isRightPanelOpen ? 'translate-x-0' : 'translate-x-full'
             )}
             style={{ willChange: 'transform' }}
