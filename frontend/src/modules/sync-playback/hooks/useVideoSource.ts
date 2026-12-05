@@ -250,15 +250,22 @@ function toPlayerSource(
 
   // 直播线路 CLI：B站 直播 CDN 校验 Referer，浏览器直连必 403，唯一实现就是本机 CLI
   // 包装必须按端做：房主广播的 sourceUrl 是 CDN 原地址，包成 127.0.0.1 别人打不开
-  // HLS 直播不走 CLI：/proxy 只代理单个 URL，m3u8 相对分片会被拼错，退回服务器中转
+  //
+  // HLS 直播分两类：
+  // - Twitch：master 里的子清单是**绝对 URL** 且 ACAO *，CLI 只代理主清单，
+  //   子清单与分片由浏览器直连（ProxyLoader 的 liveDirect 分支原样放行），可行；
+  // - B站：子清单用相对路径，包装后 hls.js 会基于代理 URL 拼错分片地址，退回中转。
   if (state.isLive === true && state.liveDirect === true) {
     const cli = getActiveCliProxyUrl()
-    if (cli && state.format !== 'hls') {
+    const hlsCliSupported =
+      state.format === 'hls' && state.sourceType === 'twitch'
+    if (cli && (state.format !== 'hls' || hlsCliSupported)) {
       source.url = buildCliProxyUrl(cli, state.sourceUrl, { live: true })
     } else {
-      // 无本地 CLI 时退回服务器中转，liveDirect 必须一起改 false，否则按直连 CDN 处理必被防盗链拒绝
+      // 无本地 CLI（或该源不支持 HLS+CLI）时退回服务器中转，liveDirect 必须一起改
+      // false，否则按直连 CDN 处理必被防盗链拒绝
       console.warn(
-        '[useVideoSource] 直播线路=CLI 但本地 CLI 不可用（或为 HLS 直播），改走服务器中转'
+        '[useVideoSource] 直播线路=CLI 但本地 CLI 不可用（或该 HLS 源不支持 CLI），改走服务器中转'
       )
       source.liveDirect = false
     }

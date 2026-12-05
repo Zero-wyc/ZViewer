@@ -10,7 +10,6 @@ import {
   resolveBilibiliLive,
 } from '@/modules/bilibili/bilibiliApi'
 import {
-  buildCliProxyUrl,
   extractBvid,
   resolveBilibiliViaCli,
   wrapResolvedSourceWithCliProxy,
@@ -646,21 +645,11 @@ export async function resolveMovieSource({
     // 线路（复用 B站 直播的影片级开关 movie.serverProxy）：
     // - 默认中转：主清单 CORS 只回显 https://www.twitch.tv，浏览器跨域必败，
     //   必须由后端转发并注入正确头；
-    // - CLI：各端本地代理自己拉流，服务器零出口带宽。要求本机网络本身可达
-    //   Twitch（子清单与分片是 ACAO *，由浏览器直连）。
-    const cliProxyUrl =
-      movie.serverProxy === false ? getActiveCliProxyUrl() : null
-    if (cliProxyUrl) {
-      return {
-        sourceUrl: buildCliProxyUrl(cliProxyUrl, live.videoUrl, { live: true }),
-        format: 'hls',
-        duration: 0,
-        headers: undefined,
-        reusedRecoveryUrl: false,
-        isLive: true,
-        liveDirect: true,
-      }
-    }
+    // - CLI：各端本地代理自己拉流，服务器零出口带宽。
+    //
+    // 这里只表达「想走 CLI」，不在这里包装 URL：包装必须按端做（房主广播的
+    // 是 CDN 原地址，包成 127.0.0.1 别人打不开），统一由 useVideoSource
+    // 在 attach 前处理。本机没有 CLI 时它会自动把 liveDirect 改回 false。
     return {
       sourceUrl: live.videoUrl,
       format: 'hls',
@@ -668,7 +657,7 @@ export async function resolveMovieSource({
       headers: undefined,
       reusedRecoveryUrl: false,
       isLive: true,
-      liveDirect: false,
+      liveDirect: movie.serverProxy === false,
     }
   }
 
