@@ -513,8 +513,8 @@ func main() {
 	log.Printf("[start] ZViewer Go 后端 平台=%s 项目根=%s", config.Platform(), cfg.ProjectRoot)
 	log.Printf("[start] 数据库=%s (journal=%s)", cfg.DatabasePath, journalLabel(cfg.SQLiteWAL))
 	log.Printf("[start] 一起听音乐接口=进程内实现（无外部服务、无子进程）")
-	// 番剧源 / 订阅 / 弹幕多数在墙外，排障先确认进程走的哪个出口
-	log.Printf("[start] 出站网络=%s（番剧源 / 订阅 / 弹幕）", netproxy.Describe())
+	// 番剧源 / 订阅 / 弹幕 / Twitch 直播多数在墙外，排障先确认进程走的哪个出口
+	log.Printf("[start] 出站网络=%s（番剧源 / 订阅 / 弹幕 / Twitch）", netproxy.Describe())
 	log.Printf("[start] 监听 %s", httpServer.Addr)
 
 	// 先试绑端口，确认能监听后才写运行信息，避免第二个实例顶掉正在运行的实例
