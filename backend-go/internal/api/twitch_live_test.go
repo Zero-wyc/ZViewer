@@ -29,12 +29,12 @@ func (tr *twitchTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	contentType := "application/json"
 	switch r.URL.Host {
 	case "gql.twitch.tv":
-		raw, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(raw), "ChannelInfo") {
-			body = `[{"data":` + tr.channelJSON + `}]`
-		} else {
-			body = `[{"data":` + tr.tokenJSON + `}]`
-		}
+		body = gqlBatchResponse(readGQLBatch(r), func(q gqlQuery) string {
+			if q.OperationName == "ChannelInfo" {
+				return tr.channelJSON
+			}
+			return tr.tokenJSON
+		})
 	case "usher.ttvnw.net":
 		tr.mu.Lock()
 		tr.manifestHit++

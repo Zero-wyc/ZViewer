@@ -177,8 +177,8 @@ type gqlUserData struct {
 }
 
 // ChannelInfo 查询频道与开播状态。
-func (c *Client) ChannelInfo(ctx context.Context, login string) (*Channel, error) {
-	const query = `query ChannelInfo($login: String!) {
+// channelInfoQuery 是频道信息查询体。
+const channelInfoQuery = `query ChannelInfo($login: String!) {
   user(login: $login) {
     id
     login
@@ -195,16 +195,27 @@ func (c *Client) ChannelInfo(ctx context.Context, login string) (*Channel, error
     }
   }
 }`
-	data, err := c.doGQL(ctx, []gqlRequest{{
+
+func channelInfoRequest(login string) gqlRequest {
+	return gqlRequest{
 		OperationName: "ChannelInfo",
 		Variables:     map[string]any{"login": login},
-		Query:         query,
-	}})
+		Query:         channelInfoQuery,
+	}
+}
+
+func (c *Client) ChannelInfo(ctx context.Context, login string) (*Channel, error) {
+	data, err := c.doGQL(ctx, []gqlRequest{channelInfoRequest(login)})
 	if err != nil {
 		return nil, err
 	}
+	return parseChannel(data[0])
+}
+
+// parseChannel 解析频道信息响应体。
+func parseChannel(raw json.RawMessage) (*Channel, error) {
 	var parsed gqlUserData
-	if err := json.Unmarshal(data[0], &parsed); err != nil {
+	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, fmt.Errorf("解析频道信息失败: %w", err)
 	}
 	if parsed.User == nil {
@@ -259,13 +270,12 @@ const tokenQueryHash = "0828119ded1c13477966434e15800ff57ddacf13ba1911c129dc2200
 // site 留作兜底：万一某频道禁止嵌入，还能退回网页身份。
 var playerTypes = []string{"embed", "site"}
 
-// playbackToken 按指定取流身份取令牌。
-func (c *Client) playbackToken(ctx context.Context, login, playerType string) (*playbackToken, error) {
+// liveTokenRequest 构造直播取流令牌请求（persisted query）。
+func liveTokenRequest(login, playerType string) gqlRequest {
 	ext := &gqlExtensions{}
 	ext.PersistedQuery.Version = 1
 	ext.PersistedQuery.Sha256Hash = tokenQueryHash
-
-	data, err := c.doGQL(ctx, []gqlRequest{{
+	return gqlRequest{
 		OperationName: "PlaybackAccessToken",
 		Variables: map[string]any{
 			"isLive":     true,
@@ -275,28 +285,30 @@ func (c *Client) playbackToken(ctx context.Context, login, playerType string) (*
 			"playerType": playerType,
 		},
 		Extensions: ext,
-	}})
-	if err != nil {
-		return nil, err
+	}
+}
+
+// decodePlaybackToken 解析令牌节点。field 是响应里的节点名（直播与录播不同），
+// label 只用于错误文案。
+func decodePlaybackToken(raw json.RawMessage, field, label string) (*playbackToken, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, fmt.Errorf("解析%s令牌失败: %w", label, err)
+	}
+	var node struct {
+		Value     string `json:"value"`
+		Signature string `json:"signature"`
+	}
+	if b, ok := fields[field]; ok {
+		if err := json.Unmarshal(b, &node); err != nil {
+			return nil, fmt.Errorf("解析%s令牌失败: %w", label, err)
+		}
+	}
+	if node.Value == "" {
+		return nil, newResolveError("获取 Twitch "+label+"取流令牌失败", "TWITCH_TOKEN_MISSING")
 	}
 
-	var parsed struct {
-		Token *struct {
-			Value     string `json:"value"`
-			Signature string `json:"signature"`
-		} `json:"streamPlaybackAccessToken"`
-	}
-	if err := json.Unmarshal(data[0], &parsed); err != nil {
-		return nil, fmt.Errorf("解析取流令牌失败: %w", err)
-	}
-	if parsed.Token == nil || parsed.Token.Value == "" {
-		return nil, newResolveError("获取 Twitch 取流令牌失败", "TWITCH_TOKEN_MISSING")
-	}
-
-	token := &playbackToken{
-		Value:     parsed.Token.Value,
-		Signature: parsed.Token.Signature,
-	}
+	token := &playbackToken{Value: node.Value, Signature: node.Signature}
 	// value 本身是一段 JSON 字符串，里面有 expires 与 geoblock_reason
 	var valueJSON struct {
 		Expires  int64  `json:"expires"`
@@ -307,6 +319,45 @@ func (c *Client) playbackToken(ctx context.Context, login, playerType string) (*
 		token.Geoblock = strings.TrimSpace(valueJSON.Geoblock)
 	}
 	return token, nil
+}
+
+// playbackToken 按指定取流身份取令牌。
+func (c *Client) playbackToken(ctx context.Context, login, playerType string) (*playbackToken, error) {
+	data, err := c.doGQL(ctx, []gqlRequest{liveTokenRequest(login, playerType)})
+	if err != nil {
+		return nil, err
+	}
+	return decodePlaybackToken(data[0], "streamPlaybackAccessToken", "直播")
+}
+
+// channelAndToken 用一次 GQL 批量请求同时拿频道信息与首个取流身份的令牌。
+//
+// 两者都只依赖 login，原本是两次串行请求（冷启动每次 ~300-800ms）。合并后
+// 少一个完整 RTT。令牌失败不算致命：频道未开播时本来就没有令牌，而
+// 「未开播」这个结论正是靠频道信息给出的。
+func (c *Client) channelAndToken(ctx context.Context, login, playerType string) (*Channel, *playbackToken, error) {
+	results, err := c.doGQLBatch(ctx, []gqlRequest{
+		channelInfoRequest(login),
+		liveTokenRequest(login, playerType),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if results[0].Error != "" {
+		return nil, nil, newResolveError("Twitch 接口返回错误: "+results[0].Error, "TWITCH_GQL_ERROR")
+	}
+	channel, err := parseChannel(results[0].Data)
+	if err != nil {
+		return nil, nil, err
+	}
+	if results[1].Error != "" {
+		return channel, nil, nil
+	}
+	token, tokenErr := decodePlaybackToken(results[1].Data, "streamPlaybackAccessToken", "直播")
+	if tokenErr != nil {
+		return channel, nil, nil
+	}
+	return channel, token, nil
 }
 
 // usherURL 拼出主清单地址。
@@ -370,7 +421,13 @@ func parseQualities(manifest string) []Quality {
 // 这里会额外拉一次主清单：既验证地址可用（未开播时 usher 返回 404），
 // 也顺便解析出清晰度列表给 UI。
 func (c *Client) ResolveLive(ctx context.Context, login string) (*LiveResolveResult, error) {
-	channel, err := c.ChannelInfo(ctx, login)
+	// 命中缓存直接返回（见 cache.go）：反复打开同一频道不必再走 GQL + 清单
+	if hit := c.cachedLive(login); hit != nil {
+		return hit, nil
+	}
+
+	// 频道信息与首个取流身份合并成一次 GQL：省一个完整 RTT
+	channel, firstToken, err := c.channelAndToken(ctx, login, playerTypes[0])
 	if err != nil {
 		return nil, err
 	}
@@ -388,8 +445,16 @@ func (c *Client) ResolveLive(ctx context.Context, login string) (*LiveResolveRes
 		lastCode   = "TWITCH_PLAYBACK_FAILED"
 		lastReason = ""
 	)
-	for _, playerType := range playerTypes {
-		token, tokenErr := c.playbackToken(ctx, login, playerType)
+	for i, playerType := range playerTypes {
+		var (
+			token    *playbackToken
+			tokenErr error
+		)
+		if i == 0 && firstToken != nil {
+			token = firstToken
+		} else {
+			token, tokenErr = c.playbackToken(ctx, login, playerType)
+		}
 		if tokenErr != nil {
 			lastErr = tokenErr
 			continue
@@ -430,6 +495,7 @@ func (c *Client) ResolveLive(ctx context.Context, login string) (*LiveResolveRes
 	if len(result.Qualities) == 0 {
 		return result, newResolveError("直播间暂无可用的播放地址", "TWITCH_NO_STREAM")
 	}
+	c.storeLive(login, result)
 	return result, nil
 }
 

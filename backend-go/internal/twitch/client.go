@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"zviewer/backend/internal/netproxy"
@@ -44,6 +45,11 @@ const requestTimeout = 12 * time.Second
 type Client struct {
 	http     *http.Client
 	clientID string
+
+	// 解析结果短 TTL 缓存，见 cache.go
+	cacheMu   sync.Mutex
+	liveCache map[string]liveCacheEntry
+	vodCache  map[string]vodCacheEntry
 }
 
 // New 构造客户端。clientID 为空时用默认网页版 id，可用环境变量覆盖。
@@ -57,8 +63,10 @@ func New() *Client {
 	// 视频分片不在规则内，仍按系统代理 / 直连走。
 	transport := netproxy.NewFrontingTransport(netproxy.TwitchFrontingRules(), nil)
 	return &Client{
-		http:     &http.Client{Transport: transport},
-		clientID: clientID,
+		http:      &http.Client{Transport: transport},
+		clientID:  clientID,
+		liveCache: make(map[string]liveCacheEntry),
+		vodCache:  make(map[string]vodCacheEntry),
 	}
 }
 
@@ -94,8 +102,19 @@ type gqlEnvelope struct {
 	} `json:"errors"`
 }
 
-// doGQL 执行一批查询，返回与入参等长的 data 数组。
-func (c *Client) doGQL(ctx context.Context, requests []gqlRequest) ([]json.RawMessage, error) {
+// gqlResult 是批量查询里单条的结果。
+type gqlResult struct {
+	Data json.RawMessage
+	// Error 非空表示这一条失败；同一批里其它条仍可成功。
+	Error string
+}
+
+// doGQLBatch 执行一批查询，逐条返回结果，不因单条失败而整体失败。
+//
+// 合并请求（频道信息 + 取流令牌、录播信息 + 令牌）必须容忍部分失败：
+// 频道未开播时令牌那条会报错，但频道信息仍要读得出来，否则连「未开播」
+// 这个结论都给不出来。
+func (c *Client) doGQLBatch(ctx context.Context, requests []gqlRequest) ([]gqlResult, error) {
 	payload, err := json.Marshal(requests)
 	if err != nil {
 		return nil, fmt.Errorf("序列化 GQL 请求失败: %w", err)
@@ -134,12 +153,29 @@ func (c *Client) doGQL(ctx context.Context, requests []gqlRequest) ([]json.RawMe
 		return nil, fmt.Errorf("GQL 响应条数不符：期望 %d，实际 %d", len(requests), len(envelopes))
 	}
 
-	out := make([]json.RawMessage, len(envelopes))
+	out := make([]gqlResult, len(envelopes))
 	for i, env := range envelopes {
 		if len(env.Errors) > 0 {
-			return nil, newResolveError("Twitch 接口返回错误: "+env.Errors[0].Message, "TWITCH_GQL_ERROR")
+			out[i] = gqlResult{Error: env.Errors[0].Message}
+			continue
 		}
-		out[i] = env.Data
+		out[i] = gqlResult{Data: env.Data}
+	}
+	return out, nil
+}
+
+// doGQL 执行一批查询，返回与入参等长的 data 数组；任一条失败即整体失败。
+func (c *Client) doGQL(ctx context.Context, requests []gqlRequest) ([]json.RawMessage, error) {
+	results, err := c.doGQLBatch(ctx, requests)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]json.RawMessage, len(results))
+	for i, r := range results {
+		if r.Error != "" {
+			return nil, newResolveError("Twitch 接口返回错误: "+r.Error, "TWITCH_GQL_ERROR")
+		}
+		out[i] = r.Data
 	}
 	return out, nil
 }

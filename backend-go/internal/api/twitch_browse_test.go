@@ -24,28 +24,29 @@ func (tr *twitchBrowseTransport) RoundTrip(r *http.Request) (*http.Response, err
 	contentType := "application/json"
 	switch r.URL.Host {
 	case "gql.twitch.tv":
-		raw, _ := io.ReadAll(r.Body)
-		req := string(raw)
-		switch {
-		case strings.Contains(req, "ChannelVideos"):
-			body = `[{"data":{"user":{"videos":{"edges":[
-				{"node":{"id":"2948350880","title":"往期直播标题","lengthSeconds":35441,
-				 "previewThumbnailURL":"https://thumb/{height}.jpg","createdAt":"2026-12-03T22:00:44Z",
-				 "viewCount":594508,"game":{"name":"Just Chatting"}}}]}}}}]`
-		case strings.Contains(req, "VideoInfo"):
-			body = `[{"data":{"video":{"id":"2948350880","title":"往期直播标题","lengthSeconds":35441,
-				"previewThumbnailURL":"https://thumb/{height}.jpg","createdAt":"2026-12-03T22:00:44Z",
-				"viewCount":594508,"game":{"name":"Just Chatting"},
-				"owner":{"login":"xqc","displayName":"xQc","profileImageURL":"https://avatar"}}}}]`
-		case strings.Contains(req, "VideoAccessToken"):
-			body = `[{"data":{"videoPlaybackAccessToken":{"value":"{\"expires\":1796470529}","signature":"vsig"}}}]`
-		default: // Search
-			body = `[{"data":{"searchFor":{"channels":{"items":[
-				{"id":"1","login":"xqc","displayName":"xQc","profileImageURL":"https://avatar",
-				 "stream":{"id":"99","viewersCount":1234,"createdAt":"2026-12-05T03:00:00Z",
-				 "game":{"name":"Just Chatting"},"previewImageURL":"https://p/{height}.jpg"}},
-				{"id":"2","login":"offline_guy","displayName":"OfflineGuy","profileImageURL":"https://avatar2","stream":null}]}}}}]`
-		}
+		body = gqlBatchResponse(readGQLBatch(r), func(q gqlQuery) string {
+			switch q.OperationName {
+			case "ChannelVideos":
+				return `{"user":{"videos":{"edges":[
+					{"node":{"id":"2948350880","title":"往期直播标题","lengthSeconds":35441,
+					 "previewThumbnailURL":"https://thumb/{height}.jpg","createdAt":"2026-12-03T22:00:44Z",
+					 "viewCount":594508,"game":{"name":"Just Chatting"}}}]}}}`
+			case "VideoInfo":
+				return `{"video":{"id":"2948350880","title":"往期直播标题","lengthSeconds":35441,
+					"previewThumbnailURL":"https://thumb/{height}.jpg","createdAt":"2026-12-03T22:00:44Z",
+					"viewCount":594508,"game":{"name":"Just Chatting"},
+					"owner":{"login":"xqc","displayName":"xQc","profileImageURL":"https://avatar"}}}`
+			case "VideoAccessToken":
+				return `{"videoPlaybackAccessToken":{"value":"{\"expires\":1796470529}","signature":"vsig"}}`
+			case "Search":
+				return `{"searchFor":{"channels":{"items":[
+					{"id":"1","login":"xqc","displayName":"xQc","profileImageURL":"https://avatar",
+					 "stream":{"id":"99","viewersCount":1234,"createdAt":"2026-12-05T03:00:00Z",
+					 "game":{"name":"Just Chatting"},"previewImageURL":"https://p/{height}.jpg"}},
+					{"id":"2","login":"offline_guy","displayName":"OfflineGuy","profileImageURL":"https://avatar2","stream":null}]}}}`
+			}
+			return "null"
+		})
 	case "usher.ttvnw.net":
 		tr.vodManifestHit++
 		contentType = "application/vnd.apple.mpegurl"

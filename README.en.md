@@ -159,7 +159,7 @@ Do not run `cd desktop && go build -tags production .` — it overwrites the com
 | --- | --- | --- | --- |
 | [frp](https://github.com/fatedier/frp) client | 0.71.1 | Apache-2.0 | downloaded to `runtime/frpc.exe` |
 | [EasyTier](https://github.com/EasyTier/EasyTier) | 2.6.4 | LGPL-3.0 | downloaded to `runtime/mesh/` |
-| [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) | 0.2.3 | MIT | shipped as `runtime/zviewer-cli-windows-amd64.exe` |
+| [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) | 0.2.4 | MIT | shipped as `runtime/zviewer-cli-windows-amd64.exe` |
 
 All are unmodified binaries redistributed as-is, each keeping its license: frp / EasyTier under `assets/LICENSE-*.txt`, the CLI inside `runtime/`.
 

@@ -336,7 +336,13 @@ func (c *Client) ResolveVOD(ctx context.Context, vodID string) (*VODResolveResul
 		return nil, newResolveError("无法识别 Twitch 录播地址", "TWITCH_VOD_INVALID")
 	}
 
-	info, err := c.videoInfo(ctx, vodID)
+	// 命中缓存直接返回（见 cache.go）
+	if hit := c.cachedVOD(vodID); hit != nil {
+		return hit, nil
+	}
+
+	// 录播信息与首个取流身份合并成一次 GQL：省一个完整 RTT
+	info, firstToken, err := c.videoAndToken(ctx, vodID, playerTypes[0])
 	if err != nil {
 		return nil, err
 	}
@@ -347,8 +353,16 @@ func (c *Client) ResolveVOD(ctx context.Context, vodID string) (*VODResolveResul
 		status   int
 		lastErr  error
 	)
-	for _, playerType := range playerTypes {
-		token, tokenErr := c.vodToken(ctx, vodID, playerType)
+	for i, playerType := range playerTypes {
+		var (
+			token    *playbackToken
+			tokenErr error
+		)
+		if i == 0 && firstToken != nil {
+			token = firstToken
+		} else {
+			token, tokenErr = c.vodToken(ctx, vodID, playerType)
+		}
 		if tokenErr != nil {
 			lastErr = tokenErr
 			continue
@@ -381,20 +395,66 @@ func (c *Client) ResolveVOD(ctx context.Context, vodID string) (*VODResolveResul
 	if len(result.Qualities) == 0 {
 		return result, newResolveError("该录播暂无可用的播放地址", "TWITCH_NO_STREAM")
 	}
+	c.storeVOD(vodID, result)
 	return result, nil
+}
+
+// videoAndToken 用一次 GQL 批量请求同时拿录播信息与首个取流身份的令牌。
+//
+// 两者都只依赖 vodID，原本是两次串行请求。合并后少一个完整 RTT。
+// 令牌失败不致命：过期录播的结论来自 video 节点，仍然要给得出。
+func (c *Client) videoAndToken(ctx context.Context, vodID, playerType string) (*VOD, *playbackToken, error) {
+	results, err := c.doGQLBatch(ctx, []gqlRequest{
+		videoInfoRequest(vodID),
+		vodTokenRequest(vodID, playerType),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if results[0].Error != "" {
+		return nil, nil, newResolveError("Twitch 接口返回错误: "+results[0].Error, "TWITCH_GQL_ERROR")
+	}
+	vod, err := parseVideoInfo(results[0].Data)
+	if err != nil {
+		return nil, nil, err
+	}
+	if results[1].Error != "" {
+		return vod, nil, nil
+	}
+	token, tokenErr := decodePlaybackToken(results[1].Data, "videoPlaybackAccessToken", "录播")
+	if tokenErr != nil {
+		return vod, nil, nil
+	}
+	return vod, token, nil
+}
+
+func videoInfoRequest(vodID string) gqlRequest {
+	return gqlRequest{
+		OperationName: "VideoInfo",
+		Variables:     map[string]any{"id": vodID},
+		Query:         videoQuery,
+	}
+}
+
+func vodTokenRequest(vodID, playerType string) gqlRequest {
+	return gqlRequest{
+		OperationName: "VideoAccessToken",
+		Variables:     map[string]any{"vodID": vodID, "playerType": playerType},
+		Query:         vodTokenQuery,
+	}
 }
 
 // videoInfo 查单条录播的标题、时长与封面。
 func (c *Client) videoInfo(ctx context.Context, vodID string) (*VOD, error) {
-	data, err := c.doGQL(ctx, []gqlRequest{{
-		OperationName: "VideoInfo",
-		Variables:     map[string]any{"id": vodID},
-		Query:         videoQuery,
-	}})
+	data, err := c.doGQL(ctx, []gqlRequest{videoInfoRequest(vodID)})
 	if err != nil {
 		return nil, err
 	}
+	return parseVideoInfo(data[0])
+}
 
+// parseVideoInfo 解析录播信息响应体。
+func parseVideoInfo(raw json.RawMessage) (*VOD, error) {
 	var parsed struct {
 		Video *struct {
 			ID            string `json:"id"`
@@ -413,7 +473,7 @@ func (c *Client) videoInfo(ctx context.Context, vodID string) (*VOD, error) {
 			} `json:"owner"`
 		} `json:"video"`
 	}
-	if err := json.Unmarshal(data[0], &parsed); err != nil {
+	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, fmt.Errorf("解析录播信息失败: %w", err)
 	}
 	if parsed.Video == nil {
@@ -442,41 +502,11 @@ func (c *Client) videoInfo(ctx context.Context, vodID string) (*VOD, error) {
 
 // vodToken 取录播取流令牌。
 func (c *Client) vodToken(ctx context.Context, vodID, playerType string) (*playbackToken, error) {
-	data, err := c.doGQL(ctx, []gqlRequest{{
-		OperationName: "VideoAccessToken",
-		Variables:     map[string]any{"vodID": vodID, "playerType": playerType},
-		Query:         vodTokenQuery,
-	}})
+	data, err := c.doGQL(ctx, []gqlRequest{vodTokenRequest(vodID, playerType)})
 	if err != nil {
 		return nil, err
 	}
-
-	var parsed struct {
-		Token *struct {
-			Value     string `json:"value"`
-			Signature string `json:"signature"`
-		} `json:"videoPlaybackAccessToken"`
-	}
-	if err := json.Unmarshal(data[0], &parsed); err != nil {
-		return nil, fmt.Errorf("解析录播令牌失败: %w", err)
-	}
-	if parsed.Token == nil || parsed.Token.Value == "" {
-		return nil, newResolveError("获取 Twitch 录播令牌失败", "TWITCH_TOKEN_MISSING")
-	}
-
-	token := &playbackToken{
-		Value:     parsed.Token.Value,
-		Signature: parsed.Token.Signature,
-	}
-	var valueJSON struct {
-		Expires  int64  `json:"expires"`
-		Geoblock string `json:"geoblock_reason"`
-	}
-	if err := json.Unmarshal([]byte(token.Value), &valueJSON); err == nil {
-		token.Expires = valueJSON.Expires
-		token.Geoblock = strings.TrimSpace(valueJSON.Geoblock)
-	}
-	return token, nil
+	return decodePlaybackToken(data[0], "videoPlaybackAccessToken", "录播")
 }
 
 // vodUsherURL 拼出录播主清单地址。

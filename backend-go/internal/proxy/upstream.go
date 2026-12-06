@@ -262,12 +262,35 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 			writeJSON(w, http.StatusBadGateway, fmt.Sprintf(`{"success":false,"message":%s}`, jsonString(opts.ErrorMessage)))
 			return
 		}
+		netproxy.CollectCDNHosts(string(body))
 		h := w.Header()
 		// 必须带 charset：少了它两端 Content-Type 不一致，播放器对 HLS 的嗅探策略可能不同
 		h.Set("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
 		h.Set("Cache-Control", "private, no-store")
 		w.WriteHeader(resp.StatusCode)
 		_, _ = io.WriteString(w, rewritePlaylist(string(body), finalURL, opts.RewriteHLSUri))
+		return
+	}
+
+	// Twitch 清单：登记其中的媒体主机，再原样返回。
+	//
+	// 房主解析阶段 twitch 包已经登记过一次，但观众端走服务器中转时**不经过**
+	// 那条路径：代理第一次见到 CloudFront distribution 域名时学习表还是空的，
+	// 拨号退回系统 DNS，而系统 DNS 对这一批域名给的是整组被 RST 的地址。
+	// 这里补一次，代价只是读几 KB 清单文本。
+	if opts.RewriteHLSUri == nil && r.Method != http.MethodHead &&
+		isTwitchCDNURL(finalURL) && isHLS(resp, finalURL) {
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		if readErr != nil {
+			traffic("ERR")
+			writeJSON(w, http.StatusBadGateway, fmt.Sprintf(`{"success":false,"message":%s}`, jsonString(opts.ErrorMessage)))
+			return
+		}
+		netproxy.CollectCDNHosts(string(body))
+		applyResponseHeaders(w.Header(), resp, r, opts.DefaultContentType, opts.CacheControl)
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(body)
+		traffic(okLabel(resp.StatusCode))
 		return
 	}
 

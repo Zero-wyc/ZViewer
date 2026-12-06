@@ -106,6 +106,32 @@ func IsTwitchCDN(host string) bool {
 	return ok
 }
 
+// twitchMediaHostSuffixes 是「Twitch 媒体的宿主 CDN」后缀。
+//
+// 往期直播的子清单与分片放在 Twitch 的 CloudFront distribution 上
+// （d2nvs31859zcd8.cloudfront.net 这类）。这里单列一份**只用于选路**的宽判定：
+// 它不能并进 IsTwitchCDN，因为那个函数还决定「要不要把清单里的地址改写成
+// 本机代理」——放宽到整个 cloudfront.net 会把非 Twitch 的 HLS 源也拉进代理。
+var twitchMediaHostSuffixes = []string{"cloudfront.net"}
+
+// IsTwitchMediaHost 判断 host 是否应当用 DoH 解析 + 多地址并发拨号。
+//
+// 比 IsTwitchCDN 宽：CloudFront distribution 在首次出现时学习表还是空的，
+// 若按 IsTwitchCDN 选路就会退回系统 DNS，而系统 DNS 对这一批域名给的正是
+// 整组被 RST 的地址（2026-12 实测）。
+func IsTwitchMediaHost(host string) bool {
+	if IsTwitchCDN(host) {
+		return true
+	}
+	h := strings.ToLower(strings.TrimSpace(host))
+	for _, suffix := range twitchMediaHostSuffixes {
+		if h == suffix || strings.HasSuffix(h, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // cdnDoHClient 用于解析媒体主机的 DoH 客户端。
 //
 // 必须直连：媒体出站本身就是「用户没开代理」的场景，走代理反而解析不了。

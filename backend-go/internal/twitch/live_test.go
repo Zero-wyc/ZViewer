@@ -2,6 +2,7 @@ package twitch
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -60,10 +61,14 @@ func TestParseQualities(t *testing.T) {
 
 // fakeTransport 按 host 分发 GQL 与 usher 请求，避免测试联网。
 type fakeTransport struct {
-	channelJSON string
-	tokenJSON   string
-	manifest    string
-	manifestHit bool
+	channelJSON  string
+	tokenJSON    string
+	videoJSON    string
+	vodTokenJSON string
+	manifest     string
+	manifestHit  bool
+	// gqlCalls 记录 GQL 请求次数（合并后会明显少于「一次操作一次请求」）
+	gqlCalls int
 }
 
 func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -71,15 +76,30 @@ func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	status := http.StatusOK
 	switch req.URL.Host {
 	case "gql.twitch.tv":
-		// 第一次是 ChannelInfo，第二次是 PlaybackAccessToken。
-		// 用 operationName 区分，比按调用次数可靠。
-		// Twitch 对数组请求返回数组，单条也要包成 [{"data":…}]。
+		f.gqlCalls++
+		// 批量请求：按数组里每条 operationName 依次返回对应 data，
+		// 与真实上游的「数组进、数组出」保持一致。
 		raw, _ := io.ReadAll(req.Body)
-		if strings.Contains(string(raw), "ChannelInfo") {
-			body = `[{"data":` + f.channelJSON + `}]`
-		} else {
-			body = `[{"data":` + f.tokenJSON + `}]`
+		var reqs []struct {
+			OperationName string `json:"operationName"`
 		}
+		_ = json.Unmarshal(raw, &reqs)
+		parts := make([]string, 0, len(reqs))
+		for _, r := range reqs {
+			switch r.OperationName {
+			case "ChannelInfo":
+				parts = append(parts, `{"data":`+orNull(f.channelJSON)+`}`)
+			case "PlaybackAccessToken":
+				parts = append(parts, `{"data":`+orNull(f.tokenJSON)+`}`)
+			case "VideoInfo":
+				parts = append(parts, `{"data":`+orNull(f.videoJSON)+`}`)
+			case "VideoAccessToken":
+				parts = append(parts, `{"data":`+orNull(f.vodTokenJSON)+`}`)
+			default:
+				parts = append(parts, `{"errors":[{"message":"unsupported operation"}]}`)
+			}
+		}
+		body = "[" + strings.Join(parts, ",") + "]"
 	case "usher.ttvnw.net":
 		f.manifestHit = true
 		body = f.manifest
@@ -92,6 +112,14 @@ func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		Body:       io.NopCloser(strings.NewReader(body)),
 		Request:    req,
 	}, nil
+}
+
+// orNull 让未配置的响应体落成 JSON null，而不是空串导致的语法错误。
+func orNull(s string) string {
+	if s == "" {
+		return "null"
+	}
+	return s
 }
 
 func newTestClient(t *testing.T, transport *fakeTransport) *Client {

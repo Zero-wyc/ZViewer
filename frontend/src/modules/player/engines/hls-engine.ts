@@ -7,6 +7,7 @@
  * 包装成服务器代理绕过 CORS；noProxyFallback 直链模式改走源站直连。
  */
 import Hls from 'hls.js'
+import type { HlsConfig } from 'hls.js'
 import { getApiUrl } from '@/lib/api'
 import {
   readHlsProxySource,
@@ -129,6 +130,55 @@ function createProxyLoader(
   }
 }
 
+/**
+ * hls.js 配置：直播与点播的缓冲策略分开
+ *
+ * 两者对「起播快」的定义不同：
+ * - 直播的起播位置由 liveSyncDurationCount 决定（离直播边缘几个分片）。
+ *   Twitch / B站 都是 2s 分片，默认 3 片 = 6s 缓冲，起播要多等 2 片、
+ *   延迟也多 2s；降到 2 片省 2s，同时用 liveMaxLatencyDurationCount 兜住
+ *   抖动（超出 6 片才强制跳回边缘）。
+ * - 点播从 0 开始，起播只受「首个分片 + level 解析」影响，所以保持
+ *   前向 30s / 硬上限 120s：hls.js 默认 maxMaxBufferLength=600s、
+ *   backBufferLength=Infinity，长片会把 MSE 攒到 GB 级内存。
+ *
+ * startFragPrefetch 对两者都是纯收益：不等 level 解析完就先取首个分片，
+ * 省掉一次串行的 level → fragment 往返。
+ */
+function buildHlsConfig(
+  isLive: boolean,
+  opts: { loader: HlsConfig['loader'] }
+): Partial<HlsConfig> {
+  return {
+    enableWorker: true,
+    // Twitch 不是 LL-HLS（清单里没有 EXT-X-PART），lowLatencyMode 只改变
+    // 追播策略；直播延迟交给 liveSyncDurationCount 控制
+    lowLatencyMode: false,
+    loader: opts.loader,
+    startFragPrefetch: true,
+    // 清单里都带 BANDWIDTH，先用保守初值选码率，省掉 hls.js 起播前的
+    // 实测带宽请求（额外一个 RTT）
+    abrEwmaDefaultEstimate: 1_500_000,
+    ...(isLive
+      ? {
+          liveSyncDurationCount: 2,
+          liveMaxLatencyDurationCount: 6,
+          // 追到边缘时最多 1.5 倍速，避免直接跳帧
+          maxLiveSyncPlaybackRate: 1.5,
+          maxBufferLength: 20,
+          maxMaxBufferLength: 60,
+          backBufferLength: 30,
+          // 直播清单拿得慢意味着这段线路有问题，早点失败好回退
+          manifestLoadingTimeOut: 8000,
+        }
+      : {
+          maxBufferLength: 30,
+          maxMaxBufferLength: 120,
+          backBufferLength: 90,
+        }),
+  }
+}
+
 /** 等待 hls.js 加载 m3u8 清单完成或失败，带超时 */
 function waitForHlsReady(hls: Hls, timeoutMs = 15000): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -213,22 +263,16 @@ export const hlsEngine: PlayerEngine = {
     // 有 MSE 时优先 hls.js，经 ProxyLoader 拦截跨域；
     // iOS Safari 没有 MSE，才回退原生 HLS
     if (Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-        loader: createProxyLoader(
-          targetUrl,
-          source.headers,
-          noProxyFallback,
-          liveDirect
-        ),
-        // hls.js 默认 maxMaxBufferLength=600s、backBufferLength=Infinity，
-        // 长视频播放后 MSE SourceBuffer 会累积到 GB 级内存
-        // 前向 30s、硬上限 120s 覆盖低码率，已播只留 90s
-        maxBufferLength: 30,
-        maxMaxBufferLength: 120,
-        backBufferLength: 90,
-      })
+      const hls = new Hls(
+        buildHlsConfig(source.isLive === true, {
+          loader: createProxyLoader(
+            targetUrl,
+            source.headers,
+            noProxyFallback,
+            liveDirect
+          ),
+        })
+      )
 
       // 先注册事件监听器，再调用 attachMedia
       hls.on(Hls.Events.MEDIA_ATTACHED, () => {
