@@ -35,6 +35,7 @@
     "src/modules/piik-signal/__tests__",
     "src/modules/bilibili/__tests__",
     "src/modules/twitch/__tests__",
+    "src/modules/sync-playback/__tests__",
     "src/modules/live2d/__tests__",
     "src/lib/__tests__",
     "src/modules/subtitles/__tests__"

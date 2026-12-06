@@ -16,6 +16,7 @@ import {
   CHECK_STATUS_INTERVAL_MS,
 } from '@/modules/sync-playback/constants'
 import { safePlay } from '@/modules/sync-playback/safePlay'
+import { ensureLivePlaying } from '@/modules/sync-playback/live-start'
 import {
   executeSeek,
   shouldSoftSync,
@@ -177,7 +178,12 @@ export function useServerHeartbeat({
       // The online host renews Bilibili sources; keep playback going until the replacement arrives
 
       if (state.isPlaying && video.paused) {
-        void safePlay(video)
+        // 直播首帧未就绪时 play() 会被拒，交给兜底等 canplay 再起播
+        if (state.isLive === true) {
+          ensureLivePlaying(video)
+        } else {
+          void safePlay(video)
+        }
       } else if (!state.isPlaying && !video.paused) {
         video.pause()
       }

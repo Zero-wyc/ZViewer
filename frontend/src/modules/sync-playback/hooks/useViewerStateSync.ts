@@ -6,6 +6,7 @@ import { useRoomStore } from '@/store/roomStore'
 import type { WatchTogetherState, StatePayload, ControlPayload } from '../types'
 import { SOCKET_EVENT } from '../constants'
 import { safePlay } from '../safePlay'
+import { ensureLivePlaying } from '../live-start'
 import { executeSeek, restoreStateSnapshot } from '../services'
 import type { SeekToResult } from '../services'
 import {
@@ -169,7 +170,12 @@ export function useViewerStateSync({
           currentVideo.playbackRate = state.playbackRate
         }
         if (state.isPlaying && currentVideo.paused) {
-          void safePlay(currentVideo)
+          // 直播 attach 完往往还没首帧，play() 会被拒；交给兜底等 canplay 再起播
+          if (state.isLive === true) {
+            ensureLivePlaying(currentVideo)
+          } else {
+            void safePlay(currentVideo)
+          }
         } else if (!state.isPlaying && !currentVideo.paused) {
           currentVideo.pause()
         }
@@ -186,7 +192,11 @@ export function useViewerStateSync({
       // isPlaying 变化 → play/pause（forceSync 时跳过增量缓存直接应用）
       if (force || lastAppliedIsPlayingRef.current !== state.isPlaying) {
         if (state.isPlaying && video.paused) {
-          void safePlay(video)
+          if (state.isLive === true) {
+            ensureLivePlaying(video)
+          } else {
+            void safePlay(video)
+          }
         } else if (!state.isPlaying && !video.paused) {
           video.pause()
         }

@@ -10,6 +10,7 @@ import { useRoomStore } from '@/store/roomStore'
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
 import { SOCKET_EVENT } from '@/modules/sync-playback/constants'
 import { safePlay } from '@/modules/sync-playback/safePlay'
+import { ensureLivePlaying } from '@/modules/sync-playback/live-start'
 import { restoreStateSnapshot } from '@/modules/sync-playback/services/state-merge'
 import type { RequestStateAckData } from '../types'
 import {
@@ -160,47 +161,59 @@ export function usePlaybackStateRequest({
           }
 
           void (async () => {
-            const blobs = await fetchBlobsIfNeeded()
-            if (blobs === null) {
-              lastAppliedSourceUrlRef.current = previousAppliedUrl
-              suppressEventsRef.current = false
-              return
-            }
-            // 以房主当前进度作为起始位置，首帧即对齐，省去 attach 后再 seek
-            const startTime =
-              state.currentTime > 0 ? state.currentTime : undefined
-            await applySourceToVideo(
-              video,
-              state,
-              startTime,
-              blobs ?? undefined
-            )
-            const currentVideo = videoRef.current
-            if (!currentVideo) return
-
-            if (state.currentTime > 0) {
-              try {
-                currentVideo.currentTime = state.currentTime
-              } catch {
-                // ignore
+            // 抑制必须与申请配对释放：早退分支（元素被替换、缓冲失败）漏掉会让
+            // 服务器心跳被永久跳过，观众停在暂停态只能等房主按一次播放
+            try {
+              const blobs = await fetchBlobsIfNeeded()
+              if (blobs === null) {
+                lastAppliedSourceUrlRef.current = previousAppliedUrl
+                return
               }
+              // 直播源没有进度概念，始终从直播边缘起播：房主的 currentTime 是
+              // 他自己的 MSE 时间轴位置，拿去 seek 会落到窗口外把播放器卡死
+              const isLive = state.isLive === true
+              const startTime =
+                !isLive && state.currentTime > 0 ? state.currentTime : undefined
+              await applySourceToVideo(
+                video,
+                state,
+                startTime,
+                blobs ?? undefined
+              )
+              const currentVideo = videoRef.current
+              if (!currentVideo) return
+
+              if (!isLive) {
+                if (state.currentTime > 0) {
+                  try {
+                    currentVideo.currentTime = state.currentTime
+                  } catch {
+                    // ignore
+                  }
+                }
+                if (
+                  state.playbackRate > 0 &&
+                  currentVideo.playbackRate !== state.playbackRate
+                ) {
+                  currentVideo.playbackRate = state.playbackRate
+                }
+              }
+
+              if (state.isPlaying && currentVideo.paused) {
+                if (isLive) {
+                  ensureLivePlaying(currentVideo)
+                } else {
+                  void safePlay(currentVideo)
+                }
+              } else if (!state.isPlaying && !currentVideo.paused) {
+                currentVideo.pause()
+              }
+            } finally {
+              suppressEventsRef.current = false
             }
-            if (
-              state.playbackRate > 0 &&
-              currentVideo.playbackRate !== state.playbackRate
-            ) {
-              currentVideo.playbackRate = state.playbackRate
-            }
-            if (state.isPlaying && currentVideo.paused) {
-              void safePlay(currentVideo)
-            } else if (!state.isPlaying && !currentVideo.paused) {
-              currentVideo.pause()
-            }
-            suppressEventsRef.current = false
           })().catch((err: unknown) => {
             console.error('[usePlaybackStateRequest] 恢复状态失败:', err)
             lastAppliedSourceUrlRef.current = previousAppliedUrl
-            suppressEventsRef.current = false
             message.error(
               err instanceof Error ? err.message : t('状态恢复失败')
             )
