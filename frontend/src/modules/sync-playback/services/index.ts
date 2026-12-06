@@ -26,3 +26,6 @@ export {
 
 export { executeSeek } from './seek-service'
 export type { ExecuteSeekParams, SeekToResult } from './seek-service'
+
+export { seekToResumeTime, canSeekTo } from './resume-seek'
+export type { ResumeSeekOptions } from './resume-seek'

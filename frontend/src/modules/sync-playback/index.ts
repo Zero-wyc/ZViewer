@@ -70,8 +70,9 @@ export {
   isInBufferedRange,
   isMseStream,
   executeSeek,
+  seekToResumeTime,
 } from './services'
-export type { ExecuteSeekParams } from './services'
+export type { ExecuteSeekParams, ResumeSeekOptions } from './services'
 
 export { SOCKET_EVENT } from './constants'
 export type {

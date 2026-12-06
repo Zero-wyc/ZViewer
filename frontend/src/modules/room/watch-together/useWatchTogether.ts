@@ -24,6 +24,7 @@ import {
   useViewerSync,
   useTrackSync,
   useVideoSource,
+  seekToResumeTime,
   SOCKET_EVENT,
   safePlay,
 } from '@/modules/sync-playback'
@@ -139,6 +140,11 @@ export function useWatchTogether({
   useEffect(() => {
     initialPlaybackRef.current = initialPlayback
   }, [initialPlayback])
+  /**
+   * 恢复是否已经真正落地。
+   * 只有 attach + 定位 + 起播/暂停全部完成才置 true：提前置位会让重入的 loadMovie
+   * 掉回普通加载分支，把刚恢复的进度重新归零（房主刷新后停在第 0 秒的主因之一）
+   */
   const appliedPlaybackRef = useRef(false)
 
   // B站 视频解析进度：用于在播放器上显示后台解析过程
@@ -934,9 +940,6 @@ export function useWatchTogether({
         typeof recovery.currentMovieId === 'number' &&
         recovery.currentMovieId === movie.id
       const recoveryTime = isRecovery ? recovery!.currentTime : 0
-      if (isRecovery) {
-        appliedPlaybackRef.current = true
-      }
 
       // 重试辅助：清空失败标记并可记录原因
       const resetForRetry = (errMsg?: string) => {
@@ -1016,7 +1019,7 @@ export function useWatchTogether({
         cid: r.cid,
         // headers 从恢复状态取，保证防盗链源恢复后仍可 attach
         headers: r.headers,
-        isPlaying: !isRecovery,
+        isPlaying: isRecovery ? recovery!.isPlaying !== false : true,
         currentTime: recoveryTime,
         playbackRate: isRecovery
           ? (recovery!.playbackRate ?? watchTogether.playbackRate)
@@ -1050,42 +1053,65 @@ export function useWatchTogether({
         await applySourceToVideo(video, state, startTime, blobs)
         // attach 完成后若已过期，不恢复进度也不动抑制
         if (loadSeqRef.current !== seq) return
-        if (isRecovery && recoveryTime > 0) {
-          // seek 到恢复时间并强制暂停
-          try {
-            video.currentTime = recoveryTime
-          } catch {
-            // ignore
+        if (isRecovery) {
+          // 恢复：先把播放位置对齐，再按刷新前的播放意图继续。
+          // 不能无条件 pause——房主一刷新就把整个房间按成暂停，观众跟着停。
+          let seeked = true
+          if (recoveryTime > 0) {
+            seeked = await seekToResumeTime(video, recoveryTime)
           }
-          video.pause()
+          // 定位期间可能有新的加载接管，别动别人的媒体
+          if (loadSeqRef.current !== seq) {
+            suppressEventsRef.current = false
+            return
+          }
+          const recoveryRate = recovery!.playbackRate
+          if (recoveryRate > 0 && video.playbackRate !== recoveryRate) {
+            video.playbackRate = recoveryRate
+          }
+          const wantPlay = recovery!.isPlaying !== false
+          if (!wantPlay) video.pause()
           suppressEventsRef.current = false
-          if (isHostRef.current) {
-            broadcastState(state)
+          if (wantPlay) {
+            await safePlay(video)
+          } else if (isHostRef.current) {
             sendControl('pause')
           }
-          message.info(
-            translate('已恢复到 {{value}}（已暂停）', {
-              value: formatDuration(recoveryTime),
-            })
-          )
-        } else {
-          video.currentTime = 0
-          // MKV attach 可达 5-10s；用户按了暂停就不补播，避免「已暂停仍有声音」
-          const userPaused = wasUserPaused(video)
-          if (!video.paused && !userPaused) {
-            // 已自动起播则无需处理
-          } else if (!userPaused) {
-            void safePlay(video)
-          }
-          suppressEventsRef.current = false
+          appliedPlaybackRef.current = true
           if (isHostRef.current) {
-            // 用户暂停加载中的影片：广播暂停态
-            const broadcast = userPaused
-              ? { ...state, isPlaying: false }
-              : state
-            broadcastState(broadcast)
-            sendControl(userPaused ? 'pause' : 'play')
+            // 房主刷新期间观众切到服务器推算模式，这里按视频真实状态广播一次做对齐
+            forceSync()
           }
+          if (!wantPlay) {
+            message.info(
+              translate('已恢复到 {{value}}（已暂停）', {
+                value: formatDuration(recoveryTime),
+              })
+            )
+          }
+          if (!seeked) {
+            console.warn(
+              '[useWatchTogether] 恢复进度定位失败，已从当前位置播放:',
+              recoveryTime
+            )
+          }
+          return
+        }
+
+        video.currentTime = 0
+        // MKV attach 可达 5-10s；用户按了暂停就不补播，避免「已暂停仍有声音」
+        const userPaused = wasUserPaused(video)
+        if (!video.paused && !userPaused) {
+          // 已自动起播则无需处理
+        } else if (!userPaused) {
+          void safePlay(video)
+        }
+        suppressEventsRef.current = false
+        if (isHostRef.current) {
+          // 用户暂停加载中的影片：广播暂停态
+          const broadcast = userPaused ? { ...state, isPlaying: false } : state
+          broadcastState(broadcast)
+          sendControl(userPaused ? 'pause' : 'play')
         }
       }
 
@@ -1181,6 +1207,7 @@ export function useWatchTogether({
     applySourceToVideo,
     broadcastState,
     sendControl,
+    forceSync,
     quality,
     suppressEventsRef,
     fetchBlobsForBufferModeLocal,

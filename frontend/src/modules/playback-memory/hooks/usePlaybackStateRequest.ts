@@ -9,6 +9,7 @@ import { message } from '@/components/ui/message'
 import { useRoomStore } from '@/store/roomStore'
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
 import { SOCKET_EVENT } from '@/modules/sync-playback/constants'
+import { seekToResumeTime } from '@/modules/sync-playback/services'
 import { safePlay } from '@/modules/sync-playback/safePlay'
 import { ensureLivePlaying } from '@/modules/sync-playback/live-start'
 import { restoreStateSnapshot } from '@/modules/sync-playback/services/state-merge'
@@ -185,10 +186,17 @@ export function usePlaybackStateRequest({
 
               if (!isLive) {
                 if (state.currentTime > 0) {
-                  try {
-                    currentVideo.currentTime = state.currentTime
-                  } catch {
-                    // ignore
+                  // attach 刚完成时 seekable 可能还没覆盖目标，直接写会被丢弃；
+                  // 这里等就绪后写并回读校验，否则观众一进房就从头开始
+                  const seeked = await seekToResumeTime(
+                    currentVideo,
+                    state.currentTime
+                  )
+                  if (!seeked) {
+                    console.warn(
+                      '[usePlaybackStateRequest] 恢复进度定位失败:',
+                      state.currentTime
+                    )
                   }
                 }
                 if (
