@@ -20,6 +20,7 @@ import {
   resolveProxyUrl,
   isLocalUrl,
   isRelativeUrl,
+  isCliProxyUrl,
   buildProxyUrl,
   appendAuthToken,
 } from '../services/url-proxy'
@@ -79,6 +80,12 @@ function createProxyLoader(
       } else if (noProxyFallback || liveDirect) {
         // 直链模式 / 直播 CLI 线路：子清单、分片、密钥一律原样，
         // hls.js 按原始 URL 解析相对路径
+        context.url = transportUrl(originalUrl)
+      } else if (isCliProxyUrl(logical)) {
+        // CLI 已把清单里的子清单、分片、密钥全部改写成本机代理地址
+        // （见 CLI 的 rewriteTwitchPlaylist），这里若再包一层服务器代理，
+        // 服务器就会去请求它自己的 127.0.0.1 —— 往期直播走 CLI 线路时正是
+        // 卡在这一步：主清单能播，子清单 502。
         context.url = transportUrl(originalUrl)
       } else {
         context.url = headers

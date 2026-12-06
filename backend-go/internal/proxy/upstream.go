@@ -112,6 +112,10 @@ func ResolveUpstreamURL(ctx context.Context, opts HTTPOptions) (string, error) {
 		client = defaultClient()
 		if opts.PublicOnly {
 			client = publicClient
+			// Twitch 媒体 CDN：域名解析与坏地址都不同于普通源站，见 twitch_cdn.go
+			if isTwitchCDNURL(opts.URL) {
+				client = twitchCDNClient
+			}
 		}
 	}
 	for _, method := range []string{http.MethodHead, http.MethodGet} {
@@ -164,6 +168,10 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 		client = defaultClient()
 		if opts.PublicOnly {
 			client = publicClient
+			// Twitch 媒体 CDN：DoH 解析 + TLS 级多地址重试，见 twitch_cdn.go
+			if isTwitchCDNURL(opts.URL) {
+				client = twitchCDNClient
+			}
 		}
 	}
 

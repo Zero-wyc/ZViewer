@@ -12,7 +12,7 @@ func TestPlaybackOptionalPoliciesPersistAndClear(t *testing.T) {
 	e.insertRoom(t, "META0001", &owner, 10, false)
 	ctx := context.Background()
 	var state Playback
-	wire := `{"sourceUrl":"https://example.org/a.mp4","sourceType":"bilibili","isPlaying":false,"currentTime":12,"duration":100,"playbackRate":1,"playsvideoEnabled":false,"hostCliEnabled":true,"epId":1001,"seasonId":2001,"seasonTitle":"fixture season","preview":false}`
+	wire := `{"sourceUrl":"https://example.org/a.mp4","sourceType":"bilibili","isPlaying":false,"currentTime":12,"duration":100,"playbackRate":1,"playsvideoEnabled":false,"hostCliEnabled":true,"epId":1001,"seasonId":2001,"seasonTitle":"fixture season","preview":false,"isLive":true,"liveDirect":false}`
 	if err := json.Unmarshal([]byte(wire), &state); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestPlaybackOptionalPoliciesPersistAndClear(t *testing.T) {
 		raw, _ := json.Marshal(p)
 		var actual map[string]any
 		json.Unmarshal(raw, &actual)
-		for key, want := range map[string]any{"playsvideoEnabled": false, "hostCliEnabled": true, "epId": float64(1001), "seasonId": float64(2001), "seasonTitle": "fixture season", "preview": false} {
+		for key, want := range map[string]any{"playsvideoEnabled": false, "hostCliEnabled": true, "epId": float64(1001), "seasonId": float64(2001), "seasonTitle": "fixture season", "preview": false, "isLive": true, "liveDirect": false} {
 			if actual[key] != want {
 				t.Errorf("%s=%v want=%v", key, actual[key], want)
 			}

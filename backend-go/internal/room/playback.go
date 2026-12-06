@@ -24,8 +24,14 @@ type PlaybackMetadata struct {
 	SeasonID          *int64  `json:"seasonId,omitempty"`
 	SeasonTitle       *string `json:"seasonTitle,omitempty"`
 	Preview           *bool   `json:"preview,omitempty"`
-	// IsLive 标记直播源（B站直播间），观众端据此跳过进度校正与 seek 同步
+	// IsLive 标记直播源（B站直播间 / Twitch 直播），观众端据此跳过进度校正与 seek 同步
 	IsLive *bool `json:"isLive,omitempty"`
+	// LiveDirect 标记播放线路（true=CLI 本机直连、false=服务器中转）。
+	//
+	// 必须落进 metadata：它不在 playback_states 的独立列上，只靠这个结构往返。
+	// 缺了它，服务端回传的状态会丢线路，观众端 ack/心跳拿到的是 undefined，
+	// 被 isSourceChange 判成换源而退回中转——CLI 房间的观众会莫名其妙掉线重载。
+	LiveDirect *bool `json:"liveDirect,omitempty"`
 }
 
 type Playback struct {

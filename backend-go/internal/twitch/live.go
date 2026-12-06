@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"zviewer/backend/internal/netproxy"
 )
 
 // Twitch 直播解析。
@@ -452,7 +454,14 @@ func (c *Client) fetchManifest(ctx context.Context, rawURL string) (string, int,
 	if err != nil {
 		return "", res.StatusCode, fmt.Errorf("读取直播清单失败: %w", err)
 	}
-	return string(body), res.StatusCode, nil
+	manifest := string(body)
+	// 清单里的子清单与分片可能落在别的主机（往期直播在 Twitch 的 CloudFront
+	// distribution 上），这里登记它们，媒体代理才能对这批域名改用 DoH 解析。
+	// 每次播放都会重新解析，所以登记一定早于分片请求，不必持久化。
+	if res.StatusCode == http.StatusOK {
+		netproxy.CollectCDNHosts(manifest)
+	}
+	return manifest, res.StatusCode, nil
 }
 
 // Expired 判断取流地址是否已过期（留 60s 余量，避免播出中途失效）。
