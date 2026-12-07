@@ -1,6 +1,10 @@
 import {
   buildSettingsPayload,
+  createProgressBroadcaster,
   createSettingsDebouncer,
+  progressBroadcastInterval,
+  PROGRESS_BROADCAST_MAX_MS,
+  PROGRESS_BROADCAST_MIN_MS,
   SUBTITLE_SETTINGS_DEBOUNCE_MS,
 } from '../sync-payload.ts'
 
@@ -118,4 +122,48 @@ test('cancel：丢弃待发包，不再发送', async () => {
 
 test('默认防抖窗口是 180ms', () => {
   equal(SUBTITLE_SETTINGS_DEBOUNCE_MS, 180)
+})
+
+test('进度快照间隔随 cue 数增长，夹在 15s~60s', () => {
+  equal(progressBroadcastInterval(0), PROGRESS_BROADCAST_MIN_MS)
+  equal(progressBroadcastInterval(-5), PROGRESS_BROADCAST_MIN_MS)
+  equal(progressBroadcastInterval(600), 30_000)
+  equal(progressBroadcastInterval(5000), PROGRESS_BROADCAST_MAX_MS)
+})
+
+test('进度快照：首批短延迟即发，窗口内多批合成一包并在窗口末尾补发', async () => {
+  let sent = 0
+  const b = createProgressBroadcaster(() => sent++, {
+    firstDelayMs: 5,
+    intervalFor: () => 40,
+  })
+
+  b.notify(1)
+  equal(sent, 0, '首包不应同步发出')
+  await new Promise((r) => setTimeout(r, 20))
+  equal(sent, 1, '首批 cues 后应很快发出首包')
+
+  b.notify(2)
+  b.notify(3)
+  await new Promise((r) => setTimeout(r, 15))
+  equal(sent, 1, '间隔窗口内不应再发')
+  await new Promise((r) => setTimeout(r, 50))
+  equal(sent, 2, '窗口末尾应补发一包，且多批只发一包')
+
+  await new Promise((r) => setTimeout(r, 60))
+  equal(sent, 2, '没有新 cues 不应发送')
+})
+
+test('进度快照：cancel 后丢弃待发包并忽略后续 notify', async () => {
+  let sent = 0
+  const b = createProgressBroadcaster(() => sent++, {
+    firstDelayMs: 5,
+    intervalFor: () => 5,
+  })
+
+  b.notify(1)
+  b.cancel()
+  b.notify(2)
+  await new Promise((r) => setTimeout(r, 30))
+  equal(sent, 0)
 })

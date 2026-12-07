@@ -21,6 +21,7 @@ import {
 import { appendAuthToken } from '@/modules/player/services/url-proxy'
 import {
   buildSettingsPayload,
+  createProgressBroadcaster,
   createSettingsDebouncer,
   type SubtitleSettingsPayload,
 } from '@/modules/subtitles/sync-payload'
@@ -521,7 +522,9 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
    * 前端流式提取 MKV 字幕轨：首段到达即建轨生效，后台逐批补齐 cues
    *
    * 首段到达 resolve；首段前失败或轨为空 reject（调用方走回退）；
-   * 首段后中断保留已提取部分。提取期间不广播，完成后广播一次全量
+   * 首段后中断保留已提取部分。提取期间按节流间隔广播进度快照（不带未定型的
+   * 源文本），完成后再广播一次全量；GB 级片源经网盘跳转完整提取可能要 1~2 小时，
+   * 只在结束时广播会让观众长时间没有字幕
    *
    * @param activate 建轨时是否激活为当前字幕轨
    */
@@ -546,8 +549,28 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
          * 顺序拼接即得完整脚本
          */
         let sourceText = ''
+        let receivedCues = 0
+        /**
+         * 提取中的进度快照：取最新状态里的本轨，去掉未定型的源文本
+         * （sourceComplete 为 false 时观众只走兼容层渲染，用不到它，包体减半）
+         */
+        const progress = createProgressBroadcaster(() => {
+          if (broadcastDone) return
+          if (embeddedEpochRef.current !== epoch || signal?.aborted) return
+          const snapshot = stateRef.current
+          const index = extractedTracksRef.current.get(trackKey)
+          if (index == null) return
+          const target = snapshot.subtitleTracks[index]
+          if (!target || target.sourceComplete) return
+          const withoutSource: SubtitleTrack = { ...target }
+          delete withoutSource.source
+          const subtitleTracks = [...snapshot.subtitleTracks]
+          subtitleTracks[index] = withoutSource
+          broadcastTracks({ ...snapshot, subtitleTracks })
+        })
         /** 提取结束（成功或中断）：把 source 标记为定型后全量广播一次 */
         const finishSource = () => {
+          progress.cancel()
           if (broadcastDone) return
           if (embeddedEpochRef.current !== epoch || signal?.aborted) return
           broadcastDone = true
@@ -645,6 +668,8 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
                 activeTrackIndex: activate ? index : prev.activeTrackIndex,
               }
             })
+            receivedCues += cues.length
+            progress.notify(receivedCues)
             if (!settled) {
               settled = true
               resolve()
@@ -652,6 +677,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
           },
         }).then(
           () => {
+            progress.cancel()
             if (embeddedEpochRef.current !== epoch) {
               if (!settled) reject(new Error(translate('字幕提取已取消')))
               return
@@ -665,6 +691,7 @@ export function useSubtitles({ roomId, isHost }: UseSubtitlesOptions) {
             finishSource()
           },
           (err) => {
+            progress.cancel()
             if (embeddedEpochRef.current !== epoch) {
               if (!settled) reject(err)
               return
