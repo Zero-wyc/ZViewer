@@ -215,7 +215,10 @@ func dialFronted(ctx context.Context, ip, sni, host string) (net.Conn, error) {
 		// SNI 与 Host 不同，默认校验必然失败；改由 VerifyConnection
 		// 以真实 Host 为目标校验证书链与 SAN，安全性不打折
 		InsecureSkipVerify: true,
-		NextProtos:         []string{"http/1.1"},
+		// 不发送 ALPN：只谈 HTTP/1.1（域前置不跑 h2），少一个可被中间盒
+		// 识别的指纹；部分网络会对带 ALPN 的 TLS 流量做中间人，握手后拿到
+		// 的证书不覆盖 *.twitch.tv，域前置会被误判失败
+		NextProtos: nil,
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			return verifyFrontedCert(cs, host)
 		},
@@ -247,6 +250,21 @@ func verifyFrontedCert(cs tls.ConnectionState, host string) error {
 		return fmt.Errorf("域前置证书校验失败（Host=%s）: %w", host, err)
 	}
 	return nil
+}
+
+// CloseIdleConnections 关闭所有域前置路由与 base 的空闲连接。
+//
+// 必要性见 proxy 层与 twitch 包的实测：Fastly 边缘对域前置的长连接会在
+// 若干次请求后改回 {"errors":[{"message":"service error"}]}，同一请求换
+// 新连接就正常。上层命中这类错误时要能主动丢弃连接池，让下一次请求重新
+// 握手拿到健康的路由。
+func (t *FrontingTransport) CloseIdleConnections() {
+	for _, tr := range t.routes {
+		tr.CloseIdleConnections()
+	}
+	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
 }
 
 // RoundTrip 实现 http.RoundTripper。

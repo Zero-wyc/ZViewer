@@ -240,8 +240,13 @@ export const hlsEngine: PlayerEngine = {
     resetVideoElement(video)
 
     const noProxyFallback = source.noProxyFallback === true
-    // 直播线路=CLI：URL 应已由上游包成本机 CLI 代理
-    const liveDirect = source.isLive === true && source.liveDirect === true
+    // 线路=CLI：URL 应已由上游包成本机 CLI 代理。
+    // 上游（useVideoSource.toPlayerSource）只对受支持的源置 liveDirect：
+    // 直播一律允许，Twitch 往期直播（isLive=false 的 HLS 点播）因走同一批
+    // CDN 域名、CLI 清单改写同样生效而允许。这里不再叠加 isLive 条件——
+    // 否则录播的 liveDirect 会被吞掉，子清单/分片落回服务器代理包装，
+    // CLI 线路的录播在服务器出口不通时无法播放，线路开关形同虚设。
+    const liveDirect = source.liveDirect === true
     // 直链模式跳过混合内容代理分支，保持源站直传
     const targetUrl = resolveProxyUrl(
       source.url,
@@ -308,10 +313,11 @@ export const hlsEngine: PlayerEngine = {
           /* ignore */
         }
         if (liveDirect) {
-          // 直播 CLI 线路由用户显式选择，不回退中转，失败提示检查 CLI 或切回中转
+          // CLI 线路由用户显式选择，不回退中转，失败提示检查 CLI 或切回中转
+          // （直播与 Twitch 录播的 CLI 线路都走这里）
           const reason = err instanceof Error ? err.message : String(err)
           throw new Error(
-            `${t('直播连线失败：请确认本地 ZViewer CLI 正在运行，或在影片卡片切换为服务器中转')}（${reason}）`,
+            `${t('CLI 连线失败：请确认本地 ZViewer CLI 正在运行，或在影片卡片切换为服务器中转')}（${reason}）`,
             { cause: err }
           )
         }

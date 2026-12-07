@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -349,9 +350,11 @@ func (c *Client) ResolveVOD(ctx context.Context, vodID string) (*VODResolveResul
 	result := &VODResolveResult{VOD: info}
 
 	var (
-		manifest string
-		status   int
-		lastErr  error
+		manifest   string
+		status     int
+		lastErr    error
+		lastCode   = "TWITCH_VOD_FAILED"
+		lastReason = ""
 	)
 	for i, playerType := range playerTypes {
 		var (
@@ -366,6 +369,12 @@ func (c *Client) ResolveVOD(ctx context.Context, vodID string) (*VODResolveResul
 		if tokenErr != nil {
 			lastErr = tokenErr
 			continue
+		}
+		// 与直播（ResolveLive）对齐：地区受限直接给明确错误，
+		// 不再落到「获取往期直播失败（HTTP 403）」这种误导文案
+		if token.Geoblock != "" {
+			result.Geoblock = token.Geoblock
+			return result, newResolveError("该录播在当前地区不可观看："+token.Geoblock, "TWITCH_GEOBLOCK")
 		}
 		result.ExpiresAt = token.Expires
 		result.VideoURL = vodUsherURL(vodID, token)
@@ -382,13 +391,17 @@ func (c *Client) ResolveVOD(ctx context.Context, vodID string) (*VODResolveResul
 		if status == 404 {
 			return result, newResolveError("该录播已过期或被删除", "TWITCH_VOD_GONE")
 		}
+		if status == http.StatusForbidden {
+			lastCode, lastReason = "TWITCH_FORBIDDEN", "Twitch 拒绝取流（可能需要订阅或地区受限）"
+			continue
+		}
+		lastCode, lastReason = "TWITCH_VOD_FAILED", fmt.Sprintf("获取往期直播失败（HTTP %d）", status)
 	}
 	if lastErr != nil {
 		return result, lastErr
 	}
 	if status != 200 {
-		return result, newResolveError(
-			fmt.Sprintf("获取往期直播失败（HTTP %d）", status), "TWITCH_VOD_FAILED")
+		return result, newResolveError(lastReason, lastCode)
 	}
 
 	result.Qualities = parseQualities(manifest)

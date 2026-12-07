@@ -2246,6 +2246,7 @@ const enUS: Record<string, string> = {
   '引擎已清理': 'Engine disposed',
   '源不可用：地址失效、无访问权限、格式不支持，或 HTTPS 页面无法直连 HTTP 源（混合内容限制）': 'Source unavailable: the URL expired, access is denied, the format is unsupported, or an HTTPS page cannot reach an HTTP source (mixed content)',
   '直播连线失败：请确认本地 ZViewer CLI 正在运行，或在影片卡片切换为服务器中转': 'Live connection failed: make sure the local ZViewer CLI is running, or switch the playback route to Relay in the movie card',
+  'CLI 连线失败：请确认本地 ZViewer CLI 正在运行，或在影片卡片切换为服务器中转': 'CLI connection failed: make sure the local ZViewer CLI is running, or switch the playback route to Relay in the movie card',
   '直连失败且回退代理仍失败：{{value}}': 'Direct connection failed and the proxy fallback failed too: {{value}}',
   '直链播放失败': 'Direct playback failed',
   '直链播放失败：{{reason}}。浏览器转码引擎需源站允许浏览器跨域直连（CORS），': 'Direct playback failed: {{reason}}. The browser transcoding engine needs the origin to allow cross-origin requests (CORS), ',
