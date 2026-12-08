@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Check,
@@ -16,6 +18,11 @@ import { Slider } from '@/components/ui/Slider'
 import { Button } from '@/components/ui/Button'
 import { FontPickerPanel } from '@/components/ui/FontPicker'
 import { cn } from '@/lib/utils'
+import {
+  useIsLandscapeShort,
+  useIsMobile,
+  useIsTouch,
+} from '@/hooks/useMediaQuery'
 import type { SubtitleTrack, EmbeddedTrackInfo } from '@/hooks/useSubtitles'
 import {
   DanmakuStylePanel,
@@ -107,11 +114,16 @@ interface SettingsPanelProps {
   /** 鼠标移到屏幕右缘自动唤出评论区侧边栏，提供时才显示该开关 */
   commentDockEdgeHover?: boolean
   onCommentDockEdgeHoverChange?: (enabled: boolean) => void
+  /** 移动端二级设置页的返回/关闭回调 */
+  onClose?: () => void
 }
 
 /**
  * 设置面板：字幕 Tab（启用、轨道、加载 URL 或文件、字号）与弹幕样式 Tab
  * 仅房主可编辑字幕；高级设置展开时向左延伸出独立面板，主面板高度不变
+ *
+ * 移动端（<768px）改为全屏二级页面：播放器容器高度有限且 overflow 裁剪，
+ * 浮动面板会被截断、侧滑面板会溢出屏幕，因此整页铺满并把延伸面板改为就地展开
  */
 export function SettingsPanel(props: SettingsPanelProps) {
   const {
@@ -156,6 +168,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     onCommentDockHotkeyChange,
     commentDockEdgeHover,
     onCommentDockEdgeHoverChange,
+    onClose,
   } = props
 
   /** 是否勾选兼容模式（用内置 HTML 渲染） */
@@ -181,6 +194,16 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const [browserOpen, setBrowserOpen] = useState(false)
   const subtitleFileInputRef = useRef<HTMLInputElement>(null)
 
+  const isNarrow = useIsMobile()
+  const isLandscapeShort = useIsLandscapeShort()
+  const isTouch = useIsTouch()
+  /**
+   * 是否改用二级设置页
+   * 窄屏（手机竖屏）浮动面板会被播放器容器裁掉；手机横屏全屏时窗口只有 ~390px 高，
+   * 面板高度 + 控制栏偏移同样溢出，因此触屏矮窗口也一并走整页
+   */
+  const useSheet = isNarrow || (isLandscapeShort && isTouch)
+
   // 弹幕/字幕视图由 Tab 决定（观众同样拥有字幕设置 Tab，仅少加载类功能）
   const isDanmakuView = !!danmakuStyle && settingsTab === 'danmaku'
   const isSubtitleView = settingsTab === 'subtitle' || !danmakuStyle
@@ -191,6 +214,15 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const showFontPanel = fontPanelOpen
   const showBrowserPanel =
     browserOpen && isSubtitleView && browseMovieId != null
+
+  /**
+   * 移动端二级设置页的 portal 目标
+   * 原生全屏时只有全屏元素子树可见，挂 body 会整页消失，因此全屏时挂到全屏元素
+   */
+  const sheetHost =
+    useSheet && typeof document !== 'undefined'
+      ? ((document.fullscreenElement as HTMLElement | null) ?? document.body)
+      : null
 
   const handleAddSubtitleUrl = () => {
     const url = subtitleUrlInput.trim()
@@ -261,6 +293,665 @@ export function SettingsPanel(props: SettingsPanelProps) {
     }
   }
 
+  /** Tab 切换：移动端整页布局按钮更高，便于触控 */
+  const renderTabs = (mobile: boolean) =>
+    danmakuStyle ? (
+      <div
+        className={cn(
+          'grid grid-cols-2 gap-1.5 rounded-lg border p-1',
+          mobile ? 'mb-3' : 'mb-1.5'
+        )}
+        style={{
+          backgroundColor: 'var(--glass-bg)',
+          borderColor: 'var(--md-sys-color-outline)',
+        }}
+      >
+        {(['subtitle', 'danmaku'] as const).map((tab) => {
+          const active = settingsTab === tab
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => {
+                setSettingsTab(tab)
+                setAdvancedOpen(false)
+                setBrowserOpen(false)
+                setFontPanelOpen(false)
+              }}
+              className={cn(
+                'rounded-md font-medium transition-all',
+                mobile ? 'py-2 text-sm' : 'py-1 text-xs',
+                active
+                  ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
+                  : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--md-sys-color-on-surface)]'
+              )}
+            >
+              {tab === 'subtitle' ? translate('字幕') : translate('弹幕')}
+            </button>
+          )
+        })}
+      </div>
+    ) : (
+      <div
+        className={cn(
+          'font-semibold',
+          mobile ? 'mb-3 text-sm' : 'mb-1.5 text-xs'
+        )}
+        style={{ color: 'var(--md-sys-color-on-surface)' }}
+      >
+        {translate('字幕')}
+      </div>
+    )
+
+  /** 主内容：字幕设置或弹幕样式 */
+  const mainContent =
+    settingsTab === 'subtitle' || !danmakuStyle ? (
+      <>
+        <div className="flex items-center justify-between py-0.5">
+          <span
+            className="text-xs"
+            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+          >
+            {translate('启用字幕')}
+          </span>
+          <Switch
+            checked={!!subtitleEnabled}
+            onChange={(e) => onToggleSubtitles?.(e.target.checked)}
+          />
+        </div>
+        {subtitleEnabled && subtitleTracks && subtitleTracks.length > 0 && (
+          <div className="mt-1">
+            <div
+              className="mb-1 text-[11px] font-medium uppercase tracking-wide"
+              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+            >
+              {translate('字幕轨道')}
+            </div>
+            <div className="flex flex-col gap-0.5">
+              {subtitleTracks.map((track, i) => {
+                const active = i === (activeTrackIndex ?? -1)
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => onSelectSubtitleTrack?.(i)}
+                    className={cn(
+                      'flex items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+                      active
+                        ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                        : 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
+                    )}
+                  >
+                    <span className="truncate">{track.label}</span>
+                    {active && <Check className="h-3 w-3 shrink-0" />}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+        {subtitleEnabled && (
+          <>
+            {/* 加载字幕：URL、文件、自动识别、内嵌提取、目录浏览，仅房主可见
+                观众的字幕数据来自房主广播，无需也无权加载 */}
+            {isHost && (
+              <div
+                className="mt-1 border-t pt-1"
+                style={{
+                  borderColor:
+                    'color-mix(in srgb, var(--md-sys-color-outline) 30%, transparent)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSubtitleLoader((v) => !v)
+                    setBrowserOpen(false)
+                  }}
+                  className="flex w-full items-center justify-between rounded-md px-1 py-0.5 text-xs transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
+                  style={{
+                    color: 'var(--md-sys-color-on-surface-variant)',
+                  }}
+                >
+                  <span>{translate('加载字幕')}</span>
+                  <ChevronDown
+                    className={cn(
+                      'h-3 w-3 transition-transform',
+                      showSubtitleLoader && 'rotate-180'
+                    )}
+                  />
+                </button>
+                {showSubtitleLoader && (
+                  <div className="mt-1 space-y-1">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        size="sm"
+                        value={subtitleUrlInput}
+                        onChange={(e) => setSubtitleUrlInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            handleAddSubtitleUrl()
+                          }
+                        }}
+                        placeholder={translate(
+                          'https://.../sub.vtt 或 .srt/.ass'
+                        )}
+                        className="flex-1"
+                      />
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        className="h-7 w-7 shrink-0 p-0"
+                        disabled={!subtitleUrlInput.trim()}
+                        onClick={handleAddSubtitleUrl}
+                        icon={<Plus className="h-3.5 w-3.5" />}
+                      />
+                    </div>
+                    <input
+                      ref={subtitleFileInputRef}
+                      type="file"
+                      accept=".vtt,.srt,.ass,.ssa,.smi,.sami,.sub"
+                      className="hidden"
+                      onChange={handleSubtitleFileChange}
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="h-7 w-full justify-center gap-1 text-xs"
+                      icon={<Upload className="h-3 w-3" />}
+                      onClick={() => subtitleFileInputRef.current?.click()}
+                    >
+                      {translate('上传文件')}
+                    </Button>
+                    {canAutoSearchSubtitles && onAutoSearchSubtitles && (
+                      <>
+                        <div
+                          className="border-t pt-1"
+                          style={{
+                            borderColor:
+                              'color-mix(in srgb, var(--md-sys-color-outline) 20%, transparent)',
+                          }}
+                        />
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="h-7 w-full justify-center gap-1 text-xs"
+                          disabled={autoSearching}
+                          icon={
+                            autoSearching ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <ScanSearch className="h-3 w-3" />
+                            )
+                          }
+                          onClick={handleAutoSearch}
+                        >
+                          {autoSearching
+                            ? translate('搜索中...')
+                            : translate('自动识别字幕')}
+                        </Button>
+                        {autoSearchMsg && (
+                          <div
+                            className="text-center text-[10px]"
+                            style={{
+                              color:
+                                autoSearchMsg === '搜索失败'
+                                  ? 'var(--md-sys-color-error)'
+                                  : 'var(--md-sys-color-on-surface-variant)',
+                            }}
+                          >
+                            {autoSearchMsg}
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {canLoadEmbeddedSubtitles &&
+                      onListEmbeddedTracks &&
+                      onExtractEmbeddedTrack && (
+                        <>
+                          <div
+                            className="border-t pt-1"
+                            style={{
+                              borderColor:
+                                'color-mix(in srgb, var(--md-sys-color-outline) 20%, transparent)',
+                            }}
+                          />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="h-7 w-full justify-center gap-1 text-xs"
+                            disabled={embeddedListLoading || embeddedLoading}
+                            icon={
+                              embeddedListLoading ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <FileText className="h-3 w-3" />
+                              )
+                            }
+                            onClick={handleListEmbedded}
+                          >
+                            {embeddedListLoading
+                              ? translate('检测中...')
+                              : translate('内嵌字幕轨道')}
+                          </Button>
+                          {embeddedTracks.length > 0 && (
+                            <div className="mt-1 flex flex-col gap-0.5">
+                              <div
+                                className="text-[11px] font-medium uppercase tracking-wide"
+                                style={{
+                                  color:
+                                    'var(--md-sys-color-on-surface-variant)',
+                                }}
+                              >
+                                {translate('可提取轨道')}
+                              </div>
+                              {embeddedTracks.map((t) => {
+                                const extracting = extractingIndex === t.index
+                                return (
+                                  <button
+                                    key={t.index}
+                                    type="button"
+                                    disabled={embeddedLoading}
+                                    onClick={() => handleExtractEmbedded(t)}
+                                    className={cn(
+                                      'flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+                                      extracting
+                                        ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                                        : 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
+                                    )}
+                                  >
+                                    <span className="truncate">{t.label}</span>
+                                    <span className="ml-auto shrink-0 text-[10px] text-[var(--md-sys-color-on-surface-variant)]">
+                                      {t.codecName}
+                                    </span>
+                                    {extracting && (
+                                      <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                                    )}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          )}
+                          {embeddedMsg && (
+                            <div
+                              className="text-center text-[10px]"
+                              style={{
+                                color:
+                                  embeddedMsg === '提取失败' ||
+                                  embeddedMsg === '检测失败'
+                                    ? 'var(--md-sys-color-error)'
+                                    : 'var(--md-sys-color-on-surface-variant)',
+                              }}
+                            >
+                              {embeddedMsg}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    {canAutoSearchSubtitles &&
+                      browseMovieId != null &&
+                      onAddSubtitleContent && (
+                        <Button
+                          variant={browserOpen ? 'primary' : 'secondary'}
+                          size="sm"
+                          className="h-7 w-full justify-center gap-1 text-xs"
+                          icon={<FolderOpen className="h-3 w-3" />}
+                          onClick={() => {
+                            setBrowserOpen((v) => !v)
+                            setAdvancedOpen(false)
+                            setFontPanelOpen(false)
+                          }}
+                        >
+                          {browserOpen
+                            ? translate('关闭浏览')
+                            : translate('浏览目录')}
+                        </Button>
+                      )}
+                  </div>
+                )}
+              </div>
+            )}
+            {/* 高级设置入口，字号、偏移、位移与字体都在延伸面板中 */}
+            {(onChangeSubtitleFontScale ||
+              onChangeSubtitleOffset ||
+              onChangeSubtitleShiftX ||
+              onChangeSubtitleFontFamily) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdvancedOpen((v) => !v)
+                  setBrowserOpen(false)
+                  setFontPanelOpen(false)
+                }}
+                className={cn(
+                  'mt-1 flex w-full items-center justify-center gap-1 rounded-md border py-1 text-xs font-medium transition-all active:brightness-95',
+                  advancedOpen
+                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] border-transparent'
+                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
+                )}
+                style={{ borderColor: 'var(--md-sys-color-outline)' }}
+              >
+                {advancedOpen
+                  ? translate('收起高级设置')
+                  : translate('高级设置')}
+                <ChevronRight
+                  className={cn(
+                    'h-3.5 w-3.5 transition-transform',
+                    advancedOpen && 'rotate-180'
+                  )}
+                />
+              </button>
+            )}
+          </>
+        )}
+      </>
+    ) : (
+      <DanmakuStylePanel
+        style={danmakuStyle!}
+        setStyle={onDanmakuStyleChange ?? (() => {})}
+        resetStyle={onResetDanmakuStyle ?? (() => {})}
+        advancedOpen={advancedOpen}
+        onAdvancedToggle={() => {
+          setAdvancedOpen((v) => !v)
+          setBrowserOpen(false)
+          setFontPanelOpen(false)
+        }}
+      />
+    )
+
+  /** 高级设置内容：桌面端放进右侧延伸面板，移动端在下方就地展开 */
+  const advancedContent = isDanmakuView ? (
+    <>
+      <DanmakuAdvancedSettings
+        style={danmakuStyle!}
+        setStyle={onDanmakuStyleChange ?? (() => {})}
+        setFilters={onDanmakuFilterChange ?? (() => {})}
+        setAdvancedStyle={onDanmakuAdvancedChange ?? (() => {})}
+        onFontPanelToggle={() => {
+          setAdvancedOpen(false)
+          setFontPanelOpen((v) => !v)
+        }}
+      />
+      {/* 全屏右缘唤出开关与双击控制键键位，开关在上、键位在下 */}
+      {onCommentDockHotkeyChange && (
+        <div className="mt-2 border-t border-[var(--md-sys-color-outline-variant)] pt-2">
+          {onCommentDockEdgeHoverChange && (
+            <div className="flex items-center justify-between">
+              <span
+                className="text-[11px] font-medium uppercase tracking-wide"
+                style={{
+                  color: 'var(--md-sys-color-on-surface-variant)',
+                }}
+              >
+                {translate('开启全屏时鼠标移动至最右侧显示评论区')}
+              </span>
+              <Switch
+                checked={commentDockEdgeHover ?? true}
+                onChange={(e) => onCommentDockEdgeHoverChange(e.target.checked)}
+              />
+            </div>
+          )}
+          <div className="mt-2 border-t border-[var(--md-sys-color-outline-variant)] pt-2">
+            <CommentDockHotkeySetting
+              value={commentDockHotkey ?? 'off'}
+              onChange={onCommentDockHotkeyChange}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  ) : (
+    <div className="flex flex-col gap-2">
+      <div
+        className="text-xs font-semibold uppercase tracking-wide"
+        style={{ color: 'var(--md-sys-color-on-surface)' }}
+      >
+        {translate('高级设置')}
+      </div>
+      {/* 渲染器开关：默认 libass，关掉回退 HTML 兼容层 */}
+      <div className="flex items-center justify-between gap-3">
+        <div
+          className="text-xs"
+          style={{ color: 'var(--md-sys-color-on-surface)' }}
+        >
+          {translate('兼容模式（HTML 渲染）')}
+        </div>
+        <Switch
+          checked={compatMode}
+          onChange={(e) =>
+            onChangeSubtitleRendererPreference?.(
+              e.target.checked ? 'compat' : 'libass'
+            )
+          }
+        />
+      </div>
+      {subtitleLibassSupported === false && (
+        <div
+          className="text-[11px] leading-snug"
+          style={{ color: 'var(--md-sys-color-error)' }}
+        >
+          {translate('当前环境不支持 libass，已回退到兼容模式')}
+        </div>
+      )}
+      {/* 字号按画面高度百分比存，各端占画面比例一致 */}
+      <Slider
+        label={translate('字号')}
+        size="sm"
+        disabled={libassMode}
+        className={libassMode ? 'opacity-50' : undefined}
+        value={subtitleFontScale ?? SUBTITLE_FONT_SCALE_DEFAULT}
+        min={SUBTITLE_FONT_SCALE_MIN}
+        max={SUBTITLE_FONT_SCALE_MAX}
+        step={0.5}
+        valueFormatter={(v) => `${v}%`}
+        onChange={(v) => onChangeSubtitleFontScale?.(v)}
+      />
+      <Slider
+        label={translate('描边')}
+        size="sm"
+        disabled={libassMode}
+        className={libassMode ? 'opacity-50' : undefined}
+        value={subtitleStrokeWidth ?? 0}
+        min={0}
+        max={4}
+        step={0.5}
+        valueFormatter={(v) => (v > 0 ? `${v}px` : translate('无'))}
+        onChange={(v) => onChangeSubtitleStrokeWidth?.(v)}
+      />
+      <Slider
+        label={translate('阴影')}
+        size="sm"
+        disabled={libassMode}
+        className={libassMode ? 'opacity-50' : undefined}
+        value={subtitleShadowBlur ?? 4}
+        min={0}
+        max={12}
+        step={1}
+        valueFormatter={(v) => (v > 0 ? `${v}px` : translate('无'))}
+        onChange={(v) => onChangeSubtitleShadowBlur?.(v)}
+      />
+      {libassMode && (
+        <div
+          className="text-[11px] leading-snug"
+          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+        >
+          {translate('字号 / 描边 / 阴影仅兼容模式生效')}
+        </div>
+      )}
+      <Slider
+        label={translate('时间偏移')}
+        size="sm"
+        value={subtitleOffset ?? 0}
+        min={-5}
+        max={5}
+        step={0.1}
+        valueFormatter={(v) =>
+          v > 0 ? `+${v.toFixed(1)}s` : `${v.toFixed(1)}s`
+        }
+        onChange={(v) => onChangeSubtitleOffset?.(v)}
+      />
+      <Slider
+        label={translate('水平位移')}
+        size="sm"
+        value={subtitleShiftX ?? 0}
+        min={-50}
+        max={50}
+        step={1}
+        valueFormatter={(v) =>
+          v > 0
+            ? translate('右移{{v}}%', { v })
+            : v < 0
+              ? translate('左移{{value}}%', { value: -v })
+              : translate('居中')
+        }
+        onChange={(v) => onChangeSubtitleShiftX?.(v)}
+      />
+      <Slider
+        label={translate('垂直位移')}
+        size="sm"
+        value={subtitleShiftY ?? 0}
+        min={-50}
+        max={50}
+        step={1}
+        valueFormatter={(v) =>
+          v > 0
+            ? translate('下移{{v}}%', { v })
+            : v < 0
+              ? translate('上移{{value}}%', { value: -v })
+              : translate('原始')
+        }
+        onChange={(v) => onChangeSubtitleShiftY?.(v)}
+      />
+      <div>
+        <div
+          className="mb-1 text-[11px] font-medium uppercase tracking-wide"
+          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+        >
+          {translate('字体')}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setAdvancedOpen(false)
+            setFontPanelOpen((v) => !v)
+          }}
+          className="zen-input-glow flex w-full items-center justify-between gap-2 rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-high)] px-2 py-1 text-xs text-[var(--md-sys-color-on-surface)] transition-all duration-200 hover:border-[var(--md-sys-color-primary)] hover:shadow-sm focus:border-[var(--md-sys-color-primary)] focus:outline-none"
+        >
+          <span
+            className="truncate"
+            style={{ fontFamily: subtitleFontFamily || undefined }}
+          >
+            {subtitleFontFamily
+              ? subtitleFontFamily.replace(/["']/g, '').split(',')[0]?.trim() ||
+                translate('自定义')
+              : translate('默认')}
+          </span>
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-on-surface-variant)]" />
+        </button>
+      </div>
+    </div>
+  )
+
+  /** 字体选择内容 */
+  const fontContent = isDanmakuView ? (
+    <FontPickerPanel
+      value={
+        danmakuStyle?.advanced.fontFamily === DANMAKU_DEFAULT_FONT
+          ? ''
+          : (danmakuStyle?.advanced.fontFamily ?? '')
+      }
+      onChange={(v) =>
+        onDanmakuAdvancedChange?.({
+          fontFamily: v || DANMAKU_DEFAULT_FONT,
+        })
+      }
+    />
+  ) : (
+    <FontPickerPanel
+      value={subtitleFontFamily ?? ''}
+      onChange={(v) => onChangeSubtitleFontFamily?.(v)}
+    />
+  )
+
+  /** 字幕目录浏览内容 */
+  const browserContent =
+    browseMovieId != null && onAddSubtitleContent ? (
+      <SubtitleBrowser
+        movieId={browseMovieId}
+        onSelect={(content, filename, format) => {
+          onAddSubtitleContent(content, filename, format)
+        }}
+      />
+    ) : null
+
+  // 移动端：全屏二级设置页，避开播放器容器的裁剪与侧滑面板溢出
+  if (useSheet) {
+    return createPortal(
+      <div
+        data-portal-menu
+        className="fixed inset-0 z-[200] flex flex-col bg-[var(--md-sys-color-surface)]"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <div
+          className="flex shrink-0 items-center gap-1 border-b px-1.5 py-1.5"
+          style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+        >
+          <button
+            type="button"
+            aria-label={translate('返回')}
+            onClick={() => onClose?.()}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--md-sys-color-on-surface)] transition-colors active:bg-[var(--md-sys-color-surface-container-highest)]"
+          >
+            <ArrowLeft size={19} />
+          </button>
+          <div className="flex-1 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+            {translate('设置')}
+          </div>
+          <button
+            type="button"
+            onClick={() => onClose?.()}
+            className="h-9 shrink-0 rounded-full px-3 text-sm font-semibold text-[var(--md-sys-color-primary)] transition-colors active:bg-[var(--md-sys-color-surface-container-highest)]"
+          >
+            {translate('完成')}
+          </button>
+        </div>
+        <div
+          className="flex-1 overflow-y-auto overscroll-contain px-3 pt-3"
+          style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom))' }}
+        >
+          {renderTabs(true)}
+          {mainContent}
+          {showAdvancedPanel && (
+            <section
+              className="mt-3 rounded-xl border p-2.5"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            >
+              {advancedContent}
+            </section>
+          )}
+          {showFontPanel && (
+            <section
+              className="mt-3 rounded-xl border p-2.5"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            >
+              {fontContent}
+            </section>
+          )}
+          {showBrowserPanel && (
+            <section
+              className="mt-3 rounded-xl border p-2.5"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            >
+              {browserContent}
+            </section>
+          )}
+        </div>
+      </div>,
+      sheetHost ?? document.body
+    )
+  }
+
   return (
     <div className="absolute bottom-full right-2 z-[200] mb-1">
       {/* 延伸面板：高级设置，absolute 定位不影响主面板
@@ -272,201 +963,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         mainPanelWidth={MAIN_PANEL_WIDTH}
         stretchHeight
       >
-        {isDanmakuView ? (
-          <>
-            <DanmakuAdvancedSettings
-              style={danmakuStyle!}
-              setStyle={onDanmakuStyleChange ?? (() => {})}
-              setFilters={onDanmakuFilterChange ?? (() => {})}
-              setAdvancedStyle={onDanmakuAdvancedChange ?? (() => {})}
-              onFontPanelToggle={() => {
-                setAdvancedOpen(false)
-                setFontPanelOpen((v) => !v)
-              }}
-            />
-            {/* 全屏右缘唤出开关与双击控制键键位，开关在上、键位在下 */}
-            {onCommentDockHotkeyChange && (
-              <div className="mt-2 border-t border-[var(--md-sys-color-outline-variant)] pt-2">
-                {onCommentDockEdgeHoverChange && (
-                  <div className="flex items-center justify-between">
-                    <span
-                      className="text-[11px] font-medium uppercase tracking-wide"
-                      style={{
-                        color: 'var(--md-sys-color-on-surface-variant)',
-                      }}
-                    >
-                      {translate('开启全屏时鼠标移动至最右侧显示评论区')}
-                    </span>
-                    <Switch
-                      checked={commentDockEdgeHover ?? true}
-                      onChange={(e) =>
-                        onCommentDockEdgeHoverChange(e.target.checked)
-                      }
-                    />
-                  </div>
-                )}
-                <div className="mt-2 border-t border-[var(--md-sys-color-outline-variant)] pt-2">
-                  <CommentDockHotkeySetting
-                    value={commentDockHotkey ?? 'off'}
-                    onChange={onCommentDockHotkeyChange}
-                  />
-                </div>
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <div
-              className="text-xs font-semibold uppercase tracking-wide"
-              style={{ color: 'var(--md-sys-color-on-surface)' }}
-            >
-              {translate('高级设置')}
-            </div>
-            {/* 渲染器开关：默认 libass，关掉回退 HTML 兼容层 */}
-            <div className="flex items-center justify-between gap-3">
-              <div
-                className="text-xs"
-                style={{ color: 'var(--md-sys-color-on-surface)' }}
-              >
-                {translate('兼容模式（HTML 渲染）')}
-              </div>
-              <Switch
-                checked={compatMode}
-                onChange={(e) =>
-                  onChangeSubtitleRendererPreference?.(
-                    e.target.checked ? 'compat' : 'libass'
-                  )
-                }
-              />
-            </div>
-            {subtitleLibassSupported === false && (
-              <div
-                className="text-[11px] leading-snug"
-                style={{ color: 'var(--md-sys-color-error)' }}
-              >
-                {translate('当前环境不支持 libass，已回退到兼容模式')}
-              </div>
-            )}
-            {/* 字号按画面高度百分比存，各端占画面比例一致 */}
-            <Slider
-              label={translate('字号')}
-              size="sm"
-              disabled={libassMode}
-              className={libassMode ? 'opacity-50' : undefined}
-              value={subtitleFontScale ?? SUBTITLE_FONT_SCALE_DEFAULT}
-              min={SUBTITLE_FONT_SCALE_MIN}
-              max={SUBTITLE_FONT_SCALE_MAX}
-              step={0.5}
-              valueFormatter={(v) => `${v}%`}
-              onChange={(v) => onChangeSubtitleFontScale?.(v)}
-            />
-            <Slider
-              label={translate('描边')}
-              size="sm"
-              disabled={libassMode}
-              className={libassMode ? 'opacity-50' : undefined}
-              value={subtitleStrokeWidth ?? 0}
-              min={0}
-              max={4}
-              step={0.5}
-              valueFormatter={(v) => (v > 0 ? `${v}px` : translate('无'))}
-              onChange={(v) => onChangeSubtitleStrokeWidth?.(v)}
-            />
-            <Slider
-              label={translate('阴影')}
-              size="sm"
-              disabled={libassMode}
-              className={libassMode ? 'opacity-50' : undefined}
-              value={subtitleShadowBlur ?? 4}
-              min={0}
-              max={12}
-              step={1}
-              valueFormatter={(v) => (v > 0 ? `${v}px` : translate('无'))}
-              onChange={(v) => onChangeSubtitleShadowBlur?.(v)}
-            />
-            {libassMode && (
-              <div
-                className="text-[11px] leading-snug"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                {translate('字号 / 描边 / 阴影仅兼容模式生效')}
-              </div>
-            )}
-            <Slider
-              label={translate('时间偏移')}
-              size="sm"
-              value={subtitleOffset ?? 0}
-              min={-5}
-              max={5}
-              step={0.1}
-              valueFormatter={(v) =>
-                v > 0 ? `+${v.toFixed(1)}s` : `${v.toFixed(1)}s`
-              }
-              onChange={(v) => onChangeSubtitleOffset?.(v)}
-            />
-            <Slider
-              label={translate('水平位移')}
-              size="sm"
-              value={subtitleShiftX ?? 0}
-              min={-50}
-              max={50}
-              step={1}
-              valueFormatter={(v) =>
-                v > 0
-                  ? translate('右移{{v}}%', { v })
-                  : v < 0
-                    ? translate('左移{{value}}%', { value: -v })
-                    : translate('居中')
-              }
-              onChange={(v) => onChangeSubtitleShiftX?.(v)}
-            />
-            <Slider
-              label={translate('垂直位移')}
-              size="sm"
-              value={subtitleShiftY ?? 0}
-              min={-50}
-              max={50}
-              step={1}
-              valueFormatter={(v) =>
-                v > 0
-                  ? translate('下移{{v}}%', { v })
-                  : v < 0
-                    ? translate('上移{{value}}%', { value: -v })
-                    : translate('原始')
-              }
-              onChange={(v) => onChangeSubtitleShiftY?.(v)}
-            />
-            <div>
-              <div
-                className="mb-1 text-[11px] font-medium uppercase tracking-wide"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                {translate('字体')}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setAdvancedOpen(false)
-                  setFontPanelOpen((v) => !v)
-                }}
-                className="zen-input-glow flex w-full items-center justify-between gap-2 rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-high)] px-2 py-1 text-xs text-[var(--md-sys-color-on-surface)] transition-all duration-200 hover:border-[var(--md-sys-color-primary)] hover:shadow-sm focus:border-[var(--md-sys-color-primary)] focus:outline-none"
-              >
-                <span
-                  className="truncate"
-                  style={{ fontFamily: subtitleFontFamily || undefined }}
-                >
-                  {subtitleFontFamily
-                    ? subtitleFontFamily
-                        .replace(/["']/g, '')
-                        .split(',')[0]
-                        ?.trim() || translate('自定义')
-                    : translate('默认')}
-                </span>
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--md-sys-color-on-surface-variant)]" />
-              </button>
-            </div>
-          </div>
-        )}
+        {advancedContent}
       </AnimatedSidePanel>
 
       {/* 延伸面板：字体选择，字幕与弹幕 Tab 各自的内容 */}
@@ -477,25 +974,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         mainPanelWidth={MAIN_PANEL_WIDTH}
         maxHeight={280}
       >
-        {isDanmakuView ? (
-          <FontPickerPanel
-            value={
-              danmakuStyle?.advanced.fontFamily === DANMAKU_DEFAULT_FONT
-                ? ''
-                : (danmakuStyle?.advanced.fontFamily ?? '')
-            }
-            onChange={(v) =>
-              onDanmakuAdvancedChange?.({
-                fontFamily: v || DANMAKU_DEFAULT_FONT,
-              })
-            }
-          />
-        ) : (
-          <FontPickerPanel
-            value={subtitleFontFamily ?? ''}
-            onChange={(v) => onChangeSubtitleFontFamily?.(v)}
-          />
-        )}
+        {fontContent}
       </AnimatedSidePanel>
 
       {/* 延伸面板：字幕目录浏览 */}
@@ -506,14 +985,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         mainPanelWidth={MAIN_PANEL_WIDTH}
         maxHeight={300}
       >
-        {browseMovieId != null && onAddSubtitleContent && (
-          <SubtitleBrowser
-            movieId={browseMovieId}
-            onSelect={(content, filename, format) => {
-              onAddSubtitleContent(content, filename, format)
-            }}
-          />
-        )}
+        {browserContent}
       </AnimatedSidePanel>
 
       {/* 主面板位置固定，不受副面板展开收起影响 */}
@@ -526,370 +998,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
             '0 8px 24px -8px color-mix(in srgb, var(--md-sys-color-shadow) 40%, transparent)',
         }}
       >
-        {/* 字幕与弹幕 Tab，房主与观众都显示 */}
-        {danmakuStyle ? (
-          <div
-            className="mb-1.5 grid grid-cols-2 gap-1.5 rounded-lg border p-1"
-            style={{
-              backgroundColor: 'var(--glass-bg)',
-              borderColor: 'var(--md-sys-color-outline)',
-            }}
-          >
-            {(['subtitle', 'danmaku'] as const).map((tab) => {
-              const active = settingsTab === tab
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => {
-                    setSettingsTab(tab)
-                    setAdvancedOpen(false)
-                    setBrowserOpen(false)
-                    setFontPanelOpen(false)
-                  }}
-                  className={cn(
-                    'rounded-md py-1 text-xs font-medium transition-all',
-                    active
-                      ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
-                      : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--md-sys-color-on-surface)]'
-                  )}
-                >
-                  {tab === 'subtitle' ? translate('字幕') : translate('弹幕')}
-                </button>
-              )
-            })}
-          </div>
-        ) : (
-          <div
-            className="mb-1.5 text-xs font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface)' }}
-          >
-            {translate('字幕')}
-          </div>
-        )}
-
-        {/* 字幕设置，房主与观众都显示，观众少加载类功能 */}
-        {settingsTab === 'subtitle' || !danmakuStyle ? (
-          <>
-            <div className="flex items-center justify-between py-0.5">
-              <span
-                className="text-xs"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                {translate('启用字幕')}
-              </span>
-              <Switch
-                checked={!!subtitleEnabled}
-                onChange={(e) => onToggleSubtitles?.(e.target.checked)}
-              />
-            </div>
-            {subtitleEnabled && subtitleTracks && subtitleTracks.length > 0 && (
-              <div className="mt-1">
-                <div
-                  className="mb-1 text-[11px] font-medium uppercase tracking-wide"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                >
-                  {translate('字幕轨道')}
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  {subtitleTracks.map((track, i) => {
-                    const active = i === (activeTrackIndex ?? -1)
-                    return (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => onSelectSubtitleTrack?.(i)}
-                        className={cn(
-                          'flex items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                          active
-                            ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-                            : 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                        )}
-                      >
-                        <span className="truncate">{track.label}</span>
-                        {active && <Check className="h-3 w-3 shrink-0" />}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-            {subtitleEnabled && (
-              <>
-                {/* 加载字幕：URL、文件、自动识别、内嵌提取、目录浏览，仅房主可见
-                    观众的字幕数据来自房主广播，无需也无权加载 */}
-                {isHost && (
-                  <div
-                    className="mt-1 border-t pt-1"
-                    style={{
-                      borderColor:
-                        'color-mix(in srgb, var(--md-sys-color-outline) 30%, transparent)',
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSubtitleLoader((v) => !v)
-                        setBrowserOpen(false)
-                      }}
-                      className="flex w-full items-center justify-between rounded-md px-1 py-0.5 text-xs transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
-                      style={{
-                        color: 'var(--md-sys-color-on-surface-variant)',
-                      }}
-                    >
-                      <span>{translate('加载字幕')}</span>
-                      <ChevronDown
-                        className={cn(
-                          'h-3 w-3 transition-transform',
-                          showSubtitleLoader && 'rotate-180'
-                        )}
-                      />
-                    </button>
-                    {showSubtitleLoader && (
-                      <div className="mt-1 space-y-1">
-                        <div className="flex items-center gap-1">
-                          <Input
-                            size="sm"
-                            value={subtitleUrlInput}
-                            onChange={(e) =>
-                              setSubtitleUrlInput(e.target.value)
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault()
-                                handleAddSubtitleUrl()
-                              }
-                            }}
-                            placeholder={translate(
-                              'https://.../sub.vtt 或 .srt/.ass'
-                            )}
-                            className="flex-1"
-                          />
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            className="h-7 w-7 shrink-0 p-0"
-                            disabled={!subtitleUrlInput.trim()}
-                            onClick={handleAddSubtitleUrl}
-                            icon={<Plus className="h-3.5 w-3.5" />}
-                          />
-                        </div>
-                        <input
-                          ref={subtitleFileInputRef}
-                          type="file"
-                          accept=".vtt,.srt,.ass,.ssa,.smi,.sami,.sub"
-                          className="hidden"
-                          onChange={handleSubtitleFileChange}
-                        />
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="h-7 w-full justify-center gap-1 text-xs"
-                          icon={<Upload className="h-3 w-3" />}
-                          onClick={() => subtitleFileInputRef.current?.click()}
-                        >
-                          {translate('上传文件')}
-                        </Button>
-                        {canAutoSearchSubtitles && onAutoSearchSubtitles && (
-                          <>
-                            <div
-                              className="border-t pt-1"
-                              style={{
-                                borderColor:
-                                  'color-mix(in srgb, var(--md-sys-color-outline) 20%, transparent)',
-                              }}
-                            />
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="h-7 w-full justify-center gap-1 text-xs"
-                              disabled={autoSearching}
-                              icon={
-                                autoSearching ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <ScanSearch className="h-3 w-3" />
-                                )
-                              }
-                              onClick={handleAutoSearch}
-                            >
-                              {autoSearching
-                                ? translate('搜索中...')
-                                : translate('自动识别字幕')}
-                            </Button>
-                            {autoSearchMsg && (
-                              <div
-                                className="text-center text-[10px]"
-                                style={{
-                                  color:
-                                    autoSearchMsg === '搜索失败'
-                                      ? 'var(--md-sys-color-error)'
-                                      : 'var(--md-sys-color-on-surface-variant)',
-                                }}
-                              >
-                                {autoSearchMsg}
-                              </div>
-                            )}
-                          </>
-                        )}
-                        {canLoadEmbeddedSubtitles &&
-                          onListEmbeddedTracks &&
-                          onExtractEmbeddedTrack && (
-                            <>
-                              <div
-                                className="border-t pt-1"
-                                style={{
-                                  borderColor:
-                                    'color-mix(in srgb, var(--md-sys-color-outline) 20%, transparent)',
-                                }}
-                              />
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="h-7 w-full justify-center gap-1 text-xs"
-                                disabled={
-                                  embeddedListLoading || embeddedLoading
-                                }
-                                icon={
-                                  embeddedListLoading ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    <FileText className="h-3 w-3" />
-                                  )
-                                }
-                                onClick={handleListEmbedded}
-                              >
-                                {embeddedListLoading
-                                  ? translate('检测中...')
-                                  : translate('内嵌字幕轨道')}
-                              </Button>
-                              {embeddedTracks.length > 0 && (
-                                <div className="mt-1 flex flex-col gap-0.5">
-                                  <div
-                                    className="text-[11px] font-medium uppercase tracking-wide"
-                                    style={{
-                                      color:
-                                        'var(--md-sys-color-on-surface-variant)',
-                                    }}
-                                  >
-                                    {translate('可提取轨道')}
-                                  </div>
-                                  {embeddedTracks.map((t) => {
-                                    const extracting =
-                                      extractingIndex === t.index
-                                    return (
-                                      <button
-                                        key={t.index}
-                                        type="button"
-                                        disabled={embeddedLoading}
-                                        onClick={() => handleExtractEmbedded(t)}
-                                        className={cn(
-                                          'flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-                                          extracting
-                                            ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-                                            : 'text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                                        )}
-                                      >
-                                        <span className="truncate">
-                                          {t.label}
-                                        </span>
-                                        <span className="ml-auto shrink-0 text-[10px] text-[var(--md-sys-color-on-surface-variant)]">
-                                          {t.codecName}
-                                        </span>
-                                        {extracting && (
-                                          <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-                                        )}
-                                      </button>
-                                    )
-                                  })}
-                                </div>
-                              )}
-                              {embeddedMsg && (
-                                <div
-                                  className="text-center text-[10px]"
-                                  style={{
-                                    color:
-                                      embeddedMsg === '提取失败' ||
-                                      embeddedMsg === '检测失败'
-                                        ? 'var(--md-sys-color-error)'
-                                        : 'var(--md-sys-color-on-surface-variant)',
-                                  }}
-                                >
-                                  {embeddedMsg}
-                                </div>
-                              )}
-                            </>
-                          )}
-                        {canAutoSearchSubtitles &&
-                          browseMovieId != null &&
-                          onAddSubtitleContent && (
-                            <Button
-                              variant={browserOpen ? 'primary' : 'secondary'}
-                              size="sm"
-                              className="h-7 w-full justify-center gap-1 text-xs"
-                              icon={<FolderOpen className="h-3 w-3" />}
-                              onClick={() => {
-                                setBrowserOpen((v) => !v)
-                                setAdvancedOpen(false)
-                                setFontPanelOpen(false)
-                              }}
-                            >
-                              {browserOpen
-                                ? translate('关闭浏览')
-                                : translate('浏览目录')}
-                            </Button>
-                          )}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {/* 高级设置入口，字号、偏移、位移与字体都在延伸面板中 */}
-                {(onChangeSubtitleFontScale ||
-                  onChangeSubtitleOffset ||
-                  onChangeSubtitleShiftX ||
-                  onChangeSubtitleFontFamily) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdvancedOpen((v) => !v)
-                      setBrowserOpen(false)
-                      setFontPanelOpen(false)
-                    }}
-                    className={cn(
-                      'mt-1 flex w-full items-center justify-center gap-1 rounded-md border py-1 text-xs font-medium transition-all active:brightness-95',
-                      advancedOpen
-                        ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] border-transparent'
-                        : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
-                    )}
-                    style={{ borderColor: 'var(--md-sys-color-outline)' }}
-                  >
-                    {advancedOpen
-                      ? translate('收起高级设置')
-                      : translate('高级设置')}
-                    <ChevronRight
-                      className={cn(
-                        'h-3.5 w-3.5 transition-transform',
-                        advancedOpen && 'rotate-180'
-                      )}
-                    />
-                  </button>
-                )}
-              </>
-            )}
-          </>
-        ) : (
-          <DanmakuStylePanel
-            style={danmakuStyle!}
-            setStyle={onDanmakuStyleChange ?? (() => {})}
-            resetStyle={onResetDanmakuStyle ?? (() => {})}
-            advancedOpen={advancedOpen}
-            onAdvancedToggle={() => {
-              setAdvancedOpen((v) => !v)
-              setBrowserOpen(false)
-              setFontPanelOpen(false)
-            }}
-          />
-        )}
+        {renderTabs(false)}
+        {mainContent}
       </div>
     </div>
   )

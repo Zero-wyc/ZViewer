@@ -1232,6 +1232,7 @@ export function WatchTogetherCore({
               onCommentDockHotkeyChange={setCommentDockHotkey}
               commentDockEdgeHover={commentDockEdgeHover}
               onCommentDockEdgeHoverChange={setCommentDockEdgeHover}
+              onClose={() => setSettingsOpen(false)}
             />
           )}
         </div>,
