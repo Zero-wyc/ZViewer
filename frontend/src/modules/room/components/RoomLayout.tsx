@@ -8,7 +8,8 @@ import {
   useRef,
   useState,
 } from 'react'
-import { ArrowLeft, PanelRight, PanelRightClose } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ArrowLeft, PanelRight, PanelRightClose, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -17,6 +18,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { SegmentedToggle } from '@/components/ui/SegmentedToggle'
 import { useRoomStore, type RoomMode } from '@/store/roomStore'
 import { useRoomExitGuard } from '@/hooks/useRoomExitGuard'
+import { useIsMobile } from '@/hooks/useMediaQuery'
 import { SharingStatusPanel } from '@/modules/room/components/SharingStatusPanel'
 import type { ConnectionLogEntry } from '@/modules/piik-share/connection-log'
 import {
@@ -139,6 +141,9 @@ export function RoomLayout({
     return window.innerWidth >= 768
   })
   const toggleRightPanel = () => setIsRightPanelOpen((open) => !open)
+  // 移动端抽屉要铺满视口，必须 portal 到 body：卡片带 glass 的 transform，
+  // 会给 fixed 子元素造包含块，面板会被压成「卡片高度」的一小块
+  const isMobileLayout = useIsMobile()
 
   // 原生全屏时侧栏悬浮覆盖，非全屏时为固定侧边栏
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false)
@@ -365,53 +370,85 @@ export function RoomLayout({
             {isNativeFullscreen && !webFullscreen && rightPanelNode}
           </div>
         </div>
-        {/* 移动端抽屉背景遮罩：点击可关闭侧栏 */}
-        {!isNativeFullscreen &&
+        {/* 移动端抽屉：portal 到 body 才能铺满视口。
+            卡片带 glass 的 transform 会给 fixed 子元素造包含块，
+            留在卡片里只能铺成「卡片高度」的一小块；portal 后
+            85vw 留出左侧遮罩，点空白或「收起」都能退出。 */}
+        {isMobileLayout &&
+          !isNativeFullscreen &&
           !webFullscreen &&
           !hideRightPanel &&
-          isRightPanelOpen && (
-            <div
-              className="absolute inset-0 z-10 bg-black/50 md:hidden"
-              aria-hidden="true"
-              onClick={() => setIsRightPanelOpen(false)}
-            />
+          typeof document !== 'undefined' &&
+          createPortal(
+            <>
+              {isRightPanelOpen && (
+                <div
+                  className="fixed inset-0 z-[129] bg-black/50"
+                  aria-hidden="true"
+                  onClick={() => setIsRightPanelOpen(false)}
+                />
+              )}
+              <div
+                className={cn(
+                  'fixed inset-y-0 right-0 z-[130] flex w-[85vw] max-w-[340px] flex-col overflow-hidden rounded-l-2xl shadow-[-8px_0_32px_-8px_rgba(0,0,0,0.45)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
+                  isRightPanelOpen
+                    ? 'translate-x-0'
+                    : 'pointer-events-none translate-x-full'
+                )}
+                style={{ willChange: 'transform' }}
+              >
+                {/* 抽屉自带的收起入口：展开按钮被面板盖住，
+                    没有它用户在手机上只能刷新页面才能退出评论区 */}
+                <div
+                  className="flex h-10 shrink-0 items-center justify-end border-b px-2"
+                  style={{
+                    borderColor: 'var(--md-sys-color-outline-variant)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsRightPanelOpen(false)}
+                    aria-label={t('收起侧栏')}
+                    className="glass flex items-center gap-1 rounded-lg border px-2 py-1 text-xs transition-colors"
+                    style={{
+                      borderColor: 'var(--md-sys-color-outline-variant)',
+                      color: 'var(--md-sys-color-on-surface-variant)',
+                    }}
+                  >
+                    {t('收起')}
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  {rightPanelNode}
+                </div>
+              </div>
+            </>,
+            document.body
           )}
-        {/* 右侧占位区：仅桌面端显示，宽度动画与绝对定位面板同步滑动 */}
-        {!isNativeFullscreen && !webFullscreen && !hideRightPanel && (
-          <div
-            className={cn(
-              'hidden flex-shrink-0 overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:block',
-              isRightPanelOpen ? 'w-[320px]' : 'w-0'
-            )}
-            aria-hidden="true"
-          />
-        )}
-        {/* 右侧面板：移动端为全宽抽屉覆盖在视频上方，桌面端为固定宽度侧边栏 */}
-        {!isNativeFullscreen && !webFullscreen && !hideRightPanel && (
-          <div
-            className={cn(
-              // z-index 层级谱（从下到上）：播放器列 40-80 / 全屏 100 /
-              // Live2D 宿主 60-110 / 本面板 130 / CommentListSheet 140 /
-              // 弹出菜单统一 150（UserMenu、ThemeMenu、Dropdown、右键菜单、
-              // 数据面板）/ 顶部通知 300 / 模态弹窗 999。
-              // 面板必须低于弹出菜单：右上角「个人中心」下拉与面板区域重叠，
-              // 原来 50 的下拉曾被本面板盖住。
-              //
-              // 高度只能靠 inset-y-0 的 top/bottom 撑满，不能再写 md:h-full：
-              // 父容器高度是 auto（由左侧播放器的 aspect-ratio 撑开），
-              // 百分比高度会退化成「内容高度」，面板就会比播放器高出一截、
-              // 压到下方卡片上。height 与 top/bottom 同时存在时 height 优先，
-              // 正是它把拉伸效果顶掉的。
-              'pointer-events-none fixed inset-y-0 right-0 z-[130] w-full overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:absolute md:w-[320px]',
-              isRightPanelOpen ? 'translate-x-0' : 'translate-x-full'
-            )}
-            style={{ willChange: 'transform' }}
-          >
-            <div className="pointer-events-auto h-full w-full overflow-hidden">
-              {rightPanelNode}
+        {/* 桌面端：卡片内的固定宽度侧边栏，宽度动画与占位区同步 */}
+        {!isMobileLayout &&
+          !isNativeFullscreen &&
+          !webFullscreen &&
+          !hideRightPanel && (
+            <div
+              className={cn(
+                // z-index 层级谱（从下到上）：播放器列 40-80 / 全屏 100 /
+                // Live2D 宿主 60-110 / 本面板 130 / CommentListSheet 140 /
+                // 弹出菜单统一 150（UserMenu、ThemeMenu、Dropdown、右键菜单、
+                // 数据面板）/ 顶部通知 300 / 模态弹窗 999。
+                // 面板必须低于弹出菜单：右上角「个人中心」下拉与面板区域重叠，
+                // 原来 50 的下拉曾被本面板盖住。
+                'pointer-events-none fixed inset-y-0 right-0 z-[130] w-full overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:absolute md:w-[320px]',
+                isRightPanelOpen ? 'translate-x-0' : 'translate-x-full'
+              )}
+              style={{ willChange: 'transform' }}
+            >
+              <div className="pointer-events-auto h-full w-full overflow-hidden">
+                {rightPanelNode}
+              </div>
             </div>
-          </div>
-        )}
+          )}
       </div>
     </>
   )

@@ -26,6 +26,7 @@ import {
   appendAuthToken,
 } from '../services/url-proxy'
 import { isCmsProxyEndpoint, filterM3u8AdSegments } from './hls-ad-filter'
+import { message } from '@/components/ui/message'
 import { t } from '@/i18n'
 
 /** 浏览器是否原生支持 HLS */
@@ -157,8 +158,14 @@ function buildHlsConfig(
     loader: opts.loader,
     startFragPrefetch: true,
     // 清单里都带 BANDWIDTH，先用保守初值选码率，省掉 hls.js 起播前的
-    // 实测带宽请求（额外一个 RTT）
-    abrEwmaDefaultEstimate: 1_500_000,
+    // 实测带宽请求（额外一个 RTT）。
+    //
+    // 点播的初值刻意压到 900kbps（落在 360p / 709kbps 这一档）：Twitch 录播
+    // 是 12.5s 一段、码率 0.7~8.4Mbps，首片必须先完整下完才能解码，
+    // 1080p 首片 13MB 要 5~20s，480p 2.3MB 也要 3s 上下；360p 首片 1.1MB
+    // 约 1.3s 出画面，随后 ABR 按实测带宽升到 480p/720p，画质在 2~3s 内追上。
+    // 直播分片只有 2s，无需为起播牺牲清晰度，保持 1.5Mbps。
+    abrEwmaDefaultEstimate: isLive ? 1_500_000 : 900_000,
     ...(isLive
       ? {
           liveSyncDurationCount: 2,
@@ -287,6 +294,13 @@ export const hlsEngine: PlayerEngine = {
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         console.log('[hls-engine] MANIFEST_PARSED')
       })
+      // 起播成功后的 fatal 错误不会再经过 waitForHlsReady（那时已 resolve），
+      // 过去只打 console.error，用户看到的就是一块没有任何提示的黑屏
+      // （服务器连不上 Twitch 的 CloudFront 分片时正是这样）。
+      // 这里先做有限次自愈，仍失败再明确提示，别让用户对着黑屏猜。
+      let netRecoveries = 0
+      let mediaRecoveries = 0
+      let notified = false
       hls.on(Hls.Events.ERROR, (_event, data) => {
         console.error('[hls-engine] hls.js error', {
           type: data.type,
@@ -300,6 +314,40 @@ export const hlsEngine: PlayerEngine = {
               }
             : null,
         })
+        if (!data.fatal) return
+        // 分片偶尔被掐断：重新拉流通常能恢复，间隔递增避免打满上游
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRecoveries < 2) {
+          netRecoveries += 1
+          window.setTimeout(
+            () => {
+              try {
+                hls.startLoad()
+              } catch {
+                /* ignore */
+              }
+            },
+            800 * netRecoveries
+          )
+          return
+        }
+        // 解码层错误：hls.js 自带的恢复流程会重建 MSE 缓冲
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
+          mediaRecoveries += 1
+          try {
+            hls.recoverMediaError()
+          } catch {
+            /* ignore */
+          }
+          return
+        }
+        if (!notified) {
+          notified = true
+          message.error(
+            data.type === Hls.ErrorTypes.NETWORK_ERROR
+              ? t('视频流加载失败：媒体源连接不上或响应超时，请切换线路后重试')
+              : t('视频播放失败：当前浏览器无法解码该视频，请切换线路或更换浏览器')
+          )
+        }
       })
 
       hls.attachMedia(video)
