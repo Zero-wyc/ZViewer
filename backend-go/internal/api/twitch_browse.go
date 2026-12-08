@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"zviewer/backend/internal/httpx"
+	"zviewer/backend/internal/proxy"
 	"zviewer/backend/internal/twitch"
 )
 
@@ -115,6 +117,93 @@ func (s *Server) handleTwitchVODs(w http.ResponseWriter, r *http.Request) {
 		"login":   login,
 		"vods":    items,
 	})
+}
+
+// twitchVODManifestTTL 是点播清单与首片在代理层的缓存时长。
+//
+// 与 twitch 包的录播解析缓存（3 分钟）对齐：这段时间内重新点播放会命中
+// 解析缓存、并重新刷新这里的 prime，所以实际有效期会跟着续。超过 3 分钟
+// 没动静就自然过期，避免把「刚下播、清单还在增长」的录播喂成旧版本。
+const twitchVODManifestTTL = 3 * time.Minute
+
+// primeVODManifests 把解析阶段已拿到的清单交给代理缓存，并预热起播档的子清单与首片。
+//
+// 起播是三跳串行：主清单（usher）→ 子清单（CloudFront）→ 首分片，
+// 前两跳各要付一次 DoH + TLS + 上游往返，最后一跳是 1MB 级的实际下载
+// （链路拥挤时 5~6s）。主清单在 ResolveVOD 里为了解析清晰度已经完整读过，
+// 直接复用；子清单与首片按起播档位在后台预取。
+//
+// 必须在返回响应前调用：预热登记的 inflight 是同步的，播放请求随后到达
+// 才能搭车，而不是另起一条下载。
+func primeVODManifests(result *twitch.VODResolveResult) {
+	if result == nil || result.VideoURL == "" || result.Manifest == "" {
+		return
+	}
+	proxy.PrimeManifest(result.VideoURL, []byte(result.Manifest), twitchVODManifestTTL)
+	if warm := pickWarmPlaylist(result.Manifest); warm != "" {
+		proxy.StartWarmVODChain(warm, twitchVODManifestTTL)
+	}
+}
+
+// pickWarmPlaylist 从主清单里挑出与前端起播档位对应的子清单地址。
+//
+// 前端点播起播的带宽估值是 900kbps（见 hls-engine 的 buildHlsConfig），
+// 落在 360p（709kbps）这一档：首片 1.1MB，约 1.3s 出画面，随后 ABR 按实测
+// 带宽升到 480p/720p。预热必须挑同一档，否则播放器请求的仍是未缓存的地址。
+func pickWarmPlaylist(master string) string {
+	var (
+		fallbackURL string
+		fallbackBW  int64
+		pendingBW   int64
+		pendingRes  string
+	)
+	for _, raw := range strings.Split(master, "\n") {
+		line := strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "#EXT-X-STREAM-INF:") {
+			pendingBW = parseStreamInfInt(line, "BANDWIDTH")
+			pendingRes = parseStreamInfValue(line, "RESOLUTION")
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		// line 是当前 STREAM-INF 对应的子清单地址
+		if pendingRes == "640x360" {
+			return line
+		}
+		if pendingBW > 0 && (fallbackURL == "" || pendingBW < fallbackBW) {
+			fallbackURL, fallbackBW = line, pendingBW
+		}
+		pendingBW, pendingRes = 0, ""
+	}
+	return fallbackURL
+}
+
+// parseStreamInfInt 取 STREAM-INF 属性里的整数值。
+func parseStreamInfInt(line, key string) int64 {
+	value := parseStreamInfValue(line, key)
+	if value == "" {
+		return 0
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// parseStreamInfValue 取 STREAM-INF 属性值（不带引号）。
+func parseStreamInfValue(line, key string) string {
+	needle := key + "="
+	idx := strings.Index(line, needle)
+	if idx < 0 {
+		return ""
+	}
+	rest := line[idx+len(needle):]
+	if end := strings.IndexByte(rest, ','); end >= 0 {
+		rest = rest[:end]
+	}
+	return strings.Trim(rest, `"`)
 }
 
 // twitchVODPayload 把录播解析结果摊平成前端可直接消费的结构。

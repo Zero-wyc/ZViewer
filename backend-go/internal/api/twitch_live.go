@@ -58,6 +58,9 @@ func (s *Server) handleResolveTwitchLive(w http.ResponseWriter, r *http.Request)
 		}
 		payload := twitchVODPayload(result)
 		payload["success"] = true
+		// 解析时已读过主清单，顺手写进代理缓存并预取起播档子清单：
+		// 观众点播放时这两跳都能直接命中（省 1.5~2.5s）
+		primeVODManifests(result)
 		httpx.JSON(w, http.StatusOK, payload)
 		return
 	}

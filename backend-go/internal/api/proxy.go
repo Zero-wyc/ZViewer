@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"zviewer/backend/internal/httpx"
 	"zviewer/backend/internal/netutil"
@@ -132,12 +133,19 @@ func (s *Server) handleStreamMediaProxy(w http.ResponseWriter, r *http.Request) 
 	lower := strings.ToLower(rawURL)
 	contentType := "video/mp4"
 	cacheControl := "private, max-age=300"
+	manifestTTL := time.Duration(0)
 	if strings.Contains(lower, ".m3u8") {
 		contentType = "application/vnd.apple.mpegurl"
 		// 清单不能缓存：直播（Twitch 等 HLS 直播源）的播放器每隔几秒回源拉一次
 		// 子清单找新分片，缓存 5 分钟会一直返回同一份旧清单，表现为「播几秒就停、
 		// 延迟越积越大」。点播重新拉清单的代价可以忽略。
 		cacheControl = "private, no-store"
+		// 服务端例外：Twitch 点播清单本身不变，起播时主清单、子清单都要
+		// 各自付一次 DoH + TLS + 上游往返（实测 0.4~1.9s）。缓存 30s 后
+		// 播放器重试、切清晰度、同房间第二个人点播都能直接命中。
+		if proxy.IsVODManifest(rawURL) {
+			manifestTTL = 30 * time.Second
+		}
 	} else if strings.Contains(lower, ".ts") {
 		contentType = "video/mp2t"
 	}
@@ -149,9 +157,10 @@ func (s *Server) handleStreamMediaProxy(w http.ResponseWriter, r *http.Request) 
 		DefaultContentType: contentType,
 		// 浏览器侧短缓存：B站 签名直链可用次数有限，歌词页背景与音频、seek 回拖、断线续传
 		// 都会反复请求同一段字节；private 只给终端浏览器缓存，避免中间代理串号
-		CacheControl: cacheControl,
-		LogTag:       "stream",
-		ErrorMessage: "代理媒体失败",
+		CacheControl:     cacheControl,
+		ManifestCacheTTL: manifestTTL,
+		LogTag:           "stream",
+		ErrorMessage:     "代理媒体失败",
 	})
 }
 

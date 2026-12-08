@@ -93,6 +93,9 @@ type HTTPOptions struct {
 	OnUpstreamStatus func(status int)
 	// RewriteHLSUri 可选：改写 m3u8 里的每一条 URI
 	RewriteHLSUri func(uri, playlistURL string) string
+	// ManifestCacheTTL > 0 时对点播清单启用进程内短缓存（见 manifestcache.go）。
+	// 只应给 Twitch 点播设置：直播清单是滑动窗口，缓存会喂旧清单。
+	ManifestCacheTTL time.Duration
 	// Client 可选：注入自定义 client（测试用）
 	Client *http.Client
 }
@@ -162,6 +165,37 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 	timeout := defaultUpstreamTimeout
 	if opts.TimeoutMs > 0 {
 		timeout = time.Duration(opts.TimeoutMs) * time.Millisecond
+	}
+	// 点播清单命中缓存就直接回，省掉 DoH + TLS + 上游往返（实测 0.4~1.9s）。
+	// 必须在建连之前查，否则缓存只是省了传输时间。
+	if opts.ManifestCacheTTL > 0 && r.Method == http.MethodGet {
+		if entry, ok := manifestCacheGet(opts.URL); ok {
+			writeCachedManifest(w, r, entry, opts)
+			return
+		}
+		// 预热与播放几乎同时发生：等预热把同一份清单下完，别重复握手
+		if AwaitInflightManifest(r.Context(), opts.URL, 6*time.Second) {
+			if entry, ok := manifestCacheGet(opts.URL); ok {
+				writeCachedManifest(w, r, entry, opts)
+				return
+			}
+		}
+	}
+	// 预热过的首片：录播首片 1.1MB，链路拥挤时要 5~6s 才下完，
+	// 点播放前已经拉进内存的直接吐出来。带 Range 的请求不参与。
+	if r.Method == http.MethodGet && r.Header.Get("Range") == "" {
+		if entry, ok := segmentCacheGet(opts.URL); ok {
+			writeCachedSegment(w, r, entry, opts)
+			return
+		}
+		// 预热还在途中（用户添加影片后立刻点播放）：搭车等它下完，
+		// 比自己另起一条下载更快，也不和它抢出口带宽。
+		if AwaitInflightSegment(r.Context(), opts.URL, 12*time.Second) {
+			if entry, ok := segmentCacheGet(opts.URL); ok {
+				writeCachedSegment(w, r, entry, opts)
+				return
+			}
+		}
 	}
 	client := opts.Client
 	if client == nil {
@@ -287,6 +321,15 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 			return
 		}
 		netproxy.CollectCDNHosts(string(body))
+		// 只缓存点播清单：直播清单每几秒滚动，缓存会喂旧窗口
+		if opts.ManifestCacheTTL > 0 && IsVODManifest(finalURL) {
+			manifestCachePut(finalURL, cacheEntry{
+				body:   body,
+				ctype:  "application/vnd.apple.mpegurl; charset=utf-8",
+				status: resp.StatusCode,
+				expire: time.Now().Add(opts.ManifestCacheTTL),
+			})
+		}
 		applyResponseHeaders(w.Header(), resp, r, opts.DefaultContentType, opts.CacheControl)
 		w.WriteHeader(resp.StatusCode)
 		_, _ = w.Write(body)
