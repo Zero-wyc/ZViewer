@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/mounts",
   "items": [
     ", user: {{userName}}",
     "{{label}} mount updated",

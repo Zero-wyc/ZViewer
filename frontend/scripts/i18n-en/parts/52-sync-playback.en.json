@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/sync-playback",
   "items": [
     "[safePlay] Refusing to play a media element detached from the document (prevents orphan audio or doubled sound):",
     "[seek-service] forceReload failed too:",

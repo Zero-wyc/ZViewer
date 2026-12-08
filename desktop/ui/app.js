@@ -320,11 +320,90 @@
     const url = state.server?.embedUrl;
     return typeof url === 'string' ? url : '';
   }
+  // 内嵌窗口的名字与地址标记：子页面的 referrer 被 no-referrer 掐断、
+  // ancestorOrigins 又可能为空，靠这两样它才能可靠地认出「我在桌面壳里」。
+  const SHELL_FRAME_NAME = 'zvdesktop-shell';
+  // 每次启动换一个版本号：WebView2 的磁盘缓存不会把上一版的 index.html 留给我们。
+  const SHELL_BOOT_ID = String(Date.now());
+  // 顶栏「刷新网页端」用的一次性版本号：赋同一个 src 在 WebView2 里可能直接吃缓存，
+  // 所以换一个参数再加载；它同时参与 syncWebFrame 的 src 比较，避免下一次渲染
+  // 又把地址改回去、白刷一次。
+  let webReloadStamp = '';
+  function shellEmbedSrc(url) {
+    try {
+      const parsed = new URL(url);
+      parsed.searchParams.set('zv_shell', '1');
+      parsed.searchParams.set('zv_v', SHELL_BOOT_ID);
+      if (webReloadStamp) parsed.searchParams.set('zv_reload', webReloadStamp);
+      // 壳换来的本机登录态：页面启动时写进本地存储，之后与正常登录完全一致。
+      if (embedAuth.query) new URLSearchParams(embedAuth.query).forEach((value, key) => parsed.searchParams.set(key, value));
+      return parsed.toString();
+    } catch (error) {
+      return url;
+    }
+  }
+  // 内嵌页面的登录态：壳窗口里用户不会登录，页面原本只能以游客身份跑；游客被定期
+  // 清理后 token 失效，房间归属与站点通行证一起丢掉，共享时就会报
+  // AUTH_REQUIRED: Site access is required。这里用壳内管理令牌换一份本机管理员票据。
+  const embedAuth = { ready: false, query: '', promise: null, deadline: 0 };
+  function ensureEmbedAuth() {
+    if (embedAuth.promise) return embedAuth.promise;
+    const call = window.go?.main?.App?.EmbedAuthQuery;
+    if (typeof call !== 'function') { embedAuth.ready = true; return Promise.resolve(''); }
+    embedAuth.promise = Promise.resolve()
+      .then(() => call())
+      .catch(() => '')
+      .then(query => {
+        embedAuth.query = typeof query === 'string' ? query : '';
+        embedAuth.ready = true;
+        if (embedAuth.query && state.page === 'web') syncWebFrame(true);
+        return embedAuth.query;
+      });
+    return embedAuth.promise;
+  }
+  // 「刷新网页端」：壳读不到跨域 iframe 的当前地址，直接重设 src 会把路由打回
+  // 首页（正在房间里的人刷一下就掉出来了）。改成让页面自己 location.reload()：
+  // 地址、路由原样重来。老版本页面不回 ack，超时后退回换 src。
+  let reloadAck = 0;
+  window.addEventListener('message', event => {
+    if (event.data?.type === 'zv-shell-reload-ack') reloadAck = Date.now();
+  });
+  function reloadEmbeddedPage() {
+    const frame = $('#web-frame');
+    if (!frame) return;
+    let origin = '';
+    try { origin = new URL(embedURL()).origin; } catch (error) { origin = ''; }
+    const before = reloadAck;
+    try {
+      if (origin) frame.contentWindow?.postMessage({ type: 'zv-shell-reload' }, origin);
+    } catch (error) {
+      // 跨域 postMessage 失败就交给下面的兜底
+    }
+    toast('正在刷新网页端…');
+    setTimeout(() => {
+      if (reloadAck !== before) return;
+      webReloadStamp = String(Date.now());
+      syncWebFrame(true);
+    }, 900);
+  }
   // 地址栏候选：内嵌地址排第一，然后是快照给的本机/局域网地址，去重。
+  window.addEventListener('message', e => {
+    const frame = document.querySelector('#web-frame');
+    if (state.page !== 'web' || !frame || e.source !== frame.contentWindow || !embedURL()) return;
+    const trusted = new URL(embedURL());
+    // 子页面只能从回环地址内嵌；origin 必须与 iframe 的 embed 地址完全一致，
+    // 且必须随消息转移一个 MessagePort（声音与画面各一条通道）。
+    if (!['127.0.0.1','localhost','[::1]'].includes(trusted.hostname) || e.origin !== trusted.origin || !e.ports[0]) return;
+    if (e.data?.type === 'zv-room-audio') window.ZViewerScreenShare?.request(frame,e.ports[0],e.data.request);
+    else if (e.data?.type === 'zv-room-capture') window.ZViewerScreenShare?.requestVideo(frame,e.ports[0],e.data.request);
+    // 页面上的「捕获设置」弹窗需要显示器/窗口/进程列表，由壳提供。
+    else if (e.data?.type === 'zv-capture-sources') window.ZViewerScreenShare?.requestSources(frame,e.ports[0]);
+  });
   function webAddresses() {
     const list = [embedURL(), ...webURLs()].filter(Boolean);
     return list.filter((url, index) => list.indexOf(url) === index);
   }
+  // 桌面壳里只保留内嵌视图，这条标签只给网页版 GUI 的地址栏用。
   function webAddressLabel(url) {
     if (url === embedURL()) return '本机（内嵌）';
     return url.includes('localhost') || url.includes('127.0.0.1') ? '本机' : '局域网';
@@ -354,28 +433,22 @@
     if (state.page !== 'web') return;
     const frame = webFrame();
     const target = webAddress();
-    if (frame && (force || frame.getAttribute('src') !== target)) frame.setAttribute('src', target);
+    if (!frame || !target) return;
+    // 只有内嵌回环地址才打壳标记；换成局域网地址时清掉，免得子页面误判。
+    const embedded = target === embedURL();
+    frame.setAttribute('name', embedded ? SHELL_FRAME_NAME : '');
+    // 先等登录态票据（最多 3s）：避免先以游客身份加载一次、拿到票据后再整页重载。
+    if (embedded && !embedAuth.ready) {
+      ensureEmbedAuth();
+      if (!embedAuth.deadline) embedAuth.deadline = setTimeout(() => { embedAuth.ready = true; syncWebFrame(true); }, 3000);
+      return;
+    }
+    const src = embedded ? shellEmbedSrc(target) : target;
+    if (force || frame.getAttribute('src') !== src) frame.setAttribute('src', src);
   }
-  // 网页端页只保留地址栏一行，内嵌浏览器占满下方剩余空间。
-  function web() {
-    const urls = webAddresses(), current = webAddress();
-    const options = urls.map(url => `<option value="${esc(url)}" ${url === current ? 'selected' : ''}>${esc(webAddressLabel(url))} · ${esc(url)}</option>`).join('');
-    const backend = state.live ? state.server?.backend || 'stopped' : 'running';
-    // 网页版 GUI（控制台本身，3332）与后端网页端（3333）是两套东西：
-    // 这里给一条独立入口，方便复制链接到其它浏览器/局域网设备上控制本机。
-    const gui = state.info?.webgui;
-    const guiUrls = Array.isArray(gui?.urls) ? gui.urls.filter(Boolean) : [];
-    const guiUrl = guiUrls[0] || '';
-    const guiBar = guiUrl
-      ? `<div class="web-toolbar web-console-bar"><label class="web-address"><span>网页版 GUI</span><div class="web-console-url" title="${esc(guiUrls.join('\n'))}">${esc(guiUrl)}</div></label><div class="web-actions"><button class="btn" data-copy="${esc(guiUrl)}">${icon('copy')}复制链接</button><button class="btn" data-external="${esc(guiUrl)}">${icon('external')}在浏览器打开</button></div></div>`
-      : gui?.available === false
-        ? notice(gui?.starting
-            ? '网页版 GUI 正在启动，稍后会自动刷新。'
-            : '网页版 GUI 未启动：' + (gui?.error || '端口可能被占用或服务初始化失败，详见「运行日志」。'), true)
-        : notice('还没有可访问地址：请确认「网页与信令监听范围」不是仅回环。');
-    return `<div class="web-toolbar"><label class="web-address"><span>访问地址</span><select id="web-address" aria-label="访问地址">${options}</select></label><div class="web-actions">${button('刷新', 'web-refresh', 'refresh')}${button('在浏览器打开', 'web-external', 'external')}</div></div>` + guiBar +
-      (backend === 'running' ? '' : notice('主服务尚未启动，请先在「服务总览」启动服务；启动后这里会自动加载。'));
-  }
+  // 桌面壳里这一页只放内嵌视图：地址栏、刷新、在浏览器打开、网页版 GUI 入口全部去掉，
+  // iframe 由常驻的 #web-view 承载并占满主区域（见 syncWebFrame）。
+  function web() { return ''; }
   function setRunning(running, notify = true) {
     state.running = !!running;
     if (notify) window.zviewerDesktop?.demoState(state.running).catch(() => toast('托盘状态同步失败，请重新打开窗口。'));
@@ -771,8 +844,11 @@
     main.dataset.view = state.page;
     pageView.hidden = state.page === 'cli'; cliView.hidden = state.page !== 'cli';
     $('#crumb').textContent = titles[state.page];
+    // 刷新按钮只在网页端露出来：其它页刷新整个壳没有意义（对应操作在各页里）。
+    const webRefresh = $('#web-refresh');
+    if (webRefresh) webRefresh.hidden = state.page !== 'web';
     document.querySelectorAll('[data-page]').forEach(a => { const active = a.dataset.page === state.page; a.classList.toggle('active', active); if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    const markup = (state.live && state.views ? state.views : { overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, logs, settings })[state.page]();
+    const markup = (state.live && state.views ? state.views : { overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, 'screen-share': () => '<section class=\"page-heading\"><div><p class=\"eyebrow\">REAL-TIME MEDIA</p><h1>屏幕共享</h1></div></section><section class=\"card\" id=\"screen-share-root\"></section>', logs, settings })[state.page]();
     // Both containers stay attached. Hiding the CLI view preserves its browsing context across navigation.
     if (frame && !state.cliEmbedUrl) frame.remove();
     else if (frame && frame.getAttribute('src') !== state.cliEmbedUrl) frame.setAttribute('src', state.cliEmbedUrl);
@@ -785,6 +861,7 @@
       cliView.querySelector('.cli-settings').replaceWith(template.content.querySelector('.cli-settings'));
       if (focusId) { const replacement = document.getElementById(focusId); replacement?.focus({ preventScroll: true }); if (replacement && selection) replacement.setSelectionRange(...selection); }
     } else (state.page === 'cli' ? cliView : pageView).innerHTML = markup;
+    if (state.page === 'screen-share') { const root = document.querySelector('#screen-share-root'); if (root && window.ZViewerScreenShare) window.ZViewerScreenShare.mount(root); }
     // 网页端 iframe 独立于页面容器，切页不销毁浏览上下文。
     syncWebFrame();
     $('#tray-label').textContent = state.native ? '收起到托盘' : '托盘预览';
@@ -854,7 +931,7 @@
       state.updateKey = '';
       $('#modal-content').innerHTML = updateModal();
     }
-    else if (name === 'web-refresh') { syncWebFrame(true); toast('已刷新网页端'); }
+    else if (name === 'web-refresh') reloadEmbeddedPage();
     else if (name === 'web-external') {
       const url = webAddress();
       if (window.runtime?.BrowserOpenURL) window.runtime.BrowserOpenURL(url);
@@ -981,6 +1058,12 @@
   function refreshLogs() { $('#log-lines').innerHTML = logLines(); $('#log-count').textContent = `${filteredEvents().length} 条 · ${state.live ? '运行日志' : '操作记录'}`; }
   $('#tray-button').addEventListener('click', () => { if (window.zviewerDesktop) window.zviewerDesktop.window('tray'); else action('tray-preview'); });
   $('#docs-link').addEventListener('click', () => action('docs'));
+  // 顶栏刷新：只重载内嵌网页端，不重载壳自己（Ctrl+R 会把壳也刷掉，还可能丢现场）。
+  // 赋同一个 src 在 WebView2 里可能直接吃缓存，所以带一个一次性参数。
+  $('#web-refresh').addEventListener('click', () => {
+    if (state.page !== 'web') return;
+    reloadEmbeddedPage();
+  });
   document.addEventListener('keydown', event => {
     if ((event.ctrlKey && event.key.toLowerCase() === 'r') || event.key === 'F5') { event.preventDefault(); location.reload(); }
     if (event.key === 'Escape') closeTutorials();

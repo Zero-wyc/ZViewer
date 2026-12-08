@@ -219,9 +219,21 @@ body.nav-collapsed .settings-link::before { left: -4px; }
   min-height: 48px; padding: 0 var(--page-padding);
   background: transparent;
 }
+.crumb-line { display: flex; align-items: center; }
 .breadcrumb { color: var(--text-tertiary); font-size: 12px; }
 .slash { color: var(--text-tertiary); margin: 0 6px; }
 #crumb { color: var(--text-secondary); }
+/* 顶栏的刷新按钮：只在网页端出现，紧跟着面包屑，一眼能看出它刷的是当前页面。 */
+.crumb-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; margin-left: 8px; padding: 0;
+  border: 1px solid transparent; border-radius: 50%;
+  background: transparent; color: var(--text-tertiary);
+}
+.crumb-action:hover { background: var(--control-fill-hover); color: var(--text-primary); }
+.crumb-action:active { background: var(--control-fill-pressed); }
+.crumb-action svg { width: 14px; height: 14px; }
+.crumb-action[hidden] { display: none; }
 .toolbar-right { display: flex; align-items: center; gap: 8px; }
 .toolbar-button {
   display: inline-flex; align-items: center; gap: 8px;
@@ -1070,7 +1082,7 @@ dialog p { margin-top: 8px; color: var(--text-secondary); font-size: 12px; line-
   * { transition: none !important; animation: none !important; }
 }
 
-/* 内嵌网页端：工具栏留在页面容器里，iframe 占满剩余高度。
+/* 内嵌网页端：这一页只有 iframe，没有工具栏，内嵌视图直接占满主区域。
    #main 默认是块级滚动容器，必须显式改成纵向 flex，否则 #web-view 的
    flex:1 不生效、iframe 只剩浏览器默认的 150px 高度，下面留一大片空白。 */
 #main[data-view="web"] {
@@ -1078,7 +1090,8 @@ dialog p { margin-top: 8px; color: var(--text-secondary); font-size: 12px; line-
   flex-direction: column;
   overflow: hidden;
 }
-#main[data-view="web"] > #page-view { flex: 0 0 auto; padding: 12px var(--page-padding); }
+/* 页面容器没有内容，留着会吃掉一圈内边距，直接不参与布局。 */
+#main[data-view="web"] > #page-view { display: none; }
 #web-view {
   display: flex;
   flex-direction: column;

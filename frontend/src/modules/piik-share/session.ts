@@ -17,6 +17,7 @@ import {
 import {
   PiikSignalClient,
   clientId,
+  setSignalSiteToken,
   type SignalStatus,
 } from '../piik-signal/client.ts'
 import { acquireLink, linkKey, type PiikLink } from '../piik-signal/link.ts'
@@ -88,6 +89,8 @@ export async function requestShareCredentials(
     token?: string
     viewerGrant?: string
     iceConfig?: PiikIceConfig
+    // 站点通行证的等价票据：桌面壳内嵌页拿不到 cookie，改用 URL 参数带回来
+    siteToken?: string
     error?: string
     message?: string
     code?: string
@@ -98,6 +101,8 @@ export async function requestShareCredentials(
       String(payload.code ?? '')
     )
   }
+  // 紧接着就要建连，票据先存进连接层，signalUrl() 会把它拼到 /signal 上
+  setSignalSiteToken(payload.siteToken)
   return {
     roomId: String(payload.roomId ?? ''),
     role: payload.role === 'host' ? 'host' : 'viewer',

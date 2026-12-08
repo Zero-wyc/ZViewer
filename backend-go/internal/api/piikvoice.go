@@ -29,6 +29,8 @@ type piikVoiceSessionResponse struct {
 	SignalPath  string             `json:"signalPath"`
 	Protocol    string             `json:"protocol"`
 	IceConfig   protocol.IceConfig `json:"iceConfig"`
+	// SiteToken 见 piikSessionResponse：第三方上下文里 cookie 送不到时的替代
+	SiteToken string `json:"siteToken,omitempty"`
 }
 
 // handlePiikVoiceSession 按身份签发 Piik 语音凭证
@@ -112,5 +114,6 @@ func (s *Server) handlePiikVoiceSession(w http.ResponseWriter, r *http.Request) 
 		SignalPath:  piikbridge.SignalPath,
 		Protocol:    protocol.SignalingProtocol,
 		IceConfig:   s.PiikShare.ICE(),
+		SiteToken:   s.PiikShare.SiteTicket(subject),
 	})
 }

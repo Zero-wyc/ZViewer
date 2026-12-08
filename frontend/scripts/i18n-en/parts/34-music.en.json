@@ -1,6 +1,6 @@
 {
+  "bucket": "modules/music",
   "items": [
-    "Your NetEase Cloud Music session expired, scan again",
     "NetEase Cloud Music request failed, try again",
     "NetEase Cloud Music",
     "NetEase Cloud Music category navigation",
@@ -95,7 +95,6 @@
     "The video was unlinked from this track",
     "On",
     "Shuffle on: paging pulls a random batch and shuffles it",
-    "Connected",
     "Connected to the local proxy {{value}}",
     "CLI is enabled but not connected, falling back to the server MP4 direct link; start the local ZViewer CLI for high quality",
     "Enabled but no local CLI detected; start the local proxy for high-quality video backgrounds",
@@ -119,6 +118,8 @@
     "Requested: {{value}}",
     "Already in {{displayName}}",
     "Already in the queue",
-    "Already in Liked Music"
+    "Already in Liked Music",
+    "All replies shown",
+    "Autoplaying a related track: {{name}}"
   ]
 }

@@ -3,6 +3,9 @@ package piikbridge
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,5 +208,52 @@ func TestShareStartSharingRequiresRoomSession(t *testing.T) {
 	errorMessage := readUntil(t, second, "error", nil)
 	if errorMessage["code"] != "FORBIDDEN" {
 		t.Fatalf("期望 FORBIDDEN，实际 %v", errorMessage)
+	}
+}
+
+// TestSignalSiteTicketInQuery 锁住「票据走 URL 参数」这条路径。
+//
+// 桌面壳把网页端放在 wails.localhost 的 iframe 里，属于第三方上下文，
+// SameSite=Lax 的通行证 cookie 既写不进也回传不了，只能把票据拼在 /signal 上。
+// 升级入口曾经一律拒绝任何 query，导致带票据的连接全被 404、两端都停在重连
+// 循环里，观众永远拿不到画面——这里必须有一条用例盯着。
+func TestSignalSiteTicketInQuery(t *testing.T) {
+	bridge, server := newTestBridge(t)
+	hostCred, err := bridge.Host("ROOMQUERY1")
+	if err != nil {
+		t.Fatalf("Host: %v", err)
+	}
+	header := http.Header{}
+	header.Set("Origin", server.URL)
+	conn, _, err := websocket.Dial(context.Background(),
+		"ws"+strings.TrimPrefix(server.URL, "http")+SignalPath+"?site="+url.QueryEscape(bridge.SiteTicket("1")),
+		&websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		t.Fatalf("带 site 票据的升级被拒绝: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
+	payload := hostAuth(hostCred)
+	payload["roomOnly"] = true
+	payload["roomSession"] = true
+	kind, message := authenticate(t, conn, payload)
+	if kind != "authenticated" {
+		t.Fatalf("握手 = %q (%v)", kind, message)
+	}
+	if peerID, _ := message["peerId"].(string); peerID == "" {
+		t.Fatalf("没有 peerId: %v", message)
+	}
+}
+
+// TestSignalRejectsUnknownQuery 其它参数仍然按字面端点拒绝，避免出现别名路径
+func TestSignalRejectsUnknownQuery(t *testing.T) {
+	_, server := newTestBridge(t)
+	header := http.Header{}
+	header.Set("Origin", server.URL)
+	conn, _, err := websocket.Dial(context.Background(),
+		"ws"+strings.TrimPrefix(server.URL, "http")+SignalPath+"?token=x",
+		&websocket.DialOptions{HTTPHeader: header})
+	if err == nil {
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+		t.Fatal("带未知参数的升级应当被拒绝")
 	}
 }

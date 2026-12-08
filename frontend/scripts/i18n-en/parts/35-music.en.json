@@ -1,7 +1,6 @@
 {
+  "bucket": "modules/music",
   "items": [
-    "All replies shown",
-    "Autoplaying a related track: {{name}}",
     "Play the video's audio as a track",
     "Music",
     "Music categories",
@@ -119,6 +118,8 @@
     "Bottom of the UI",
     "UI blur amount",
     "Top of the UI",
-    "UI opacity"
+    "UI opacity",
+    "useMusicPlayer must be used inside MusicPlayerProvider",
+    "Sign in to play VIP tracks"
   ]
 }

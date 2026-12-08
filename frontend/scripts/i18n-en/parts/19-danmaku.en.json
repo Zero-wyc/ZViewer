@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/danmaku",
   "items": [
     ", truncated {{truncated}} beyond the limit",
     "{{length}} items",
@@ -37,7 +38,6 @@
     "Restore this danmaku",
     "Failed to load Bilibili danmaku",
     "Failed to load danmaku",
-    "Failed to load the danmaku sources",
     "Block this content",
     "Clear deletion history",
     "Enter a search keyword",

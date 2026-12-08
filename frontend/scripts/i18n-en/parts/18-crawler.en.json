@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/crawler",
   "items": [
     "Failed to load the site list",
     "No playable URL was resolved; open the original site to check",

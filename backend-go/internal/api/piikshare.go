@@ -46,6 +46,9 @@ type piikSessionResponse struct {
 	SignalPath  string             `json:"signalPath"`
 	Protocol    string             `json:"protocol"`
 	IceConfig   protocol.IceConfig `json:"iceConfig"`
+	// SiteToken 是 cookie 的等价票据：桌面壳内嵌页面是第三方上下文，
+	// SameSite=Lax 的通行证送不进 iframe，前端改用信令 URL 的 site 参数复述
+	SiteToken string `json:"siteToken,omitempty"`
 }
 
 // handlePiikSession 按当前身份签发 Piik 房间凭证
@@ -132,6 +135,7 @@ func (s *Server) handlePiikSession(w http.ResponseWriter, r *http.Request) {
 		SignalPath:  piikbridge.SignalPath,
 		Protocol:    protocol.SignalingProtocol,
 		IceConfig:   s.PiikShare.ICE(),
+		SiteToken:   s.PiikShare.SiteTicket(subject),
 	})
 }
 

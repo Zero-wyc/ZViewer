@@ -1,4 +1,5 @@
 {
+  "bucket": "lib",
   "items": [
     "{{hours}} hr {{minutes}} min ago",
     "{{hours}} hr ago",
@@ -7,6 +8,7 @@
     "{{value}}×100M",
     "White",
     "Orange",
+    "Waiting for the connection",
     "Pink",
     "The browser cannot play {{format}} natively, choose an MP4/WebM/MOV/MKV file",
     "Unknown file format, the browser cannot play it",
@@ -15,8 +17,13 @@
     "Red",
     "Gold",
     "Blue",
+    "Connection failed",
+    "Connection closed",
+    "Connecting",
     "Light pink",
     "Green",
+    "Disconnected",
+    "Connected",
     "Guest",
     "{{format}} containers are not supported yet (neither the browser nor the browser transcoding engine can parse them), convert to MP4 or MKV first",
     "Purple"

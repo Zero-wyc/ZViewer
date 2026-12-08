@@ -39,6 +39,8 @@ func (s *Server) registerDesktopWindowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/desktop/live2d-window", s.Auth.Require(func(w http.ResponseWriter, r *http.Request) {
 		s.handleDesktopWindow(w, r, live2DWindowKind)
 	}))
+	// 壳内嵌页面的登录态：不需要用户登录，凭壳内管理令牌换一份本机管理员票据
+	mux.HandleFunc("POST /api/desktop/session", s.Auth.RequireDesktopOrAdmin(s.handleDesktopSession))
 }
 
 // desktopCapabilities 是 /api/desktop/capabilities 的返回体
@@ -144,6 +146,54 @@ func (s *Server) handleDesktopWindow(w http.ResponseWriter, r *http.Request, kin
 		return
 	}
 	httpx.OK(w, map[string]any{"success": true, "launched": true})
+}
+
+// desktopSessionUsername 是壳内嵌页面使用的本机账号
+const desktopSessionUsername = "root"
+
+// handleDesktopSession 给桌面壳内嵌的网页端发一份本机登录态
+//
+// 壳窗口是独立的 WebView2，用户不会在里面登录；没有正式账号时页面只能当游客，
+// 游客被定期清理后 token 失效，房间归属与站点通行证一起丢失（表现为
+// AUTH_REQUIRED: Site access is required）。这里用壳内管理令牌换 root 票据，
+// 页面加载时由 desktopWindow 引导逻辑写进本地存储。
+//
+// 安全边界与独立窗口一致：必须 ZVIEWER_DESKTOP=1、令牌逐字相等、请求来自本机。
+func (s *Server) handleDesktopSession(w http.ResponseWriter, r *http.Request) {
+	const endpoint = "POST /api/desktop/session"
+	caps := resolveDesktopCapabilities(r)
+	if !caps.Available {
+		httpx.Fail(w, http.StatusServiceUnavailable, caps.Reason)
+		return
+	}
+	if s.Users == nil {
+		httpx.Fail(w, http.StatusServiceUnavailable, "用户库未就绪")
+		return
+	}
+	user, err := s.Users.FindByUsername(r.Context(), desktopSessionUsername)
+	if err != nil {
+		httpx.Fail(w, http.StatusServiceUnavailable, "找不到本机管理员账号 "+desktopSessionUsername)
+		return
+	}
+	if user.Status != "" && !strings.EqualFold(user.Status, "active") {
+		httpx.Fail(w, http.StatusForbidden, "本机管理员账号不可用")
+		return
+	}
+	tokens, err := s.Tokens.Generate(user.ID, user.Role, user.Username)
+	if err != nil {
+		httpx.InternalError(w, endpoint, err)
+		return
+	}
+	httpx.OK(w, map[string]any{
+		"success":      true,
+		"accessToken":  tokens.AccessToken,
+		"refreshToken": tokens.RefreshToken,
+		"user": map[string]any{
+			"id":       user.ID,
+			"username": user.Username,
+			"role":     user.Role,
+		},
+	})
 }
 
 // issueDesktopWindowTokens 为当前身份签发一组票据

@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/webdav",
   "items": [
     "Failed to get the {{label}} direct link",
     "Failed to resolve {{label}} files",

@@ -30,6 +30,7 @@
     window.zviewerDesktop = {
       info: () => call('Info'),
       command: (action, payload) => call('Command', action, payload || {}),
+      screenShareSources: () => call('ScreenShareSources'),
       window: action => call('Window', action),
       openDocs: () => call('OpenDocs'),
       onNavigate: callback => on('navigate', callback),

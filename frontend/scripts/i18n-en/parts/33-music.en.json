@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/music",
   "items": [
     "Scan to sign in",
     "Scan to sign in to NetEase Cloud Music",
@@ -21,7 +22,6 @@
     "Move up",
     "Move the genre {{name}} up",
     "Not signed in to NetEase Cloud Music",
-    "Settings",
     "Settings (leave the page to save, or",
     "Set the tag rules for the category {{name}}",
     "Set the blocked words for the category {{name}}",
@@ -119,6 +119,7 @@
     "Fit",
     "NetEase Cloud Music",
     "Signed in to NetEase Cloud Music",
-    "NetEase Cloud Music login QR code"
+    "NetEase Cloud Music login QR code",
+    "Your NetEase Cloud Music session expired, scan again"
   ]
 }

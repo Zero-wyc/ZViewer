@@ -1,5 +1,8 @@
 {
+  "bucket": "components",
   "items": [
+    "Custom source",
+    "Custom theme",
     "Auto-scroll",
     "Auto-scroll to latest",
     "Auto-detect subtitles",

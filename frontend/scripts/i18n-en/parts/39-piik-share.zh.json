@@ -1,0 +1,19 @@
+{
+  "bucket": "modules/piik-share",
+  "items": [
+    "VirtualBox 虚拟机",
+    "VMware 虚拟机",
+    "Windows 服务宿主",
+    "Windows 输入体验",
+    "Windows 搜索",
+    "Windows 外壳",
+    "Windows 运行时代理",
+    "Windows 终端",
+    "WPS 表格",
+    "WPS 文字",
+    "WPS 演示",
+    "ZViewer 后端服务",
+    "ZViewer 进程宿主",
+    "ZViewer 桌面壳"
+  ]
+}

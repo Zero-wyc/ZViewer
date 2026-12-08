@@ -60,9 +60,24 @@ function isWaiting(error: unknown): boolean {
   )
 }
 
+/**
+ * 站点通行证票据（服务端 /signal 升级时要验的那张）。
+ *
+ * 通行证本来是 cookie，但桌面壳把网页端放进 wails.localhost 的 iframe 里，
+ * 页面属于第三方上下文，SameSite=Lax 的 cookie 既写不进也回传不了；
+ * 后端于是在凭证里多发一枚同签名票据，这里存下来由信令 URL 的 site 参数带回去。
+ */
+let signalSiteToken = ''
+
+/** 记下最新一枚站点票据；凭证刷新（每次重连都会重新申请）时覆盖。 */
+export function setSignalSiteToken(token: unknown): void {
+  signalSiteToken = typeof token === 'string' ? token.trim() : ''
+}
+
 export function signalUrl(): string {
   const url = new URL('/signal', window.location.href)
   url.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (signalSiteToken) url.searchParams.set('site', signalSiteToken)
   return url.toString()
 }
 

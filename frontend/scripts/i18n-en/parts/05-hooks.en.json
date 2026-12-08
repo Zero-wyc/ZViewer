@@ -1,4 +1,5 @@
 {
+  "bucket": "hooks",
   "items": [
     "[useSubtitles] Streaming extraction interrupted (keeping what was extracted):",
     "[useSubtitles] Frontend probe of embedded subtitles failed, skipping (no backend fallback):",

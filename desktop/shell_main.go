@@ -188,7 +188,7 @@ func main() {
 	// 控制台核心不依赖 Wails：命令行网页端（cmd/zviewer-webgui）用同一份实现。
 	// 宿主（系统对话框/托盘/更新脚本）由 App 实现，这里先把 App 交给控制台，
 	// 等构造完再把 core 挂回 App。
-	app := &App{}
+	app := &App{stateDir: stateDir}
 	core, err := console.New(console.Options{
 		ExeDir:        exeDir,
 		StateDir:      stateDir,

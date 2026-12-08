@@ -1,0 +1,9 @@
+{
+  "bucket": "modules/twitch",
+  "items": [
+    "解析 Twitch 直播间超时，请稍后重试",
+    "解析 Twitch 直播间失败",
+    "请求 Twitch 超时，请稍后重试",
+    "搜索 Twitch 频道失败"
+  ]
+}

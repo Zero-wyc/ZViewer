@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/admin",
   "items": [
     "Import subscriptions from a GitHub repository",
     "Open",

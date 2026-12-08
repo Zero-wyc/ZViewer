@@ -17,6 +17,47 @@ import {
   supportsCaptureProfile,
   type QualityProfile,
 } from './quality'
+import { t } from '@/i18n'
+
+/**
+ * 带死线的 getDisplayMedia。
+ *
+ * 选择器本身归操作系统管：远程桌面、虚拟显示器、被别的采集器占着的时候，
+ * 它可能既不返回也不报错，调用方就一直等在 await 上，按钮状态永远是"正在开播"。
+ * 超时后立刻 reject，迟到的流入场即停，避免留下一条没人用的采集。
+ */
+export const DISPLAY_PICKER_DEADLINE_MS = 45_000
+
+async function pickDisplayStream(
+  options: DisplayMediaStreamOptions,
+  deadlineMs = DISPLAY_PICKER_DEADLINE_MS
+): Promise<MediaStream> {
+  let expired = false
+  return await new Promise<MediaStream>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      expired = true
+      reject(
+        new Error(
+          t('画面选择超时：系统选择器没有返回。请重试，或在桌面壳里改用原生采集')
+        )
+      )
+    }, deadlineMs)
+    navigator.mediaDevices.getDisplayMedia(options).then(
+      (stream) => {
+        clearTimeout(timer)
+        if (expired) {
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
+        resolve(stream)
+      },
+      (error) => {
+        clearTimeout(timer)
+        if (!expired) reject(error)
+      }
+    )
+  })
+}
 
 /** 屏幕 / 窗口 / 标签页采集。无视频轨时抛错，不留半条流。 */
 export async function captureDisplay(
@@ -29,7 +70,9 @@ export async function captureDisplay(
   if (!supportsCaptureProfile(profile)) {
     throw new Error('unsupported capture profile')
   }
-  const stream = await navigator.mediaDevices.getDisplayMedia(
+  // 系统选择器在远程桌面/部分 WebView2 环境里会长时间不返回，界面看起来像卡死。
+  // 这里给死线：超时直接报错，把控制权还给界面；迟到的流就地停掉，不留幽灵采集。
+  const stream = await pickDisplayStream(
     displayMediaOptions(
       captureConstraints(profile),
       options.systemAudio ?? true

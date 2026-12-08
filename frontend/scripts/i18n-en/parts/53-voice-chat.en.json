@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/voice-chat",
   "items": [
     "{{memberCount}} online",
     "Members",

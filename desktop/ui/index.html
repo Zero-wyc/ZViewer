@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; frame-src 'self' http://127.0.0.1:* http://localhost:* https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' http://127.0.0.1:* http://localhost:* https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>ZViewer · 控制台</title>
   <link rel="icon" href="app-icon.png" type="image/png">
   <link rel="stylesheet" href="tokens.css">
@@ -16,6 +16,7 @@
   <script src="app.js" defer></script>
   <script src="crawler_ui.js" defer></script>
   <script src="live.js" defer></script>
+  <script src="screen-share.js" defer></script>
 </head>
 <body>
   <div class="windowbar">
@@ -56,7 +57,7 @@
   </aside>
   <div class="main-shell">
     <header class="toolbar">
-      <div><span class="breadcrumb">工作空间</span><span class="slash">/</span><span id="crumb">服务总览</span></div>
+      <div class="crumb-line"><span class="breadcrumb">工作空间</span><span class="slash">/</span><span id="crumb">服务总览</span><button id="web-refresh" class="crumb-action" type="button" title="刷新网页端" aria-label="刷新网页端" hidden><span data-icon="refresh"></span></button></div>
       <div class="toolbar-right">
         <button id="tray-button" class="toolbar-button"><span data-icon="tray"></span><span id="tray-label">托盘预览</span></button>
         <button id="theme-button" class="toolbar-button icon-only" aria-label="切换主题" title="主题：跟随系统"><span class="icon-glyph">&#xE706;</span></button>

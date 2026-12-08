@@ -1,8 +1,6 @@
 {
   "bucket": "modules/music",
   "items": [
-    "已展示全部回复",
-    "已自动播放相关推荐：{{name}}",
     "以视频音频作为歌曲播放",
     "音乐",
     "音乐分区",
@@ -120,6 +118,8 @@
     "UI 底部",
     "UI 模糊浓度",
     "UI 上方",
-    "UI 透明度"
+    "UI 透明度",
+    "useMusicPlayer 必须在 MusicPlayerProvider 内使用",
+    "VIP 歌曲需登录后播放"
   ]
 }

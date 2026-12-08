@@ -338,9 +338,29 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 	// Match the literal endpoint, rejecting encoded aliases such as "/%73ignal",
 	// just as the sibling HTTP router's requestPath does.
-	if request.URL.EscapedPath() != "/signal" || request.URL.RawQuery != "" {
+	if request.URL.EscapedPath() != "/signal" {
 		rejectUpgrade(writer, http.StatusNotFound)
 		return
+	}
+	// 只放行站点通行证参数。
+	//
+	// 通行证本来是 cookie，但桌面壳把网页端放在 wails.localhost 的 iframe 里，
+	// 属于第三方上下文，SameSite=Lax 的 cookie 既写不进也回传不了，后端于是
+	// 把同签名票据发给前端、由信令 URL 用 site 参数带回来。以前这里一律拒绝
+	// 任何 query，导致带票据的升级全被 404，房主与观众都停在重连循环里，
+	// 观众永远拿不到画面。其它参数仍然拒绝，保持「字面端点」的约束。
+	if request.URL.RawQuery != "" {
+		query, err := url.ParseQuery(request.URL.RawQuery)
+		if err != nil {
+			rejectUpgrade(writer, http.StatusBadRequest)
+			return
+		}
+		for key := range query {
+			if key != "site" {
+				rejectUpgrade(writer, http.StatusNotFound)
+				return
+			}
+		}
 	}
 	s.mu.Lock()
 	if s.closing {
