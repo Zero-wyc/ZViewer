@@ -114,6 +114,23 @@ const SHARE_ROUTE_POLICY: PiikRoutePolicy = {
   natPrediction: false,
 }
 
+/**
+ * 服务端错误码 → 用户看得懂的话。
+ *
+ * 直接拼「CODE: message」时，用户看到的是
+ * `HOST_ALREADY_CONNECTED: A host is already connected`——既不知道发生了什么，
+ * 也不知道该关掉哪个窗口。只映射能给出动作的码，其余仍保留原始信息便于排查。
+ */
+const SIGNAL_ERROR_TEXT: Record<string, () => string> = {
+  HOST_ALREADY_CONNECTED: () =>
+    t('这个房间已有另一个窗口在推流，请先关闭那边，或等十几秒后重试'),
+  ROOM_FULL: () => t('房间人数已满，请稍后再试'),
+  ROOM_NOT_FOUND: () => t('房间不存在或已关闭'),
+  INVALID_TOKEN: () => t('连接凭证已失效，正在重新获取'),
+  AUTH_REQUIRED: () => t('缺少站点访问凭证，请刷新页面'),
+  FORBIDDEN: () => t('当前房间的设置不允许这种连接方式'),
+}
+
 export class PiikShareSession {
   private readonly roomID: string
   private readonly handlers: ShareSessionHandlers
@@ -364,8 +381,10 @@ export class PiikShareSession {
       }
       case 'error': {
         const error = message as { code?: string; message?: string }
+        const code = String(error.code ?? 'ERROR')
+        const friendly = SIGNAL_ERROR_TEXT[code]
         this.handlers.onError(
-          `${error.code ?? 'ERROR'}: ${error.message ?? ''}`
+          friendly ? friendly() : `${code}: ${error.message ?? ''}`
         )
         return
       }

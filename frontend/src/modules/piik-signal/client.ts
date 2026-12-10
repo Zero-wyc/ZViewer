@@ -66,13 +66,43 @@ export function signalUrl(): string {
   return url.toString()
 }
 
-/** 32 位十六进制的不透明 id，服务端用 `ValidOpaqueID` 校验。 */
-export function clientId(): string {
+/** sessionStorage 里存 clientId 的键；刷新后要复用同一个身份。 */
+const CLIENT_ID_STORAGE_KEY = 'zviewer:piik-client-id'
+const CLIENT_ID_PATTERN = /^[0-9a-f]{32}$/
+
+function randomClientId(): string {
   const bytes = new Uint8Array(16)
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(
     ''
   )
+}
+
+/**
+ * 32 位十六进制的不透明 id，服务端用 `ValidOpaqueID` 校验。
+ *
+ * 必须跨刷新稳定：Piik 靠 clientId 认定「是不是同一个参与者」。
+ * 每次页面加载都换新 id 会带来两个问题——房主刷新时旧 WebSocket 还没被
+ * 服务端判死，新连接直接撞 HOST_ALREADY_CONNECTED；观众刷新时服务端当成
+ * 新观众，旧节点要等心跳超时（30s）才清，期间拓扑里挂着一个收不到流的僵尸。
+ *
+ * 存在 sessionStorage：刷新、前进后退保留，新标签页独立（不会互踢）。
+ * 隐私模式或沙箱 iframe 里读写可能直接抛，这时退化成每次随机，至少不断连。
+ */
+export function clientId(): string {
+  try {
+    const saved = window.sessionStorage.getItem(CLIENT_ID_STORAGE_KEY)
+    if (saved && CLIENT_ID_PATTERN.test(saved)) return saved
+  } catch {
+    // 存不了就生成新的，下面同样兜住写入失败
+  }
+  const created = randomClientId()
+  try {
+    window.sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, created)
+  } catch {
+    // 忽略：本次会话仍可用，只是刷新后会换身份
+  }
+  return created
 }
 
 export class PiikSignalClient {
@@ -97,6 +127,11 @@ export class PiikSignalClient {
     (code: string, message: string) => void
   >()
   private lastStatus: SignalStatus = 'idle'
+
+  private readonly handlePageHide = (event: PageTransitionEvent) => {
+    if (event.persisted) return
+    this.stop()
+  }
 
   peerId = ''
   authenticated: PiikAuthenticated | null = null
@@ -137,12 +172,21 @@ export class PiikSignalClient {
 
   async start(): Promise<void> {
     if (this.stopped || this.socket) return
+    // 页面真正离开时主动关一次：刷新/关标签页不一定等得到 React 的
+    // effect cleanup，靠浏览器回收 TCP 会让服务端多留半开连接几秒，
+    // 正好卡在下一个页面的认证上。bfcache（persisted）不算离开。
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', this.handlePageHide)
+    }
     this.setStatus(this.attempt === 0 ? 'connecting' : 'reconnecting')
     await this.connect()
   }
 
   stop(): void {
     this.stopped = true
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.handlePageHide)
+    }
     this.clearTimers()
     const socket = this.socket
     this.socket = null

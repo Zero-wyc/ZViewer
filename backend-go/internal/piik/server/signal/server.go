@@ -819,6 +819,12 @@ func (s *Server) authenticate(sess *session, request authRequest) {
 		go s.authenticateWithPassword(sess, request)
 		return
 	}
+	// 房主身份以 clientId 为准：同一个人重连会被替换。反过来，如果旧占位
+	// 对应的 session 已经不在（进程被强杀、清过缓存、换设备重进），clientId
+	// 对不上时不能把新连接拒在 HOST_ALREADY_CONNECTED 上——那里其实没人推流。
+	if request.role == protocol.RoleHost {
+		s.releaseStaleHost(request.roomID)
+	}
 	participant, err := s.store.ConnectParticipant(room.ConnectParticipantInput{
 		RoomID:      request.roomID,
 		Role:        request.role,
@@ -833,6 +839,21 @@ func (s *Server) authenticate(sess *session, request authRequest) {
 		s.completeAuthentication(sess, request, participant)
 	}
 	s.finishAuthenticating(sess)
+}
+
+// releaseStaleHost 清掉「宿主 session 已经不在」的房主占位。
+//
+// 调用方必须持有 s.mu（sessionsByID 由它保护）。store 那侧有自己的锁，
+// 与 s.mu 的先后顺序和 DisconnectParticipant 的其它调用点一致。
+func (s *Server) releaseStaleHost(roomID string) {
+	host, ok := s.store.GetConnectedHost(roomID)
+	if !ok || host.SessionID == "" {
+		return
+	}
+	if _, alive := s.sessionsByID[host.SessionID]; alive {
+		return
+	}
+	_, _ = s.store.DisconnectParticipant(roomID, host.PeerID, host.SessionID)
 }
 
 // finishAuthenticating is the `.finally` of `void this.authenticate(...)`.
