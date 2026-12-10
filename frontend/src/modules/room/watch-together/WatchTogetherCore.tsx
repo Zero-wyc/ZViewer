@@ -809,8 +809,8 @@ export function WatchTogetherCore({
         video.muted = !video.muted
         return
       }
-      // 方向键：左右 5s，上下 5% 音量
-      const canControl = isHost || hostOffline
+      // 方向键：房主直接切，观众发请求；房主离线时房间跟随服务器时钟，观众不再本地跳转
+      const canControl = isHost
       if (e.key === 'ArrowLeft') {
         e.preventDefault()
         const cur = video.currentTime

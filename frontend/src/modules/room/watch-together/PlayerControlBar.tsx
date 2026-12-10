@@ -231,7 +231,6 @@ interface PlayerControlBarProps {
 
 export function PlayerControlBar({
   isHost,
-  hostOffline = false,
   videoRef,
   watchTogether,
   isPlaying,
@@ -269,8 +268,9 @@ export function PlayerControlBar({
       ? Math.min(1, Math.max(0, watchTogether.currentTime / duration))
       : null
 
-  // 可直接控制播放：房主或房主离线后的观众
-  const canControl = isHost || hostOffline
+  // 可直接控制播放：仅房主。房主离线后房间转入服务器时钟，观众只读跟随，
+  // 避免多人各自拖动把房间进度彻底打散（接管主持在后续版本提供）
+  const canControl = isHost
 
   // 本地进度与服务器/房主进度的时间差（秒），用于动态调整同步线视觉强度
   const serverTimeDiff =

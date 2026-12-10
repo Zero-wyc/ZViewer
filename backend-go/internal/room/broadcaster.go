@@ -24,6 +24,8 @@ type serverHeartbeatPayload struct {
 	RoomID     string    `json:"roomId"`
 	State      *Playback `json:"state"`
 	HostOnline bool      `json:"hostOnline"`
+	// Hostless 表示房间已进入无主持（房主超过宽限期未回），进度完全由服务器驱动
+	Hostless bool `json:"hostless,omitempty"`
 }
 
 // syncHeartbeatPayload 是 sync-heartbeat 的载荷
@@ -32,6 +34,7 @@ type syncHeartbeatPayload struct {
 	Source     string    `json:"source"`
 	State      *Playback `json:"state"`
 	HostOnline bool      `json:"hostOnline"`
+	Hostless   bool      `json:"hostless,omitempty"`
 }
 
 type hostOnlineEntry struct {
@@ -128,16 +131,19 @@ func (b *Broadcaster) broadcastAll() {
 		}
 
 		hostOnline := b.isHostOnlineCached(roomID)
+		hostless := b.svc.IsHostless(roomID)
 
 		hub.EmitRoom(roomID, "server-heartbeat", serverHeartbeatPayload{
 			RoomID:     roomID,
 			State:      state,
 			HostOnline: hostOnline,
+			Hostless:   hostless,
 		})
 		hub.EmitRoom(roomID, "sync-heartbeat", syncHeartbeatPayload{
 			Source:     "server",
 			State:      state,
 			HostOnline: hostOnline,
+			Hostless:   hostless,
 		})
 	}
 }

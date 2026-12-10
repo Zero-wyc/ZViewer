@@ -44,6 +44,8 @@ func (s *Service) handleSharerReady(sc *sio.Socket, args []json.RawMessage, ack 
 		return
 	}
 
+	// 房主明确宣布就绪，等同于主持恢复：清无主持标记，房间回到 hosted
+	s.clearHostless(roomID)
 	s.Hub.EmitRoomExcept(roomID, sc.ID, "sharer-ready", map[string]any{"roomId": roomID})
 	ackOK(ack, nil)
 }

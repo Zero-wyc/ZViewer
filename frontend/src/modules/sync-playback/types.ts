@@ -131,9 +131,14 @@ export interface SyncHeartbeatPayload {
   state?: WatchTogetherState
   /**
    * 服务器心跳附带的房主在线状态，仅 source='server' 时填充
-   * 观众据此校正自主控制模式标记，覆盖错过 host-disconnected 的场景
+   * 观众据此校正跟随状态，覆盖错过 host-disconnected 的场景
    */
   hostOnline?: boolean
+  /**
+   * 房间已进入「无主持」（房主超过宽限期未回），进度完全由服务器时钟驱动
+   * 与 hostOnline=false 的区别：宽限期内房主可能只是闪断，hostless 才是确定接管
+   */
+  hostless?: boolean
 }
 
 /** `viewer-joined` 事件 payload：观众加入房间通知 */

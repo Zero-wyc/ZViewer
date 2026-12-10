@@ -3,11 +3,20 @@ package room
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"zviewer/backend/internal/store"
 )
+
+// MaxHostDriftBeforeRebase 是房主采样与服务器推算值的最大允许偏差（秒）
+//
+// 服务器是唯一时间轴，房主的周期上报只是「采样」。偏差在这个量级内视为
+// 播放器缓冲/掉帧造成的噪声，保留服务器自己的锚点；超过才认为房主真的
+// 拖过进度条（CONTROL 丢失或旧客户端），用上报值重设锚点。
+const MaxHostDriftBeforeRebase = 3.0
 
 // 落盘节流的两个窗口
 // state 是房主侧 500ms 级的高频推送、心跳是 2s 一次，都不该每次都写库
@@ -99,13 +108,27 @@ func (m *PlaybackMemory) ApplyHostHeartbeat(
 		m.mu.Unlock()
 		return nil
 	}
-	c.state.CurrentTime = CompensateTransportDelay(TransportDelayParams{
+	reported := CompensateTransportDelay(TransportDelayParams{
 		CurrentTime:  hb.CurrentTime,
 		ClientTs:     clientTs,
 		PlaybackRate: hb.PlaybackRate,
 		IsPlaying:    hb.IsPlaying,
 		Now:          now,
 	})
+	// 服务器期望位置：与 Advanced 同口径，只是不再额外取锁
+	expected := c.state.CurrentTime
+	if c.state.IsPlaying {
+		expected += float64(now-c.state.UpdatedAt) / 1000 * c.state.PlaybackRate
+	}
+	rateChanged := hb.PlaybackRate > 0 && math.Abs(hb.PlaybackRate-c.state.PlaybackRate) > 0.001
+	// 纯进度采样且偏差在容差内：不动锚点。房主缓冲、掉帧、音频时钟漂移都会带来这种噪声，
+	// 每次都接受等于把服务器时钟交给房主的播放器
+	if hb.IsPlaying == c.state.IsPlaying && !rateChanged &&
+		math.Abs(reported-expected) <= MaxHostDriftBeforeRebase {
+		m.mu.Unlock()
+		return nil
+	}
+	c.state.CurrentTime = reported
 	c.state.IsPlaying = hb.IsPlaying
 	if hb.PlaybackRate > 0 {
 		c.state.PlaybackRate = hb.PlaybackRate
@@ -122,6 +145,58 @@ func (m *PlaybackMemory) ApplyHostHeartbeat(
 		return m.flushToDB(ctx, roomID)
 	}
 	return nil
+}
+
+// ApplyHostSample 处理房主周期上报的完整播放状态，语义是「采样」而不是「覆盖」
+//
+// 返回 rebased 表示是否重设了服务器锚点。只有四类情况会重设：
+//   - 首次上报（还没有基线）
+//   - 换片（sourceUrl / sourceType 变化）
+//   - 播放意图变化（isPlaying 或 playbackRate）
+//   - 与服务器推算值偏差超过 MaxHostDriftBeforeRebase（房主 seek 但 CONTROL 没到）
+//
+// 其余情况服务器保留自己的时间轴，房主会被 sync-heartbeat 拉回服务器进度。
+func (m *PlaybackMemory) ApplyHostSample(
+	ctx context.Context,
+	roomID string,
+	sample Playback,
+	hostSocketID string,
+	clientTs int64,
+	currentMovieID *int64,
+) (bool, error) {
+	current, err := m.Raw(ctx, roomID)
+	if errors.Is(err, ErrNoPlayback) {
+		return true, m.SetPlayback(ctx, roomID, sample, hostSocketID, clientTs, currentMovieID)
+	}
+	if err != nil {
+		return false, err
+	}
+
+	reported := CompensateTransportDelay(TransportDelayParams{
+		CurrentTime:  sample.CurrentTime,
+		ClientTs:     clientTs,
+		PlaybackRate: sample.PlaybackRate,
+		IsPlaying:    sample.IsPlaying,
+		Now:          nowMillis(),
+	})
+
+	sourceChanged := sample.SourceURL != current.SourceURL || sample.SourceType != current.SourceType
+	rateChanged := math.Abs(sample.PlaybackRate-current.PlaybackRate) > 0.001
+	if sourceChanged || sample.IsPlaying != current.IsPlaying || rateChanged {
+		sample.CurrentTime = reported
+		return true, m.SetPlayback(ctx, roomID, sample, hostSocketID, 0, currentMovieID)
+	}
+
+	advanced, err := m.Advanced(ctx, roomID)
+	if err != nil {
+		return false, err
+	}
+	if advanced == nil || math.Abs(reported-advanced.CurrentTime) <= MaxHostDriftBeforeRebase {
+		return false, nil
+	}
+	// 大跳变：房主确实换了位置，接受为新的锚点
+	sample.CurrentTime = reported
+	return true, m.SetPlayback(ctx, roomID, sample, hostSocketID, 0, currentMovieID)
 }
 
 // Raw 返回未推算的原始状态，房主重连恢复最后已知进度时用

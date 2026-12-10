@@ -45,6 +45,12 @@ export interface UseServerHeartbeatOptions {
 
 export type UseServerHeartbeatReturn = void
 
+/**
+ * 房主端偏离服务器超过这个值才硬校正（秒）
+ * 房主只是采样者，不做高精度跟随：缓冲、掉帧都会带来秒级噪声，硬纠会一直打断播放
+ */
+const HOST_DRIFT_CORRECTION_THRESHOLD = 2
+
 /** 除 currentTime 外状态是否等价：心跳每 2s 到达，只在不进度字段变化时写 store */
 function isSameExceptProgress(
   a: WatchTogetherState,
@@ -118,9 +124,9 @@ export function useServerHeartbeat({
         suppressedSkipCountRef.current = 0
       }
 
-      // 房主离线后不覆盖观众的 play/pause/seek；URL 过期由 video error 检测
-      if (hostOfflineRef.current) return
-
+      // 房主离线也继续应用：服务端才是唯一时间轴，所有端都必须收敛到它。
+      // 旧行为是「离线后各自自主控制」，几个人各拖一次进度，房间就再也回不到同一位置。
+      // URL 过期由 video error 检测，不依赖这个早退。
       const state = restoreStateSnapshot(
         useRoomStore.getState().watchTogether,
         payload.state
@@ -164,7 +170,11 @@ export function useServerHeartbeat({
       }
 
       // 只在不进度字段变化时写 store，避免每 2s 心跳触发全量重渲染
-      if (!isSameExceptProgress(watchTogetherRef.current, state)) {
+      // 房主端不写：房主 store 由本地 video 事件维护，用服务器值覆盖会让控制栏显示来回跳
+      if (
+        !isHostRef.current &&
+        !isSameExceptProgress(watchTogetherRef.current, state)
+      ) {
         setWatchTogether(state)
       }
 
@@ -233,6 +243,12 @@ export function useServerHeartbeat({
       }
       const rate = state.playbackRate > 0 ? state.playbackRate : 1
       const diff = Math.abs(video.currentTime - state.currentTime)
+      // 房主端：服务器是权威，但房主正在缓冲或拖动时不校准，避免打断正常播放。
+      // 阈值放宽到 2s，只纠正真正跑偏的情况，日常噪声由后端采样逻辑吸收
+      if (isHostRef.current) {
+        if (video.seeking || video.readyState < 3) return
+        if (diff <= HOST_DRIFT_CORRECTION_THRESHOLD) return
+      }
       const threshold = getAdaptiveSeekThreshold(rate)
 
       if (diff <= threshold) {
@@ -281,23 +297,37 @@ export function useServerHeartbeat({
         })
       }
     },
-    [videoRef, suppressEventsRef, setWatchTogether, seekTo, reloadVideo]
+    [
+      videoRef,
+      suppressEventsRef,
+      setWatchTogether,
+      seekTo,
+      reloadVideo,
+      isHostRef,
+    ]
   )
 
   useEffect(() => {
-    if (!socket || isHostRef.current) return
+    if (!socket) return
 
     // 只监听 sync-heartbeat（source='server'）：后端同时双发，绑两个事件会重复处理
     const handleSyncHeartbeat = (payload: SyncHeartbeatPayload) => {
       if (payload.source === 'server' && payload.state) {
         // hostOnline 覆盖离线标记，处理观众在 host-disconnected 之后加入 / 刷新 / 重连
-        // 否则暂停操作每 2s 被心跳的 isPlaying=true 拉回播放
-        // hostOnline=true 时恢复跟随并置重连过渡标记
+        // 房主端也订阅：服务器是唯一权威时钟，房主跑偏时同样要被拉回
         if (payload.hostOnline === false && !hostOfflineRef.current) {
           hostOfflineRef.current = true
           hostLeftNotifiedRef.current = false
           useRoomStore.getState().setHostOffline(true)
-          message.info(t('房主已离开，您可以自主控制播放'))
+          if (!isHostRef.current) {
+            message.info(
+              t(
+                payload.hostless
+                  ? '房主已离开，正在跟随服务器进度播放'
+                  : '房主暂时离线，正在跟随服务器进度播放'
+              )
+            )
+          }
         } else if (payload.hostOnline === true && hostOfflineRef.current) {
           hostOfflineRef.current = false
           hostLeftNotifiedRef.current = false
@@ -324,10 +354,10 @@ export function useServerHeartbeat({
 
     const intervalId = setInterval(() => {
       const video = videoRef.current
-      // 守卫：源未就绪 / 抑制期 / 自主控制 / 过期 / seek 中 / 上一查在途
+      // 守卫：源未就绪 / 抑制期 / 过期 / seek 中 / 上一查在途
+      // 房主离线不再跳过：服务器是唯一时间轴，观众也要持续自检收敛
       if (!video || !video.currentSrc) return
       if (suppressEventsRef.current) return
-      if (hostOfflineRef.current) return
       if (urlExpiredRef.current) return
       if (isReloadingRef.current) return
       if (video.seeking) return
@@ -348,8 +378,8 @@ export function useServerHeartbeat({
           if (!response?.success || !response.data?.needsSync) return
           const state = response.data.state
           if (!state) return
-          // ack 等待期间可能进入抑制 / 自主控制，应用前再校验一次
-          if (suppressEventsRef.current || hostOfflineRef.current) return
+          // ack 等待期间可能进入抑制，应用前再校验一次
+          if (suppressEventsRef.current) return
           // 复用心跳的校正路径（软同步 / 硬 seek）
           handleServerHeartbeat({ roomId: '', state })
         }
@@ -377,7 +407,7 @@ export function useServerHeartbeat({
       useRoomStore.getState().setHostOffline(true)
       if (hostLeftNotifiedRef.current) return
       hostLeftNotifiedRef.current = true
-      message.info(t('房主已离开，您可以自主控制播放'))
+      message.info(t('房主暂时离线，正在跟随服务器进度播放'))
     }
 
     // sharer-ready 重置离线标记

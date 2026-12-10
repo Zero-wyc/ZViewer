@@ -465,6 +465,8 @@ func (s *Service) handleRegisterHost(sc *sio.Socket, args []json.RawMessage, ack
 	}
 
 	sc.Join(payload.RoomID)
+	// 房主身份恢复即主持恢复：清掉无主持标记并通知房间，观众从「跟随服务器」切回「跟随房主」
+	s.clearHostless(payload.RoomID)
 	if room, err := s.Rooms.FindByRoomID(ctx, payload.RoomID); err == nil {
 		s.sendStreamStatus(sc.ID, room)
 	}

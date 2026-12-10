@@ -91,18 +91,50 @@ func (s *Service) handleWatchTogetherState(sc *sio.Socket, args []json.RawMessag
 		return
 	}
 
-	if err := s.Playback.SetPlayback(ctx, payload.RoomID, state, sc.ID, payload.ClientTs, s.currentMovieID(payload.RoomID)); err != nil {
+	// 房主上报的是「采样」，不是权威值：只有意图变化或大跳变才重设服务器锚点，
+	// 正常播放中的缓冲/掉帧噪声不会把服务器时钟拽偏
+	if _, err := s.Playback.ApplyHostSample(ctx, payload.RoomID, state, sc.ID, payload.ClientTs, s.currentMovieID(payload.RoomID)); err != nil {
 		s.Logger.Printf("[watch-together-state] 写入播放状态失败: %v", err)
 		ackFail(ack, "同步失败")
 		return
 	}
 
+	// 广播服务器时间轴而不是房主原文：房主允许与服务器有 MaxHostDriftBeforeRebase 的偏差，
+	// 原样转发会把这个偏差复制给所有观众。其余字段（源、字幕、hostCliEnabled）保持不变
 	s.emitRoomExcept(sc, payload.RoomID, "watch-together-state", syncStateBroadcast{
-		State: payload.State,
-		Diff:  payload.Diff,
+		State: s.serverTimelineState(ctx, payload.RoomID, payload.State),
 		Seq:   payload.Seq,
 	})
 	ackOK(ack, nil)
+}
+
+// serverTimelineState 用服务器推算值覆盖房主上报里的时间字段，其余字段（源地址、字幕、
+// hostCliEnabled、清晰度等）原样保留
+//
+// 任何一步失败都退回原文：宁可让观众看到房主的时间，也不要因为一处格式问题断了整条同步
+func (s *Service) serverTimelineState(ctx context.Context, roomID string, raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+	advanced, err := s.Playback.Advanced(ctx, roomID)
+	if err != nil || advanced == nil {
+		return raw
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return raw
+	}
+	obj["currentTime"] = advanced.CurrentTime
+	obj["isPlaying"] = advanced.IsPlaying
+	obj["playbackRate"] = advanced.PlaybackRate
+	obj["updatedAt"] = advanced.UpdatedAt
+	// 房主连接标识对观众没有意义，留着会被误当成「房主换了连接」
+	delete(obj, "hostSocketId")
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 type roomPayload struct {

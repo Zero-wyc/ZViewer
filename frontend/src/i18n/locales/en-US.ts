@@ -1563,6 +1563,10 @@ const enUS: Record<string, string> = {
   '房主已拒绝{{value}}': 'The host declined: {{value}}',
   '房主已拒绝调节播放进度': 'The host declined the seek request',
   '房主已离开，您可以自主控制播放': 'The host left, you can control playback',
+  '房主暂时离线，正在跟随服务器进度播放':
+    'The host is temporarily offline, following server progress',
+  '房主已离开，正在跟随服务器进度播放':
+    'The host left, following server progress',
   '房主已同意{{value}}': 'The host allowed: {{value}}',
   '房主已同意调节播放进度': 'The host allowed the seek',
   '分类标签规则设置': 'Category tag rules',
@@ -2128,6 +2132,12 @@ const enUS: Record<string, string> = {
   '直连失败，等待重新分配': 'Direct connection failed, waiting for reassignment',
   'ICE 状态：{{state}}': 'ICE state: {{state}}',
   'STUN 服务器不可达：{{url}}': 'STUN server unreachable: {{url}}',
+  '这个房间已有另一个窗口在推流，请先关闭那边，或等十几秒后重试': 'Another window is already casting in this room. Close it, or retry in a few seconds.',
+  '房间人数已满，请稍后再试': 'The room is full. Please try again later.',
+  '房间不存在或已关闭': 'This room does not exist or has been closed.',
+  '连接凭证已失效，正在重新获取': 'The connection credential expired. Reacquiring it now.',
+  '缺少站点访问凭证，请刷新页面': 'Site access credential is missing. Please refresh the page.',
+  '当前房间的设置不允许这种连接方式': 'The current room settings do not allow this connection type.',
 
   // modules/piik-signal
   '客户端发了一条服务端不认识的消息': 'The client sent a message the server does not recognize',

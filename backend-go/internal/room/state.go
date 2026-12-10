@@ -13,9 +13,14 @@ import (
 	"zviewer/backend/internal/voicertc"
 )
 
-// HostReconnectGrace 是房主断线后的重连宽限期，超时后按「自动删除无人房间」开关决定是否关闭
-// 它决定观众能在无房主状态下停留多久，改动需同步前端文案
+// HostReconnectGrace 是房主断线后的重连宽限期，超时后房间转入「无主持」而不是关闭
+// 它决定观众能看到「房主暂时掉线」提示多久，改动需同步前端文案
 const HostReconnectGrace = 10 * time.Minute
+
+// HostlessTTL 是无主持房间的存活上限
+// 到期时若房间里还有人（或 OBS 仍在推流）就续期，真的空了才按开关关房
+// 这样房主关掉电脑不会影响别人继续看，房间也不会永久堆积
+const HostlessTTL = 2 * time.Hour
 
 // StreamPushService separates media availability from a specific live publisher.
 type StreamPushService interface {
@@ -114,6 +119,8 @@ type Service struct {
 	states          map[string]*RuntimeState
 	timers          map[string]*time.Timer
 	streamOfflineAt map[string]time.Time
+	// hostlessSince 记录房间进入无主持状态的时刻；有值即代表房主不在、由服务器时钟驱动
+	hostlessSince map[string]time.Time
 
 	// live2d 是房间悬浮层的高频状态，每客户端 15Hz 上报指针
 	// 独立锁与生命周期，不参与 RuntimeState 序列化，也不进 DB
@@ -178,6 +185,7 @@ func NewService(deps Deps) *Service {
 		states:          make(map[string]*RuntimeState),
 		timers:          make(map[string]*time.Timer),
 		streamOfflineAt: make(map[string]time.Time),
+		hostlessSince:   make(map[string]time.Time),
 		perm:            newPermCache(),
 		live2d:          newLive2DStore(),
 	}
@@ -443,25 +451,30 @@ func (s *Service) hostControlDisconnected(ctx context.Context, roomID, socketID 
 	s.startHostReconnectTimer(roomID, socketID)
 }
 
-// CloseAfterHostGrace 是重连定时器回调，按「自动删除无人房间」开关决定是否关闭
-// 开关关闭时房间保留，观众可继续停留；读设置失败按关闭处理
+// CloseAfterHostGrace 是重连定时器回调
+//
+// 房主没回来时房间不再直接关闭，而是转入「无主持」：播放基线保留、服务器心跳继续外推，
+// 观众可以一直看下去。房间的存亡改为由「还有没有人」决定（见 CloseHostlessRoom）——
+// 这是「房主下线不影响其他成员观看」的关键一步。
 func (s *Service) CloseAfterHostGrace(ctx context.Context, settings *store.Settings, roomID, sharerSocketID string) {
 	room, err := s.Rooms.FindByRoomID(ctx, roomID)
 	if errors.Is(err, store.ErrRoomNotFound) || (err == nil && (room == nil || room.Status != "active")) {
 		return
 	}
 	if err != nil {
-		s.logf("[room] 读取房间失败，延后关闭 %s: %v", roomID, err)
+		s.logf("[room] 读取房间失败，延后判定 %s: %v", roomID, err)
 		s.startHostReconnectTimer(roomID, sharerSocketID)
 		return
 	}
 	sharer, err := s.Sharer(ctx, roomID)
 	if err != nil {
-		s.logf("[room] 读取房主失败，延后关闭 %s: %v", roomID, err)
+		s.logf("[room] 读取房主失败，延后判定 %s: %v", roomID, err)
 		s.startHostReconnectTimer(roomID, sharerSocketID)
 		return
 	}
 	if sharer != nil && (s.Hub == nil || s.Hub.Connected(sharer.SocketID)) {
+		// 宽限期内房主已经回来，会话是新的，清掉可能残留的无主持标记
+		s.clearHostless(roomID)
 		return
 	}
 	// OBS publishes independently of the browser. Keep checking so a later
@@ -483,15 +496,128 @@ func (s *Service) CloseAfterHostGrace(ctx context.Context, settings *store.Setti
 	if room.Mode == "screen-share" && room.ShareMethod == "stream-push" && s.Hub != nil {
 		s.Hub.EmitRoom(roomID, "host-disconnected", map[string]any{"roomId": roomID})
 	}
+	// 屏幕共享的媒体源是房主的浏览器 / OBS 进程，人走了就没有源，转无主持只会留一块黑屏，
+	// 因此保持原有的「宽限期后回收」；一起看与一起听每端各自拉流，才具备服务端接管的条件
+	if room.Mode == "screen-share" {
+		if settings != nil {
+			cfg, err := settings.Get(ctx)
+			if err != nil {
+				s.Logger.Printf("[room] 读取设置失败，按默认关闭房间 %s: %v", roomID, err)
+			} else if !cfg.AutoDeleteInactiveRooms {
+				s.Logger.Printf("[room] 自动删除无人房间已关闭，保留房间 %s", roomID)
+				return
+			}
+		}
+		if err := s.CloseAndNotify(ctx, roomID, sharerSocketID); err != nil {
+			s.Logger.Printf("[room] 关闭房间 %s 失败: %v", roomID, err)
+		}
+		return
+	}
+	// 一起看 / 一起听：转无主持，房间继续存活，进度由服务器时间轴驱动
+	s.markHostless(roomID)
+	s.startHostlessTimer(roomID, sharerSocketID)
+}
+
+// markHostless 把房间转入无主持状态，只在首次进入时广播
+// 幂等：重复调用只刷新时间，不重复通知
+func (s *Service) markHostless(roomID string) {
+	s.mu.Lock()
+	_, existed := s.hostlessSince[roomID]
+	s.hostlessSince[roomID] = time.Now()
+	s.mu.Unlock()
+	if existed {
+		return
+	}
+	s.logf("[room] 房主离线超过宽限期，房间 %s 转入无主持，观众继续跟随服务器进度", roomID)
+	if s.Hub != nil {
+		s.Hub.EmitRoom(roomID, "host-changed", map[string]any{
+			"roomId": roomID,
+			"state":  "hostless",
+		})
+	}
+}
+
+// clearHostless 房主回来后恢复主持状态，并取消无主持回收定时器
+func (s *Service) clearHostless(roomID string) {
+	s.mu.Lock()
+	_, existed := s.hostlessSince[roomID]
+	delete(s.hostlessSince, roomID)
+	s.mu.Unlock()
+	if !existed {
+		return
+	}
+	s.logf("[room] 房主回到房间 %s，恢复主持", roomID)
+	s.CancelReconnectTimer(roomID)
+	if s.Hub != nil {
+		s.Hub.EmitRoom(roomID, "host-changed", map[string]any{
+			"roomId": roomID,
+			"state":  "hosted",
+		})
+	}
+}
+
+// IsHostless 判断房间当前是否由服务器时钟驱动（房主不在）
+func (s *Service) IsHostless(roomID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.hostlessSince[roomID]
+	return ok
+}
+
+// HostlessSince 返回房间进入无主持的时刻，供诊断与前端展示
+func (s *Service) HostlessSince(roomID string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.hostlessSince[roomID]
+	return at, ok
+}
+
+// startHostlessTimer 启动无主持房间的回收判定
+func (s *Service) startHostlessTimer(roomID, sharerSocketID string) {
+	s.startReconnectTimer(roomID, HostlessTTL, func() {
+		ctx, cancel := handlerCtx()
+		defer cancel()
+		s.CloseHostlessRoom(ctx, s.Settings, roomID, sharerSocketID)
+	})
+}
+
+// CloseHostlessRoom 是无主持房间的到期判定
+// 有人 → 续期；房主回来 / OBS 仍在推 → 恢复正常；真的空了 → 按开关关房
+func (s *Service) CloseHostlessRoom(ctx context.Context, settings *store.Settings, roomID, sharerSocketID string) {
+	room, err := s.Rooms.FindByRoomID(ctx, roomID)
+	if errors.Is(err, store.ErrRoomNotFound) || (err == nil && (room == nil || room.Status != "active")) {
+		s.clearHostless(roomID)
+		return
+	}
+	if err != nil {
+		s.logf("[room] 读取房间失败，延后回收 %s: %v", roomID, err)
+		s.startHostlessTimer(roomID, sharerSocketID)
+		return
+	}
+	if sharer, err := s.Sharer(ctx, roomID); err == nil && sharer != nil &&
+		(s.Hub == nil || s.Hub.Connected(sharer.SocketID)) {
+		s.clearHostless(roomID)
+		return
+	}
+	if s.IsStreamPublishing(room) {
+		s.startHostlessTimer(roomID, sharerSocketID)
+		return
+	}
+	// 房间里还有人：续期，不关。观众没有义务为空房间买单，但也没必要被赶走
+	if s.Hub != nil && s.Hub.MemberCount(roomID) > 0 {
+		s.startHostlessTimer(roomID, sharerSocketID)
+		return
+	}
 	if settings != nil {
 		cfg, err := settings.Get(ctx)
 		if err != nil {
 			s.Logger.Printf("[room] 读取设置失败，按默认关闭房间 %s: %v", roomID, err)
 		} else if !cfg.AutoDeleteInactiveRooms {
-			s.Logger.Printf("[room] 自动删除无人房间已关闭，保留房间 %s", roomID)
+			s.Logger.Printf("[room] 自动删除无人房间已关闭，保留无主持房间 %s", roomID)
 			return
 		}
 	}
+	s.logf("[room] 无主持房间 %s 已无人，回收", roomID)
 	if err := s.CloseAndNotify(ctx, roomID, sharerSocketID); err != nil {
 		s.Logger.Printf("[room] 关闭房间 %s 失败: %v", roomID, err)
 	}
@@ -520,6 +646,9 @@ func (s *Service) CloseAndNotify(ctx context.Context, roomID, sharerSocketID str
 
 	s.Delete(roomID)
 	s.CancelReconnectTimer(roomID)
+	s.mu.Lock()
+	delete(s.hostlessSince, roomID)
+	s.mu.Unlock()
 
 	if err := s.Playback.Clear(ctx, roomID); err != nil {
 		s.Logger.Printf("[room] 清理播放记忆失败 %s: %v", roomID, err)
