@@ -1,6 +1,9 @@
 {
+  "bucket": "components/ui",
   "items": [
     "[FontPicker] Failed to enumerate system fonts:",
+    "",
+    "",
     "Serif",
     "Monospace",
     "FangSong",
@@ -11,6 +14,7 @@
     "Scan local system fonts",
     "List every font installed on this device (requires browser permission)",
     "PingFang",
+    "",
     "Enter a number",
     "Select an option",
     "Confirm",
@@ -23,6 +27,7 @@
     "Microsoft YaHei",
     "Sans-serif",
     "System fonts",
+    "",
     "Rescan ({{count}} cached)",
     "Rescan system fonts",
     "Maximum is {{max}}",

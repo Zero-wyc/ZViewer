@@ -17,6 +17,7 @@ import type { PiikClientMessage, PiikServerMessage } from './protocol.ts'
 import {
   PiikSignalClient,
   clientId,
+  setSignalSiteToken,
   signalUrl,
   type PiikSignalHandlers,
   type SignalStatus,
@@ -56,12 +57,15 @@ export async function requestVoiceCredentials(
     token?: string
     viewerGrant?: string
     iceConfig?: PiikIceConfig
+    // 站点通行证的等价票据（见 piik-signal/client.ts 的 setSignalSiteToken）
+    siteToken?: string
     error?: string
     message?: string
   }>(response, {})
   if (!response.ok || !payload.success) {
     throw new Error(payload.message || payload.error || t('无法获取语音凭证'))
   }
+  setSignalSiteToken(payload.siteToken)
   return {
     roomId: String(payload.roomId ?? ''),
     role: payload.role === 'host' ? 'host' : 'viewer',

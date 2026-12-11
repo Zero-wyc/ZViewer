@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/playback-memory",
   "items": [
     "[usePlaybackStateRequest] Buffered download failed:",
     "[usePlaybackStateRequest] Buffered download cancelled",

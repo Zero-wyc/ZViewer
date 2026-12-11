@@ -85,7 +85,12 @@ func (s *Server) spaHandler() http.Handler {
 			} else if strings.HasPrefix(clean, "/assets/") {
 				// vite 产物文件名带内容哈希（含 ffmpeg-core-<hash>.wasm），可长期强缓存
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			} else if strings.HasPrefix(clean, "/live2d/face/") {
+			} else {
+				// 其余资源（index.html、图标、清单）文件名不带哈希，必须每次回源校验，
+				// 否则升级后壳/浏览器会一直跑旧 bundle —— 内嵌 WebView2 尤其顽固
+				w.Header().Set("Cache-Control", "no-cache")
+			}
+			if strings.HasPrefix(clean, "/live2d/face/") {
 				// 人脸模型与 wasm 合计 15MB，升级时文件名不变，只给一天缓存
 				w.Header().Set("Cache-Control", "public, max-age=86400")
 				// 有些系统的 mime 表没有 .wasm，instantiateStreaming 对 Content-Type 很严格
@@ -113,6 +118,8 @@ func (s *Server) spaHandler() http.Handler {
 			http.Error(w, "前端构建产物不存在，请先执行前端构建", http.StatusNotFound)
 			return
 		}
+		// SPA 回退同样不能缓存：路由页每次都要拿到新的 index.html
+		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, index)
 	})
 }

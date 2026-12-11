@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/hghub",
   "items": [
     "{{count}} plugin(s) failed to import: {{message}}",
     "{{name}} · Settings",

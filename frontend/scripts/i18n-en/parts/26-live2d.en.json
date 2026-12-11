@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/live2d",
   "items": [
     ", takes effect the next time motion capture is enabled",
     "[live2d] Failed to switch motion-capture config (keeping the current detector)",

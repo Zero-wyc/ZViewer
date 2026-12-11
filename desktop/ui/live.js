@@ -572,7 +572,7 @@
     // 网页端由 Go HTTP 服务提供：没有托盘与原生窗口，文案/设置项据此分支。
     const web = info.web === true;
     state.native = info.native !== false;
-    state.views = { overview, connect: ui.preview.connect, web: ui.preview.web, frp, cert, cli: ui.preview.cli, mesh: ui.preview.mesh, crawler: window.ZViewerCrawlerPage ? window.ZViewerCrawlerPage.page : ui.preview.crawler, logs, settings }; state.frpConfigOverride = frpCode;
+    state.views = { 'screen-share': () => '<section id="screen-share-root" class="card"></section>', overview, connect: ui.preview.connect, web: ui.preview.web, frp, cert, cli: ui.preview.cli, mesh: ui.preview.mesh, crawler: window.ZViewerCrawlerPage ? window.ZViewerCrawlerPage.page : ui.preview.crawler, logs, settings }; state.frpConfigOverride = frpCode;
     const buildLabel = $('.build-label');
     if (buildLabel) buildLabel.textContent = web ? `WEB GUI · ${info.version}` : `WINDOWS DESKTOP · ${info.version}`;
     const status = $('.statusbar > span:last-child');

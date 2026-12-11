@@ -127,7 +127,14 @@ export class HostAudio {
       this.gain.gain.value = this.volume
       this.gain.connect(this.destination)
       this.connectSource()
-      await context.resume()
+      // A cross-origin WebView can leave resume pending after a display picker.
+      // Fall back to the original (already selected) tracks rather than hanging start.
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([context.resume(), new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('audio mixer resume timed out')), 3000)
+        })])
+      } finally { clearTimeout(timer) }
     } catch {
       // 音频图起不来是可降级故障：保留原始流的音轨，画面继续共享
       this.closeGraph()

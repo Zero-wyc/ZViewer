@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/player",
   "items": [
     "  Buffered: {{buffered}}\n",
     "  dash.js error: {{value}}\n",

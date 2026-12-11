@@ -22,7 +22,7 @@ const (
 // ZViewer 的 site access 等价物是「登录且通过房间校验」，凭证下发时已验过；
 // 这里把结论变成一枚短期 cookie，供 WebSocket 升级时复述，WS 带不了 Authorization 头
 func (b *Bridge) GrantSiteAccess(w http.ResponseWriter, r *http.Request, subject string) {
-	value := b.signTicket(subject, time.Now().Add(siteTicketTTL))
+	value := b.SiteTicket(subject)
 	http.SetCookie(w, &http.Cookie{
 		Name:     SiteCookie,
 		Value:    value,
@@ -34,14 +34,29 @@ func (b *Bridge) GrantSiteAccess(w http.ResponseWriter, r *http.Request, subject
 	})
 }
 
+// SiteTicket 与 cookie 同签名同 TTL，供拿不到 cookie 的上下文复述
+//
+// 桌面壳把网页端放在 wails.localhost 的 iframe 里，页面相对它属于第三方上下文，
+// SameSite=Lax 的通行证 cookie 既不会被写进也不会被带出，只能改为把票据交给
+// 前端，让信令 URL 用 site 参数带回来
+func (b *Bridge) SiteTicket(subject string) string {
+	return b.signTicket(subject, time.Now().Add(siteTicketTTL))
+}
+
 // siteAccess 是 Piik 的 SiteAccessAtUpgrade 回调
 func (b *Bridge) siteAccess(r *http.Request) bool {
-	cookie, err := r.Cookie(SiteCookie)
-	if err != nil || cookie.Value == "" {
-		// 没有 cookie 的升级请求按未登录处理：房主被拒，观众仍可凭 grant 过门
-		return false
+	now := time.Now()
+	if cookie, err := r.Cookie(SiteCookie); err == nil && cookie.Value != "" {
+		if b.verifyTicket(cookie.Value, now) {
+			return true
+		}
 	}
-	return b.verifyTicket(cookie.Value, time.Now())
+	// site 查询参数是 cookie 的等价物，只用于 cookie 送不到的第三方上下文
+	if token := r.URL.Query().Get("site"); token != "" {
+		return b.verifyTicket(token, now)
+	}
+	// 都没有的升级请求按未登录处理：房主被拒，观众仍可凭 grant 过门
+	return false
 }
 
 func (b *Bridge) signTicket(subject string, expires time.Time) string {

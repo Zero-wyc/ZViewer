@@ -44,6 +44,19 @@ type App struct {
 	webStarting atomic.Bool
 	tray        *trayIcon
 	quitting    atomic.Bool
+	roomAudio   shareAudioState
+	// captureStream 是原生画面采集的回环 WebSocket 帧服务（见 capture_stream.go）。
+	captureStream captureStream
+	// stateDir 是壳的状态目录：共享诊断日志写在它下面的 logs/ 里（见 share_diag.go）。
+	stateDir string
+	// muteEvents 让测试在 Wails 生命周期之外跑采集时不触发 EventsEmit
+	// （没有真实 ctx 时 Wails 会直接终止进程）。
+	muteEvents bool
+}
+
+// ScreenShareSources 返回本机可选的屏幕/窗口共享源。
+func (a *App) ScreenShareSources() ([]map[string]any, error) {
+	return enumerateScreenShareSources()
 }
 
 // ---------------------------------------------------------------- 生命周期
@@ -51,6 +64,8 @@ type App struct {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.tray = newTray(a)
+	// 画面帧服务先于网页端起：子页面加载后可能立刻申请原生画面。
+	a.captureStream.start()
 	a.startWebGUI()
 	go a.core.StartBackground()
 }
@@ -105,6 +120,8 @@ func (a *App) beforeClose(ctx context.Context) bool {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.roomAudio.stop("")
+	a.captureStream.stop()
 	a.core.StopCrawler()
 	if a.tray != nil {
 		a.tray.remove()

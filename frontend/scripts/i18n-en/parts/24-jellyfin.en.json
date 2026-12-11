@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/jellyfin",
   "items": [
     "Browse the Jellyfin library"
   ]

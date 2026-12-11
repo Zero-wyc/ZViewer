@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/subtitles",
   "items": [
     "[mkv-embedded] Failed to parse anchor range #{{i}}, skipping:",
     "[mkv-embedded] Sparse extraction unavailable, falling back to a full scan:",

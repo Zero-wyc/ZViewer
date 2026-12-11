@@ -1,6 +1,8 @@
 {
+  "bucket": "modules/screen-sharing",
   "items": [
     "{{droppedFrames}} / {{value}} frames",
+    "{{label}} ({{count}})",
     "1080P · 30fps — the default",
     "1080P · 60fps — pick this when the picture moves fast",
     "720P · 30fps — pick this on an average network",
@@ -8,6 +10,8 @@
     "Lossless",
     "Local resolution",
     "The encoder cannot keep up — dropped to {{value}} automatically",
+    "Capture settings applied",
+    "Could not apply the capture settings; the previous picture is still live",
     "Streaming",
     "Error details copied, paste them to an admin",
     "In OBS open Scene Collection → Import → pick the downloaded JSON file",
@@ -57,7 +61,9 @@
     "Turn off annotations",
     "Watch link copied",
     "Viewers opening the watch link join the room and play automatically",
+    "Video: {{video}} | Audio: {{audio}}",
     "Picture preference",
+    "Screen selection timed out: the system picker didn't respond. Try again, or use native capture in the desktop shell",
     "Quality presets",
     "Picture-in-picture",
     "Picture-in-picture is unavailable",
@@ -116,9 +122,6 @@
     "Sound",
     "Live decode frame rate",
     "Video resolution",
-    "Enter the room password",
-    "Refresh the connection",
-    "Tip: stop streaming from OBS by clicking “Stop Streaming”. Switching to another sharing method disconnects OBS streaming immediately.",
-    "Stream URL copied (without the stream key)"
+    "Enter the room password"
   ]
 }

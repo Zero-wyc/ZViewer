@@ -1,9 +1,19 @@
 /**
- * 英文词条：key 为中文原文，value 为英文；缺失条目回退显示 key。
- * 由 `node scripts/i18n-translate.mjs --build` 生成，不要手改。
+ * 英文词条。
+ *
+ * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
+ * 当前 3033 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ *
+ * 生成方式：`node scripts/i18n-translate.mjs --build`
+ * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
+ * 少数只对英文有效的条目在 `scripts/i18n-en/overrides.json`。
+ * 不要直接改本文件：重新 build 会覆盖。
+ *
+ * 文案变更流程：改代码里的中文 → `npm run i18n:dict`（重建 zh-CN.ts）→
+ * `node scripts/i18n-translate.mjs --plan --force` → 补新条目的译文 → `--build`。
  */
 const enUS: Record<string, string> = {
-  // components/ui
+  // ===== components/ui（27 条） =====
   '[FontPicker] 枚举系统字体失败：': '[FontPicker] Failed to enumerate system fonts:',
   '衬线': 'Serif',
   '等宽': 'Monospace',
@@ -32,7 +42,7 @@ const enUS: Record<string, string> = {
   '最大值为 {{max}}': 'Maximum is {{max}}',
   '最小值为 {{min}}': 'Minimum is {{min}}',
 
-  // components
+  // ===== components（256 条） =====
   '· 强度 {{colorIntensity}}%': '· Intensity {{colorIntensity}}%',
   '(相对路径 /live)': '(relative path /live)',
   '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '), leave the other three blank to follow automatically. Make sure your server has a reverse proxy (Nginx / Caddy) forwarding the paths below to the backend:',
@@ -182,6 +192,7 @@ const enUS: Record<string, string> = {
   '色相': 'Hue',
   '上传文件': 'Upload file',
   '上移{{value}}%': 'Move up {{value}}%',
+  '设置': 'Settings',
   '深色': 'Dark',
   '深色模式': 'Dark mode',
   '时间偏移': 'Time offset',
@@ -213,6 +224,7 @@ const enUS: Record<string, string> = {
   '退出登录请求失败，已强制清除本地状态': 'Sign-out request failed, local state was cleared anyway',
   '退出房间': 'Leave room',
   '拖拽图片到此处或点击选择': 'Drag an image here or click to choose',
+  '完成': 'Done',
   '网络错误': 'Network error',
   '网络链接': 'Image URL',
   '未检测到内嵌字幕': 'No embedded subtitles found',
@@ -288,7 +300,7 @@ const enUS: Record<string, string> = {
   'WebRTC 屏幕共享': 'WebRTC screen sharing',
   'WebSocket / 信令地址（留空则跟随上方域名）': 'WebSocket / signalling address (leave blank to follow the domain above)',
 
-  // hooks
+  // ===== hooks（23 条） =====
   '[useSubtitles] 流式提取中断（保留已提取部分）：': '[useSubtitles] Streaming extraction interrupted (keeping what was extracted):',
   '[useSubtitles] 前端探测内嵌字幕失败，跳过（无后端回退）：': '[useSubtitles] Frontend probe of embedded subtitles failed, skipping (no backend fallback):',
   '[useSubtitles] 前端探测字幕轨失败（无后端回退）：': '[useSubtitles] Frontend probe of subtitle tracks failed (no backend fallback):',
@@ -313,7 +325,7 @@ const enUS: Record<string, string> = {
   '字幕轨为空': 'Subtitle track is empty',
   '字幕提取已取消': 'Subtitle extraction cancelled',
 
-  // lib
+  // ===== lib（26 条） =====
   '{{hours}} 小时 {{minutes}} 分钟前': '{{hours}} hr {{minutes}} min ago',
   '{{hours}} 小时前': '{{hours}} hr ago',
   '{{minutes}} 分钟前': '{{minutes}} min ago',
@@ -321,6 +333,7 @@ const enUS: Record<string, string> = {
   '{{value}}亿': '{{value}}×100M',
   '白': 'White',
   '橙': 'Orange',
+  '等待连接': 'Waiting for the connection',
   '粉': 'Pink',
   '该文件格式（{{format}}）不被浏览器原生支持，请选择 MP4/WebM/MOV/MKV 文件': 'The browser cannot play {{format}} natively, choose an MP4/WebM/MOV/MKV file',
   '该文件格式未知，浏览器无法播放': 'Unknown file format, the browser cannot play it',
@@ -329,13 +342,18 @@ const enUS: Record<string, string> = {
   '红': 'Red',
   '金': 'Gold',
   '蓝': 'Blue',
+  '连接失败': 'Connection failed',
+  '连接已关闭': 'Connection closed',
+  '连接中': 'Connecting',
   '亮粉': 'Light pink',
   '绿': 'Green',
+  '已断开': 'Disconnected',
+  '已连接': 'Connected',
   '游客': 'Guest',
   '暂不支持 {{format}} 容器（浏览器与浏览器转码引擎都无法解析），请先转换为 MP4 或 MKV': '{{format}} containers are not supported yet (neither the browser nor the browser transcoding engine can parse them), convert to MP4 or MKV first',
   '紫': 'Purple',
 
-  // store
+  // ===== store（8 条） =====
   '大': 'Large',
   '更新影片失败': 'Failed to update the movie',
   '获取点片权限失败': 'Failed to get movie request permission',
@@ -345,7 +363,7 @@ const enUS: Record<string, string> = {
   '中': 'Medium',
   '重排序失败': 'Failed to reorder',
 
-  // pages
+  // ===== pages（419 条） =====
   '{{count}} 个源': '{{count}} sources',
   '{{count}} 条规则删除失败': '{{count}} rules could not be deleted',
   '{{length}} 个进行中': '{{length}} active',
@@ -373,7 +391,6 @@ const enUS: Record<string, string> = {
   '超级管理员：{{username}}': 'Super admin: {{username}}',
   '撤销': 'Remove',
   '撤销房管失败': 'Failed to remove the moderator',
-  '处理直连码失败': 'Failed to process the direct-link code',
   '创建于': 'Created',
   '创建于 {{value}}': 'Created {{value}}',
   '从 GitCode 产物仓库（ZviewerRelease）读取清单与安装包，国内可直连；关闭则走 GitHub Release。镜像不可用时直接报错，不自动换源。': 'Read the manifest and installers from the GitCode release repository (ZviewerRelease), which is reachable from mainland China; turn this off to use GitHub Releases. If the mirror is unavailable it reports an error instead of switching sources.',
@@ -403,7 +420,6 @@ const enUS: Record<string, string> = {
   '登录请求失败': 'Sign-in request failed',
   '登录失败': 'Sign-in failed',
   '登录已过期，请重新登录后再试': 'Your session expired, sign in again and retry',
-  '等待画面': 'Waiting for video',
   '点击输入 0～100 的整数': 'Click and enter an integer from 0 to 100',
   '读取规则引擎状态失败': 'Failed to read crawler engine status',
   '读取来源库配置失败': 'Failed to load library config',
@@ -430,14 +446,11 @@ const enUS: Record<string, string> = {
   '房间已重新开启': 'The room has been reopened',
   '房间自动清理设置': 'Room auto-cleanup',
   '分享端': 'Sharer',
-  '分享端直连码': 'Sharer direct-link code',
   '服务器 DASH 流': 'Server DASH stream',
   '复制 Cookie': 'Copy cookies',
   '复制 Cookie 失败': 'Failed to copy cookies',
   '复制当前绑定的 B站 Cookie（可用于其他设备登录或备份）': 'Copy the current Bilibili cookies (to sign in on another device or as a backup)',
   '复制当前绑定的网易云 Cookie（可用于其他设备登录或备份）': 'Copy the current NetEase Cloud Music cookies (to sign in on another device or as a backup)',
-  '复制应答码': 'Copy response code',
-  '复制直连码': 'Copy direct-link code',
   '该房间还没有房管': 'This room has no moderators yet',
   '个房间': 'rooms',
   '更改登录账户名称': 'Change account name',
@@ -461,9 +474,7 @@ const enUS: Record<string, string> = {
   '关闭后房间里不显示 Live2D 角色，也不加载渲染引擎。仅在 Beta 功能开启时生效。': 'Hides Live2D characters in rooms; the renderer is not loaded either. Only applies while beta features are on.',
   '关闭后房间右下角不显示语音入口。': 'Turns off the voice entry in the bottom-right corner of the room.',
   '关闭后房间左下角不显示流量统计。': 'Turns off the traffic stats in the bottom-left corner of the room.',
-  '关闭后隐藏 Kazumi、AniSubs 番剧源、房间里的 Live2D 角色、「全网搜片」（房间内的搜片入口与管理页标签一并收起），以及「Twitch 直播」数据源。': 'Hides Kazumi, AniSubs sources, the Live2D character in rooms, "Search all sites" (both the in-room entry and the admin tab disappear), and the Twitch live source.',
   '关闭失败': 'Failed to close',
-  '观看端应答码（粘贴回传）': 'Viewer response code (paste it back)',
   '管理插件': 'Manage plugins',
   '管理该房间的房管': 'Manage this room\'s moderators',
   '管理后台': 'Admin console',
@@ -497,7 +508,6 @@ const enUS: Record<string, string> = {
   '将导入为规则': 'Will import as a rule',
   '将删除 {{count}} 个检测失败的条目：站点规则直接移除，内置库源记入移除名单（同一订阅里的其它源不受影响）。': 'Removes {{count}} failed entries: broken site rules are deleted, and failed library sources are added to the removal list (other sources in the same subscription are left alone).',
   '接收最新构建版本更新': 'Get updates for the latest builds',
-  '解析并生成应答码': 'Parse and generate a response code',
   '仅 CLI 模式（媒体流不经服务器转发）': 'CLI only (media is not relayed by the server)',
   '仅 root 或房间创建者可管理该房间的房管': 'Only root or the room creator can manage this room\'s moderators',
   '仅管理员': 'Admin only',
@@ -520,7 +530,6 @@ const enUS: Record<string, string> = {
   '可用': 'Available',
   '拉取配置失败': 'Failed to fetch the configuration',
   '来源库': 'Libraries',
-  '离线': 'Offline',
   '连接断开': 'Disconnected',
   '两次输入的新密码不一致': 'The new passwords do not match',
   '浏览并加入当前可用的房间': 'Browse and join the rooms available now',
@@ -546,8 +555,6 @@ const enUS: Record<string, string> = {
   '平铺': 'Tiles',
   '平铺视图': 'Tile view',
   '屏幕共享': 'Screen share',
-  '启动直连共享': 'Start direct sharing',
-  '启动直连共享失败': 'Failed to start direct sharing',
   '启用 Beta 功能（Kazumi / AniSubs 番剧源 / 房间角色 / 全网搜片 / Twitch 直播）': 'Enable beta features (Kazumi / AniSubs sources / room characters / site search / Twitch live)',
   '启用该规则': 'Enable this rule',
   '强制关闭房间': 'Force close room',
@@ -556,8 +563,6 @@ const enUS: Record<string, string> = {
   '清理': 'Clean up',
   '清理房间失败': 'Failed to clean up rooms',
   '清理失败': 'Cleanup failed',
-  '请将分享端提供的直连码粘贴到此处': 'Paste the direct-link code from the sharer here',
-  '请将观看端返回的应答码粘贴到此处': 'Paste the response code from the viewer here',
   '请输入 0～100 的整数': 'Enter an integer from 0 to 100',
   '请输入 Cookie': 'Enter cookies',
   '请输入 TVBox 配置接口地址': 'Enter the TVBox configuration endpoint',
@@ -567,7 +572,6 @@ const enUS: Record<string, string> = {
   '请输入用户名和密码': 'Enter a username and password',
   '请输入原密码': 'Enter the current password',
   '请填写原密码和新密码': 'Enter the current and the new password',
-  '请先启动直连共享': 'Start direct sharing first',
   '请先选择 JSON 文件或粘贴规则内容': 'Select a JSON file or paste rule content first',
   '请在 ZViewer Desktop 中更新。': 'Update in ZViewer Desktop.',
   '取自 KazumiRules 官方索引的常用规则，点一下加到地址列表。': 'Common rules from the official KazumiRules index — one click adds them to the list above.',
@@ -627,8 +631,6 @@ const enUS: Record<string, string> = {
   '搜索 {{count}} 次': '{{count}} searches',
   '所有登录用户（user / admin / root）': 'All signed-in users (user / admin / root)',
   '踢出成员': 'Kick member',
-  '提示：将应答码复制后发送给分享端，分享端粘贴完成连接。': 'Tip: copy the response code and send it to the sharer; pasting it there completes the connection.',
-  '提示：将直连码通过即时通讯工具发送给对方，对方生成应答码后粘贴回此处即可建立连接。': 'Tip: send the direct-link code to the other side over any chat app; they generate a response code, paste it back here and the connection is made.',
   '替换': 'Replace',
   '替换并导入': 'Replace and import',
   '替换会先清空当前 {{count}} 条规则，再导入包内规则。清空前会自动备份到规则目录，仍建议确认包内容无误。': 'Replacing clears the current {{count}} rule(s) before importing. A backup is written to the rule directory first, but please double-check the bundle.',
@@ -645,7 +647,6 @@ const enUS: Record<string, string> = {
   '退出 B站 登录失败': 'Failed to sign out of Bilibili',
   '退出网易云音乐登录': 'Sign out of NetEase Cloud Music',
   '退登': 'Sign out',
-  '完成连接': 'Finish connection',
   '网络错误，上传更新失败': 'Network error, the update was not uploaded',
   '网易云音乐 Cookie 登录成功': 'Signed in to NetEase Cloud Music with cookies',
   '网易云音乐登录成功': 'Signed in to NetEase Cloud Music',
@@ -653,16 +654,11 @@ const enUS: Record<string, string> = {
   '网易云音乐用户': 'NetEase Cloud Music user',
   '未绑定 B站 账号': 'No Bilibili account linked',
   '未绑定网易云音乐账号': 'No NetEase Cloud Music account linked',
-  '未共享': 'Not sharing',
   '未获取版本信息': 'Could not get version info',
   '未获取到 Cookie，请重新登录 B站': 'No cookies found, sign in to Bilibili again',
   '未获取到 Cookie，请重新登录网易云音乐': 'No cookies found, sign in to NetEase Cloud Music again',
   '未命名规则': 'Unnamed rule',
-  '无法进入全屏模式': 'Cannot enter fullscreen',
   '无密码': 'No password',
-  '无效的应答码': 'Invalid response code',
-  '无效的直连码': 'Invalid direct-link code',
-  '无需服务器，通过手动交换 SDP/ICE 实现一对一 P2P 共享。': 'No server needed: a one-to-one P2P share via manual SDP/ICE exchange.',
   '显示房间角色': 'Show room characters',
   '显示流量统计按钮': 'Show the traffic stats button',
   '显示语音聊天按钮': 'Show the voice chat button',
@@ -695,8 +691,6 @@ const enUS: Record<string, string> = {
   '已关闭房间': 'Closed rooms',
   '已恢复': 'Restored',
   '已将 {{username}} 设为 {{role}}': '{{username}} is now {{role}}',
-  '已结束直连共享': 'Direct sharing ended',
-  '已经开始共享': 'Sharing has started',
   '已清理 {{count}} 个无人使用的房间': 'Removed {{count}} unused rooms',
   '已删除 {{count}} 条规则': 'Deleted {{count}} rules',
   '已删除 {{value}} 个房间': 'Deleted {{value}} rooms',
@@ -709,13 +703,9 @@ const enUS: Record<string, string> = {
   '已选 {{size}}': '{{size}} selected',
   '已移除 {{count}} 个不可用项': 'Removed {{count}} unavailable entries',
   '已移除的源': 'Removed sources',
-  '已应用观看端应答，等待连接建立': 'Viewer response applied, waiting for the connection',
   '已有账号？': 'Already have an account?',
   '以前的内置订阅和官方单源都在这里，点一下才写进配置。': 'Former built-in subscriptions and official single sources live here - click to add them to the config.',
   '音乐队列管理（加歌 / 删歌 / 清空 / 排序）': 'Music queue management (add / remove / clear / reorder)',
-  '应答码（回传给分享端）': 'Response code (send it back to the sharer)',
-  '应答码已复制': 'Response code copied',
-  '应用应答失败': 'Failed to apply the response',
   '用户 ID: {{id}}': 'User ID: {{id}}',
   '用户管理': 'Users',
   '用户名修改成功': 'Username changed',
@@ -739,19 +729,15 @@ const enUS: Record<string, string> = {
   '暂无可用房间': 'No rooms available',
   '暂无用户': 'No users yet',
   '粘贴 B站 Cookie，如：SESSDATA=xxx; bili_jct=xxx; DedeUserID=xxx': 'Paste Bilibili cookies, e.g. SESSDATA=xxx; bili_jct=xxx; DedeUserID=xxx',
-  '粘贴分享端提供的直连码，生成应答码并回传即可建立 P2P 连接。': 'Paste the direct-link code from the sharer, generate a response code and send it back to establish the P2P connection.',
   '粘贴网易云 Cookie，如：MUSIC_U=xxx; __csrf=xxx': 'Paste NetEase Cloud Music cookies, e.g. MUSIC_U=xxx; __csrf=xxx',
   '站点规则': 'Site rules',
   '账号绑定': 'Linked accounts',
   '这些规则已经在地址列表里了': 'These rules are already in the list.',
   '这些条目在各自的库里执行；导入后编译成本地规则，可以在这里编辑': 'These entries run inside their own libraries; import one to compile it into a local rule you can edit here',
   '正常': 'Normal',
-  '正在接收画面…': 'Receiving video…',
-  '正在解析直连码…': 'Parsing the direct-link code…',
   '正在解压更新包…': 'Extracting the update package…',
   '正在启动更新脚本…': 'Starting the update script…',
   '正在上传更新包…': 'Uploading the update package…',
-  '正在收集网络候选地址…': 'Gathering network candidates…',
   '正在下载更新包…': 'Downloading the update package…',
   '正在校验登录状态…': 'Checking sign-in status…',
   '支持 .zip / .tar.gz 格式': 'Supports .zip / .tar.gz',
@@ -759,11 +745,6 @@ const enUS: Record<string, string> = {
   '直接加入': 'Join directly',
   '直接注册': 'Open registration',
   '直接注册：新用户注册后立即可用；审批注册：新用户需 root 审核通过后方可登录；禁止注册：关闭注册入口。': 'Open: new users can use the site right after signing up; Approval: new users must be approved by root before signing in; Disabled: registration is closed.',
-  '直连共享': 'Direct sharing',
-  '直连观看': 'Direct viewing',
-  '直连码（发送给观看端）': 'Direct-link code (send it to the viewer)',
-  '直连码已复制': 'Direct-link code copied',
-  '直连已建立': 'Direct connection established',
   '至少 4 位': 'At least 4 characters',
   '至少 4 位密码': 'At least 4 characters',
   '重新检测': 'Check again',
@@ -803,10 +784,10 @@ const enUS: Record<string, string> = {
   'qist/tvbox · drpy 混合': 'qist/tvbox · drpy mixed',
   'ZViewer 账号': 'ZViewer account',
 
-  // common
+  // ===== common（1 条） =====
   '简体中文': 'Simplified Chinese',
 
-  // modules/admin
+  // ===== modules/admin（15 条） =====
   '从 GitHub 仓库导入订阅': 'Import subscriptions from a GitHub repository',
   '打开': 'Open',
   '当前目录没有 JSON 文件': 'No JSON files in this directory',
@@ -823,7 +804,7 @@ const enUS: Record<string, string> = {
   '已添加 {{length}} 个订阅地址': 'Added {{length}} subscription URLs',
   '已添加订阅地址': 'Subscription URL added',
 
-  // modules/anime-browser
+  // ===== modules/anime-browser（16 条） =====
   '第{{title}}集': 'Episode {{title}}',
   '多选': 'Multi-select',
   '获取集数失败': 'Failed to load episodes',
@@ -841,7 +822,7 @@ const enUS: Record<string, string> = {
   '已选 {{size}} 集': '{{size}} episodes selected',
   '暂无集数信息': 'No episode info',
 
-  // modules/anisubs
+  // ===== modules/anisubs（16 条） =====
   '2k动漫': '2k Anime',
   '嘀嗒影视': 'Dida Anime',
   '嘀哩嘀哩': 'Dilidili',
@@ -859,7 +840,7 @@ const enUS: Record<string, string> = {
   'ani-subs 番剧源': 'ani-subs source',
   'BT 资源检索，条目是 torrent / magnet，浏览器无法直接直播。': 'BT resource search; entries are torrent/magnet links and cannot be played directly in the browser.',
 
-  // modules/bilibili
+  // ===== modules/bilibili（46 条） =====
   '[cliCandidates] 候选地址登记失败（不影响播放）:': '[cliCandidates] failed to register candidate URLs (playback unaffected):',
   '[resolveBilibili] 读取响应体失败:': '[resolveBilibili] Failed to read the response body:',
   '[resolveBilibili] 解析进度行失败:': '[resolveBilibili] Failed to parse a progress line:',
@@ -870,7 +851,6 @@ const enUS: Record<string, string> = {
   '二维码已过期，请重新获取': 'The QR code expired, get a new one',
   '服务器返回了非 JSON 响应 ({{status}})，请确认后端服务已正常运行': 'The server returned a non-JSON response ({{status}}), check that the backend is running',
   '该影片已开启「仅允许CLI模式」：请安装并连接 ZViewer CLI 后观看': 'This movie uses “CLI only”: install and connect ZViewer CLI to watch it',
-  '获取 AI 字幕失败': 'Failed to load AI subtitles',
   '获取二维码失败': 'Failed to get the QR code',
   '获取分区视频失败': 'Failed to load videos in this category',
   '获取合集视频失败': 'Failed to load the collection videos',
@@ -881,7 +861,6 @@ const enUS: Record<string, string> = {
   '获取收藏夹列表失败': 'Failed to load favorites folders',
   '获取收藏夹视频失败': 'Failed to load videos in the favorites folder',
   '获取收藏视频失败': 'Failed to load the favorites',
-  '获取相关推荐失败': 'Failed to load related videos',
   '解析 B站 视频超时，请稍后重试': 'Timed out resolving the Bilibili video, try again later',
   '解析 B站 视频失败': 'Failed to resolve the Bilibili video',
   '解析 B站 视频未完成': 'Bilibili video resolution did not finish',
@@ -909,7 +888,7 @@ const enUS: Record<string, string> = {
   'CLI 解析 B站 视频失败（HTTP {{status}}）': 'The CLI failed to resolve the Bilibili video (HTTP {{status}})',
   'Cookie 登录失败': 'Cookie sign-in failed',
 
-  // modules/cms
+  // ===== modules/cms（6 条） =====
   '获取采集源失败': 'Failed to load sources',
   '获取影片详情失败': 'Failed to load the movie details',
   '输入关键词开始搜索影片': 'Type a keyword to search movies',
@@ -917,13 +896,13 @@ const enUS: Record<string, string> = {
   '未找到可用采集源，请管理员在后台「TVBox 采集源」添加配置接口': 'No source available, ask an admin to add a configuration endpoint under “TVBox sources” in the admin console',
   'TVBox 采集源': 'TVBox sources',
 
-  // modules/crawler
+  // ===== modules/crawler（4 条） =====
   '获取站点列表失败': 'Failed to load the site list',
   '没有解析到可播放地址，请打开原站查看': 'No playable URL was resolved; open the original site to check',
   '需要人工验证': 'Human verification required',
   '验证还没有完成': 'Verification is not complete yet',
 
-  // modules/danmaku
+  // ===== modules/danmaku（84 条） =====
   '，超出上限截断 {{truncated}} 条': ', truncated {{truncated}} beyond the limit',
   '{{length}} 条': '{{length}} items',
   '{{length}} 条轨道': '{{length}} tracks',
@@ -961,7 +940,6 @@ const enUS: Record<string, string> = {
   '恢复该弹幕': 'Restore this danmaku',
   '获取 B站 弹幕失败': 'Failed to load Bilibili danmaku',
   '获取弹幕失败': 'Failed to load danmaku',
-  '获取弹幕源列表失败': 'Failed to load the danmaku sources',
   '屏蔽该内容': 'Block this content',
   '清空删除记录': 'Clear deletion history',
   '请输入搜索关键词': 'Enter a search keyword',
@@ -1010,10 +988,10 @@ const enUS: Record<string, string> = {
   'B站番剧': 'Bilibili anime',
   'B站视频': 'Bilibili video',
 
-  // modules/direct-link
+  // ===== modules/direct-link（1 条） =====
   '实时解析直链失败': 'Failed to resolve the direct link in real time',
 
-  // modules/emby
+  // ===== modules/emby（41 条） =====
   '{{childCount}} 项': '{{childCount}} items',
   '{{count}} 集': '{{count}} episodes',
   '{{value}} 项': '{{value}} items',
@@ -1044,18 +1022,6 @@ const enUS: Record<string, string> = {
   '上级目录': 'Parent directory',
   '上级目录为空': 'The parent directory is empty',
   '搜索': 'Search',
-  '搜索 Twitch 频道': 'Search Twitch channels',
-  '搜索频道或主播': 'Search channels or streamers',
-  '往期直播': 'Past broadcasts',
-  'Twitch 往期直播': 'Twitch past broadcasts',
-  '暂无往期直播': 'No past broadcasts',
-  '{{count}} 人观看': '{{count}} viewers',
-  '{{count}} 次观看': '{{count}} views',
-  '获取 Twitch 往期直播失败': 'Failed to load Twitch past broadcasts',
-  '搜索 Twitch 频道失败': 'Failed to search Twitch channels',
-  '请求 Twitch 超时，请稍后重试': 'Twitch request timed out, please try again later',
-  '正在解析 Twitch 往期直播...': 'Resolving Twitch past broadcast...',
-  '往期直播解析失败': 'Failed to resolve Twitch past broadcast',
   '搜索 {{label}} 失败': 'Search in {{label}} failed',
   '搜索媒体库（电影 / 剧集 / 单集）': 'Search the library (movies / shows / episodes)',
   '添加 ({{length}})': 'Add ({{length}})',
@@ -1068,7 +1034,7 @@ const enUS: Record<string, string> = {
   '在右侧进入媒体库后即可查看上级': 'Enter a library on the right to see its parent',
   '整部': 'Whole',
 
-  // modules/ftp
+  // ===== modules/ftp（8 条） =====
   '测试 FTP 连接失败': 'Failed to test the FTP connection',
   '创建 FTP 挂载失败': 'Failed to create the FTP mount',
   '更新 FTP 挂载失败': 'Failed to update the FTP mount',
@@ -1078,7 +1044,7 @@ const enUS: Record<string, string> = {
   '浏览 FTP 目录': 'Browse the FTP directory',
   '删除 FTP 挂载失败': 'Failed to delete the FTP mount',
 
-  // modules/hghub
+  // ===== modules/hghub（60 条） =====
   '{{count}} 个插件导入失败：{{message}}': '{{count}} plugin(s) failed to import: {{message}}',
   '{{name}} · 设置': '{{name}} · Settings',
   '嗷呜动漫': 'Aowu Anime',
@@ -1140,13 +1106,13 @@ const enUS: Record<string, string> = {
   '支持插件地址、插件列表地址、粘贴源码或选择 .js 文件；导入后立即启用。': 'Accepts a plugin URL, a plugin list URL, pasted source, or a .js file. Imported plugins are enabled immediately.',
   'HGhub 插件源': 'HGhub plugin source',
 
-  // modules/jellyfin
+  // ===== modules/jellyfin（1 条） =====
   '浏览 Jellyfin 媒体库': 'Browse the Jellyfin library',
 
-  // modules/kazumi
+  // ===== modules/kazumi（1 条） =====
   'Kazumi 番剧源': 'Kazumi source',
 
-  // modules/live2d
+  // ===== modules/live2d（147 条） =====
   '，下次开启动捕时生效': ', takes effect the next time motion capture is enabled',
   '[live2d] 动捕配置切换失败（沿用原检测器）': '[live2d] Failed to switch motion-capture config (keeping the current detector)',
   '[live2d] 独立窗口打开失败：桌面壳窗口与浏览器弹窗都不可用': '[live2d] failed to open standalone window: neither the desktop shell window nor a browser popup is available',
@@ -1268,7 +1234,6 @@ const enUS: Record<string, string> = {
   '拖拽模式': 'Drag mode',
   '歪头': 'Tilt',
   '外观': 'Appearance',
-  '完成': 'Done',
   '未检测到人脸': 'No face detected',
   '未知模型': 'Unknown model',
   '位置': 'Position',
@@ -1296,7 +1261,7 @@ const enUS: Record<string, string> = {
   'Live2D 引擎加载失败': 'Live2D engine failed to load',
   'Live2D 引擎加载失败：{{reason}}': 'Live2D engine failed to load: {{reason}}',
 
-  // modules/mounts
+  // ===== modules/mounts（60 条） =====
   '，用户：{{userName}}': ', user: {{userName}}',
   '{{label}} 挂载更新成功': '{{label}} mount updated',
   '{{label}} 挂载添加成功': '{{label}} mount added',
@@ -1358,7 +1323,7 @@ const enUS: Record<string, string> = {
   'Jellyfin 挂载更新成功': 'Jellyfin mount updated',
   'Jellyfin 挂载添加成功': 'Jellyfin mount added',
 
-  // modules/movie-source
+  // ===== modules/movie-source（12 条） =====
   '[movie-source-resolver] 实时直链解析失败，回退影片记录 URL:': '[movie-source-resolver] Live direct-link resolution failed, falling back to the movie\'s recorded URL:',
   '[movie-source-resolver] B站 解析命中缓存:': '[movie-source-resolver] Bilibili resolution hit the cache:',
   '[movie-source-resolver] B站 recovery 路径中清除非 B站 headers:': '[movie-source-resolver] Removing non-Bilibili headers on the Bilibili recovery path:',
@@ -1368,15 +1333,11 @@ const enUS: Record<string, string> = {
   '插件源影片元数据缺失，请重新添加该影片': 'Plugin source metadata is missing. Please add this movie again.',
   '番剧源元数据缺失，请重新添加该番剧': 'The anime source is missing metadata, add the anime again',
   '该影片已开启「仅允许CLI模式」：请安装并连接 ZViewer CLI 后观看（此影片不经服务器转发媒体流）': 'This movie uses “CLI only”: install and connect ZViewer CLI to watch it (its media stream is not relayed by the server)',
-  '获取番剧集数失败': 'Failed to load the episode list',
-  '获取番剧数据源失败': 'Failed to load the anime sources',
-  '获取关注番剧列表失败': 'Failed to load your followed anime',
-  '解析番剧播放地址失败': 'Failed to resolve the anime playback URL',
-  '搜索番剧失败': 'Anime search failed',
+  '往期直播解析失败': 'Failed to resolve Twitch past broadcast',
   '未取得影片播放地址': 'No playback URL for the movie',
   '主播当前未开播，请开播后再播放': 'The streamer is offline, try again once the stream starts',
 
-  // modules/music
+  // ===== modules/music（722 条） =====
   ' · 共 {{totalPages}} 页': ' · {{totalPages}} pages',
   ' / 共 {{totalPages}} 页': ' / {{totalPages}} pages',
   ' 首分P歌曲…': ' first-part tracks…',
@@ -1762,7 +1723,6 @@ const enUS: Record<string, string> = {
   '上移': 'Move up',
   '上移种类 {{name}}': 'Move the genre {{name}} up',
   '尚未登录网易云': 'Not signed in to NetEase Cloud Music',
-  '设置': 'Settings',
   '设置(离开页面以保存设置或': 'Settings (leave the page to save, or',
   '设置分类 {{name}} 的标签规则': 'Set the tag rules for the category {{name}}',
   '设置分区 {{name}} 的屏蔽词': 'Set the blocked words for the category {{name}}',
@@ -1956,7 +1916,6 @@ const enUS: Record<string, string> = {
   '已解除该歌曲的视频关联': 'The video was unlinked from this track',
   '已开启': 'On',
   '已开启随机排序：翻页将随机抽取一批视频并打乱顺序': 'Shuffle on: paging pulls a random batch and shuffles it',
-  '已连接': 'Connected',
   '已连接本地代理 {{value}}': 'Connected to the local proxy {{value}}',
   '已启用 CLI 但未连接本地代理，回退服务器 MP4 直链；请启动本地 ZViewer CLI 获取高画质': 'CLI is enabled but not connected, falling back to the server MP4 direct link; start the local ZViewer CLI for high quality',
   '已启用但未检测到本地 CLI，请先启动本地代理以获取高画质视频背景': 'Enabled but no local CLI detected; start the local proxy for high-quality video backgrounds',
@@ -2106,30 +2065,75 @@ const enUS: Record<string, string> = {
   'VIP 歌曲需登录后试听': 'Sign in to preview VIP tracks',
   'ZViewer 暂不支持播放 MV': 'ZViewer cannot play MVs yet',
 
-  // modules/openlist
+  // ===== modules/openlist（1 条） =====
   '浏览 OpenList 目录': 'Browse the OpenList directory',
 
-  // modules/piik-share
+  // ===== modules/piik-share（67 条） =====
+  '（主屏）': ' (Primary)',
+  '捕获设置': 'Capture settings',
+  '不共享声音': 'Don\'t share audio',
+  '不在桌面壳内，无法使用原生画面采集': 'Not in the desktop shell; native capture is unavailable',
+  '窗口': 'Window',
   '打洞成功：{{local}} ↔ {{remote}}': 'Hole punching succeeded: {{local}} ↔ {{remote}}',
+  '当前环境不在桌面壳内，无法读取画面来源': 'Not running in the desktop shell, so capture sources can\'t be listed',
+  '等待选择共享画面超时': 'Timed out waiting for the shared screen selection',
+  '等待选择共享内容超时': 'Timed out waiting for the shared content selection',
+  '读取捕获来源超时，请点「重新读取」再试': 'Timed out reading capture sources; click "Reload" and try again',
   '房间已关闭': 'The room is closed',
   '服务器转发失败': 'Server relay failed',
   '服务器转发已建立': 'Server relay established',
+  '画面采集超时：桌面壳 {{value}} 秒内没有返回画面': 'Capture timed out: the desktop shell returned no frame within {{value}}s',
+  '画面采集已取消': 'Capture cancelled',
+  '画面画布不支持 captureStream': 'The capture canvas does not support captureStream',
+  '画面来源': 'Video source',
   '会话已关闭': 'Session closed',
-  '开播失败：服务端拒绝了这个代际': 'Failed to start sharing: the server rejected this share generation',
+  '仅指定进程及子进程': 'Only the selected process and its children',
+  '开播失败：服务端拒绝了这个代际': 'Failed to start: the server rejected this generation',
   '开始从服务器拉流': 'Started pulling stream from server',
   '开始建立直连（发起方）': 'Starting direct connection (initiator)',
   '开始建立直连（接收方）': 'Starting direct connection (receiver)',
   '开始向服务器推流': 'Started pushing stream to server',
-  '连接失败': 'Connection failed',
-  '收到远端候选：{{candidate}}': 'Received remote candidate: {{candidate}}',
+  '来源': 'Built-in library sources',
+  '没有检测到可用显示器': 'No monitors detected',
+  '没有找到可共享的窗口': 'No shareable windows found',
+  '排除指定进程及子进程': 'Everything except the selected process and its children',
+  '排除桌面壳及子进程': 'Everything except the desktop shell and its children',
+  '请选择窗口': 'Choose a window',
+  '请选择显示器': 'Choose a monitor',
+  '声音来源': 'Audio source',
+  '收到远端候选：{{candidate}}': 'Remote candidate received: {{candidate}}',
   '收到远端画面': 'Received remote video',
   '收到远端声音': 'Received remote audio',
-  '收集到本地候选：{{candidate}}': 'Collected local candidate: {{candidate}}',
+  '收集到本地候选：{{candidate}}': 'Local candidate gathered: {{candidate}}',
+  '未命名窗口': 'Untitled window',
+  '未知进程': 'Unknown process',
   '无法获取共享凭证': 'Could not obtain sharing credentials',
+  '无法向桌面壳请求捕获来源，请重试': 'Could not request capture sources from the desktop shell; please retry',
+  '无法向桌面壳申请画面': 'Couldn\'t request the screen from the desktop shell',
+  '系统播放音频': 'System playback audio',
+  '显示器': 'No monitors detected',
+  '显示器 {{index}}': 'Monitor {{index}}',
   '选路失败：{{reason}}': 'Route selection failed: {{reason}}',
-  '直连不可用，改为从服务器接收': 'Direct connection unavailable, receiving via server instead',
-  '直连不可用，改为推流到服务器': 'Direct connection unavailable, relaying through server instead',
-  '直连失败，等待重新分配': 'Direct connection failed, waiting for reassignment',
+  '原生画面采集失败': 'Native capture failed',
+  '原生画面地址无效': 'Invalid native capture URL',
+  '原生画面画布不可用': 'Native capture canvas unavailable',
+  '原生画面连接创建失败': 'Failed to create the native capture connection',
+  '原生画面连接失败': 'Native capture connection failed',
+  '原生画面连接已断开': 'Native capture connection closed',
+  '原生画面没有产生视频轨': 'Native capture produced no video track',
+  '原生画面首帧超时': 'Timed out waiting for the first native frame',
+  '原生画面帧解码失败': 'Failed to decode a native capture frame',
+  '整个屏幕': 'Entire screen',
+  '正在读取可用的画面来源…': 'Reading available capture sources…',
+  '直连不可用，改为从服务器接收': 'Direct connection unavailable; receiving via the server',
+  '直连不可用，改为推流到服务器': 'Direct connection unavailable; streaming through the server',
+  '直连失败，等待重新分配': 'Direct connection failed; waiting for reassignment',
+  '指定窗口': 'Specific window',
+  '指定显示器': 'Specific monitor',
+  '重新读取': 'Reload',
+  '桌面壳没有返回可用的捕获来源': 'The desktop shell returned no usable capture sources',
+  '桌面声音未能启动，请重新点击共享或关闭共享声音': 'Desktop audio failed to start; click share again or turn off shared audio',
+  '桌面音频授权超时': 'Desktop audio authorization timed out',
   'ICE 状态：{{state}}': 'ICE state: {{state}}',
   'STUN 服务器不可达：{{url}}': 'STUN server unreachable: {{url}}',
   '这个房间已有另一个窗口在推流，请先关闭那边，或等十几秒后重试': 'Another window is already casting in this room. Close it, or retry in a few seconds.',
@@ -2139,12 +2143,12 @@ const enUS: Record<string, string> = {
   '缺少站点访问凭证，请刷新页面': 'Site access credential is missing. Please refresh the page.',
   '当前房间的设置不允许这种连接方式': 'The current room settings do not allow this connection type.',
 
-  // modules/piik-signal
+  // ===== modules/piik-signal（3 条） =====
   '客户端发了一条服务端不认识的消息': 'The client sent a message the server does not recognize',
   '同账号在别处打开了同一个房间': 'The same account opened this room elsewhere',
   '无法获取信令凭证': 'Could not obtain signaling credentials',
 
-  // modules/piik-voice
+  // ===== modules/piik-voice（11 条） =====
   '房主还没有进入语音': 'The host has not joined voice yet',
   '加入语音聊天失败': 'Failed to join voice chat',
   '媒体通道未建立，请检查网络（可尝试关闭代理/VPN）': 'The media channel is not established; check your network (try disabling a proxy or VPN)',
@@ -2157,7 +2161,7 @@ const enUS: Record<string, string> = {
   '语音连接已断开，正在重连...': 'Voice connection lost, reconnecting...',
   'Piik 语音不支持由房主移出成员': 'Piik voice does not support removing members as the host',
 
-  // modules/playback-memory
+  // ===== modules/playback-memory（12 条） =====
   '[usePlaybackStateRequest] 缓冲下载失败:': '[usePlaybackStateRequest] Buffered download failed:',
   '[usePlaybackStateRequest] 缓冲下载已取消': '[usePlaybackStateRequest] Buffered download cancelled',
   '[usePlaybackStateRequest] 恢复状态失败:': '[usePlaybackStateRequest] Failed to restore state:',
@@ -2171,7 +2175,7 @@ const enUS: Record<string, string> = {
   '状态恢复失败': 'Failed to restore the state',
   'B站 URL 已过期，请等待房主重新解析': 'The Bilibili URL expired, wait for the host to resolve it again',
 
-  // modules/player
+  // ===== modules/player（103 条） =====
   '  缓冲范围: {{buffered}}\n': '  Buffered: {{buffered}}\n',
   '  dash.js 错误: {{value}}\n': '  dash.js error: {{value}}\n',
   '[bilibili-downloader] 总大小: video={{value}}MB, ': '[bilibili-downloader] Total size: video={{value}}MB, ',
@@ -2256,9 +2260,6 @@ const enUS: Record<string, string> = {
   '引擎已清理': 'Engine disposed',
   '源不可用：地址失效、无访问权限、格式不支持，或 HTTPS 页面无法直连 HTTP 源（混合内容限制）': 'Source unavailable: the URL expired, access is denied, the format is unsupported, or an HTTPS page cannot reach an HTTP source (mixed content)',
   '直播连线失败：请确认本地 ZViewer CLI 正在运行，或在影片卡片切换为服务器中转': 'Live connection failed: make sure the local ZViewer CLI is running, or switch the playback route to Relay in the movie card',
-  'CLI 连线失败：请确认本地 ZViewer CLI 正在运行，或在影片卡片切换为服务器中转': 'CLI connection failed: make sure the local ZViewer CLI is running, or switch the playback route to Relay in the movie card',
-  '视频流加载失败：媒体源连接不上或响应超时，请切换线路后重试': 'Failed to load the video stream: the media source is unreachable or timed out. Switch the playback route and try again.',
-  '视频播放失败：当前浏览器无法解码该视频，请切换线路或更换浏览器': 'Playback failed: this browser cannot decode the video. Switch the playback route or use another browser.',
   '直连失败且回退代理仍失败：{{value}}': 'Direct connection failed and the proxy fallback failed too: {{value}}',
   '直链播放失败': 'Direct playback failed',
   '直链播放失败：{{reason}}。浏览器转码引擎需源站允许浏览器跨域直连（CORS），': 'Direct playback failed: {{reason}}. The browser transcoding engine needs the origin to allow cross-origin requests (CORS), ',
@@ -2279,7 +2280,7 @@ const enUS: Record<string, string> = {
   'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁': 'PLAYSVIDEO_ATTACH_CANCELLED: the engine was destroyed by a new load',
   'seek 失败': 'Seek failed',
 
-  // modules/room
+  // ===== modules/room（516 条） =====
   ' 等 {{length}} 位观众': ' and {{length}} other viewers',
   '），是否允许？': '), allow it?',
   '[RoomInfoPanel] 更新成员点片权限失败:': '[RoomInfoPanel] failed to update member movie permission:',
@@ -2296,6 +2297,8 @@ const enUS: Record<string, string> = {
   '[useWatchTogether] 重新解析 B站 视频失败:': '[useWatchTogether] Failed to re-resolve the Bilibili video:',
   '[useWatchTogether] applySourceToVideo 失败:': '[useWatchTogether] applySourceToVideo failed:',
   '[useWatchTogether] previewPlay 加载失败:': '[useWatchTogether] previewPlay failed to load:',
+  '{{count}} 次观看': '{{count}} views',
+  '{{count}} 人观看': '{{count}} viewers',
   '{{count}} 条': '{{count}} items',
   '{{groups}} 条线路 · {{count}} 集': '{{groups}} sources · {{count}} episodes',
   '{{length}} 部影片': '{{length}} movies',
@@ -2348,7 +2351,6 @@ const enUS: Record<string, string> = {
   '当前已允许成员添加影片，点灭图标可单独禁止某人': 'Members can add movies. Dim the icon to block a specific member.',
   '等待播放': 'Waiting to play',
   '等待房主播放影片': 'Waiting for the host to play the video',
-  '等待连接': 'Waiting for the connection',
   '点击复制': 'Click to copy',
   '点击加载清晰度': 'Click to load qualities',
   '丢包 {{value}}': 'Loss {{value}}',
@@ -2426,6 +2428,7 @@ const enUS: Record<string, string> = {
   '缓冲模式由房主统一管理': 'Buffered mode is managed by the host',
   '缓冲下载失败': 'Buffered download failed',
   '缓冲下载失败，请重试': 'Buffered download failed, try again',
+  '获取 Twitch 往期直播失败': 'Failed to load Twitch past broadcasts',
   '获取分 P 失败，已按单 P 添加': 'Failed to load the parts; added as a single part',
   '获取站点失败': 'Failed to load sites',
   '继续播放申请已超时，房主未回应': 'The resume request timed out; the host did not respond',
@@ -2467,10 +2470,9 @@ const enUS: Record<string, string> = {
   '可创建房间、管理自己创建的房间': 'Can create rooms and manage the ones they created',
   '可踢出 / 禁言 / 转交房主': 'Can kick, mute and transfer the host role',
   '累计次数 / 累计时长': 'Total count / total duration',
+  '离线': 'Offline',
   '连接服务器超时,请刷新重试': 'Timed out connecting to the server, refresh and retry',
   '连接已断开，请刷新页面后重试': 'The connection dropped, refresh the page and retry',
-  '连接已关闭': 'Connection closed',
-  '连接中': 'Connecting',
   '良好': 'Good',
   '浏览 {{name}} 媒体库': 'Browse the {{name}} library',
   '浏览服务器文件': 'Browse server files',
@@ -2562,6 +2564,7 @@ const enUS: Record<string, string> = {
   '视频源加载失败': 'Failed to load the video source',
   '视频源解析失败': 'Failed to resolve the video source',
   '视频直链': 'Video direct link',
+  '收起': 'Collapse',
   '收起侧栏': 'Collapse the sidebar',
   '手动输入路径，或点击上方按钮浏览选择（支持多选批量添加）': 'Type a path, or use the button above to browse (multi-select for bulk adding)',
   '手动填写': 'Enter manually',
@@ -2573,7 +2576,9 @@ const enUS: Record<string, string> = {
   '刷新影片列表失败': 'Failed to refresh the movie list',
   '刷新站点规则': 'Refresh site rules',
   '搜索 B站 视频': 'Search Bilibili videos',
+  '搜索 Twitch 频道': 'Search Twitch channels',
   '搜索番剧': 'Search anime',
+  '搜索频道或主播': 'Search channels or streamers',
   '搜索影片': 'Search movies',
   '搜索影片…': 'Search movies…',
   '踢人失败': 'Failed to kick',
@@ -2590,6 +2595,7 @@ const enUS: Record<string, string> = {
   '统计本次会话的 HTTP 流量（不含 WebSocket）': 'HTTP traffic for this session (excluding WebSocket)',
   '投屏': 'Screen share',
   '拖拽影片卡片可调整播放顺序': 'Drag movie cards to reorder playback',
+  '往期直播': 'Past broadcasts',
   '未登录时只能解析低画质或试看片段': 'Without signing in you can only resolve low quality or previews',
   '未检测到本地 CLI：本机将退回服务器中转。启动 ZViewer CLI 后自动生效': 'No local CLI detected: this device will use the server relay. It takes effect automatically once the ZViewer CLI starts',
   '未开启': 'Off',
@@ -2634,7 +2640,6 @@ const enUS: Record<string, string> = {
   '移除全部影片失败': 'Failed to remove all movies',
   '已撤销 {{value}} 的房管权限': 'Removed {{value}}\'s moderator role',
   '已登录，可解析高画质视频': 'Signed in, high-quality video is available',
-  '已断开': 'Disconnected',
   '已发送继续播放申请，等待房主确认': 'Resume request sent, waiting for the host',
   '已发送跳转申请，等待房主确认': 'Seek request sent, waiting for the host',
   '已发送暂停申请，等待房主确认': 'Pause request sent, waiting for the host',
@@ -2701,6 +2706,7 @@ const enUS: Record<string, string> = {
   '暂停申请': 'Pause request',
   '暂停申请已超时，房主未回应': 'The pause request timed out; the host did not respond',
   '暂无其他在线用户': 'No other users online',
+  '暂无往期直播': 'No past broadcasts',
   '暂无影片，请在右侧添加': 'No movies yet, add one on the right',
   '暂无在线观众': 'No viewers online',
   '粘贴 {{name}} itemId（可选，一般通过浏览选择）': 'Paste a {{name}} itemId (optional; usually picked by browsing)',
@@ -2718,6 +2724,7 @@ const enUS: Record<string, string> = {
   '正在解析 {{label}} 文件...': 'Resolving {{label}} files...',
   '正在解析 FTP 文件...': 'Resolving FTP files...',
   '正在解析 P{{page}} {{part}}...': 'Resolving P{{page}} {{part}}...',
+  '正在解析 Twitch 往期直播...': 'Resolving Twitch past broadcast...',
   '正在解析《{{name}}》第 1 集（共 {{length}} 集）...': 'Resolving episode 1 of “{{name}}” ({{length}} in total)...',
   '正在解析第 {{page}} 集 {{part}}...': 'Resolving episode {{page}} {{part}}...',
   '正在解析服务器文件...': 'Resolving server files...',
@@ -2739,6 +2746,7 @@ const enUS: Record<string, string> = {
   '正在通过服务器切换清晰度...': 'Switching quality through the server...',
   '直播': 'LIVE',
   '直播清晰度由房主统一设置': 'The host controls the live quality',
+  '直播中': 'Live',
   '直接流式播放，无需等待缓存': 'Stream directly, no need to wait for caching',
   '直连': 'Direct',
   '直连源站，不占用服务器带宽': 'Connects to the origin directly, using no server bandwidth',
@@ -2787,10 +2795,11 @@ const enUS: Record<string, string> = {
   'P2P 连接日志': 'P2P connection log',
   'RTT 往返时延': 'RTT',
   'Socket 尚未连接': 'Socket not connected',
+  'Twitch 往期直播': 'Twitch past broadcasts',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV server address, e.g. https://example.com/dav (required for direct-link mode)',
 
-  // modules/screen-sharing
-  '{{droppedFrames}} / {{value}} 帧': '{{droppedFrames}} / {{value}} frames',
+  // ===== modules/screen-sharing（161 条） =====
+  '{{label}}（{{count}} 个）': '{{label}} ({{count}})',
   '1080P · 30fps，默认档位': '1080P · 30fps — the default',
   '1080P · 60fps，画面有快速运动时选它': '1080P · 60fps — pick this when the picture moves fast',
   '720P · 30fps，网络一般时选它': '720P · 30fps — pick this on an average network',
@@ -2798,36 +2807,30 @@ const enUS: Record<string, string> = {
   '保真': 'Lossless',
   '本机分辨率': 'Local resolution',
   '编码跟不上，已自动降到 {{value}}': 'The encoder cannot keep up — dropped to {{value}} automatically',
+  '捕获设置已生效': 'Capture settings applied',
+  '捕获设置应用失败，已保留原画面': 'Could not apply the capture settings; the previous picture is still live',
   '传输中': 'Streaming',
   '错误详情已复制，可粘贴给管理员': 'Error details copied, paste them to an admin',
   '打开 OBS → 顶部菜单「场景集合」→「导入」→ 选择下载的 JSON 文件': 'In OBS open Scene Collection → Import → pick the downloaded JSON file',
   '带宽不足时保分辨率、降帧率': 'Keep the resolution, drop frames when bandwidth is short',
   '带宽不足时保帧率、降分辨率': 'Keep the frame rate, drop resolution when bandwidth is short',
   '带宽不足时牺牲什么': 'What is sacrificed when bandwidth runs short',
-  '等待房主开始 OBS 推流': 'Waiting for the host to start the OBS stream',
   '等待房主开始共享': 'Waiting for the host to start sharing',
   '等待房主确认': 'Waiting for the host\'s approval',
   '等待分享端确认': 'Waiting for the sharer\'s approval',
-  '等待推流': 'Waiting for the stream',
-  '等待状态': 'Waiting',
   '点击 OBS 右下角「开始推流」': 'Click “Start Streaming” in the bottom-right of OBS',
   '点击「下载 OBS 配置文件」获取': 'Click “Download OBS settings” to get it',
-  '丢包数': 'Packet loss',
-  '丢帧 / 总帧': 'Dropped / total frames',
-  '丢帧率': 'Frame drop rate',
   '房间号': 'Room ID',
   '房间号不存在，请重新创建房间': 'That room ID does not exist, create a room again',
   '房间已关闭，可尝试重新加入或更换房间': 'The room is closed; try joining again or pick another room',
   '房主已拒绝您的加入申请，可重新申请或更换房间': 'The host declined your request; apply again or pick another room',
   '房主已暂停共享': 'The host paused sharing',
-  '房主正在推流，HTTP-FLV 拉流播放中': 'The host is streaming; playing via HTTP-FLV',
   '分辨率：{{width}} x {{height}}': 'Resolution: {{width}} x {{height}}',
   '分辨率切换失败，已保留原分辨率': 'Failed to switch the resolution; the previous one is kept',
   '分辨率缩放': 'Resolution scaling',
   '分辨率已切换': 'Resolution switched',
   '分层模式': 'Scalability mode',
   '服务器返回了无效的观看地址': 'The server returned an invalid watch URL',
-  '服务器模式': 'Server mode',
   '复制错误详情': 'Copy error details',
   '复制地址': 'Copy address',
   '复制观看链接': 'Copy watch link',
@@ -2847,7 +2850,9 @@ const enUS: Record<string, string> = {
   '关闭批注': 'Turn off annotations',
   '观看链接已复制': 'Watch link copied',
   '观众通过观看链接进入房间后会自动拉流播放': 'Viewers opening the watch link join the room and play automatically',
+  '画面：{{video}} ｜ 声音：{{audio}}': 'Video: {{video}} | Audio: {{audio}}',
   '画面偏好': 'Picture preference',
+  '画面选择超时：系统选择器没有返回。请重试，或在桌面壳里改用原生采集': 'Screen selection timed out: the system picker didn\'t respond. Try again, or use native capture in the desktop shell',
   '画质档位': 'Quality presets',
   '画中画': 'Picture-in-picture',
   '画中画模式不可用': 'Picture-in-picture is unavailable',
@@ -2870,7 +2875,6 @@ const enUS: Record<string, string> = {
   '拒绝失败': 'Failed to decline',
   '均衡': 'Balanced',
   '开始共享': 'Start sharing',
-  '连接统计': 'Connection stats',
   '连接已断开，请点击刷新重试': 'Connection lost, click Refresh to retry',
   '浏览器调整了{{names}}，实际发送可能低于设定': 'The browser adjusted {{names}}; the actual output may be below your settings',
   '浏览器已自动静音，点击开启声音': 'Your browser muted the audio; click to unmute',
@@ -2904,23 +2908,16 @@ const enUS: Record<string, string> = {
   '摄像头没有系统声；观众听到的声音来自麦克风': 'Cameras carry no system audio — viewers only hear the microphone',
   '摄像头已断开，共享已停止': 'The camera disconnected — sharing stopped',
   '声音': 'Sound',
-  '实时解码帧率': 'Live decode frame rate',
-  '视频分辨率': 'Video resolution',
   '输入房间密码': 'Enter the room password',
   '刷新连接': 'Refresh the connection',
   '提示：结束推流请在 OBS 中点击「停止推流」；切换到其他共享方式会立即断开 OBS 推流。': 'Tip: stop streaming from OBS by clicking “Stop Streaming”. Switching to another sharing method disconnects OBS streaming immediately.',
   '推流地址已复制（不含流密钥）': 'Stream URL copied (without the stream key)',
-  '推流状态': 'Stream status',
   '退出画中画': 'Exit picture-in-picture',
-  '网络拉流速度': 'Network pull speed',
-  '未推流': 'Not streaming',
-  '未知模式': 'Unknown mode',
   '无法获取观看权限': 'Cannot get watch permission',
   '系统音频需要先结束共享才能改；麦克风与音频码率可以随时调': 'System audio needs sharing to restart before it can change; the microphone and audio bitrate can be adjusted at any time',
   '下载 OBS 配置失败: {{status}} {{text}}': 'Failed to download the OBS settings: {{status}} {{text}}',
   '下载 OBS 配置文件': 'Download OBS settings',
   '下载失败': 'Download failed',
-  '下载速度': 'Download speed',
   '显示拉流预览': 'Show the stream preview',
   '详细参数': 'Detailed parameters',
   '已恢复房主身份': 'You are the host again',
@@ -2928,7 +2925,6 @@ const enUS: Record<string, string> = {
   '已加入': 'Joined',
   '已加入房间': 'Joined the room',
   '已切换为 WebRTC 共享，OBS 推流已断开': 'Switched to WebRTC sharing; OBS streaming has been disconnected',
-  '已收/已发数据包': 'Packets received / sent',
   '已停止': 'Stopped',
   '音乐为主，占用更高': 'Mostly music, uses more bandwidth',
   '音频开启': 'Audio on',
@@ -2939,7 +2935,6 @@ const enUS: Record<string, string> = {
   '暂停共享': 'Pause sharing',
   '正在获取发布配置，请稍候': 'Loading the publishing settings, please wait',
   '正在获取观看权限': 'Getting watch permission',
-  '正在获取推流状态...': 'Checking the stream status...',
   '正在加入：{{listRoomName}}': 'Joining: {{listRoomName}}',
   '正在加入：{{roomName}}': 'Joining: {{roomName}}',
   '正在加入房间...': 'Joining the room...',
@@ -2947,18 +2942,16 @@ const enUS: Record<string, string> = {
   '正在连接直播流...': 'Connecting to the live stream...',
   '正在切换采集源...': 'Switching capture source…',
   '正在请求权限...': 'Requesting permission...',
+  '正在应用捕获设置…': 'Applying capture settings…',
   '正在重新采集...': 'Recapturing...',
   '正在重新连接...': 'Reconnecting...',
   '直播流连接失败': 'Live stream connection failed',
-  '直播中': 'Live',
-  '直连模式': 'Direct mode',
   '重新加入': 'Rejoin',
   '重新连接': 'Reconnect',
   '重新申请加入': 'Request again',
   '主播未推流': 'The streamer is not streaming',
   '自定义参数：下面的细项不再对应任何一个档位': 'Custom settings: the parameters below no longer match any preset',
   '自定义帧率': 'Custom frame rate',
-  '总码率': 'Total bitrate',
   'OBS 配置文件已下载': 'OBS settings downloaded',
   'OBS 推流': 'OBS streaming',
   'OBS 推流步骤': 'OBS streaming steps',
@@ -2968,75 +2961,45 @@ const enUS: Record<string, string> = {
   'Socket 未连接': 'Socket not connected',
   'WebRTC 共享': 'WebRTC sharing',
 
-  // modules/server-files
+  // ===== modules/server-files（55 条） =====
   ' 该文件夹内所有内容将被一并删除，且不可恢复。': ' Everything inside this folder will be deleted permanently.',
-  '[downloadBilibiliVideo] 解析进度行失败:': '[downloadBilibiliVideo] Failed to parse a progress line:',
-  '保存到': 'Save to',
-  '标识的清晰度需要大会员账号': 'need a premium account',
   '不存在': 'Does not exist',
-  '处理中...': 'Processing...',
   '创建': 'Create',
   '创建中...': 'Creating...',
-  '大会员专属': 'Premium only',
-  '大小未知': 'Unknown size',
-  '带': 'Qualities marked',
   '当前目录为空，点击上方「上传文件」添加': 'This directory is empty; use “Upload file” above to add files',
   '点击「浏览」在服务器文件系统中导航选取目录，也可手动输入路径。 目录必须存在且服务器进程有访问权限。': 'Click “Browse” to navigate the server filesystem, or type a path. The directory must exist and be accessible to the server process.',
   '点击右侧按钮浏览选取目录': 'Click the button on the right to pick a directory',
-  '读取下载响应失败': 'Failed to read the download response',
-  '非会员': 'Free account',
-  '分集（共 {{length}} P）': 'Episodes ({{length}} parts)',
-  '服务器端 FFmpeg 已移除，高画质请使用 CLI 模式下载': 'Server-side FFmpeg was removed; use CLI mode for high-quality downloads',
   '服务器根目录': 'Server root',
   '服务器目录': 'Server directory',
-  '该根目录为只读，请选择其他目录': 'That root is read-only, pick another directory',
   '该目录在服务器上不存在': 'That directory does not exist on the server',
-  '共 {{length}} P': '{{length}} parts',
-  '共 {{value}}': '{{value}} in total',
   '加载根目录失败': 'Failed to load the root directories',
   '解析服务器文件失败': 'Failed to resolve the server file',
-  '解析中': 'Resolving',
   '禁止上传/新建/重命名/删除': 'Upload, create, rename and delete are disabled',
-  '开始下载': 'Start download',
   '浏览服务器文件失败': 'Failed to browse server files',
   '浏览系统目录失败': 'Failed to browse the system directories',
   '名称': 'Name',
   '默认空间不可删除': 'The default space cannot be removed',
-  '目标目录为只读，请选择其他目录': 'The target directory is read-only, pick another one',
-  '清晰度（共 {{length}} 个可用）': 'Quality ({{length}} available)',
-  '请输入 B站视频链接或 BV 号': 'Enter a Bilibili video link or BV id',
   '请输入名称': 'Enter a name',
   '请输入文件夹名称': 'Enter a folder name',
   '请选择服务器目录': 'Select a server directory',
   '确定要删除「{{name}}」吗？': 'Delete “{{name}}”?',
   '确定要移除「{{name}}」的挂载吗？ 服务器上的真实文件不会被删除，仅取消在本面板的访问入口。': 'Remove the mount “{{name}}”? The files stay on the server; only this panel\'s access is removed.',
-  '如：我的视频': 'e.g. My videos',
   '如：影视库、下载目录': 'e.g. Library, Downloads',
   '删除根目录失败': 'Failed to delete the root directory',
   '上传响应解析失败': 'Failed to parse the upload response',
   '上传中 {{uploadProgress}}%': 'Uploading {{uploadProgress}}%',
-  '视频链接或 BV 号': 'Video link or BV id',
-  '收起': 'Collapse',
   '添加服务器目录': 'Add a server directory',
   '添加根目录失败': 'Failed to add the root directory',
   '添加目录': 'Add directory',
   '添加失败': 'Failed to add',
   '添加中...': 'Adding...',
   '网络错误，上传失败': 'Network error, upload failed',
-  '未知视频': 'Unknown video',
   '文件夹名称': 'Folder name',
   '文件夹已创建': 'Folder created',
-  '文件名（可选，留空使用视频标题）': 'File name (optional; the video title is used when blank)',
   '无子目录': 'No subdirectories',
-  '下载 B站 视频超时，请稍后重试': 'Timed out downloading the Bilibili video, try again later',
-  '下载 B站 视频失败': 'Failed to download the Bilibili video',
-  '下载 B站视频': 'Download a Bilibili video',
-  '下载视频': 'Download video',
-  '下载未完成': 'Download incomplete',
   '新建文件夹': 'New folder',
   '新建文件夹失败': 'Failed to create the folder',
   '新名称': 'New name',
-  '需要大会员账号才能下载此画质': 'A premium account is required to download this quality',
   '选择此目录': 'Use this directory',
   '选择根目录': 'Select a root directory',
   '选择目录': 'Select a directory',
@@ -3047,22 +3010,16 @@ const enUS: Record<string, string> = {
   '已删除': 'Deleted',
   '已上传 {{length}} 个文件': 'Uploaded {{length}} files',
   '已添加根目录「{{name}}」': 'Added the root directory “{{name}}”',
-  '已下载「{{name}}」': 'Downloaded “{{name}}”',
   '已移除根目录挂载': 'Root mount removed',
   '已重命名': 'Renamed',
-  '正在解析视频地址...': 'Resolving the video URL...',
-  '正在请求下载...': 'Requesting the download...',
   '只读': 'Read-only',
   '只读模式': 'Read-only',
   '重命名': 'Rename',
   '重命名失败': 'Failed to rename',
   '重命名中...': 'Renaming...',
-  '重新输入': 'Re-enter',
-  'MP4 直链模式 · 最高 720P（高画质请使用 CLI 模式下载）': 'MP4 direct link · up to 720P (use CLI mode for high quality)',
 
-  // modules/subtitles
+  // ===== modules/subtitles（40 条） =====
   '[mkv-embedded] 锚点区间 #{{i}} 解析失败，跳过：': '[mkv-embedded] Failed to parse anchor range #{{i}}, skipping:',
-  '[mkv-embedded] 稀疏提取不可用，回退全量扫描：': '[mkv-embedded] Sparse extraction unavailable, falling back to a full scan:',
   '[mkv-embedded] 字幕块使用 lacing（不支持），跳过 @{{dataStart}}': '[mkv-embedded] Subtitle block uses lacing (unsupported), skipping @{{dataStart}}',
   '@{{clusterStart}} 不是 Cluster 元素（0x{{value}}）': '@{{clusterStart}} is not a Cluster element (0x{{value}})',
   '@{{cur}} 元素尺寸异常（size={{elSize}}）': '@{{cur}} has an invalid element size (size={{elSize}})',
@@ -3079,15 +3036,10 @@ const enUS: Record<string, string> = {
   '探测失败：HTTP {{status}}': 'Probe failed: HTTP {{status}}',
   '提取失败：HTTP {{status}}': 'Extraction failed: HTTP {{status}}',
   '提取已中止': 'Extraction aborted',
-  '未找到 Segment 元素': 'No Segment element found',
-  '未找到字幕轨 #{{trackNumber}}': 'Subtitle track #{{trackNumber}} not found',
   '文件头部未解析到 Tracks（可能不是 MKV 或头部损坏）': 'No Tracks found in the file header (not an MKV, or the header is corrupt)',
   '响应无数据': 'The response has no data',
   '响应无数据流': 'The response has no data stream',
-  '指定的轨道不含可提取的文本字幕轨': 'The specified track has no extractable text subtitle track',
   '指定的轨道不是支持的字幕轨': 'The specified track is not a supported subtitle track',
-  'EBML 头解析失败': 'Failed to parse the EBML header',
-  'MKV 无 Cues 索引，无法稀疏提取': 'The MKV has no Cues index, so sparse extraction is impossible',
   'PGS 裁剪数据截断': 'PGS crop data truncated',
   'PGS 调色板无效': 'Invalid PGS palette',
   'PGS 段数据截断': 'PGS segment data truncated',
@@ -3108,7 +3060,7 @@ const enUS: Record<string, string> = {
   'PGS RLE 图像不完整': 'Incomplete PGS RLE image',
   'PGS RLE 行长度无效': 'Invalid PGS RLE row length',
 
-  // modules/sync-playback
+  // ===== modules/sync-playback（23 条） =====
   '[safePlay] 拒绝播放已脱离文档树的媒体元素（防游离声源/双声回声）:': '[safePlay] Refusing to play a media element detached from the document (prevents orphan audio or doubled sound):',
   '[seek-service] forceReload 也失败:': '[seek-service] forceReload failed too:',
   '[seek-service] MSE seek 不可恢复失败，调用 forceReload 重新加载:': '[seek-service] MSE seek failed unrecoverably, calling forceReload:',
@@ -3117,7 +3069,6 @@ const enUS: Record<string, string> = {
   '[useVideoSource] 播放期媒体请求疑似 access token 过期，自动刷新并重载当前进度': '[useVideoSource] A media request during playback seems to have an expired access token; refreshing and reloading at the current position',
   '[useVideoSource] 观众本地解析失败:': '[useVideoSource] Viewer-side resolution failed:',
   '[useVideoSource] 恢复视频源失败:': '[useVideoSource] Failed to restore the video source:',
-  '[useVideoSource] 直播线路=CLI 但本地 CLI 不可用（或为 HLS 直播），改走服务器中转': '[useVideoSource] live route=CLI but no local CLI is available (or this is an HLS live stream), using the server relay instead',
   '[useVideoSource] 重载视频源失败:': '[useVideoSource] Failed to reload the video source:',
   '[useViewerStateSync] 缓冲下载失败:': '[useViewerStateSync] Buffered download failed:',
   '[useViewerStateSync] 缓冲下载已取消': '[useViewerStateSync] Buffered download cancelled',
@@ -3134,7 +3085,11 @@ const enUS: Record<string, string> = {
   '直播流连接中断，点「重载」可重新连接': 'Live stream disconnected, click “Reload” to reconnect',
   '直播已结束': 'The live stream ended',
 
-  // modules/voice-chat
+  // ===== modules/twitch（2 条） =====
+  '请求 Twitch 超时，请稍后重试': 'Twitch request timed out, please try again later',
+  '搜索 Twitch 频道失败': 'Failed to search Twitch channels',
+
+  // ===== modules/voice-chat（28 条） =====
   '{{memberCount}} 人在线': '{{memberCount}} online',
   '成员': 'Members',
   '单独音量': 'Per-user volume',
@@ -3164,12 +3119,12 @@ const enUS: Record<string, string> = {
   '语音媒体传输：TCP 直连（UDP 被拦截时的兜底线路）': 'Voice media: TCP direct (fallback when UDP is blocked)',
   '语音媒体传输：UDP 直连（低延迟）': 'Voice media: UDP direct (low latency)',
 
-  // modules/webdav
+  // ===== modules/webdav（3 条） =====
   '获取 {{label}} 直链失败': 'Failed to get the {{label}} direct link',
   '解析 {{label}} 文件失败': 'Failed to resolve {{label}} files',
   '浏览 WebDAV 目录': 'Browse the WebDAV directory',
 
-  // extra
+  // ===== extra（8 条，见 overrides.json） =====
   '」': '”',
   '{{count}} 集_one': '{{count}} episode',
   '找到 {{count}} 条字幕_one': 'Found {{count}} subtitle track',

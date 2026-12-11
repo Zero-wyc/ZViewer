@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/emby",
   "items": [
     "{{childCount}} items",
     "{{count}} episodes",

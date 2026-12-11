@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/piik-voice",
   "items": [
     "The host has not joined voice yet",
     "Failed to join voice chat",

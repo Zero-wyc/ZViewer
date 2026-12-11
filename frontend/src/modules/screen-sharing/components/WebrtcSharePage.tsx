@@ -3,7 +3,7 @@
  * 设置卡片渲染在 RoomPage 控制区，本页通过 useShareSettingsBridge 发布状态与动作
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Monitor, Copy, ExternalLink } from 'lucide-react'
+import { Monitor, Copy, ExternalLink, Settings2, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { Space } from '@/components/ui/Space'
@@ -18,6 +18,14 @@ import { AnnotationLayer } from '@/components/AnnotationLayer'
 import { message } from '@/components/ui/message'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { usePiikShareHost } from '@/modules/piik-share/usePiikShareHost'
+import { desktopShellOrigin } from '@/modules/piik-share/desktop-video'
+import { CaptureSettingsDialog } from '@/modules/piik-share/CaptureSettingsDialog'
+import {
+  capturePrefsSummary,
+  loadCapturePrefs,
+  saveCapturePrefs,
+  type CapturePrefs,
+} from '@/modules/piik-share/capture-prefs'
 import { createCaptureFrameMeter } from '../utils/frameMeter'
 import { parameterOverrideText } from '../utils/shareMessages'
 import {
@@ -38,6 +46,7 @@ import { ShareSettingsCard } from './ShareSettingsCard'
 import {
   useShareSettingsBridge,
   type ShareSettingsActions,
+  type ShareSettingsCapture,
 } from '../store/shareSettingsBridge'
 import { ShareControlsBar } from './ShareControlsBar'
 import { SharingPausedOverlay } from './SharingPausedOverlay'
@@ -103,6 +112,13 @@ function WebrtcSharePage({
   const [switchingSource, setSwitchingSource] = useState(false)
   /** 可选摄像头（enumerateDevices 的结果，未授权时 label 为空） */
   const [cameras, setCameras] = useState<CaptureDevice[]>([])
+  /** 桌面壳里的捕获设置：画面/声音来源与采集参数，持久化在 localStorage。 */
+  const [capturePrefs, setCapturePrefs] = useState<CapturePrefs>(loadCapturePrefs)
+  const [captureDialogOpen, setCaptureDialogOpen] = useState(false)
+  /** 共享中改捕获设置后正在重采：入口显示「正在应用」并禁用，防连点。 */
+  const [captureApplying, setCaptureApplying] = useState(false)
+  /** 在桌面壳里：捕获由壳完成，原来的 iframe 提示换成捕获设置入口。 */
+  const inDesktopShell = useMemo(() => desktopShellOrigin() !== null, [])
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const [localVideoVersion, setLocalVideoVersion] = useState(0)
@@ -136,6 +152,7 @@ function WebrtcSharePage({
     videoRef: localVideoRef,
     videoVersion: localVideoVersion,
     onStreamEnded: () => handleStreamEndedRef.current(),
+    capturePrefs,
   })
 
   const stopSharing = useCallback(() => {
@@ -338,12 +355,89 @@ function WebrtcSharePage({
     [isSharing, setMicrophone, commitSettings]
   )
 
+  /**
+   * 「共享系统音频」开关与捕获设置里的声音来源说的是同一件事，
+   * 两处都要写：开关决定卡片上的状态，声音来源决定壳实际采集什么。
+   * 只改一处的话，开关显示关了、请求里还是 exclude-self，用户看到的就是自相矛盾。
+   */
   const handleSystemAudioChange = useCallback(
     (enabled: boolean) => {
       commitSettings({ shareSystemAudio: enabled })
+      if (!inDesktopShell) return
+      if (enabled) {
+        if (capturePrefs.audio.mode !== 'none') return
+        setCapturePrefs(
+          saveCapturePrefs({
+            ...capturePrefs,
+            audio: { ...capturePrefs.audio, mode: 'exclude-self', pid: 0, pids: [] },
+          })
+        )
+        return
+      }
+      if (capturePrefs.audio.mode === 'none') return
+      setCapturePrefs(
+        saveCapturePrefs({
+          ...capturePrefs,
+          audio: { ...capturePrefs.audio, mode: 'none', pid: 0, pids: [] },
+        })
+      )
     },
-    [commitSettings]
+    [commitSettings, inDesktopShell, capturePrefs]
   )
+
+  /**
+   * 保存捕获设置：写盘 + 同步声音开关，然后关框。
+   *
+   * 共享中要立刻按新设置重采一次：画面来源、声音来源、采集参数都在请求里，
+   * 不改就走旧流，观众看到的是用户已经放弃的画面。重采走 `replaceTrack`，
+   * 观众端不重协商；失败保留原画面，不做「黑着也算成功」的静默降级。
+   */
+  const handleCapturePrefsSave = useCallback(
+    async (next: CapturePrefs) => {
+      const saved = saveCapturePrefs(next)
+      setCapturePrefs(saved)
+      commitSettings({ shareSystemAudio: saved.audio.mode !== 'none' })
+      setCaptureDialogOpen(false)
+      // 摄像头模式不吃这些参数（那是浏览器 getDisplayMedia/设备采集），别白重采一次
+      if (!isSharing || settingsRef.current.captureSource === 'camera') return
+      setCaptureApplying(true)
+      try {
+        const ok = await switchCaptureSource(settingsRef.current, saved)
+        if (ok) {
+          message.success(t('捕获设置已生效'))
+          return
+        }
+        message.error(t('捕获设置应用失败，已保留原画面'))
+      } finally {
+        setCaptureApplying(false)
+      }
+    },
+    [commitSettings, isSharing, switchCaptureSource]
+  )
+
+  // 进房间时把卡片上的开关对齐到已保存的声音来源（老版本可能只存了开关）。
+  useEffect(() => {
+    if (!inDesktopShell) return
+    const stored = loadCapturePrefs()
+    const wantsAudio = stored.audio.mode !== 'none'
+    if (wantsAudio === settingsRef.current.shareSystemAudio) return
+    commitSettings({ shareSystemAudio: wantsAudio })
+  }, [inDesktopShell, commitSettings])
+
+  /** 页面顶部那一行的当前选择摘要。 */
+  const captureSummary = useMemo(() => {
+    const summary = capturePrefsSummary(capturePrefs)
+    const audio = t(summary.audio)
+    const count =
+      capturePrefs.audio.mode === 'exclude-process'
+        ? capturePrefs.audio.pids.length
+        : 0
+    return t('画面：{{video}} ｜ 声音：{{audio}}', {
+      video: t(summary.video),
+      audio:
+        count > 1 ? t('{{label}}（{{count}} 个）', { label: audio, count }) : audio,
+    })
+  }, [capturePrefs])
 
   // 只在选摄像头时枚举：enumerateDevices 不触发权限，未授权时 label 是空串
   useEffect(() => {
@@ -540,6 +634,23 @@ function WebrtcSharePage({
   const publishShareSettings = useShareSettingsBridge((state) => state.publish)
   const clearShareSettings = useShareSettingsBridge((state) => state.clear)
 
+  // 捕获设置只属于桌面壳：浏览器里没有原生采集能力，卡片不该出现这一项，
+  // 非壳环境（captureEntry 为 null）卡片就不渲染它。
+  const captureEntry = useMemo<ShareSettingsCapture | null>(
+    () =>
+      inDesktopShell
+        ? {
+            summary: captureSummary,
+            open: () => {
+              console.info('[capture] entry open requested')
+              setCaptureDialogOpen(true)
+            },
+            applying: captureApplying,
+          }
+        : null,
+    [inDesktopShell, captureSummary, captureApplying]
+  )
+
   useEffect(() => {
     publishShareSettings({
       settings,
@@ -548,6 +659,7 @@ function WebrtcSharePage({
       switchingSource,
       cameras,
       actions: shareSettingsActions,
+      capture: captureEntry,
     })
   }, [
     publishShareSettings,
@@ -557,6 +669,7 @@ function WebrtcSharePage({
     switchingSource,
     cameras,
     shareSettingsActions,
+    captureEntry,
   ])
 
   // 卸载时撤下绑定，避免卡片保留上一场共享的动作
@@ -658,29 +771,55 @@ function WebrtcSharePage({
             </div>
           )}
 
-          {inIframe && (
-            <div
-              className="w-full max-w-2xl shrink-0 rounded-xl border px-4 py-3 text-xs"
+          {/* 这一行压在视频黑底上：必须用实底 + 高对比文字，别用低层表面的半透明色，
+              否则浅色主题下灰字配深底、深色主题下深字配深底都会糊在一起。 */}
+          {inDesktopShell ? (
+            <button
+              type="button"
+              onClick={() => setCaptureDialogOpen(true)}
+              className="flex w-full max-w-2xl shrink-0 items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left shadow-sm transition-colors hover:brightness-105"
               style={{
-                borderColor: 'var(--md-sys-color-outline-variant)',
-                backgroundColor: 'var(--md-sys-color-tertiary-container)',
+                borderColor: 'var(--md-sys-color-outline)',
+                backgroundColor: 'var(--md-sys-color-surface-container-high)',
+                color: 'var(--md-sys-color-on-surface)',
               }}
+              title={t('捕获设置')}
+              aria-label={t('捕获设置')}
             >
-              <Paragraph type="secondary" className="m-0 mb-2 text-xs">
-                {t(
-                  '检测到当前页面运行在嵌入式预览（iframe）环境中，屏幕共享功能可能被浏览器限制。建议在新窗口中打开本页面：'
-                )}
-              </Paragraph>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full"
-                icon={<ExternalLink className="h-3.5 w-3.5" />}
-                onClick={handleOpenInNewWindow}
+              <Settings2 className="h-4 w-4 shrink-0 text-[var(--md-sys-color-primary)]" />
+              <span className="shrink-0 text-sm font-semibold">
+                {t('捕获设置')}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-xs font-medium opacity-80">
+                {captureSummary}
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 opacity-70" />
+            </button>
+          ) : (
+            inIframe && (
+              <div
+                className="w-full max-w-2xl shrink-0 rounded-xl border px-4 py-3 text-xs"
+                style={{
+                  borderColor: 'var(--md-sys-color-outline-variant)',
+                  backgroundColor: 'var(--md-sys-color-tertiary-container)',
+                }}
               >
-                {t('在新窗口打开')}
-              </Button>
-            </div>
+                <Paragraph type="secondary" className="m-0 mb-2 text-xs">
+                  {t(
+                    '检测到当前页面运行在嵌入式预览（iframe）环境中，屏幕共享功能可能被浏览器限制。建议在新窗口中打开本页面：'
+                  )}
+                </Paragraph>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  icon={<ExternalLink className="h-3.5 w-3.5" />}
+                  onClick={handleOpenInNewWindow}
+                >
+                  {t('在新窗口打开')}
+                </Button>
+              </div>
+            )
           )}
 
           {/* 卡片限高，设置区滚动，保证「开始共享」始终可见；滚动条隐藏但滚轮可用 */}
@@ -747,6 +886,15 @@ function WebrtcSharePage({
             </Paragraph>
           </div>
         </div>
+      )}
+
+      {inDesktopShell && (
+        <CaptureSettingsDialog
+          open={captureDialogOpen}
+          prefs={capturePrefs}
+          onCancel={() => setCaptureDialogOpen(false)}
+          onSave={handleCapturePrefsSave}
+        />
       )}
 
       <ConfirmModal

@@ -23,6 +23,21 @@ export interface ShareSettingsActions {
   onCameraDeviceChange: (deviceId: string) => void
 }
 
+/**
+ * 桌面壳独占的「捕获设置」入口。
+ *
+ * 画面与声音由壳原生采集（进程/窗口/屏幕、按进程取声），浏览器里没有等价能力，
+ * 所以这一项为 null 时卡片不渲染它——普通浏览器只走 getDisplayMedia。
+ */
+export interface ShareSettingsCapture {
+  /** 当前选择的摘要：画面：… ｜ 声音：… */
+  summary: string
+  /** 打开捕获设置对话框 */
+  open: () => void
+  /** 正在按新设置重采，期间入口禁用 */
+  applying: boolean
+}
+
 export interface ShareSettingsBinding {
   settings: WebrtcShareMediaSettings
   /** 是否正在共享，决定哪些项能热改 */
@@ -31,6 +46,8 @@ export interface ShareSettingsBinding {
   switchingSource: boolean
   cameras: CaptureDevice[]
   actions: ShareSettingsActions
+  /** 只有桌面壳内嵌页才有值 */
+  capture: ShareSettingsCapture | null
 }
 
 interface ShareSettingsBridgeState {

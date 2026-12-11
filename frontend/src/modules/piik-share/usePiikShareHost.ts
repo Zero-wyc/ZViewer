@@ -14,8 +14,9 @@ import { HostAudio } from '../screen-sharing/core/audio-mix'
 import {
   applyVideoCaptureProfile,
   captureCamera,
-  captureDisplay,
+
 } from '../screen-sharing/core/capture'
+import { captureRoomMedia, releaseRoomDisplay } from './desktop-audio'
 import { nextLowerProfile } from '../screen-sharing/core/encoder-health'
 import type { AutoDowngradeNotice } from '../screen-sharing/core/view-state'
 import type { ShareEdgeStats } from '../screen-sharing/core/edge-stats'
@@ -26,6 +27,7 @@ import {
   type VideoSenderParameterReadback,
 } from '../screen-sharing/core/quality'
 import type { WebrtcShareMediaSettings } from '../screen-sharing/utils/mediaSettingsStorage'
+import type { CapturePrefs } from './capture-prefs'
 import { ShareHealthMonitor } from './health.ts'
 import { PiikShareSession } from './session.ts'
 import { usePiikShareStats } from './usePiikShareStats.ts'
@@ -39,6 +41,8 @@ export interface UsePiikShareHostOptions {
   videoRef?: { current: HTMLVideoElement | null }
   videoVersion?: number
   onStreamEnded?: () => void
+  /** 桌面壳里的「捕获设置」；不在壳里时没用，但传了也无害。 */
+  capturePrefs?: CapturePrefs
 }
 
 export interface UsePiikShareHostResult {
@@ -61,7 +65,16 @@ export interface UsePiikShareHostResult {
   setMicrophone: (enabled: boolean) => Promise<void>
   applyProfile: (settings: WebrtcShareMediaSettings) => Promise<boolean>
   switchResolution: (settings: WebrtcShareMediaSettings) => Promise<boolean>
-  switchCaptureSource: (settings: WebrtcShareMediaSettings) => Promise<boolean>
+  /**
+   * 换采集源。
+   *
+   * prefs 用于共享中改捕获设置：保存动作发生在 state 同步到 ref 之前，
+   * 不显式传进来的话重采会读回旧值，用户改了等于没改。
+   */
+  switchCaptureSource: (
+    settings: WebrtcShareMediaSettings,
+    prefs?: CapturePrefs
+  ) => Promise<boolean>
 }
 
 function profileOf(settings: WebrtcShareMediaSettings) {
@@ -111,6 +124,11 @@ export function usePiikShareHost(
   useEffect(() => {
     onStreamEndedRef.current = onStreamEnded
   }, [onStreamEnded])
+  /** 捕获设置随对话框保存变化，但采集回调只应该在点击发生时读最新值。 */
+  const capturePrefsRef = useRef(options.capturePrefs)
+  useEffect(() => {
+    capturePrefsRef.current = options.capturePrefs
+  }, [options.capturePrefs])
 
   /**
    * 当前采集流（含视频轨）。
@@ -120,6 +138,14 @@ export function usePiikShareHost(
    * 约束等于同时改采集与发送。
    */
   const previewStreamRef = useRef<MediaStream | null>(null)
+
+  /**
+   * 换源进行中。
+   *
+   * 换源时壳会接管并关掉旧采集，旧轨随之抛 ended；如果把这个 ended 当成
+   * 「用户/系统停止了共享」，页面会在新画面刚起来时把整场共享收掉。
+   */
+  const switchingRef = useRef(false)
   useEffect(() => {
     previewStreamRef.current = previewStream
   }, [previewStream])
@@ -133,7 +159,13 @@ export function usePiikShareHost(
     if (!previewStream) return
     const track = previewStream.getVideoTracks()[0]
     if (!track) return
-    const handleEnded = () => onStreamEndedRef.current?.()
+    const handleEnded = () => {
+      if (switchingRef.current) {
+        console.info('[share] ignore ended during recapture')
+        return
+      }
+      onStreamEndedRef.current?.()
+    }
     track.addEventListener('ended', handleEnded)
     return () => {
       track.removeEventListener('ended', handleEnded)
@@ -226,17 +258,19 @@ export function usePiikShareHost(
             ? await captureCamera(profile, {
                 deviceId: settings.cameraDeviceId,
               })
-            : await captureDisplay(profile, {
+            : await captureRoomMedia(profile, {
                 systemAudio: settings.shareSystemAudio,
+                capturePrefs: capturePrefsRef.current,
               })
       } catch (captureError) {
         console.warn('[share] capture failed:', captureError)
-        setError('CAPTURE_FAILED')
+        setError(captureError instanceof Error ? captureError.message : 'CAPTURE_FAILED')
         return false
       }
       // 采集流先过混音图：观众端只该看到一条音轨，系统声与麦克风在房主
       // 这边合成，否则音量、静音、换设备三处都要在观众端重复处理。
-      audioRef.current?.dispose()
+      releaseRoomDisplay(audioRef.current?.sourceStream)
+    audioRef.current?.dispose()
       const audio = new HostAudio(
         stream,
         setAudioAvailable,
@@ -270,6 +304,7 @@ export function usePiikShareHost(
       try {
         await session.start(mixed)
       } catch (startError) {
+        releaseRoomDisplay(stream); stream.getTracks().forEach(track => track.stop()); audio.dispose(); session.stop(); setPreviewStream(null)
         console.warn('[share] piik start failed:', startError)
         setError(
           startError instanceof Error ? startError.message : 'START_FAILED'
@@ -297,6 +332,7 @@ export function usePiikShareHost(
     stopHealthLoop()
     sessionRef.current?.stop()
     sessionRef.current = null
+    releaseRoomDisplay(audioRef.current?.sourceStream)
     audioRef.current?.dispose()
     audioRef.current = null
     profileRef.current = null
@@ -310,6 +346,8 @@ export function usePiikShareHost(
     setParameterOverride(null)
   }, [stopHealthLoop])
 
+  useEffect(() => () => {releaseRoomDisplay(audioRef.current?.sourceStream);audioRef.current?.dispose();sessionRef.current?.stop()}, [])
+
   const setPausedAction = useCallback((next: boolean) => {
     sessionRef.current?.setPaused(next)
     setPaused(next)
@@ -317,33 +355,68 @@ export function usePiikShareHost(
 
   /** 换源：重新采集后走 `replaceTrack`，观众端不重协商。 */
   const recapture = useCallback(
-    async (settings: WebrtcShareMediaSettings): Promise<boolean> => {
+    async (
+      settings: WebrtcShareMediaSettings,
+      prefs?: CapturePrefs
+    ): Promise<boolean> => {
       const session = sessionRef.current
       if (!session) return false
+      // 切换失败时要拿它重开一次，必须在更新引用之前取。
+      const previousPrefs = capturePrefsRef.current
+      switchingRef.current = true
       try {
         const profile = profileOf(settings)
+        // 注意：旧流不能在这里释放——新采集一旦失败（窗口最小化、相机被拒），
+        // 旧流已经停了，预览和观众端都会永久黑屏。等 replaceStream 成功后再收尾。
+        const previous = audioRef.current?.sourceStream
         const stream =
           settings.captureSource === 'camera'
             ? await captureCamera(profile, {
                 deviceId: settings.cameraDeviceId,
               })
-            : await captureDisplay(profile, {
+            : await captureRoomMedia(profile, {
                 systemAudio: settings.shareSystemAudio,
+                capturePrefs: prefs ?? capturePrefsRef.current,
               })
-        await session.replaceStream(stream)
+        const mixed = audioRef.current?.attach(stream) ?? stream
+        await session.replaceStream(mixed)
+        // 换流成功，旧的原生采集/声音图现在才真的没用处了。
+        releaseRoomDisplay(previous)
+        previous?.getVideoTracks().forEach(track=>track.stop())
         profileRef.current = profile
-        setPreviewStream(stream)
+        setPreviewStream(mixed)
         return true
       } catch (captureError) {
         console.warn('[share] recapture failed:', captureError)
+        // 切到不可用的目标（窗口最小化/已关闭）时壳会直接拒绝并停掉新采集，
+        // 原来那一路也已经被壳摘掉了。用旧参数重开一次，画面不至于停在黑屏上。
+        const session = sessionRef.current
+        if (session && settings.captureSource !== 'camera') {
+          try {
+            const profile = profileOf(settings)
+            const stream = await captureRoomMedia(profile, {
+              systemAudio: settings.shareSystemAudio,
+              capturePrefs: previousPrefs,
+            })
+            const mixed = audioRef.current?.attach(stream) ?? stream
+            await session.replaceStream(mixed)
+            setPreviewStream(mixed)
+            console.info('[share] recapture restored previous source')
+          } catch (restoreError) {
+            console.warn('[share] recapture restore failed:', restoreError)
+          }
+        }
         return false
+      } finally {
+        switchingRef.current = false
       }
     },
     []
   )
 
   const switchCaptureSource = useCallback(
-    (settings: WebrtcShareMediaSettings) => recapture(settings),
+    (settings: WebrtcShareMediaSettings, prefs?: CapturePrefs) =>
+      recapture(settings, prefs),
     [recapture]
   )
   const switchResolution = useCallback(

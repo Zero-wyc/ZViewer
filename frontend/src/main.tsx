@@ -5,6 +5,7 @@ import { ThemeProvider } from '@/components/ThemeProvider'
 import { initClientLogger } from '@/lib/clientLogger'
 import { installMediaDebugProbe } from '@/lib/media-debug'
 import { bootstrapDesktopWindowAuth } from '@/lib/desktopWindow'
+import { installShellReload } from '@/lib/shellReload'
 import App from './App'
 import './index.css'
 
@@ -16,6 +17,9 @@ installMediaDebugProbe()
 
 // 桌面端独立评论窗口：登录票据在 URL 里，必须首帧前写入本地存储，AuthInitializer 的 /api/auth/me 才带身份
 bootstrapDesktopWindowAuth()
+
+// 桌面壳顶栏的「刷新网页端」：壳发消息，页面自己重载，保住当前路由与房间
+installShellReload()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

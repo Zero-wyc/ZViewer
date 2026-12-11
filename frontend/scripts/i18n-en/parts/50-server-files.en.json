@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/server-files",
   "items": [
     " Everything inside this folder will be deleted permanently.",
     "[downloadBilibiliVideo] Failed to parse a progress line:",

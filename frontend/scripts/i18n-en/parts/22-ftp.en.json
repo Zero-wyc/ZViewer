@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/ftp",
   "items": [
     "Failed to test the FTP connection",
     "Failed to create the FTP mount",

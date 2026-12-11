@@ -1,4 +1,5 @@
 {
+  "bucket": "modules/movie-source",
   "items": [
     "[movie-source-resolver] Live direct-link resolution failed, falling back to the movie's recorded URL:",
     "[movie-source-resolver] Bilibili resolution hit the cache:",
@@ -9,11 +10,7 @@
     "Plugin source metadata is missing. Please add this movie again.",
     "The anime source is missing metadata, add the anime again",
     "This movie uses “CLI only”: install and connect ZViewer CLI to watch it (its media stream is not relayed by the server)",
-    "Failed to load the episode list",
-    "Failed to load the anime sources",
-    "Failed to load your followed anime",
-    "Failed to resolve the anime playback URL",
-    "Anime search failed",
+    "Failed to resolve Twitch past broadcast",
     "No playback URL for the movie",
     "The streamer is offline, try again once the stream starts"
   ]
