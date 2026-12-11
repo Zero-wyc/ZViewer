@@ -370,6 +370,7 @@ func TestPerfProbeParallelEncode(t *testing.T) {
 		}
 	}
 }
+
 // 端到端吞吐：Frames 在给定档位下实际交付多少帧。
 func TestPerfProbeThroughput(t *testing.T) {
 	if os.Getenv("ZVIEWER_TEST_PERF") != "1" {

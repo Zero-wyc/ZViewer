@@ -64,7 +64,10 @@ type Screen struct {
 }
 
 const (
-	srcCopy    = 0x00CC0020
+	srcCopy = 0x00CC0020
+	// captureBlt (CAPTUREBLT) 只给 perfprobe 基准对比用：它会让 DWM 在每次
+	// BitBlt 前隐藏硬件光标、抓完再恢复，30–60fps 抓帧时鼠标就一直在闪。
+	// 抓帧路径（composite / blit）绝对不要带。
 	captureBlt = 0x40000000
 	blackness  = 0x00000042
 
@@ -413,9 +416,9 @@ type frameResult struct {
 }
 
 const (
-	frameJobQueue    = 2  // 采集与编码之间的缓冲帧数
-	frameResultQueue = 8  // 编码完成但尚未发出的帧
-	framePoolSize    = 8  // 复用的像素缓冲数量
+	frameJobQueue    = 2 // 采集与编码之间的缓冲帧数
+	frameResultQueue = 8 // 编码完成但尚未发出的帧
+	framePoolSize    = 8 // 复用的像素缓冲数量
 )
 
 // encodeWorkers 取 CPU 数的四分之一（2..4 个）。再多并不能提高帧率——瓶颈
@@ -650,6 +653,11 @@ type capturer struct {
 	wgc *wgcState
 	// method is the window capture path the user picked in 捕获设置.
 	method string
+	// pwFailUntil / pwFailDelay throttle the PrintWindow attempt for windows it
+	// can never render (D3D / DirectComposition), so the fallback does not pay a
+	// full-screen PatBlt + GetDIBits every frame for nothing.
+	pwFailUntil time.Time
+	pwFailDelay time.Duration
 }
 
 func newCapturer(target Target) (*capturer, error) {
@@ -797,7 +805,7 @@ func (c *capturer) composite() (*image.RGBA, error) {
 		if deviceDC == 0 {
 			continue
 		}
-		ok, _, _ := procBitBlt.Call(memDC, uintptr(dx), uintptr(dy), uintptr(mw), uintptr(mh), deviceDC, uintptr(sx), uintptr(sy), srcCopy|captureBlt)
+		ok, _, _ := procBitBlt.Call(memDC, uintptr(dx), uintptr(dy), uintptr(mw), uintptr(mh), deviceDC, uintptr(sx), uintptr(sy), srcCopy)
 		procDeleteDC.Call(deviceDC)
 		if ok != 0 {
 			painted++
@@ -863,9 +871,24 @@ func (c *capturer) grabWindowGDI() (*image.RGBA, error) {
 	defer procReleaseDC.Call(0, screenDC)
 
 	// PrintWindow with PW_RENDERFULLCONTENT works for most windows, including
-	// hardware accelerated ones, and does not care about occlusion.
-	if img, ok := c.printWindow(screenDC, hwnd, w, h); ok && !isBlack(img) {
-		return img, nil
+	// hardware accelerated ones, and does not care about occlusion. Direct3D /
+	// DirectComposition windows answer it with a black bitmap every single frame,
+	// so after a failure we back off (2s, 4s … 30s) instead of painting a
+	// full-screen bitmap per frame only to discard it.
+	if time.Now().After(c.pwFailUntil) {
+		if img, ok := c.printWindow(screenDC, hwnd, w, h); ok && !isBlack(img) {
+			c.pwFailDelay, c.pwFailUntil = 0, time.Time{}
+			return img, nil
+		}
+		if c.pwFailDelay == 0 {
+			c.pwFailDelay = 2 * time.Second
+		} else {
+			c.pwFailDelay *= 2
+			if c.pwFailDelay > 30*time.Second {
+				c.pwFailDelay = 30 * time.Second
+			}
+		}
+		c.pwFailUntil = time.Now().Add(c.pwFailDelay)
 	}
 
 	// Fallback: blit the window DC. This only sees on-screen pixels, but it is
@@ -936,7 +959,7 @@ func (c *capturer) blit(screenDC, srcDC uintptr, sx, sy, w, h int32) (*image.RGB
 	if old == 0 || old == ^uintptr(0) {
 		return nil, callError("SelectObject", err)
 	}
-	ropped, _, err := procBitBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), srcDC, uintptr(sx), uintptr(sy), srcCopy|captureBlt)
+	ropped, _, err := procBitBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), srcDC, uintptr(sx), uintptr(sy), srcCopy)
 	// GetDIBits requires the bitmap not to be selected into a DC.
 	procSelectObject.Call(memDC, old)
 	if ropped == 0 {
