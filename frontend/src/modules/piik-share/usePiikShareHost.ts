@@ -14,7 +14,6 @@ import { HostAudio } from '../screen-sharing/core/audio-mix'
 import {
   applyVideoCaptureProfile,
   captureCamera,
-
 } from '../screen-sharing/core/capture'
 import { captureRoomMedia, releaseRoomDisplay } from './desktop-audio'
 import { nextLowerProfile } from '../screen-sharing/core/encoder-health'
@@ -264,13 +263,17 @@ export function usePiikShareHost(
               })
       } catch (captureError) {
         console.warn('[share] capture failed:', captureError)
-        setError(captureError instanceof Error ? captureError.message : 'CAPTURE_FAILED')
+        setError(
+          captureError instanceof Error
+            ? captureError.message
+            : 'CAPTURE_FAILED'
+        )
         return false
       }
       // 采集流先过混音图：观众端只该看到一条音轨，系统声与麦克风在房主
       // 这边合成，否则音量、静音、换设备三处都要在观众端重复处理。
       releaseRoomDisplay(audioRef.current?.sourceStream)
-    audioRef.current?.dispose()
+      audioRef.current?.dispose()
       const audio = new HostAudio(
         stream,
         setAudioAvailable,
@@ -304,7 +307,13 @@ export function usePiikShareHost(
       try {
         await session.start(mixed)
       } catch (startError) {
-        releaseRoomDisplay(stream); stream.getTracks().forEach(track => track.stop()); audio.dispose(); session.stop(); setPreviewStream(null)
+        // 建连失败要把这一轮的采集、混音、会话全部收回，否则下一次开播会
+        // 拿着两条流、两个 session 一起跑。原生采集先停，再停轨道、拆音图。
+        releaseRoomDisplay(stream)
+        stream.getTracks().forEach((track) => track.stop())
+        audio.dispose()
+        session.stop()
+        setPreviewStream(null)
         console.warn('[share] piik start failed:', startError)
         setError(
           startError instanceof Error ? startError.message : 'START_FAILED'
@@ -346,7 +355,16 @@ export function usePiikShareHost(
     setParameterOverride(null)
   }, [stopHealthLoop])
 
-  useEffect(() => () => {releaseRoomDisplay(audioRef.current?.sourceStream);audioRef.current?.dispose();sessionRef.current?.stop()}, [])
+  // 卸载时只能走 ref：闭包里的 state 停留在首次渲染，拿不到当前这条流。
+  // 原生采集、混音图、信令会话三者都要收，漏一个就会留下占用摄像头/麦克风的流。
+  useEffect(
+    () => () => {
+      releaseRoomDisplay(audioRef.current?.sourceStream)
+      audioRef.current?.dispose()
+      sessionRef.current?.stop()
+    },
+    []
+  )
 
   const setPausedAction = useCallback((next: boolean) => {
     sessionRef.current?.setPaused(next)
@@ -382,7 +400,7 @@ export function usePiikShareHost(
         await session.replaceStream(mixed)
         // 换流成功，旧的原生采集/声音图现在才真的没用处了。
         releaseRoomDisplay(previous)
-        previous?.getVideoTracks().forEach(track=>track.stop())
+        previous?.getVideoTracks().forEach((track) => track.stop())
         profileRef.current = profile
         setPreviewStream(mixed)
         return true

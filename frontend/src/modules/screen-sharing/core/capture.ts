@@ -38,7 +38,7 @@ async function pickDisplayStream(
       expired = true
       reject(
         new Error(
-          t('画面选择超时：系统选择器没有返回。请重试，或在桌面壳里改用原生采集')
+          t('画面选择超时：系统选择器没有返回。请重试，或换一个共享目标')
         )
       )
     }, deadlineMs)

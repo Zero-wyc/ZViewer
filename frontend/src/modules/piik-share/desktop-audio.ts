@@ -104,7 +104,9 @@ async function openRoomAudio(
         ),
       ]))
     ) {
-      throw new Error(translate('桌面声音未能启动，请重新点击共享或关闭共享声音'))
+      throw new Error(
+        translate('桌面声音未能启动，请重新点击共享或关闭共享声音')
+      )
     }
     await new Promise<void>((resolve, reject) => {
       // 壳弹框等用户选的时候要等比 45s 久得多，所以允许「pending」把死线放宽。
@@ -231,13 +233,15 @@ export async function captureRoomMedia(
 ): Promise<MediaStream> {
   const origin = desktopShellOrigin()
   if (!origin) {
-    // 不在壳里（普通浏览器）就只能用系统选择器；把判断依据打出来，便于排查。
-    console.warn(
-      '[share] not in desktop shell:',
-      JSON.stringify({
+    // 普通浏览器：没有原生采集能力，直接用系统选择器。
+    // 这是每次开播都会命中的正常路径，只留 debug 级别，避免控制台像在报错；
+    // 需要排查「为什么没进壳」时，把 verbose 打开即可看到父页来源。
+    console.debug(
+      '[share] fallback to getDisplayMedia (not in desktop shell)',
+      {
         ancestors: Array.from(location.ancestorOrigins || []),
         referrer: document.referrer,
-      })
+      }
     )
     return captureDisplay(profile, options)
   }

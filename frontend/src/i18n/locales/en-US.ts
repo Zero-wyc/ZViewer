@@ -2852,7 +2852,7 @@ const enUS: Record<string, string> = {
   '观众通过观看链接进入房间后会自动拉流播放': 'Viewers opening the watch link join the room and play automatically',
   '画面：{{video}} ｜ 声音：{{audio}}': 'Video: {{video}} | Audio: {{audio}}',
   '画面偏好': 'Picture preference',
-  '画面选择超时：系统选择器没有返回。请重试，或在桌面壳里改用原生采集': 'Screen selection timed out: the system picker didn\'t respond. Try again, or use native capture in the desktop shell',
+  '画面选择超时：系统选择器没有返回。请重试，或换一个共享目标': 'Screen selection timed out: the system picker didn\'t respond. Try again, or pick a different sharing target',
   '画质档位': 'Quality presets',
   '画中画': 'Picture-in-picture',
   '画中画模式不可用': 'Picture-in-picture is unavailable',

@@ -1,6 +1,12 @@
 {
   "bucket": "modules/piik-share",
   "items": [
+    "OpenList 桌面端",
+    "QQ 音乐",
+    "Steam 界面",
+    "STUN 服务器不可达：{{url}}",
+    "Sunshine 串流",
+    "UWP 窗口宿主",
     "VirtualBox 虚拟机",
     "VMware 虚拟机",
     "Windows 服务宿主",

@@ -54,7 +54,7 @@
     "Viewers opening the watch link join the room and play automatically",
     "Video: {{video}} | Audio: {{audio}}",
     "Picture preference",
-    "Screen selection timed out: the system picker didn't respond. Try again, or use native capture in the desktop shell",
+    "Screen selection timed out: the system picker didn't respond. Try again, or pick a different sharing target",
     "Quality presets",
     "Picture-in-picture",
     "Picture-in-picture is unavailable",
