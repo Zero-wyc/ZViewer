@@ -164,12 +164,15 @@ jobs:
 
       - name: Inject version
         # 版本号由 prepare 统一算好：正式版取 tag（v5.1.0 → 5.1.0），测试版取 0.0.0-dev.<sha前7位>
+        # 两份 package.json 都要写：build-all.js 的 appVersion() 优先读 desktop/package.json
+        # 去注入 zviewer-webgui 的 main.appVersion，只写根 package.json 会让单文件包里的
+        # 网页端控制台版本停在仓库静态值（曾长期是 0.4.1），与主版本脱节。
         shell: bash
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           echo "Injecting version: $VERSION"
-          node -e "const fs=require('fs');const p=require('./package.json');p.version='$VERSION';fs.writeFileSync('./package.json',JSON.stringify(p,null,2)+'\n')"
+          node -e "const fs=require('fs');for(const f of ['./package.json','./desktop/package.json']){const p=JSON.parse(fs.readFileSync(f,'utf8'));p.version=process.env.VERSION;fs.writeFileSync(f,JSON.stringify(p,null,2)+'\n')}"
 
       - name: Install dependencies
         run: npm ci
