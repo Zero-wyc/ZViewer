@@ -33,7 +33,10 @@
     pause: '<path d="M8 4v16M16 4v16"/>',
     folder: '<path d="M3 6h7l2 3h9v12H3Zm0 0V3h7l2 3h9v3"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6m4-6v6"/>',
-    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>'
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>',
+    // 窗口内全屏：四角外扩/内收（Feather maximize / minimize）
+    expand: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
+    collapse: '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>'
   };
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.info}</svg>`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -49,7 +52,7 @@
     meshDraft: null, meshSecretDraft: '', meshProbe: null,
     meshConfig: null, meshConfigDraft: null, meshConfigError: '', meshPreviewMode: 'form',
     crawler: { info: null, loading: false, starting: false, error: '', tab: 'agent', rules: [], ruleSource: '', sessions: [], sessionId: '', messages: [], submissions: [], autoGenerate: false, browser: null, loginBusy: false, chatBusy: false, autoTried: false },
-    events: [], prefs, updateOpen: false, updateKey: '', webURL: ''
+    events: [], prefs, updateOpen: false, updateKey: '', webURL: '', webFullscreen: false
   };
   function clock() { return new Date().toLocaleTimeString('zh-CN', { hour12: false }); }
   function addEvent(message, source = 'console', level = 'INFO') { state.events.unshift({ time: clock(), source, level, message }); state.events.length = Math.min(state.events.length, 100); }
@@ -450,6 +453,24 @@
   // 桌面壳里这一页只放内嵌视图：地址栏、刷新、在浏览器打开、网页版 GUI 入口全部去掉，
   // iframe 由常驻的 #web-view 承载并占满主区域（见 syncWebFrame）。
   function web() { return ''; }
+  /**
+   * 窗口内全屏：内嵌网页端铺满壳窗口（CSS 隐藏侧栏/顶栏/状态栏，标题栏保留以便
+   * 拖动与最小化）。全屏后顶栏那颗按钮自己也看不见了，所以退出走右上角悬浮按钮
+   * 或 Esc；离开网页端时自动还原，免得留在别的页面还占着全屏布局。
+   */
+  function applyWebFullscreen(on, notify = false) {
+    const active = Boolean(on) && state.page === 'web';
+    if (active === state.webFullscreen) return;
+    state.webFullscreen = active;
+    document.body.classList.toggle('web-fullscreen', active);
+    const enter = $('#web-fullscreen');
+    if (enter) {
+      enter.setAttribute('aria-pressed', String(active));
+      enter.title = active ? '退出全屏' : '窗口内全屏';
+      enter.setAttribute('aria-label', enter.title);
+    }
+    if (notify) toast(active ? '已进入窗口内全屏，按 Esc 退出' : '已退出全屏');
+  }
   function setRunning(running, notify = true) {
     state.running = !!running;
     if (notify) window.zviewerDesktop?.demoState(state.running).catch(() => toast('托盘状态同步失败，请重新打开窗口。'));
@@ -848,6 +869,10 @@
     // 刷新按钮只在网页端露出来：其它页刷新整个壳没有意义（对应操作在各页里）。
     const webRefresh = $('#web-refresh');
     if (webRefresh) webRefresh.hidden = state.page !== 'web';
+    // 「窗口内全屏」同理只在网页端露出；切到别的页自动还原布局
+    const webFullscreenButton = $('#web-fullscreen');
+    if (webFullscreenButton) webFullscreenButton.hidden = state.page !== 'web';
+    if (state.page !== 'web' && state.webFullscreen) applyWebFullscreen(false);
     document.querySelectorAll('[data-page]').forEach(a => { const active = a.dataset.page === state.page; a.classList.toggle('active', active); if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const markup = (state.live && state.views ? state.views : { overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, 'screen-share': () => '<section class=\"page-heading\"><div><p class=\"eyebrow\">REAL-TIME MEDIA</p><h1>屏幕共享</h1></div></section><section class=\"card\" id=\"screen-share-root\"></section>', logs, settings })[state.page]();
     // Both containers stay attached. Hiding the CLI view preserves its browsing context across navigation.
@@ -898,6 +923,7 @@
     else if (name === 'tunnel-start' || name === 'tunnel-stop' || name === 'tunnel-refresh') toast('仅桌面版可用');
     else if (name === 'close-modal') $('#modal').close();
     else if (name === 'open-update') openUpdate();
+    else if (name === 'web-fullscreen') applyWebFullscreen(!state.webFullscreen, true);
     else if (name === 'update-check') await updateCommand('update-check');
     else if (name === 'update-download') await updateCommand('update-download');
     else if (name === 'update-apply') { const ok = await updateCommand('update-apply'); if (ok) toast('正在退出并安装更新'); }
@@ -1067,7 +1093,11 @@
   });
   document.addEventListener('keydown', event => {
     if ((event.ctrlKey && event.key.toLowerCase() === 'r') || event.key === 'F5') { event.preventDefault(); location.reload(); }
-    if (event.key === 'Escape') closeTutorials();
+    if (event.key === 'Escape') {
+      // 弹窗打开时 Esc 归 dialog 自己处理，别顺手把全屏也退了
+      if (state.webFullscreen && !$('#modal')?.open) { applyWebFullscreen(false, true); return; }
+      closeTutorials();
+    }
   });
   window.addEventListener('hashchange', () => { const target = titles[location.hash.slice(1)] ? location.hash.slice(1) : 'overview'; state.page = state.web && target === 'web' ? 'overview' : target; render(); });
   $('#modal').addEventListener('click', event => { if (event.target === $('#modal')) { const r = $('#modal').getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) $('#modal').close(); } });

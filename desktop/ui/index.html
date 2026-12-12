@@ -59,6 +59,7 @@
     <header class="toolbar">
       <div class="crumb-line"><span class="breadcrumb">工作空间</span><span class="slash">/</span><span id="crumb">服务总览</span><button id="web-refresh" class="crumb-action" type="button" title="刷新网页端" aria-label="刷新网页端" hidden><span data-icon="refresh"></span></button></div>
       <div class="toolbar-right">
+        <button id="web-fullscreen" class="toolbar-button icon-only" type="button" data-action="web-fullscreen" aria-label="窗口内全屏" aria-pressed="false" title="窗口内全屏" hidden><span data-icon="expand"></span></button>
         <button id="tray-button" class="toolbar-button"><span data-icon="tray"></span><span id="tray-label">托盘预览</span></button>
         <button id="theme-button" class="toolbar-button icon-only" aria-label="切换主题" title="主题：跟随系统"><span class="icon-glyph">&#xE706;</span></button>
       </div>
@@ -67,6 +68,8 @@
     <footer class="statusbar"><span><i class="status-dot"></i><span id="footer-status">本地界面预览</span></span><span>演示状态<span class="footer-separator">/</span>界面预览</span></footer>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <!-- 窗口内全屏的退出入口：顶栏被隐藏后，只剩它和 Esc 能把布局还原 -->
+  <button id="web-fullscreen-exit" class="web-fullscreen-exit" type="button" data-action="web-fullscreen" aria-label="退出全屏" title="退出全屏（Esc）"><span data-icon="collapse"></span>退出全屏</button>
   <dialog id="modal"><div id="modal-content"></div></dialog>
 </body>
 </html>

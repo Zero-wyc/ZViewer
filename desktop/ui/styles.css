@@ -1295,3 +1295,29 @@ dialog p { margin-top: 8px; color: var(--text-secondary); font-size: 12px; line-
   .crawler-facts { grid-template-columns: 1fr; }
   .crawler-rule { align-items: flex-start; flex-direction: column; }
 }
+
+/* ---------- 网页端「窗口内全屏」 ----------
+   内嵌页面铺满整个壳窗口：侧栏、顶栏与状态栏让位，标题栏保留（拖动、最小化、
+   最大化、关闭照旧）。全屏后顶栏那颗按钮自己也看不见了，所以退出入口是
+   右上角悬浮按钮 + Esc。 */
+body.web-fullscreen .sidebar,
+body.web-fullscreen .toolbar,
+body.web-fullscreen .statusbar { display: none !important; }
+/* 网页端 GUI 自己在 webgui.css 里把 left 写回 280px，这里必须压过它（后加载的样式表
+   特异性相同会赢），否则全屏后左侧留一条空白。 */
+body.web-fullscreen .main-shell { left: 0 !important; }
+.web-fullscreen-exit {
+  position: fixed; top: 40px; right: 16px; z-index: 70;
+  display: none; align-items: center; gap: 6px;
+  height: 32px; padding: 0 12px;
+  border: 1px solid var(--control-stroke); border-radius: 999px;
+  background: color-mix(in srgb, var(--layer) 80%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: var(--text-primary); font-size: 12px;
+  box-shadow: 0 6px 20px color-mix(in srgb, #000 16%, transparent);
+}
+.web-fullscreen-exit:hover { background: var(--control-fill-hover); }
+.web-fullscreen-exit:active { background: var(--control-fill-pressed); color: var(--text-secondary); }
+.web-fullscreen-exit svg { width: 14px; height: 14px; }
+body.web-fullscreen .web-fullscreen-exit { display: inline-flex; }
