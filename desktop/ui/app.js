@@ -52,7 +52,9 @@
     meshDraft: null, meshSecretDraft: '', meshProbe: null,
     meshConfig: null, meshConfigDraft: null, meshConfigError: '', meshPreviewMode: 'form',
     crawler: { info: null, loading: false, starting: false, error: '', tab: 'agent', rules: [], ruleSource: '', sessions: [], sessionId: '', messages: [], submissions: [], autoGenerate: false, browser: null, loginBusy: false, chatBusy: false, autoTried: false },
-    events: [], prefs, updateOpen: false, updateKey: '', webURL: '', webFullscreen: false
+    events: [], prefs, updateOpen: false, updateKey: '', webURL: '', webFullscreen: false,
+    // backdrop 是后端按系统版本给出的窗口材质能力（mode/supported/os/note）
+    backdrop: null
   };
   function clock() { return new Date().toLocaleTimeString('zh-CN', { hour12: false }); }
   function addEvent(message, source = 'console', level = 'INFO') { state.events.unshift({ time: clock(), source, level, message }); state.events.length = Math.min(state.events.length, 100); }
@@ -454,6 +456,44 @@
   // iframe 由常驻的 #web-view 承载并占满主区域（见 syncWebFrame）。
   function web() { return ''; }
   /**
+   * 窗口背景材质：云母 / 超级云母 / 亚克力 / 关闭。
+   *
+   * 材质画在窗口背后，页面透不透由 html.mica 决定：三档模糊都要让页面透明
+   * （html.mica，body 走透明底色把 DWM 材质透出来），关闭时把页面底色铺回
+   * 不透明，否则会露出窗口后面的黑底。能力与回退由后端按系统版本判定
+   * （Win11 22H2 起有云母，Win10 只有亚克力），这里只负责渲染与置灰。
+   */
+  function applyBackdropClass(mode) {
+    const fuzzy = Boolean(mode) && mode !== 'off';
+    document.documentElement.classList.toggle('mica', fuzzy);
+    document.documentElement.dataset.backdrop = mode || '';
+  }
+  function backdropPanel() {
+    if (!state.native) {
+      return `<div class="panel backdrop-panel"><div class="panel-heading"><h2>窗口背景</h2></div><p class="settings-description">窗口背景材质只在 Windows 桌面版里生效，网页控制台没有窗口可调。</p></div>`;
+    }
+    const caps = state.backdrop || {
+      mode: 'mica', os: 'win11', note: '',
+      supported: ['off', 'mica', 'mica-alt', 'acrylic']
+    };
+    const supported = new Set(caps.supported || ['off']);
+    const current = caps.mode || 'mica';
+    const osLabel = caps.os === 'win11' ? 'Windows 11' : caps.os === 'win10' ? 'Windows 10' : '系统版本过低';
+    const note = caps.note || (caps.os === 'win11'
+      ? '云母跟随桌面壁纸着色，超级云母对比更强，亚克力是立体模糊。'
+      : caps.os === 'win10'
+        ? 'Windows 10 没有云母材质，选云母或超级云母会回退成亚克力。'
+        : '当前系统版本不支持背景材质，只能关闭。');
+    const options = [['off', '关闭'], ['mica', '云母'], ['mica-alt', '超级云母'], ['acrylic', '亚克力']];
+    return `<div class="panel backdrop-panel"><div class="panel-heading"><h2>窗口背景</h2><span class="pill">${osLabel}</span></div>` +
+      `<div class="theme-choice backdrop-choice" role="group" aria-label="窗口背景材质">${options.map(([value, label]) => {
+        const active = current === value;
+        // 系统不支持的档位置灰：点了也不生效，不如直接说明原因
+        const unsupported = !supported.has(value);
+        return `<button type="button" class="${active ? 'active' : ''}" data-action="window-backdrop" data-backdrop="${value}" aria-pressed="${active}"${unsupported ? ' disabled title="当前系统不支持该材质"' : ''}>${label}</button>`;
+      }).join('')}</div><p class="settings-description">${note}</p></div>`;
+  }
+  /**
    * 窗口内全屏：内嵌网页端铺满壳窗口（CSS 隐藏侧栏/顶栏/状态栏，标题栏保留以便
    * 拖动与最小化）。全屏后顶栏那颗按钮自己也看不见了，所以退出走右上角悬浮按钮
    * 或 Esc；离开网页端时自动还原，免得留在别的页面还占着全屏布局。
@@ -832,7 +872,7 @@
   function settings() {
     const info = state.info?.runtime;
     function toggle(key, title, text) { return `<div class="switch-row"><div><strong>${title}</strong>${text ? `<p>${text}</p>` : ''}</div><button class="switch" role="switch" aria-label="${title}" aria-checked="${state.prefs[key]}" data-pref="${key}"></button></div>`; }
-    return heading('应用设置', '窗口、托盘与启动行为。') + `<div class="settings-grid"><section><div class="panel"><div class="panel-heading"><h2>窗口与系统托盘</h2><span class="pill ${state.native ? 'green' : ''}">${state.native ? '原生托盘已启用' : '浏览器预览'}</span></div>${toggle('closeToTray', '关闭窗口时隐藏到托盘', '')}${toggle('remember', '持久化保存设置', '')}<div class="switch-row"><div><strong>登录 Windows 后自动启动控制台</strong></div><span class="pill">后续接入</span></div><div class="switch-row"><div><strong>打开控制台时自动启动服务</strong></div><span class="pill">后续接入</span></div></div><div class="panel section-title"><div><h2>托盘交互</h2></div>${button('预览菜单', 'tray-preview', 'tray')}</div></section><aside class="panel"><div class="about-mark"><img src="app-icon.png" alt="ZViewer 标志"><div><h2>ZViewer</h2><p>WINDOWS DESKTOP</p></div></div><div class="version">${state.info?.version ? `v${esc(state.info.version)}` : '—'} <small>LOCAL BUILD</small></div><p class="settings-description">Windows 桌面控制台</p><div class="panel-line"></div><div class="subheading">本地运行包</div>${[['backend', 'zviewer-backend.exe'], ['web', 'frontend/dist']].map(([key, label]) => `<div class="file-check"><code>${label}</code><span>${info ? (info[key] ? '已检测到' : '未找到') : '桌面版中检测'}</span></div>`).join('')}<div class="file-check"><code>frpc.exe</code><span>按需下载</span></div></aside></div>`;
+    return heading('应用设置', '窗口、托盘与启动行为。') + `<div class="settings-grid"><section><div class="panel"><div class="panel-heading"><h2>窗口与系统托盘</h2><span class="pill ${state.native ? 'green' : ''}">${state.native ? '原生托盘已启用' : '浏览器预览'}</span></div>${toggle('closeToTray', '关闭窗口时隐藏到托盘', '')}${toggle('remember', '持久化保存设置', '')}<div class="switch-row"><div><strong>登录 Windows 后自动启动控制台</strong></div><span class="pill">后续接入</span></div><div class="switch-row"><div><strong>打开控制台时自动启动服务</strong></div><span class="pill">后续接入</span></div></div>${backdropPanel()}<div class="panel section-title"><div><h2>托盘交互</h2></div>${button('预览菜单', 'tray-preview', 'tray')}</div></section><aside class="panel"><div class="about-mark"><img src="app-icon.png" alt="ZViewer 标志"><div><h2>ZViewer</h2><p>WINDOWS DESKTOP</p></div></div><div class="version">${state.info?.version ? `v${esc(state.info.version)}` : '—'} <small>LOCAL BUILD</small></div><p class="settings-description">Windows 桌面控制台</p><div class="panel-line"></div><div class="subheading">本地运行包</div>${[['backend', 'zviewer-backend.exe'], ['web', 'frontend/dist']].map(([key, label]) => `<div class="file-check"><code>${label}</code><span>${info ? (info[key] ? '已检测到' : '未找到') : '桌面版中检测'}</span></div>`).join('')}<div class="file-check"><code>frpc.exe</code><span>按需下载</span></div></aside></div>`;
   }
   // 网页端没有独立的「网页端」分页（登录账号就是 ZViewer 超管，无需在控制台里另配密码）。
   function navigate(page) { if (!titles[page] || (state.web && page === 'web')) page = 'overview'; state.page = page; if (location.hash !== `#${page}`) location.hash = page; else render(); }
@@ -911,7 +951,7 @@
     render();
     modal(`<div class="big-check">${icon('check')}</div><h2>本机 HTTPS 流程已演示</h2><p>正式版本会在此复用或签发 localhost 证书，再启用 HTTPS 并打开管理页面。</p><div class="dns-example">https://localhost:3333</div><p>本次未签发证书、未修改系统证书存储，也未启动后端。</p><div class="modal-actions">${button('知道了', 'close-modal', 'check', 'primary')}</div>`);
   }
-  async function action(name) {
+  async function action(name, el) {
     if (name === 'toggle-run') setRunning(!state.running);
     else if (name.startsWith('cli-')) toast('仅桌面版可用');
     else if (name === 'open-manager') modal(`<h2>打开本机管理页面</h2><div class="dns-example">https://localhost:3333</div><p>服务尚未接入。正式版本会先确认服务与证书就绪，再打开默认浏览器。</p><div class="modal-actions">${button('查看本机 HTTPS', 'go-cert', 'shield')}${button('知道了', 'close-modal', '', 'primary')}</div>`);
@@ -924,6 +964,21 @@
     else if (name === 'close-modal') $('#modal').close();
     else if (name === 'open-update') openUpdate();
     else if (name === 'web-fullscreen') applyWebFullscreen(!state.webFullscreen, true);
+    else if (name === 'window-backdrop') {
+      const mode = el?.dataset.backdrop;
+      if (!mode) return;
+      if (!state.live) { toast('仅桌面版可用'); return; }
+      const result = await window.zviewerDesktop.command('window-backdrop', { mode });
+      const caps = result?.backdrop;
+      if (caps) {
+        state.backdrop = caps;
+        // 后端可能降级（Win10 选云母 → 亚克力），页面 transparent 与否按实际档位走
+        applyBackdropClass(caps.mode);
+        state.config = { ...state.config, windowBackdrop: mode };
+        if (caps.note) toast(caps.note);
+      }
+      render();
+    }
     else if (name === 'update-check') await updateCommand('update-check');
     else if (name === 'update-download') await updateCommand('update-download');
     else if (name === 'update-apply') { const ok = await updateCommand('update-apply'); if (ok) toast('正在退出并安装更新'); }
@@ -1058,7 +1113,7 @@
     const windowButton = event.target.closest('[data-window]');
     if (windowButton) { if (window.zviewerDesktop) window.zviewerDesktop.window(windowButton.dataset.window); else toast('仅桌面版可用'); return; }
     const nav = event.target.closest('[data-nav]'); if (nav) { navigate(nav.dataset.nav); return; }
-    const btn = event.target.closest('[data-action]'); if (btn) { action(btn.dataset.action).catch(error => toast(`操作未完成：${error.message}`)); return; }
+    const btn = event.target.closest('[data-action]'); if (btn) { action(btn.dataset.action, btn).catch(error => toast(`操作未完成：${error.message}`)); return; }
     const pref = event.target.closest('[data-pref]');
     if (pref) {
       state.prefs[pref.dataset.pref] = !state.prefs[pref.dataset.pref];
@@ -1113,12 +1168,14 @@
   function crawlerPreview() {
     return heading('爬虫引擎', '用大模型生成站点规则，供一起看搜索影视。') + notice('爬虫引擎页只在桌面版中可用：引擎跑在本机后端进程里，需要桌面桥接。', true);
   }
-  window.ZViewerUI = { state, icon, esc, heading, button, notice, tutorial, render, navigate, toast, modal, preview: { overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, logs, settings, updateModal, syncUpdate }, refreshLogs, syncWorkspace };
+  window.ZViewerUI = { state, icon, esc, heading, button, notice, tutorial, render, navigate, toast, modal, backdropPanel, applyBackdropClass, preview: { overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, logs, settings, updateModal, syncUpdate }, refreshLogs, syncWorkspace };
   render();
   if (window.zviewerDesktop) {
     window.zviewerDesktop.info().then(info => {
       // 网页模式（info.native=false）没有原生窗口/托盘，后续状态文案据此分支。
       state.info = info; state.native = info.native !== false; state.web = info.web === true;
+      // 窗口材质：按后端给的实际档位决定页面透不透（Win10 上云母已降级成亚克力）
+      if (info.backdrop) { state.backdrop = info.backdrop; applyBackdropClass(info.backdrop.mode); }
       // 网页端隐藏了「网页端」分页；带 #web 打开时落到服务总览。
       if (state.web && state.page === 'web') navigate('overview');
       if (info.live) { window.dispatchEvent(new CustomEvent('zviewer-ready', { detail: info })); return; }

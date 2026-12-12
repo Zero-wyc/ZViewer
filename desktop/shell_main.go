@@ -211,9 +211,20 @@ func main() {
 
 	// Windows N 无重定向位图的窗口无法被 GDI 截屏，调试时用该开关切成不透明。
 	opaque := os.Getenv("ZVIEWER_SHELL_OPAQUE") == "1"
+	// 首帧材质按配置给：Win11 上这一步决定窗口一出来是云母还是亚克力，免得
+	// 先白一下再补；Win10 没有系统背景类型，由 startup 里的 applyBackdrop 接手。
+	backdropType := windowsopts.Mica
+	switch core.Ctrl().Snapshot().Config.WindowBackdrop {
+	case controller.WindowBackdropOff:
+		backdropType = windowsopts.None
+	case controller.WindowBackdropAcrylic:
+		backdropType = windowsopts.Acrylic
+	case controller.WindowBackdropMicaAlt:
+		backdropType = windowsopts.Tabbed
+	}
 	windowOptions := &windowsopts.Options{
 		Theme:        windowsopts.SystemDefault,
-		BackdropType: windowsopts.Mica,
+		BackdropType: backdropType,
 		// 浏览器配置随运行状态目录走，避免与其它 WebView2 宿主抢同一份配置。
 		WebviewUserDataPath: filepath.Join(stateDir, "webview"),
 		WindowClassName:     "zviewerWindow",

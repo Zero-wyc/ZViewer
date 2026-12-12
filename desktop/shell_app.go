@@ -45,6 +45,8 @@ type App struct {
 	tray        *trayIcon
 	quitting    atomic.Bool
 	roomAudio   shareAudioState
+	// darkTheme 记录页面当前主题：Windows 10 的亚克力着色要跟着它走。
+	darkTheme atomic.Bool
 	// captureStream 是原生画面采集的回环 WebSocket 帧服务（见 capture_stream.go）。
 	captureStream captureStream
 	// stateDir 是壳的状态目录：共享诊断日志写在它下面的 logs/ 里（见 share_diag.go）。
@@ -63,6 +65,11 @@ func (a *App) ScreenShareSources() ([]map[string]any, error) {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	// 按配置再应用一次材质：Wails 自带的 BackdropType 只在 Win11 22H2+ 生效，
+	// Win10 要走 SetWindowCompositionAttribute，云母在 Win10 上还得降级成亚克力。
+	if cfg := a.core.Ctrl().Snapshot().Config; cfg.WindowBackdrop != "" {
+		applyBackdrop(cfg.WindowBackdrop, a.darkTheme.Load())
+	}
 	a.tray = newTray(a)
 	// 画面帧服务先于网页端起：子页面加载后可能立刻申请原生画面。
 	a.captureStream.start()
@@ -191,6 +198,9 @@ func (a *App) Info() (map[string]any, error) {
 	out["native"] = true
 	out["web"] = false
 	out["platform"] = "windows"
+	// 背景材质：mode 是实际生效档位（Win10 上云母会降级成亚克力），supported 决定
+	// 设置页里哪些选项能点。
+	out["backdrop"] = describeBackdrop(a.core.Ctrl().Snapshot().Config.WindowBackdrop)
 	if a.web != nil {
 		// 网页端登录用 ZViewer 超级管理员账号，桌面窗口不再回显密码，
 		// 只透出「数据库是否就绪」（false 时提示用 root/root 兜底）。
@@ -226,6 +236,12 @@ func (a *App) Info() (map[string]any, error) {
 
 // Command 执行界面上的操作（与网页端 POST /api/command 等价）。
 func (a *App) Command(action string, payload map[string]any) (any, error) {
+	// 窗口材质是纯桌面窗口能力，不进控制台命令表：网页端没有窗口，不该能切别人
+	// 的窗口材质；桌面端在前端也只经由这一条入口调用。
+	if action == "window-backdrop" {
+		mode, _ := payload["mode"].(string)
+		return a.SetWindowBackdrop(mode)
+	}
 	return a.core.Command(action, payload)
 }
 
@@ -264,7 +280,29 @@ func (a *App) OpenDocs() error {
 
 // SetTheme 让 Mica 材质的深浅跟随页面主题。
 func (a *App) SetTheme(dark bool) {
+	a.darkTheme.Store(dark)
 	setBackdropTheme(windowTitle, dark)
+	// 云母的深浅由系统跟随，Windows 10 的亚克力是我们自己调 accent 着色的，
+	// 换主题时必须重刷一遍，否则浅色页面会叠在灰黑亚克力上。
+	if a.core != nil {
+		if mode := a.core.Ctrl().Snapshot().Config.WindowBackdrop; mode != "" {
+			applyBackdrop(mode, dark)
+		}
+	}
+}
+
+// SetWindowBackdrop 切换窗口背景材质（关闭 / 云母 / 超级云母 / 亚克力）并写回配置。
+// 返回实际生效的档位与系统能力，界面对 Windows 10 的回退给出提示。
+func (a *App) SetWindowBackdrop(mode string) (map[string]any, error) {
+	normalized, ok := controller.NormalizeWindowBackdrop(mode)
+	if !ok {
+		return nil, errors.New("未知的窗口背景材质")
+	}
+	state := applyBackdrop(normalized, a.darkTheme.Load())
+	if _, err := a.core.Ctrl().Save(map[string]any{"windowBackdrop": normalized}, nil); err != nil {
+		return nil, err
+	}
+	return map[string]any{"backdrop": state}, nil
 }
 
 // DebugLog 是开发期诊断通道：页面把关键状态写回配置目录下的 probe.log。

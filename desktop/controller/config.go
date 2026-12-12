@@ -40,12 +40,42 @@ type Config struct {
 	// UpdateGitCode 选择更新源：true=GitCode 大陆镜像（默认），false=GitHub。
 	UpdateGitCode bool `json:"updateGitCode"`
 	// CloudflaredSource 独立控制隧道组件的版本检查与下载，与 GUI 自身更新源无关。
-	CloudflaredSource string     `json:"cloudflaredSource"`
-	Domain            string     `json:"domain"`
-	LanIP             string     `json:"lanIp"`
-	Cli               CliConfig  `json:"cli"`
-	Frp               FrpConfig  `json:"frp"`
-	Mesh              MeshConfig `json:"mesh"`
+	CloudflaredSource string `json:"cloudflaredSource"`
+	// WindowBackdrop 是桌面壳窗口的背景材质：off / mica / mica-alt / acrylic。
+	// 只对桌面窗口有意义，网页端与后端忽略；Windows 10 没有云母，降级规则见
+	// desktop/backdrop_windows.go。
+	WindowBackdrop string     `json:"windowBackdrop"`
+	Domain         string     `json:"domain"`
+	LanIP          string     `json:"lanIp"`
+	Cli            CliConfig  `json:"cli"`
+	Frp            FrpConfig  `json:"frp"`
+	Mesh           MeshConfig `json:"mesh"`
+}
+
+// 窗口背景材质取值。云母与超级云母（Mica Alt）要 Windows 11 22H2 起才有，
+// 亚克力在 Windows 10 1803 起可用。
+const (
+	WindowBackdropOff     = "off"
+	WindowBackdropMica    = "mica"
+	WindowBackdropMicaAlt = "mica-alt"
+	WindowBackdropAcrylic = "acrylic"
+)
+
+// NormalizeWindowBackdrop 把外部传入的材质名收敛到四个合法值。
+// ok=false 表示这不是一个认识的材质名，调用方应报错而不是静默改成默认。
+func NormalizeWindowBackdrop(mode string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case WindowBackdropOff, "none", "solid":
+		return WindowBackdropOff, true
+	case WindowBackdropMica, "mica-main":
+		return WindowBackdropMica, true
+	case WindowBackdropMicaAlt, "tabbed", "mica_alt":
+		return WindowBackdropMicaAlt, true
+	case WindowBackdropAcrylic, "blur", "acrylic-blur":
+		return WindowBackdropAcrylic, true
+	default:
+		return "", false
+	}
 }
 
 type CliConfig struct {
@@ -87,7 +117,9 @@ func DefaultConfig() Config {
 		CloseToTray: true, LaunchAtLogin: false, AutoStart: false, AutoCheckUpdate: true,
 		UpdateProxy: true, UpdateProxyURL: DefaultUpdateProxy, UpdateGitCode: true,
 		CloudflaredSource: cloudflaredSourceGitCode,
-		Domain:            "localhost", LanIP: "",
+		// 默认云母：与「设置 → 个性化 → 颜色 → 透明效果」一致，Win10 上会自动降级为亚克力。
+		WindowBackdrop: WindowBackdropMica,
+		Domain:         "localhost", LanIP: "",
 		Cli: CliConfig{Port: 9333, AutoStart: false, User: ""},
 		Frp: FrpConfig{Host: "", Port: 7000, AdvertiseIP: "", Voice: true, Rtmp: true, Tcp: false,
 			WebPort: 3333, VoicePort: 3333, RtmpPort: 3334, TcpPort: 3337, Mode: "form", Format: "toml"},
@@ -295,6 +327,15 @@ func validateConfig(input map[string]any, meshSecretPresent bool) (Config, error
 	if raw, exists := base["updateGitCode"]; exists {
 		if flag, ok := raw.(bool); ok {
 			target.UpdateGitCode = flag
+		}
+	}
+	// 窗口背景材质纯属外观：老配置没有这个键就保持默认，值不认识也保持默认，
+	// 不因为一个外观字段让整份设置保存失败。
+	if raw, exists := base["windowBackdrop"]; exists {
+		if mode, ok := asString(raw); ok {
+			if normalized, valid := NormalizeWindowBackdrop(mode); valid {
+				target.WindowBackdrop = normalized
+			}
 		}
 	}
 

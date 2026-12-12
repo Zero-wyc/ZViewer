@@ -1321,3 +1321,9 @@ body.web-fullscreen .main-shell { left: 0 !important; }
 .web-fullscreen-exit:active { background: var(--control-fill-pressed); color: var(--text-secondary); }
 .web-fullscreen-exit svg { width: 14px; height: 14px; }
 body.web-fullscreen .web-fullscreen-exit { display: inline-flex; }
+
+/* 窗口背景材质选择：四个档位，设置页窄栏下允许换行。
+   panel 之间原本靠 .section-title 的 margin 拉开，这块是两个普通面板相邻，
+   自带 28px 上间距与其它分节一致（外边距折叠后不会翻倍）。 */
+.backdrop-panel { margin-top: 28px; }
+.backdrop-choice { flex-wrap: wrap; }
