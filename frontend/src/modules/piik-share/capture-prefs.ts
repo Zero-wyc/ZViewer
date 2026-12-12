@@ -11,14 +11,19 @@ export type CaptureVideoSource = 'screen' | 'monitor' | 'window'
 
 /** 声音来源，五个值与壳的枚举一一对应。 */
 export type CaptureAudioMode =
-  | 'exclude-self'
-  | 'process'
-  | 'exclude-process'
-  | 'system'
-  | 'none'
+  'exclude-self' | 'process' | 'exclude-process' | 'system' | 'none'
 
 /** 窗口抓取方式：BitBlt（老的 PrintWindow 路子）/ Windows Graphics Capture / 自动。 */
 export type CaptureMethod = 'bitblt' | 'wgc' | 'auto'
+
+/**
+ * 发布编码器。
+ *
+ * H.264、VP8 与 AV1：自建 SFU 按 codec 选 payloader，别的会被 `media`
+ * 校验拒收（见 encoder-choice.ts）。auto 表示「优先硬件 H.264」；
+ * AV1 只做手动档——服务端每条发布只转发一路编码，选了它要求所有观众都能解。
+ */
+export type CaptureEncoder = 'auto' | 'h264' | 'av1' | 'vp8'
 
 export interface CaptureVideoPrefs {
   source: CaptureVideoSource
@@ -26,6 +31,8 @@ export interface CaptureVideoPrefs {
   target: string
   /** 只对「指定窗口」有意义；默认 BitBlt，兼容性最好。 */
   method: CaptureMethod
+  /** 发布编码器；老存档没有这一项时落回 auto。 */
+  encoder: CaptureEncoder
 }
 
 export interface CaptureAudioPrefs {
@@ -110,7 +117,11 @@ export const CAPTURE_VIDEO_SOURCE_LABELS: Record<CaptureVideoSource, string> = {
   window: '指定窗口',
 }
 
-export const CAPTURE_METHODS: readonly CaptureMethod[] = ['bitblt', 'wgc', 'auto']
+export const CAPTURE_METHODS: readonly CaptureMethod[] = [
+  'bitblt',
+  'wgc',
+  'auto',
+]
 
 export const CAPTURE_METHOD_LABELS: Record<CaptureMethod, string> = {
   bitblt: 'BitBlt（兼容模式）',
@@ -125,6 +136,28 @@ export const CAPTURE_METHOD_HINTS: Record<CaptureMethod, string> = {
   auto: '先试 Windows Graphics Capture，抓不到再回退 BitBlt',
 }
 
+export const CAPTURE_ENCODERS: readonly CaptureEncoder[] = [
+  'auto',
+  'h264',
+  'av1',
+  'vp8',
+]
+
+export const CAPTURE_ENCODER_LABELS: Record<CaptureEncoder, string> = {
+  auto: '自动（优先硬件）',
+  h264: 'H.264',
+  av1: 'AV1（省带宽，观众需支持）',
+  vp8: 'VP8（兼容性最好）',
+}
+
+/** 每种编码器下面那行小字：说清什么情况下该手动换。 */
+export const CAPTURE_ENCODER_HINTS: Record<CaptureEncoder, string> = {
+  auto: '有硬件编码器就用硬件 H.264；没有则用软件 H.264，比 VP8 省 CPU',
+  h264: '画质与 CPU 占用都更稳；个别老设备对 H.264 支持不完整',
+  av1: '同码率下更清晰、省带宽；编码更吃 CPU，且所有观众都得能解 AV1，否则会黑屏',
+  vp8: '所有浏览器都支持；同码率下比 H.264 糊一点、更吃 CPU',
+}
+
 export const CAPTURE_AUDIO_MODE_LABELS: Record<CaptureAudioMode, string> = {
   'exclude-self': '排除桌面壳及子进程',
   process: '仅指定进程及子进程',
@@ -134,7 +167,7 @@ export const CAPTURE_AUDIO_MODE_LABELS: Record<CaptureAudioMode, string> = {
 }
 
 export const DEFAULT_CAPTURE_PREFS: CapturePrefs = {
-  video: { source: 'screen', target: '', method: 'bitblt' },
+  video: { source: 'screen', target: '', method: 'bitblt', encoder: 'auto' },
   audio: {
     mode: 'exclude-self',
     pid: 0,
@@ -167,12 +200,11 @@ export function normalizePidList(value: unknown): number[] {
   if (!Array.isArray(value)) return []
   const pids = new Set<number>()
   for (const item of value) {
-    if (typeof item !== 'number' || !Number.isInteger(item) || item <= 0) continue
+    if (typeof item !== 'number' || !Number.isInteger(item) || item <= 0)
+      continue
     pids.add(item)
   }
-  return [...pids]
-    .sort((a, b) => a - b)
-    .slice(0, CAPTURE_AUDIO_MAX_PIDS)
+  return [...pids].sort((a, b) => a - b).slice(0, CAPTURE_AUDIO_MAX_PIDS)
 }
 
 /** 程序键列表归一：去空、按大小写不敏感去重、保留原写法、截断到上限。 */
@@ -212,12 +244,19 @@ function normalizeVideo(value: unknown): CaptureVideoPrefs {
     DEFAULT_CAPTURE_PREFS.video.source
   // 抓取方式是后加的字段：老存档没有它就落回 BitBlt（与改造前行为一致）。
   const method =
-    pickString(CAPTURE_METHODS, raw.method) ?? DEFAULT_CAPTURE_PREFS.video.method
+    pickString(CAPTURE_METHODS, raw.method) ??
+    DEFAULT_CAPTURE_PREFS.video.method
+  // 编码器也是后加的字段：老存档没有它就落回「自动」。
+  const encoder =
+    pickString(CAPTURE_ENCODERS, raw.encoder) ??
+    DEFAULT_CAPTURE_PREFS.video.encoder
   // 整个屏幕没有 target：壳对这种来源只接受空串。
-  if (source === 'screen') return { source, target: '', method }
+  if (source === 'screen') return { source, target: '', method, encoder }
   const target = typeof raw.target === 'string' ? raw.target.trim() : ''
   // 指定显示器/窗口却没有目标：退回默认（整个屏幕），避免壳收到非法参数。
-  return target ? { source, target, method } : { ...DEFAULT_CAPTURE_PREFS.video }
+  return target
+    ? { source, target, method, encoder }
+    : { ...DEFAULT_CAPTURE_PREFS.video }
 }
 
 function normalizeAudio(value: unknown): CaptureAudioPrefs {
@@ -364,11 +403,20 @@ export function captureOptionsForProfile(
  * （程序重启过）时还能按名字找回目标。
  */
 export function captureAudioParams(prefs: CapturePrefs): CaptureAudioParams {
-  const { mode, pid, pids, processPids, excludePids, processNames, excludeNames } =
-    prefs.audio
+  const {
+    mode,
+    pid,
+    pids,
+    processPids,
+    excludePids,
+    processNames,
+    excludeNames,
+  } = prefs.audio
   if (mode === 'process' || mode === 'exclude-process') {
     const source = mode === 'process' ? processPids : excludePids
-    const list = normalizePidList(source.length ? source : pids.length ? pids : [pid])
+    const list = normalizePidList(
+      source.length ? source : pids.length ? pids : [pid]
+    )
     const names = mode === 'process' ? processNames : excludeNames
     return { mode, pid: list[0] ?? 0, pids: list, names }
   }

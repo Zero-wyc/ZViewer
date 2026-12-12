@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3033 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3056 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -1524,10 +1524,6 @@ const enUS: Record<string, string> = {
   '房主已拒绝{{value}}': 'The host declined: {{value}}',
   '房主已拒绝调节播放进度': 'The host declined the seek request',
   '房主已离开，您可以自主控制播放': 'The host left, you can control playback',
-  '房主暂时离线，正在跟随服务器进度播放':
-    'The host is temporarily offline, following server progress',
-  '房主已离开，正在跟随服务器进度播放':
-    'The host left, following server progress',
   '房主已同意{{value}}': 'The host allowed: {{value}}',
   '房主已同意调节播放进度': 'The host allowed the seek',
   '分类标签规则设置': 'Category tag rules',
@@ -2068,17 +2064,21 @@ const enUS: Record<string, string> = {
   // ===== modules/openlist（1 条） =====
   '浏览 OpenList 目录': 'Browse the OpenList directory',
 
-  // ===== modules/piik-share（67 条） =====
+  // ===== modules/piik-share（81 条） =====
   '（主屏）': ' (Primary)',
+  '编码器': 'Encoder',
   '捕获设置': 'Capture settings',
   '不共享声音': 'Don\'t share audio',
   '不在桌面壳内，无法使用原生画面采集': 'Not in the desktop shell; native capture is unavailable',
   '窗口': 'Window',
   '打洞成功：{{local}} ↔ {{remote}}': 'Hole punching succeeded: {{local}} ↔ {{remote}}',
+  '当前房间的设置不允许这种连接方式': 'The current room settings do not allow this connection type.',
   '当前环境不在桌面壳内，无法读取画面来源': 'Not running in the desktop shell, so capture sources can\'t be listed',
   '等待选择共享画面超时': 'Timed out waiting for the shared screen selection',
   '等待选择共享内容超时': 'Timed out waiting for the shared content selection',
   '读取捕获来源超时，请点「重新读取」再试': 'Timed out reading capture sources; click "Reload" and try again',
+  '房间不存在或已关闭': 'This room does not exist or has been closed.',
+  '房间人数已满，请稍后再试': 'The room is full. Please try again later.',
   '房间已关闭': 'The room is closed',
   '服务器转发失败': 'Server relay failed',
   '服务器转发已建立': 'Server relay established',
@@ -2086,6 +2086,7 @@ const enUS: Record<string, string> = {
   '画面采集已取消': 'Capture cancelled',
   '画面画布不支持 captureStream': 'The capture canvas does not support captureStream',
   '画面来源': 'Video source',
+  '画质与 CPU 占用都更稳；个别老设备对 H.264 支持不完整': 'Steadier quality and CPU usage; a few older devices have incomplete H.264 support',
   '会话已关闭': 'Session closed',
   '仅指定进程及子进程': 'Only the selected process and its children',
   '开播失败：服务端拒绝了这个代际': 'Failed to start: the server rejected this generation',
@@ -2094,17 +2095,21 @@ const enUS: Record<string, string> = {
   '开始建立直连（接收方）': 'Starting direct connection (receiver)',
   '开始向服务器推流': 'Started pushing stream to server',
   '来源': 'Built-in library sources',
+  '连接凭证已失效，正在重新获取': 'The connection credential expired. Reacquiring it now.',
   '没有检测到可用显示器': 'No monitors detected',
   '没有找到可共享的窗口': 'No shareable windows found',
   '排除指定进程及子进程': 'Everything except the selected process and its children',
   '排除桌面壳及子进程': 'Everything except the desktop shell and its children',
   '请选择窗口': 'Choose a window',
   '请选择显示器': 'Choose a monitor',
+  '缺少站点访问凭证，请刷新页面': 'Site access credential is missing. Please refresh the page.',
   '声音来源': 'Audio source',
   '收到远端候选：{{candidate}}': 'Remote candidate received: {{candidate}}',
   '收到远端画面': 'Received remote video',
   '收到远端声音': 'Received remote audio',
   '收集到本地候选：{{candidate}}': 'Local candidate gathered: {{candidate}}',
+  '所有浏览器都支持；同码率下比 H.264 糊一点、更吃 CPU': 'Works in every browser; slightly softer than H.264 at the same bitrate, and heavier on the CPU',
+  '同码率下更清晰、省带宽；编码更吃 CPU，且所有观众都得能解 AV1，否则会黑屏': 'Sharper and lighter on bandwidth at the same bitrate; encoding is heavier on the CPU, and every viewer must be able to decode AV1 or their picture goes black',
   '未命名窗口': 'Untitled window',
   '未知进程': 'Unknown process',
   '无法获取共享凭证': 'Could not obtain sharing credentials',
@@ -2114,6 +2119,7 @@ const enUS: Record<string, string> = {
   '显示器': 'No monitors detected',
   '显示器 {{index}}': 'Monitor {{index}}',
   '选路失败：{{reason}}': 'Route selection failed: {{reason}}',
+  '有硬件编码器就用硬件 H.264；没有则用软件 H.264，比 VP8 省 CPU': 'Use the hardware H.264 encoder when available; otherwise software H.264, which is lighter on the CPU than VP8',
   '原生画面采集失败': 'Native capture failed',
   '原生画面地址无效': 'Invalid native capture URL',
   '原生画面画布不可用': 'Native capture canvas unavailable',
@@ -2123,6 +2129,7 @@ const enUS: Record<string, string> = {
   '原生画面没有产生视频轨': 'Native capture produced no video track',
   '原生画面首帧超时': 'Timed out waiting for the first native frame',
   '原生画面帧解码失败': 'Failed to decode a native capture frame',
+  '这个房间已有另一个窗口在推流，请先关闭那边，或等十几秒后重试': 'Another window is already casting in this room. Close it, or retry in a few seconds.',
   '整个屏幕': 'Entire screen',
   '正在读取可用的画面来源…': 'Reading available capture sources…',
   '直连不可用，改为从服务器接收': 'Direct connection unavailable; receiving via the server',
@@ -2134,14 +2141,11 @@ const enUS: Record<string, string> = {
   '桌面壳没有返回可用的捕获来源': 'The desktop shell returned no usable capture sources',
   '桌面声音未能启动，请重新点击共享或关闭共享声音': 'Desktop audio failed to start; click share again or turn off shared audio',
   '桌面音频授权超时': 'Desktop audio authorization timed out',
+  '自动（优先硬件）': 'Auto (prefer hardware)',
+  'AV1（省带宽，观众需支持）': 'AV1 (saves bandwidth; viewers must support it)',
   'ICE 状态：{{state}}': 'ICE state: {{state}}',
   'STUN 服务器不可达：{{url}}': 'STUN server unreachable: {{url}}',
-  '这个房间已有另一个窗口在推流，请先关闭那边，或等十几秒后重试': 'Another window is already casting in this room. Close it, or retry in a few seconds.',
-  '房间人数已满，请稍后再试': 'The room is full. Please try again later.',
-  '房间不存在或已关闭': 'This room does not exist or has been closed.',
-  '连接凭证已失效，正在重新获取': 'The connection credential expired. Reacquiring it now.',
-  '缺少站点访问凭证，请刷新页面': 'Site access credential is missing. Please refresh the page.',
-  '当前房间的设置不允许这种连接方式': 'The current room settings do not allow this connection type.',
+  'VP8（兼容性最好）': 'VP8 (best compatibility)',
 
   // ===== modules/piik-signal（3 条） =====
   '客户端发了一条服务端不认识的消息': 'The client sent a message the server does not recognize',
@@ -2161,14 +2165,16 @@ const enUS: Record<string, string> = {
   '语音连接已断开，正在重连...': 'Voice connection lost, reconnecting...',
   'Piik 语音不支持由房主移出成员': 'Piik voice does not support removing members as the host',
 
-  // ===== modules/playback-memory（12 条） =====
+  // ===== modules/playback-memory（14 条） =====
   '[usePlaybackStateRequest] 缓冲下载失败:': '[usePlaybackStateRequest] Buffered download failed:',
   '[usePlaybackStateRequest] 缓冲下载已取消': '[usePlaybackStateRequest] Buffered download cancelled',
   '[usePlaybackStateRequest] 恢复状态失败:': '[usePlaybackStateRequest] Failed to restore state:',
   '[useServerHeartbeat] 房主播放中但本地进度 15s 无推进，自动重载视频自愈': '[useServerHeartbeat] The host is playing but local progress stalled for 15s; reloading the video to recover',
   '[useServerHeartbeat] 已连续 {{current}} 次心跳因事件抑制被跳过（约 {{value}}s）——若非源切换/缓冲下载期间出现，请检查抑制配对': '[useServerHeartbeat] {{current}} heartbeats in a row were skipped by event suppression (~{{value}}s). If this did not happen during a source switch or buffered download, check the suppression pairing',
   '当前视频': 'Current video',
+  '房主已离开，正在跟随服务器进度播放': 'The host left, following server progress',
   '房主已重连，即将同步进度，2 秒后自动同步': 'The host reconnected; progress will sync in 2 seconds',
+  '房主暂时离线，正在跟随服务器进度播放': 'The host is temporarily offline, following server progress',
   '缓冲下载失败，请等待房主重新广播': 'Buffered download failed, wait for the host to broadcast again',
   '缓冲下载失败: {{message}}': 'Buffered download failed: {{message}}',
   '视频源已过期，等待房主重连': 'The video source expired, waiting for the host to reconnect',
@@ -2280,7 +2286,7 @@ const enUS: Record<string, string> = {
   'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁': 'PLAYSVIDEO_ATTACH_CANCELLED: the engine was destroyed by a new load',
   'seek 失败': 'Seek failed',
 
-  // ===== modules/room（516 条） =====
+  // ===== modules/room（515 条） =====
   ' 等 {{length}} 位观众': ' and {{length}} other viewers',
   '），是否允许？': '), allow it?',
   '[RoomInfoPanel] 更新成员点片权限失败:': '[RoomInfoPanel] failed to update member movie permission:',
@@ -2320,7 +2326,6 @@ const enUS: Record<string, string> = {
   '编码格式': 'Codec',
   '编码耗时': 'Encode time',
   '编码后发送帧率': 'Encoded frame rate',
-  '编码器': 'Encoder',
   '编码受限原因': 'Limitation',
   '播放倍速': 'Playback speed',
   '播放方式': 'Playback mode',
@@ -2798,7 +2803,7 @@ const enUS: Record<string, string> = {
   'Twitch 往期直播': 'Twitch past broadcasts',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV server address, e.g. https://example.com/dav (required for direct-link mode)',
 
-  // ===== modules/screen-sharing（161 条） =====
+  // ===== modules/screen-sharing（169 条） =====
   '{{label}}（{{count}} 个）': '{{label}} ({{count}})',
   '1080P · 30fps，默认档位': '1080P · 30fps — the default',
   '1080P · 60fps，画面有快速运动时选它': '1080P · 60fps — pick this when the picture moves fast',
@@ -2856,7 +2861,10 @@ const enUS: Record<string, string> = {
   '画质档位': 'Quality presets',
   '画中画': 'Picture-in-picture',
   '画中画模式不可用': 'Picture-in-picture is unavailable',
+  '恢复本机预览': 'Resume local preview',
   '恢复共享': 'Resume sharing',
+  '恢复向观众发送画面': 'Resume sending to viewers',
+  '恢复预览': 'Resume preview',
   '获取发布配置失败': 'Failed to load the publishing settings',
   '获取观看权限失败': 'Failed to get watch permission',
   '加入房间': 'Join room',
@@ -2930,9 +2938,13 @@ const enUS: Record<string, string> = {
   '音频开启': 'Audio on',
   '音频码率': 'Audio bitrate',
   '隐藏预览': 'Hide the preview',
+  '预览已暂停': 'Preview paused',
+  '预览已暂停，观众仍在观看': 'Preview paused; viewers still see the live screen',
   '允许加入失败': 'Failed to allow the join',
   '在线观众：{{viewerCount}} / {{connectionCount}} 连接': 'Online viewers: {{viewerCount}} / {{connectionCount}} connections',
   '暂停共享': 'Pause sharing',
+  '暂停向所有观众发送画面': 'Stop sending video to all viewers',
+  '暂停预览': 'Pause preview',
   '正在获取发布配置，请稍候': 'Loading the publishing settings, please wait',
   '正在获取观看权限': 'Getting watch permission',
   '正在加入：{{listRoomName}}': 'Joining: {{listRoomName}}',
@@ -2946,6 +2958,7 @@ const enUS: Record<string, string> = {
   '正在重新采集...': 'Recapturing...',
   '正在重新连接...': 'Reconnecting...',
   '直播流连接失败': 'Live stream connection failed',
+  '只暂停本机预览，观众不受影响': 'Pauses only your local preview; viewers are unaffected',
   '重新加入': 'Rejoin',
   '重新连接': 'Reconnect',
   '重新申请加入': 'Request again',

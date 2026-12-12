@@ -61,5 +61,20 @@
   "动捕与口型": "Motion capture & lip sync",
   "权限": "Permissions",
   "全部重置": "Reset all",
-  "上传模型包": "Upload model pack"
+  "上传模型包": "Upload model pack",
+  "自动（优先硬件）": "Auto (prefer hardware)",
+  "VP8（兼容性最好）": "VP8 (best compatibility)",
+  "有硬件编码器就用硬件 H.264；没有则用软件 H.264，比 VP8 省 CPU": "Use the hardware H.264 encoder when available; otherwise software H.264, which is lighter on the CPU than VP8",
+  "画质与 CPU 占用都更稳；个别老设备对 H.264 支持不完整": "Steadier quality and CPU usage; a few older devices have incomplete H.264 support",
+  "所有浏览器都支持；同码率下比 H.264 糊一点、更吃 CPU": "Works in every browser; slightly softer than H.264 at the same bitrate, and heavier on the CPU",
+  "AV1（省带宽，观众需支持）": "AV1 (saves bandwidth; viewers must support it)",
+  "同码率下更清晰、省带宽；编码更吃 CPU，且所有观众都得能解 AV1，否则会黑屏": "Sharper and lighter on bandwidth at the same bitrate; encoding is heavier on the CPU, and every viewer must be able to decode AV1 or their picture goes black",
+  "暂停预览": "Pause preview",
+  "恢复预览": "Resume preview",
+  "恢复本机预览": "Resume local preview",
+  "只暂停本机预览，观众不受影响": "Pauses only your local preview; viewers are unaffected",
+  "恢复向观众发送画面": "Resume sending to viewers",
+  "暂停向所有观众发送画面": "Stop sending video to all viewers",
+  "预览已暂停": "Preview paused",
+  "预览已暂停，观众仍在观看": "Preview paused; viewers still see the live screen"
 }

@@ -27,6 +27,7 @@ import {
 } from '../screen-sharing/core/quality'
 import type { WebrtcShareMediaSettings } from '../screen-sharing/utils/mediaSettingsStorage'
 import type { CapturePrefs } from './capture-prefs'
+import { resolveEncoderChoice, type VideoCodec } from './encoder-choice.ts'
 import { ShareHealthMonitor } from './health.ts'
 import { PiikShareSession } from './session.ts'
 import { usePiikShareStats } from './usePiikShareStats.ts'
@@ -243,6 +244,48 @@ export function usePiikShareHost(
     }, HEALTH_SAMPLE_INTERVAL_MS)
   }, [sampleHealth, stopHealthLoop])
 
+  /**
+   * 建一条新的发布会话。
+   *
+   * 单独抽出来是因为换编码不能走 `replaceTrack`：编码在发布时协商，
+   * 必须停掉旧发布、用新编码重开一次（见 recapture）。
+   */
+  const createSession = useCallback((): PiikShareSession => {
+    const session: PiikShareSession = new PiikShareSession(roomId, {
+      onStatus: () => {},
+      onStream: () => {},
+      onStateChange: () => {
+        setPeerCount(session.edgeCount)
+        setRelaying(session.relayPublishing)
+      },
+      onError: (message) => setError(message),
+      onSharingStarted: () => setSharing(true),
+      onHostStatus: (status) => setPaused(status.paused),
+      onSharingStopped: () => {
+        setSharing(false)
+        setRelaying(false)
+      },
+      onRoomClosed: () => {
+        setSharing(false)
+        setError(t('房间已关闭'))
+      },
+    })
+    return session
+  }, [roomId])
+
+  /** 把捕获设置里的编码器选项解析成发布用的具体编码（「自动」在这里落地）。 */
+  const codecFor = useCallback(
+    async (prefs?: CapturePrefs): Promise<VideoCodec> => {
+      const encoder = prefs?.video.encoder ?? 'auto'
+      const choice = await resolveEncoderChoice(encoder)
+      console.info(
+        `[share] encoder ${encoder} -> ${choice.codec}${choice.hardware ? ' (hardware)' : ''}`
+      )
+      return choice.codec
+    },
+    []
+  )
+
   const start = useCallback(
     async (settings: WebrtcShareMediaSettings): Promise<boolean> => {
       if (!roomId) return false
@@ -250,6 +293,7 @@ export function usePiikShareHost(
       // 上一代的采样先停：采集期间它没有出边，跑着只是空转。
       stopHealthLoop()
       const profile = profileOf(settings)
+      const codec = await codecFor(capturePrefsRef.current)
       let stream: MediaStream
       try {
         stream =
@@ -284,28 +328,10 @@ export function usePiikShareHost(
       setPreviewStream(mixed)
 
       if (sessionRef.current) sessionRef.current.stop()
-      const session = new PiikShareSession(roomId, {
-        onStatus: () => {},
-        onStream: () => {},
-        onStateChange: () => {
-          setPeerCount(session.edgeCount)
-          setRelaying(session.relayPublishing)
-        },
-        onError: (message) => setError(message),
-        onSharingStarted: () => setSharing(true),
-        onHostStatus: (status) => setPaused(status.paused),
-        onSharingStopped: () => {
-          setSharing(false)
-          setRelaying(false)
-        },
-        onRoomClosed: () => {
-          setSharing(false)
-          setError(t('房间已关闭'))
-        },
-      })
+      const session = createSession()
       sessionRef.current = session
       try {
-        await session.start(mixed)
+        await session.start(mixed, codec)
       } catch (startError) {
         // 建连失败要把这一轮的采集、混音、会话全部收回，否则下一次开播会
         // 拿着两条流、两个 session 一起跑。原生采集先停，再停轨道、拆音图。
@@ -334,7 +360,7 @@ export function usePiikShareHost(
       }
       return true
     },
-    [roomId, startHealthLoop, stopHealthLoop]
+    [codecFor, createSession, roomId, startHealthLoop, stopHealthLoop]
   )
 
   const stop = useCallback(() => {
@@ -382,10 +408,14 @@ export function usePiikShareHost(
       // 切换失败时要拿它重开一次，必须在更新引用之前取。
       const previousPrefs = capturePrefsRef.current
       switchingRef.current = true
+      // 换编码不能只换轨：编码在发布时协商，必须停掉旧发布重开一次。
+      const previousCodec = session.publishedCodec
       try {
         const profile = profileOf(settings)
+        const targetPrefs = prefs ?? capturePrefsRef.current
+        const codec = await codecFor(targetPrefs)
         // 注意：旧流不能在这里释放——新采集一旦失败（窗口最小化、相机被拒），
-        // 旧流已经停了，预览和观众端都会永久黑屏。等 replaceStream 成功后再收尾。
+        // 旧流已经停了，预览和观众端都会永久黑屏。等换流成功后再收尾。
         const previous = audioRef.current?.sourceStream
         const stream =
           settings.captureSource === 'camera'
@@ -394,10 +424,18 @@ export function usePiikShareHost(
               })
             : await captureRoomMedia(profile, {
                 systemAudio: settings.shareSystemAudio,
-                capturePrefs: prefs ?? capturePrefsRef.current,
+                capturePrefs: targetPrefs,
               })
         const mixed = audioRef.current?.attach(stream) ?? stream
-        await session.replaceStream(mixed)
+        if (codec !== previousCodec) {
+          console.info(
+            `[share] encoder ${previousCodec} -> ${codec}, republishing`
+          )
+          // 沿用同一条连接重开一次发布：换 WebSocket 会让 stop/start 乱序。
+          await session.republish(mixed, codec)
+        } else {
+          await session.replaceStream(mixed)
+        }
         // 换流成功，旧的原生采集/声音图现在才真的没用处了。
         releaseRoomDisplay(previous)
         previous?.getVideoTracks().forEach((track) => track.stop())
@@ -408,8 +446,7 @@ export function usePiikShareHost(
         console.warn('[share] recapture failed:', captureError)
         // 切到不可用的目标（窗口最小化/已关闭）时壳会直接拒绝并停掉新采集，
         // 原来那一路也已经被壳摘掉了。用旧参数重开一次，画面不至于停在黑屏上。
-        const session = sessionRef.current
-        if (session && settings.captureSource !== 'camera') {
+        if (settings.captureSource !== 'camera') {
           try {
             const profile = profileOf(settings)
             const stream = await captureRoomMedia(profile, {
@@ -417,7 +454,15 @@ export function usePiikShareHost(
               capturePrefs: previousPrefs,
             })
             const mixed = audioRef.current?.attach(stream) ?? stream
-            await session.replaceStream(mixed)
+            const restore = sessionRef.current
+            if (restore) {
+              // 换编码失败时旧发布已经停了：按旧编码再发布一次，会话不动。
+              if (restore.publishedCodec !== previousCodec) {
+                await restore.republish(mixed, previousCodec)
+              } else {
+                await restore.replaceStream(mixed)
+              }
+            }
             setPreviewStream(mixed)
             console.info('[share] recapture restored previous source')
           } catch (restoreError) {
@@ -429,7 +474,7 @@ export function usePiikShareHost(
         switchingRef.current = false
       }
     },
-    []
+    [codecFor]
   )
 
   const switchCaptureSource = useCallback(

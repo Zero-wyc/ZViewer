@@ -3,9 +3,9 @@ package main
 // 桌面壳内的原生画面采集帧服务。
 //
 // 房间网页（127.0.0.1:3333）跑在跨源 iframe 里，既读不到壳进程内存里的
-// JPEG，也拿不到 Go 侧的 io.Writer，所以由壳在回环地址上起一个只暴露
+// 画面，也拿不到 Go 侧的 io.Writer，所以由壳在回环地址上起一个只暴露
 // /capture 的 http.Server：子页面凭一次性 token 建立 WebSocket，壳把
-// screencap.Frames 产出的 JPEG 逐帧以二进制帧推过去。
+// screencap.Frames 产出的帧（未压缩 I420/NV12，或回退的 JPEG）逐帧推过去。
 //
 // 这里手写最小 WebSocket 服务端（RFC 6455 握手 + 服务端二进制帧），
 // 不引入新依赖；客户端帧一律忽略，只有关闭帧会结束连接。
@@ -48,9 +48,9 @@ const (
 	// 正常目标首帧只要几十毫秒；最小化窗口会一帧不出，等太久页面只会看到黑屏。
 	captureFirstFrameTimeout = 2500 * time.Millisecond
 
-	// captureMaxWidth 是推给页面前的等比缩放上限。实测 1080p 原始尺寸的
-	// JPEG 编码单帧就要 40ms 以上，1280 宽时编码加缩放才落进 60ms 预算，
-	// 所以这里主动降一档：共享读得清，又不至于把一整个核烧在编码上。
+	// captureMaxWidth 是推给页面前的等比缩放上限。走 GPU/NV12 时缩放几乎
+	// 不花 CPU，页面要 1080p 就给 1080p；回退到 JPEG 时这里仍是省 CPU 的
+	// 保守默认值（1080p JPEG 单帧 40ms 以上，1280 宽才落进 60ms 预算）。
 	captureMaxWidth = 1280
 	// captureFPS 是没指定时的采集帧率；超过机器能力时 screencap 自己丢帧追赶。
 	captureFPS = 20
@@ -509,6 +509,9 @@ func captureOptions(options CaptureOptions) screencap.Options {
 		Quality:  clamp(options.Quality, 30, 95, captureQuality),
 		// 页面的「抓取方式」原样下传，screencap 自己会把看不懂的值收成 BitBlt。
 		Method: strings.ToLower(strings.TrimSpace(options.Method)),
+		// 壳和页面在同一台机器上，帧只走本机回环：不编码，直接送 I420/NV12，
+		// 页面把它包成 VideoFrame 就能出帧。JPEG 仍然保留在 screencap 里做回退。
+		Raw: true,
 	}
 }
 

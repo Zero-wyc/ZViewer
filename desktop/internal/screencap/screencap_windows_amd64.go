@@ -40,8 +40,11 @@ type Target struct {
 type Options struct {
 	FPS      int    // 默认 30
 	MaxWidth int    // 默认 1920，等比缩放
-	Quality  int    // JPEG 质量，默认 70
+	Quality  int    // JPEG 质量，默认 70（Raw 为 true 时不使用）
 	Method   string // 窗口抓取方式：bitblt（默认）/ wgc / auto，只对 window 目标生效
+	// Raw 为 true 时不做 JPEG 编码，直接推未压缩的 I420（帧头 + YUV 平面）。
+	// 本机回环链路上这比 JPEG 便宜一个数量级：省掉壳侧编码和页面侧解码。
+	Raw bool
 }
 
 // 窗口抓取方式。BitBlt 是 PrintWindow + BitBlt 的老路子，兼容性最好但看不到
@@ -65,9 +68,13 @@ type Screen struct {
 
 const (
 	srcCopy = 0x00CC0020
-	// captureBlt (CAPTUREBLT) 只给 perfprobe 基准对比用：它会让 DWM 在每次
-	// BitBlt 前隐藏硬件光标、抓完再恢复，30–60fps 抓帧时鼠标就一直在闪。
-	// 抓帧路径（composite / blit）绝对不要带。
+	// captureBlt 只留给 perfprobe 基准测试对比用，抓帧路径绝对不要带它：
+	// CAPTUREBLT 要求 DWM 把桌面上的分层窗口一起合成进结果，为此它每次都要
+	// 把硬件光标隐藏、抓完再恢复（Raymond Chen 讲过的「光标消失」机制）。
+	// 采集跑 30~60fps 时，这个隐藏/恢复就变成用户看到的「鼠标全屏闪」，
+	// 同时让 DWM 每次多做一遍合成、拖慢鼠标。ffmpeg 的 gdigrab 也因为同一
+	// 原因把 CAPTUREBLT 做成可选且默认关闭。Win8+ 一直是 DWM 合成，普通
+	// BitBlt 读到的已经是合成后的画面，分层窗口也在其中。
 	captureBlt = 0x40000000
 	blackness  = 0x00000042
 
@@ -92,6 +99,10 @@ var (
 	gdi32  = windows.NewLazySystemDLL("gdi32.dll")
 	dwmapi = windows.NewLazySystemDLL("dwmapi.dll")
 
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+	procSetThreadPriority = kernel32.NewProc("SetThreadPriority")
+
 	procEnumDisplayMonitors = user32.NewProc("EnumDisplayMonitors")
 	procGetMonitorInfoW     = user32.NewProc("GetMonitorInfoW")
 	procGetDC               = user32.NewProc("GetDC")
@@ -102,6 +113,9 @@ var (
 	procGetWindowRect       = user32.NewProc("GetWindowRect")
 	procIsIconic            = user32.NewProc("IsIconic")
 	procIsWindow            = user32.NewProc("IsWindow")
+
+	// threadPriorityBelowNormal 是 THREAD_PRIORITY_BELOW_NORMAL（-1）。
+	threadPriorityBelowNormal = -1
 
 	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
 	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
@@ -306,6 +320,11 @@ func Frames(ctx context.Context, target Target, opts Options, emit func(jpeg []b
 	for i := 0; i < workers; i++ {
 		go func() {
 			defer wg.Done()
+			// 编码 worker 同样压到 BELOW_NORMAL：它是最能吃满 CPU 的一环，
+			// 一帧都不能少地抢时间片只会让前台掉帧、鼠标发飘。
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			lowerCurrentThreadPriority()
 			for {
 				var job frameJob
 				select {
@@ -326,10 +345,10 @@ func Frames(ctx context.Context, target Target, opts Options, emit func(jpeg []b
 						continue
 					}
 				}
-				data, encErr := encodeJPEG(job.img, opts.Quality)
+				data, encErr := encodeFrame(job.img, opts)
 				putFrame(free, job.img)
 				if encErr != nil {
-					// JPEG 编码失败只可能是内部错误；丢掉这一帧，继续跑。
+					// 编码失败只可能是内部错误；丢掉这一帧，继续跑。
 					continue
 				}
 				lastJPEG.set(data)
@@ -344,7 +363,7 @@ func Frames(ctx context.Context, target Target, opts Options, emit func(jpeg []b
 
 	captureErr := make(chan error, 1)
 	go func() {
-		captureErr <- captureFrames(runCtx, c, opts, jobs, free)
+		captureErr <- captureFrames(runCtx, c, opts, jobs, free, emit)
 	}()
 
 	var (
@@ -416,6 +435,9 @@ type frameResult struct {
 }
 
 const (
+	// repeatInterval 是「桌面没变化时重发上一帧」的最小间隔：静止画面 20fps
+	// 足以让观众端保持画面（像素完全一样，看不出差别），编码与传输开销降到 1/3。
+	repeatInterval   = 50 * time.Millisecond
 	frameJobQueue    = 2 // 采集与编码之间的缓冲帧数
 	frameResultQueue = 8 // 编码完成但尚未发出的帧
 	framePoolSize    = 8 // 复用的像素缓冲数量
@@ -432,6 +454,21 @@ func encodeWorkers() int {
 		n = 4
 	}
 	return n
+}
+
+// lowerCurrentThreadPriority 把当前 OS 线程降到 BELOW_NORMAL。
+//
+// 采集/编码是后台活：整机就绪的代价是用户在前台打游戏、划鼠标时被它抢走时间片。
+// 降到 BELOW_NORMAL 之后，系统的调度优先保证前台应用与 DWM（鼠标光标由 DWM 合成），
+// 采集这边只会用到别人剩下的时间片——需求帧率靠「丢帧而不是排队」自然保住。
+// 调用前必须 runtime.LockOSThread，否则改到的是别的 goroutine 的线程。
+func lowerCurrentThreadPriority() {
+	thread, err := windows.GetCurrentThread()
+	if err != nil {
+		return
+	}
+	// x/sys/windows 没有包 SetThreadPriority，按本包既有做法走 LazyProc。
+	_, _, _ = procSetThreadPriority.Call(uintptr(thread), uintptr(threadPriorityBelowNormal))
 }
 
 // drainLatest 取走队列里已完成的帧，只保留序号最大的一个，避免 emit 落后时
@@ -479,9 +516,14 @@ func putFrame(free chan *image.RGBA, buf *image.RGBA) {
 
 // captureFrames 是流水线的生产者：抓屏、缩放、把像素拷进缓冲后交给编码端。
 // 它必须独占一个 OS 线程，因为 grab 里用到的位图/DC 是线程亲和的。
-func captureFrames(ctx context.Context, c *capturer, opts Options, jobs chan<- frameJob, free chan *image.RGBA) error {
+//
+// 两条路：GPU 通路（Raw + DXGI/WGC）直接把 BGRA 转成 NV12 交给 emit，编码
+// worker 完全不参与；CPU 通路就是原来的 RGBA + 编码队列。GPU 通路任何一次
+// 失败都会永久退出，剩下的帧走 CPU 通路，不会每帧都卡一次。
+func captureFrames(ctx context.Context, c *capturer, opts Options, jobs chan<- frameJob, free chan *image.RGBA, emit func([]byte) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	lowerCurrentThreadPriority()
 
 	// DXGI 必须和创建它的线程同一个 OS 线程使用（D3D11 立即上下文有线程亲和），
 	// 所以复制器在这里打开，而不是 newCapturer 里。
@@ -505,31 +547,82 @@ func captureFrames(ctx context.Context, c *capturer, opts Options, jobs chan<- f
 	// 按绝对时间表推进：抓屏耗时不能叠加到周期上，否则 60fps 档位永远够不着。
 	next := time.Now()
 	var seq uint64
+	// 静态画面重发的节流：桌面没变化时不再按目标帧率重发同一帧。
+	// 页面侧每收到一帧都要过一遍 WebRTC 编码，60fps 重发完全静止的画面
+	// 等于让编码器一直空转（共享时鼠标发飘的一大来源）。
+	var lastEmit time.Time
+	// gpu 表示这条链路还在走 GPU 色彩转换（NV12 负载）：整屏/显示器靠 DXGI，
+	// 窗口靠 WGC。任何一次失败就永久关掉，不做每帧来回切换。
+	gpu := opts.Raw && (dup != nil || (c.hwnd != 0 && c.method != MethodBitBlt))
+	// lastPayload 指向转换器复用的缓冲；桌面没变化时原样重发，不再转换。
+	var lastPayload []byte
+
+	// grabFrame 抓一帧，并处理两条通路的退让：GPU 转换不可用→CPU 通路，
+	// DXGI 设备丢失→GDI，窗口的 WGC 通路失败→CPU 抓取。
+	grabFrame := func() (*image.RGBA, []byte, error) {
+		for attempt := 0; ; attempt++ {
+			var (
+				img     *image.RGBA
+				payload []byte
+				err     error
+			)
+			if gpu {
+				payload, err = c.capturePayload(ctx, dup, opts.MaxWidth)
+			} else if dup != nil {
+				img, err = dup.grab(ctx)
+			} else {
+				img, err = c.grab()
+			}
+			if err == nil || errors.Is(err, errFrameSkipped) || attempt >= 2 {
+				return img, payload, err
+			}
+			switch {
+			case errors.Is(err, errGPUFallback):
+				// 这台机器/这个目标做不了 GPU 转换：这一场剩下的帧都走 CPU。
+				gpu = false
+				lastPayload = nil
+			case dup != nil:
+				// 设备丢失、被别的程序占用之类：关掉快速通路，退回 GDI 继续。
+				dup.close()
+				dup = nil
+				gpu = false
+				lastPayload = nil
+			case gpu:
+				// 窗口目标：WGC 的 GPU 通路失败，退回 CPU 抓取。
+				gpu = false
+				lastPayload = nil
+			default:
+				return img, payload, err
+			}
+		}
+	}
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var img *image.RGBA
-		var err error
-		if dup != nil {
-			img, err = dup.grab(ctx)
-			if err != nil && !errors.Is(err, errFrameSkipped) {
-				// 设备丢失、被别的程序占用之类：关掉快速通路，退回 GDI 继续。
-				dup.close()
-				dup = nil
-				img, err = c.grab()
-			}
-		} else {
-			img, err = c.grab()
-		}
+		img, payload, err := grabFrame()
 		switch {
 		case err != nil && errors.Is(err, errFrameSkipped):
 			// 桌面没变化时 DXGI 不产出新帧（最小化窗口同理）：重发上一帧，
-			// 否则观众端会以为画面停了。
+			// 否则观众端会以为画面停了。重发按 repeatInterval 节流——静止画面
+			// 用 20fps 重发就够了，观众端看到的仍是同一张图。
+			if time.Since(lastEmit) < repeatInterval {
+				break
+			}
+			if lastPayload != nil {
+				// GPU 通路：负载还指着转换器的缓冲，原样再发一次。
+				if err := emit(lastPayload); err != nil {
+					return err
+				}
+				lastEmit = time.Now()
+				break
+			}
 			if buf := c.repeatLast(free); buf != nil {
 				seq++
 				select {
 				case jobs <- frameJob{seq: seq, img: buf, repeat: true}:
+					lastEmit = time.Now()
 				case <-ctx.Done():
 					putFrame(free, buf)
 					return ctx.Err()
@@ -539,6 +632,13 @@ func captureFrames(ctx context.Context, c *capturer, opts Options, jobs chan<- f
 			}
 		case err != nil:
 			return err
+		case payload != nil:
+			// GPU 通路：色彩转换和缩放都已经在 GPU 上做完，直接交给写端。
+			if err := emit(payload); err != nil {
+				return err
+			}
+			lastPayload = payload
+			lastEmit = time.Now()
 		default:
 			scaled := c.fit(img, opts.MaxWidth)
 			c.rememberLast(scaled)
@@ -547,6 +647,7 @@ func captureFrames(ctx context.Context, c *capturer, opts Options, jobs chan<- f
 			seq++
 			select {
 			case jobs <- frameJob{seq: seq, img: buf}:
+				lastEmit = time.Now()
 			case <-ctx.Done():
 				putFrame(free, buf)
 				return ctx.Err()
@@ -730,6 +831,41 @@ func (c *capturer) grab() (*image.RGBA, error) {
 	return c.composite()
 }
 
+// capturePayload 抓一帧，并让它以 NV12 负载的形式返回：整屏/指定显示器走
+// DXGI 桌面复制 + GPU 转换，窗口走 WGC + GPU 转换。errGPUFallback 表示这条路
+// 在这台机器/这个目标上走不通，调用方应把这一场剩下的帧交给 CPU 通路。
+//
+// 返回的切片归转换器所有，只能用到下一次调用为止——写端是同步的，所以直接用
+// 它写出去不需要再拷一遍。
+func (c *capturer) capturePayload(ctx context.Context, dup *duplicator, maxWidth int) ([]byte, error) {
+	if dup != nil {
+		return dup.grabPayload(ctx, maxWidth)
+	}
+	if c.hwnd != 0 {
+		return c.grabWindowPayload(maxWidth)
+	}
+	return nil, fmt.Errorf("%w: 这个采集目标没有 GPU 通路", errGPUFallback)
+}
+
+// grabWindowPayload 是 grabWindow 的 GPU 版本。只有 WGC 能直接在 GPU 上拿到
+// 窗口纹理；BitBlt 本来就要把像素读回内存，没有可省的转换。
+func (c *capturer) grabWindowPayload(maxWidth int) ([]byte, error) {
+	switch c.method {
+	case MethodBitBlt:
+		return nil, fmt.Errorf("%w: BitBlt 采集没有 GPU 转换", errGPUFallback)
+	case MethodWGC:
+		if c.wgc == nil {
+			c.wgc = &wgcState{strict: true}
+		}
+		return c.wgc.grabPayload(c, maxWidth)
+	default:
+		if c.wgc == nil {
+			c.wgc = &wgcState{}
+		}
+		return c.wgc.grabPayload(c, maxWidth)
+	}
+}
+
 // composite blits every monitor into one bitmap anchored at c.region.
 // Going through each display's own DC (CreateDC) instead of GetDC(NULL) is what
 // makes negative virtual-desktop coordinates and mixed per-monitor sizes work:
@@ -805,6 +941,8 @@ func (c *capturer) composite() (*image.RGBA, error) {
 		if deviceDC == 0 {
 			continue
 		}
+		// 不要加 CAPTUREBLT：DWM 每次做 CAPTUREBLT 都要把硬件光标藏起来再画回来，
+		// 60fps 下就是「鼠标全屏闪」。详见 captureBlt 常量的注释。
 		ok, _, _ := procBitBlt.Call(memDC, uintptr(dx), uintptr(dy), uintptr(mw), uintptr(mh), deviceDC, uintptr(sx), uintptr(sy), srcCopy)
 		procDeleteDC.Call(deviceDC)
 		if ok != 0 {
@@ -959,6 +1097,7 @@ func (c *capturer) blit(screenDC, srcDC uintptr, sx, sy, w, h int32) (*image.RGB
 	if old == 0 || old == ^uintptr(0) {
 		return nil, callError("SelectObject", err)
 	}
+	// 同上：CAPTUREBLT 会让光标隐藏/恢复一次，高帧率下肉眼可见闪烁。
 	ropped, _, err := procBitBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), srcDC, uintptr(sx), uintptr(sy), srcCopy)
 	// GetDIBits requires the bitmap not to be selected into a DC.
 	procSelectObject.Call(memDC, old)

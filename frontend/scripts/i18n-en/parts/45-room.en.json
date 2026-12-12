@@ -1,7 +1,6 @@
 {
   "bucket": "modules/room",
   "items": [
-    "This movie uses “CLI only”: install and connect ZViewer CLI first",
     "This user",
     "The main feature on this site requires membership or cannot be played directly; open the original site to watch",
     "That account is already in this room",
@@ -120,6 +119,7 @@
     "Clear connection log",
     "Clearing…",
     "Access this service over a public IPv4 or IPv6 address before copying, or expose it with a tunnel such as FRP.",
-    ""
+    "",
+    "Enter a nickname"
   ]
 }

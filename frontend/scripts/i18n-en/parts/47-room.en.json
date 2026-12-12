@@ -1,7 +1,6 @@
 {
   "bucket": "modules/room",
   "items": [
-    "Clear all",
     "Watch together",
     "Remove from room",
     "Failed to remove all movies",
@@ -120,6 +119,7 @@
     "Connects to the origin directly, using no server bandwidth",
     "Direct link",
     "Direct link (the browser reaches the mount server itself)",
-    "Only the host or a moderator can delete movies"
+    "Only the host or a moderator can delete movies",
+    "Only the host or a moderator can remove movies"
   ]
 }

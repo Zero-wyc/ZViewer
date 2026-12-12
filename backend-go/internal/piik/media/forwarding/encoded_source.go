@@ -45,8 +45,11 @@ func NewEncodedSource(options SourceOptions) (*EncodedSource, error) {
 	}
 	for layer := range input.packetizers {
 		var payloader rtp.Payloader = &codecs.H264Payloader{}
-		if options.Codec.MimeType == webrtc.MimeTypeVP8 {
+		switch {
+		case options.Codec.MimeType == webrtc.MimeTypeVP8:
 			payloader = &codecs.VP8Payloader{EnablePictureID: true}
+		case options.Codec.MimeType == webrtc.MimeTypeAV1:
+			payloader = &codecs.AV1Payloader{}
 		}
 		input.packetizers[layer] = encoded.NewPacketizer(payloader, uint8(options.Codec.PayloadType), 1200)
 		// These identities stay inside this source's private buffers. DownTrack

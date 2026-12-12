@@ -1,7 +1,6 @@
 {
   "bucket": "modules/room",
   "items": [
-    "Enter a nickname",
     "Enter a video URL",
     "Enter the server address and path",
     "Enter the file path",
@@ -120,6 +119,7 @@
     "Verification is not complete yet; please continue",
     "Once verified, this site's search results refresh automatically",
     "Verification complete; search results loaded",
-    "Verifying…"
+    "Verifying…",
+    "Clear all"
   ]
 }
