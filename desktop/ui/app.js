@@ -865,9 +865,10 @@
       `<div class="footnote">${icon('info')}没有公网 IPv4 时，后四种方式都能中转；同时只用一条入口。</div>`;
   }
   function filteredEvents() { return state.events.filter(e => (state.logLevel === 'all' || e.level === state.logLevel) && (state.logSource === 'all' || e.source === state.logSource) && `${e.message} ${e.source}`.toLowerCase().includes(state.logSearch.toLowerCase())); }
-  function logLines() { return filteredEvents().map(e => `<div class="log-line"><span class="log-time">${esc(e.time)}</span><span class="log-level ${e.level}">${esc(e.level)}</span><span class="log-source">${esc(e.source)}</span><span class="log-message">${esc(e.message)}</span></div>`).join('') || '<div class="empty">没有匹配的日志</div>'; }
+  function logLine(e) { return `<div class="log-line"><span class="log-time">${esc(e.time)}</span><span class="log-level ${e.level}">${esc(e.level)}</span><span class="log-source">${esc(e.source)}</span><span class="log-message">${esc(e.message)}</span></div>`; }
+  function logLines() { return filteredEvents().map(logLine).join('') || '<div class="empty">没有匹配的日志</div>'; }
   function logs() {
-    return heading('运行日志', '控制台与各服务的运行记录。', button('导出日志', 'export-logs', 'download')) + `<section class="panel"><div class="log-toolbar"><input class="search-input" id="log-search" aria-label="搜索日志" placeholder="搜索日志内容…" value="${esc(state.logSearch)}"><select id="log-source" aria-label="服务筛选"><option value="all">全部服务</option>${['console', 'backend', 'voice', 'cert', 'frp', 'tunnel', 'cli', 'update'].map(s => `<option ${s === state.logSource ? 'selected' : ''}>${s}</option>`).join('')}</select><select id="log-level" aria-label="日志级别"><option value="all">全部级别</option><option ${state.logLevel === 'INFO' ? 'selected' : ''}>INFO</option><option ${state.logLevel === 'WARN' ? 'selected' : ''}>WARN</option></select>${button(state.paused ? '继续显示' : '暂停显示', 'pause-logs', state.paused ? 'play' : 'pause')}</div><div class="log-view" id="log-lines">${logLines()}</div><div class="code-footer"><span id="log-count">${filteredEvents().length} 条${state.paused ? ' · 已暂停' : ''}</span><span class="log-caption">${icon('info')}演示数据</span></div></section>`;
+    return heading('运行日志', '控制台与各服务的运行记录。', button('导出日志', 'export-logs', 'download')) + `<section class="panel"><div class="log-toolbar"><input class="search-input" id="log-search" aria-label="搜索日志" placeholder="搜索日志内容…" value="${esc(state.logSearch)}"><select id="log-source" aria-label="服务筛选"><option value="all">全部服务</option>${['console', 'backend', 'voice', 'cert', 'frp', 'tunnel', 'cli', 'update'].map(s => `<option ${s === state.logSource ? 'selected' : ''}>${s}</option>`).join('')}</select><select id="log-level" aria-label="日志级别"><option value="all">全部级别</option><option ${state.logLevel === 'INFO' ? 'selected' : ''}>INFO</option><option ${state.logLevel === 'WARN' ? 'selected' : ''}>WARN</option></select>${button(state.paused ? '继续显示' : '暂停显示', 'pause-logs', state.paused ? 'play' : 'pause')}</div><div class="log-view" id="log-lines"></div><div class="code-footer"><span id="log-count">${filteredEvents().length} 条${state.paused ? ' · 已暂停' : ''}</span><span class="log-caption">${icon('info')}演示数据</span></div></section>`;
   }
   function settings() {
     const info = state.info?.runtime;
@@ -940,6 +941,8 @@
     const statusDot = document.querySelector('.statusbar .status-dot');
     if (statusDot) statusDot.style.display = $('#footer-status').textContent ? '' : 'none';
     icons();
+    // 日志页的列表体由增量渲染填充（logs() 只出容器）。
+    if (state.page === 'logs') { logRender.key = ''; applyLogs(); }
     // 下拉列表改由页面渲染：原生 select 的弹出层不跟随暗色主题。
     window.ZViewerSelect?.enhance(document);
     syncWorkspace();
@@ -1137,7 +1140,31 @@
     if (target.id === 'web-address') { state.webURL = target.value; syncWebFrame(true); }
     if (target.id === 'update-proxy-url') applyProxyURL(target);
   });
-  function refreshLogs() { $('#log-lines').innerHTML = logLines(); $('#log-count').textContent = `${filteredEvents().length} 条 · ${state.live ? '运行日志' : '操作记录'}`; }
+  // 日志增量渲染：快照每次都把全部事件重推一遍（新的在前）。5000 条整表重建 innerHTML
+  // 相当于每 200ms 解析约 1MB HTML，所以只有筛选条件变化、或上次的首条已不在新列表里
+  // 时才重建；其余情况只把新增的几条插到顶部，再从尾部裁掉同样多的节点。
+  const logRender = { key: '', head: '' };
+  function logKey(e) { return `${e.at}|${e.level}|${e.source}|${e.message}`; }
+  function applyLogs() {
+    const host = $('#log-lines'); if (!host) return;
+    const list = filteredEvents();
+    const key = `${state.logLevel}|${state.logSource}|${state.logSearch.toLowerCase()}`;
+    const last = logRender.key === key ? logRender.head : '';
+    let add = -1;
+    if (last) {
+      // 上次渲染的首条在新列表里往后挪了几位，前面就是新增的条数
+      const limit = Math.min(list.length, 200);
+      for (let i = 0; i < limit; i++) { if (logKey(list[i]) === last) { add = i; break; } }
+    }
+    if (add >= 0 && host.childElementCount) {
+      if (add) host.insertAdjacentHTML('afterbegin', list.slice(0, add).map(logLine).join(''));
+      for (let extra = host.childElementCount - list.length; extra > 0; extra--) host.lastElementChild.remove();
+    } else host.innerHTML = logLines();
+    logRender.key = key;
+    logRender.head = list.length ? logKey(list[0]) : '';
+    $('#log-count').textContent = `${list.length} 条 · ${state.live ? '运行日志' : '操作记录'}`;
+  }
+  function refreshLogs() { applyLogs(); }
   $('#tray-button').addEventListener('click', () => { if (window.zviewerDesktop) window.zviewerDesktop.window('tray'); else action('tray-preview'); });
   $('#docs-link').addEventListener('click', () => action('docs'));
   // 顶栏刷新：只重载内嵌网页端，不重载壳自己（Ctrl+R 会把壳也刷掉，还可能丢现场）。

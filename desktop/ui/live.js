@@ -214,7 +214,7 @@
   }
   function logs() {
     return ui.preview.logs()
-      .replace('演示数据','最多 500 条')
+      .replace('演示数据','最多 5000 条')
       .replace('>INFO</option>','>INFO</option><option value="ERROR">ERROR</option>');
   }
   function cliViewKey(snapshot) { const c = snapshot?.active || snapshot?.config; return JSON.stringify([snapshot?.cli, snapshot?.webUrl, c?.port, c?.https, snapshot?.config?.cli?.user]); }

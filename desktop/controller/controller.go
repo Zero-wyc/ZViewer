@@ -182,6 +182,11 @@ type Controller struct {
 
 	onUpdate       func()
 	onInitialAdmin func(InitialAdmin)
+
+	// 日志推送合并用（见 scheduleEmit）。
+	emitMu    sync.Mutex
+	emitTimer *time.Timer
+	emitAt    time.Time
 }
 
 func New(opts Options) (*Controller, error) {
@@ -242,6 +247,34 @@ func (c *Controller) emit() {
 	}
 }
 
+// 日志触发的界面推送间隔：每次 emit 都要把整个快照（含全部事件）序列化后推给
+// WebView 与网页端 SSE，逐条推的话 5000 条日志下每秒要序列化几十兆 JSON。
+// 合并到最多 5 次/秒，界面看不出差别；非日志的状态变化仍走 emit() 立即推。
+const logEmitInterval = 200 * time.Millisecond
+
+// scheduleEmit 合并日志推送：窗口内第一次记一次尾部定时器，保证最后一条也能到界面。
+func (c *Controller) scheduleEmit() {
+	c.emitMu.Lock()
+	if c.emitTimer != nil {
+		c.emitMu.Unlock()
+		return
+	}
+	if wait := logEmitInterval - time.Since(c.emitAt); wait > 0 {
+		c.emitTimer = time.AfterFunc(wait, func() {
+			c.emitMu.Lock()
+			c.emitTimer = nil
+			c.emitAt = time.Now()
+			c.emitMu.Unlock()
+			c.emit()
+		})
+		c.emitMu.Unlock()
+		return
+	}
+	c.emitAt = time.Now()
+	c.emitMu.Unlock()
+	c.emit()
+}
+
 var ansiPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
 var secretPattern = regexp.MustCompile(`(?i)((?:token|secret|password|密码|authorization|cookie|SESSDATA|bili_jct)\s*[:=：]\s*)([^\r\n]+)`)
 
@@ -263,6 +296,10 @@ func (c *Controller) sanitize(text string) string {
 	return message
 }
 
+// maxEventEntries 是界面上「运行日志」保留的条数上限，超出的从尾部（最老的）丢弃。
+// 每条都会随快照整体推给界面，5000 条约 1MB JSON；要再往上加得先改推送方式。
+const maxEventEntries = 5000
+
 func (c *Controller) log(message, source, level string) {
 	text := c.sanitize(message)
 	if strings.TrimSpace(text) == "" {
@@ -275,13 +312,19 @@ func (c *Controller) log(message, source, level string) {
 		Source: source, Level: level, Message: text,
 	}
 	c.mu.Lock()
-	c.events = append([]Event{event}, c.events...)
-	if len(c.events) > 500 {
-		c.events = c.events[:500]
+	// 头插新的、尾部裁掉最老的。先 append 再 copy 整体右移，避免每行都重新分配
+	// 一整块切片（5000 条约 400KB，高频日志下光分配就能把 GC 拖垮）；
+	// 容量只会在第一次越界时长一次，之后一直复用。
+	c.events = append(c.events, Event{})
+	copy(c.events[1:], c.events[:len(c.events)-1])
+	c.events[0] = event
+	if len(c.events) > maxEventEntries {
+		c.events = c.events[:maxEventEntries]
 	}
 	c.mu.Unlock()
 	c.appendLogFile(event)
-	c.emit()
+	// 日志是高频来源（后端访问日志每秒几十条），走合并推送而不是逐条 emit。
+	c.scheduleEmit()
 }
 
 // 控制台日志上限：单文件 2MiB，滚动保留 2 个历史文件，
