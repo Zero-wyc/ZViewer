@@ -9,10 +9,6 @@ require (
 	modernc.org/sqlite v1.61.0
 )
 
-// 本地补丁：让 WebView2 支持从 ZVIEWER_WEBVIEW_ARGS 追加浏览器参数
-// （打开 --remote-debugging-port 供调试驱动）。见 third_party/go-webview2。
-replace github.com/wailsapp/go-webview2 => ./third_party/go-webview2
-
 require (
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/bep/debounce v1.2.1 // indirect
