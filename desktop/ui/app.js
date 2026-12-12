@@ -242,7 +242,8 @@
     const report = updateReport();
     const name = state.live ? report?.state || 'idle' : 'preview';
     const tone = name === 'available' || name === 'ready' ? 'green' : name === 'error' ? 'red' : '';
-    const current = state.info?.version || '0.1.0';
+    // 当前版本取运行时注入的 appVersion（主版本号）；预览环境没有 info，显示占位
+    const current = state.info?.version ? `v${state.info.version}` : '—';
     const latest = report?.latest ? `v${report.latest}` : '—';
     const progress = name === 'downloading' ? `<div class="update-progress"><i style="width:${Math.min(100, Math.max(0, report.progress))}%"></i></div>` : '';
     const meta = report?.checkedAt ? `上次检查 ${esc(report.checkedAt)}` : '尚未检查';
@@ -253,7 +254,7 @@
     const proxy = state.live ? Boolean(state.config?.updateProxy ?? report?.proxy) : true;
     const proxyURL = state.config?.updateProxyUrl || report?.proxyUrl || 'https://gh-proxy.com';
     return `<div class="update-head"><div><h2>软件更新</h2><p>${sourceText}${report?.notes ? ` · ${esc(report.notes)}` : ''}</p></div><span class="pill ${tone}"><i></i>${updateLabels[name] || '未检查'}</span></div>
-      <div class="update-grid"><div><span>当前版本</span><strong>v${esc(current)}</strong></div><div><span>最新版本</span><strong>${latest}</strong></div></div>
+      <div class="update-grid"><div><span>当前版本</span><strong>${esc(current)}</strong></div><div><span>最新版本</span><strong>${latest}</strong></div></div>
       <p class="update-state">${updateBody(report)}</p>${progress}
       <div class="modal-actions">${updateActions(report)}</div>
       <div class="switch-row update-auto"><div><strong>自动检查更新</strong><p>启动后检查一次，此后每 6 小时一次。</p></div><button class="switch" role="switch" aria-label="自动检查更新" aria-checked="${auto}" data-action="update-auto" ${state.live ? '' : 'disabled'}></button></div>
@@ -810,7 +811,7 @@
   function settings() {
     const info = state.info?.runtime;
     function toggle(key, title, text) { return `<div class="switch-row"><div><strong>${title}</strong>${text ? `<p>${text}</p>` : ''}</div><button class="switch" role="switch" aria-label="${title}" aria-checked="${state.prefs[key]}" data-pref="${key}"></button></div>`; }
-    return heading('应用设置', '窗口、托盘与启动行为。') + `<div class="settings-grid"><section><div class="panel"><div class="panel-heading"><h2>窗口与系统托盘</h2><span class="pill ${state.native ? 'green' : ''}">${state.native ? '原生托盘已启用' : '浏览器预览'}</span></div>${toggle('closeToTray', '关闭窗口时隐藏到托盘', '')}${toggle('remember', '持久化保存设置', '')}<div class="switch-row"><div><strong>登录 Windows 后自动启动控制台</strong></div><span class="pill">后续接入</span></div><div class="switch-row"><div><strong>打开控制台时自动启动服务</strong></div><span class="pill">后续接入</span></div></div><div class="panel section-title"><div><h2>托盘交互</h2></div>${button('预览菜单', 'tray-preview', 'tray')}</div></section><aside class="panel"><div class="about-mark"><img src="app-icon.png" alt="ZViewer 标志"><div><h2>ZViewer</h2><p>WINDOWS DESKTOP</p></div></div><div class="version">0.1.0 <small>LOCAL BUILD</small></div><p class="settings-description">Windows 桌面控制台</p><div class="panel-line"></div><div class="subheading">本地运行包</div>${[['backend', 'zviewer-backend.exe'], ['web', 'frontend/dist']].map(([key, label]) => `<div class="file-check"><code>${label}</code><span>${info ? (info[key] ? '已检测到' : '未找到') : '桌面版中检测'}</span></div>`).join('')}<div class="file-check"><code>frpc.exe</code><span>按需下载</span></div></aside></div>`;
+    return heading('应用设置', '窗口、托盘与启动行为。') + `<div class="settings-grid"><section><div class="panel"><div class="panel-heading"><h2>窗口与系统托盘</h2><span class="pill ${state.native ? 'green' : ''}">${state.native ? '原生托盘已启用' : '浏览器预览'}</span></div>${toggle('closeToTray', '关闭窗口时隐藏到托盘', '')}${toggle('remember', '持久化保存设置', '')}<div class="switch-row"><div><strong>登录 Windows 后自动启动控制台</strong></div><span class="pill">后续接入</span></div><div class="switch-row"><div><strong>打开控制台时自动启动服务</strong></div><span class="pill">后续接入</span></div></div><div class="panel section-title"><div><h2>托盘交互</h2></div>${button('预览菜单', 'tray-preview', 'tray')}</div></section><aside class="panel"><div class="about-mark"><img src="app-icon.png" alt="ZViewer 标志"><div><h2>ZViewer</h2><p>WINDOWS DESKTOP</p></div></div><div class="version">${state.info?.version ? `v${esc(state.info.version)}` : '—'} <small>LOCAL BUILD</small></div><p class="settings-description">Windows 桌面控制台</p><div class="panel-line"></div><div class="subheading">本地运行包</div>${[['backend', 'zviewer-backend.exe'], ['web', 'frontend/dist']].map(([key, label]) => `<div class="file-check"><code>${label}</code><span>${info ? (info[key] ? '已检测到' : '未找到') : '桌面版中检测'}</span></div>`).join('')}<div class="file-check"><code>frpc.exe</code><span>按需下载</span></div></aside></div>`;
   }
   // 网页端没有独立的「网页端」分页（登录账号就是 ZViewer 超管，无需在控制台里另配密码）。
   function navigate(page) { if (!titles[page] || (state.web && page === 'web')) page = 'overview'; state.page = page; if (location.hash !== `#${page}`) location.hash = page; else render(); }
