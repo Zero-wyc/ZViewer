@@ -32,7 +32,11 @@ function consoleHarness() {
       },
       async info() { return snapshot; }
     },
-    addEventListener() {}
+    addEventListener() {},
+    // live.js 用 5s 轮询对齐网页端端口（窗口早于 bind 打开的瞬态），
+    // 沙箱里给个空实现：测试只验证点击派发，不需要真的跑定时器
+    setInterval: () => 0,
+    clearInterval: () => {}
   };
   vm.runInNewContext(source, { window, document, structuredClone, setTimeout }, { filename: 'live.js' });
   assert.equal(typeof click, 'function', 'the live UI must register its capture listener');
