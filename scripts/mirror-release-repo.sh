@@ -150,7 +150,8 @@ fi
 # 不能直接拿浅克隆去推：远端会以 `shallow update not allowed` 拒绝（缺祖先对象）。
 # 而 --unshallow 要把历次发版留下的孤儿提交全拉一遍（仓库里堆着十几份百兆包），
 # 与「快速补同步」的目的相反。所以照 publish-release-repo.sh 的办法：把工作树搬进
-# 空仓库，重做一个孤儿提交——树的字节完全一致，历史只保留这一个提交。
+# 空仓库，重做一条孤儿历史——树的字节完全一致，按「一个包一次提交」拆成 4 个提交，
+# 逐包推到 GitCode 临时分支，最后原子切主分支（单次只传一个包，见 lib/mirror-push.sh）。
 OUT="$(mktemp -d)"
 trap 'rm -rf "${OUT}"' EXIT
 
@@ -185,14 +186,15 @@ tar -C "${OUT}/src" --exclude=.git -cf - . | tar -C "${OUT}/out" -xf -
 git -C "${OUT}/out" init -q -b "${TARGET_BRANCH}"
 git -C "${OUT}/out" config user.name "github-actions[bot]"
 git -C "${OUT}/out" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-git -C "${OUT}/out" add -A
-git -C "${OUT}/out" commit -qm "release: ${TAG}${SRC_SHA:+ (${SRC_SHA:0:7})}"
+# 按「一个包一次」拆提交（HEAD 仍是完整树），跨境推送时单次只传一个包
+STAGES=()
+while IFS= read -r stage; do STAGES+=("${stage}"); done < <(stage_commit_large_files "${OUT}/out" "${TAG}" "${SRC_SHA}")
 LOCAL_SHA=$(git -C "${OUT}/out" rev-parse HEAD)
 ls -l "${OUT}/out" | sed -n '2,20p'
 
 # ---- 5. 推送（带超时/重试/进度），失败按原因给结论 ----
 echo "== 推送到 GitCode ${TARGET_REPO}@${TARGET_BRANCH}（${LOCAL_SHA:0:7}）"
-if ! push_mirror_force "${OUT}/out" "${MIRROR_PUSH_URL}" "${TARGET_BRANCH}" "推送 GitCode 产物仓库"; then
+if ! push_stages "${OUT}/out" "${MIRROR_PUSH_URL}" "${TARGET_BRANCH}" "推送 GitCode 产物仓库" "${STAGES[@]}"; then
   if printf '%s' "${PUSH_LOG}" | grep -qiE 'image repository|CH\.00905403'; then
     echo "::warning::GitCode 的 ${TARGET_REPO} 是镜像仓（只读），平台拒绝了推送。请到 GitCode「项目设置 → 仓库镜像」关闭 Pull 镜像后再试。"
     exit 0

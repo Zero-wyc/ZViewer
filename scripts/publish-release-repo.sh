@@ -7,6 +7,8 @@
 #
 # 三个产物 + latest.json + README.md 一起进目标仓库的 main，用孤儿提交 force push，
 # 所以仓库里永远只有「当前版本」这一份文件，旧包随旧提交一起消失。
+# 这条孤儿历史按「一个包一次提交」拆成 4 个提交（最后一个是清单）：GitHub 侧一次
+# 推完，GitCode 侧逐包推——单次 187MB 的跨境上传会被超时掐断（v5.5.0 即如此）。
 #
 # 环境变量：
 #   TAG                 必需，如 v5.1.1
@@ -160,8 +162,10 @@ PUSH_URL="${PUSH_URL:-https://x-access-token:${RELEASE_REPO_TOKEN}@github.com/${
 git -C "${OUT}" init -q -b "${TARGET_BRANCH}"
 git -C "${OUT}" config user.name "github-actions[bot]"
 git -C "${OUT}" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-git -C "${OUT}" add -A
-git -C "${OUT}" commit -qm "release: ${TAG} (${SHA:0:7})"
+# 提交按「一个包一次」拆开（HEAD 仍是完整树）：GitHub 同机房一次推完整树，
+# GitCode 分阶段推，避免 187MB 单次上传在跨境链路上超时（见 lib/mirror-push.sh）。
+STAGES=()
+while IFS= read -r stage; do STAGES+=("${stage}"); done < <(stage_commit_large_files "${OUT}" "${TAG}" "${SHA}")
 if ! push_mirror_force "${OUT}" "${PUSH_URL}" "${TARGET_BRANCH}" "推送 ${TARGET_REPO}"; then
   echo "::error::${TARGET_REPO} 推送失败（已尝试 ${MIRROR_PUSH_ATTEMPTS} 次），产物仓库未更新"
   exit 1
@@ -171,8 +175,8 @@ echo "== ${TARGET_REPO} 已更新 → ${TAG}"
 # 同一份内容推到 GitCode 产物仓库：客户端走 api.gitcode.com 的仓库文件接口取清单和包，
 # 那边不跟着更新，用户就会一直被告知「已是最新」。历史分叉也无所谓，force 覆盖成同一棵树。
 if [ -n "${MIRROR_PUSH_URL:-}" ]; then
-  echo "== 推送到 GitCode 产物仓库"
-  if ! push_mirror_force "${OUT}" "${MIRROR_PUSH_URL}" "${TARGET_BRANCH}" "推送 GitCode 产物仓库"; then
+  echo "== 推送到 GitCode 产物仓库（按包分阶段，单次只传一个包）"
+  if ! push_stages "${OUT}" "${MIRROR_PUSH_URL}" "${TARGET_BRANCH}" "推送 GitCode 产物仓库" "${STAGES[@]}"; then
     # GitCode 的镜像仓（image repository）只读：镜像方向是 GitCode 从 GitHub 拉，
     # 远端回 CH.00905403。平台会自己按节奏追上，所以只告警、不判失败；
     # 要「发版即同步」得去 GitCode 关掉 Pull 镜像。

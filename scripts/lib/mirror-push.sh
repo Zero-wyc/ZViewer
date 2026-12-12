@@ -18,8 +18,10 @@
 #   MIRROR_PUSH_LOW_SPEED_LIMIT  低于该速率（字节/秒）视为卡住，默认 1024
 #   MIRROR_PUSH_LOW_SPEED_TIME   上述低速持续多少秒后断开，默认 60
 
-MIRROR_PUSH_TIMEOUT="${MIRROR_PUSH_TIMEOUT:-600}"
-MIRROR_PUSH_ATTEMPTS="${MIRROR_PUSH_ATTEMPTS:-2}"
+# 单次 187MB 全量上传在跨境链路上 600s 常常传不完（v5.5.0 两次都超时），
+# 配合按包分推后单次只有 60MB 上下；超时仍留足余量，次数给到 3 次。
+MIRROR_PUSH_TIMEOUT="${MIRROR_PUSH_TIMEOUT:-900}"
+MIRROR_PUSH_ATTEMPTS="${MIRROR_PUSH_ATTEMPTS:-3}"
 MIRROR_PUSH_LOW_SPEED_LIMIT="${MIRROR_PUSH_LOW_SPEED_LIMIT:-1024}"
 MIRROR_PUSH_LOW_SPEED_TIME="${MIRROR_PUSH_LOW_SPEED_TIME:-60}"
 
@@ -30,10 +32,12 @@ PUSH_LOG=''
 # -u 关掉行缓冲，否则进度行要等缓冲区满才出现，等于没有进度。
 mask_url() { sed -u -E 's#https://[^@[:space:]]*@#https://***@#g'; }
 
-# push_mirror_force <仓库目录> <推送地址> <分支> <给人看的名称>
+# push_mirror_force <仓库目录> <推送地址> <分支> <给人看的名称> [refspec]
 # 成功返回 0；所有尝试都失败返回 1，详细输出留在 PUSH_LOG。
+# refspec 缺省是 HEAD:refs/heads/<分支>；分阶段推送会显式传某个提交到临时分支。
 push_mirror_force() {
   local dir="$1" url="$2" branch="$3" label="$4"
+  local refspec="${5:-HEAD:refs/heads/${branch}}"
   local attempt log rc
 
   for ((attempt = 1; attempt <= MIRROR_PUSH_ATTEMPTS; attempt++)); do
@@ -49,7 +53,7 @@ push_mirror_force() {
       -c "http.lowSpeedLimit=${MIRROR_PUSH_LOW_SPEED_LIMIT}" \
       -c "http.lowSpeedTime=${MIRROR_PUSH_LOW_SPEED_TIME}" \
       -c http.postBuffer=524288000 \
-      push --progress --force "${url}" "HEAD:refs/heads/${branch}" 2>&1 \
+      push --progress --force "${url}" "${refspec}" 2>&1 \
       | mask_url | tee "${log}"
     rc=${PIPESTATUS[0]}
     set -e
@@ -74,4 +78,56 @@ push_mirror_force() {
     fi
   done
   return 1
+}
+
+# ---------------------------------------------------------------- 分阶段推送
+#
+# 跨境链路上一次推 180MB 常常传不完（v5.5.0 就是两次 600s 超时失败的），而 git
+# 不支持断点续传：超时一次就得从头再传。所以把「一个包一次提交」拆开：
+#   1. stage_commit_large_files 把目录里 >1MB 的文件逐个建成提交，其余小文件
+#      （latest.json / README.md）最后一个提交补上，HEAD 即完整树；
+#   2. push_stages 先逐阶段把提交推到临时分支 staging，单次只传一个包，重试也
+#      只补没传完的那个；
+#   3. 最后把完整树推到目标分支——包对象已在远端对象库，实际只传清单几百字节；
+#      远端主分支是一次原子切换，客户端不会读到「新清单 + 旧包」；
+#   4. 删掉临时分支（失败只告警）。
+
+# stage_commit_large_files <仓库目录> <标签> [commit-sha]
+# 目录需已 git init 并配好 user。每行输出一个阶段提交的 SHA。
+stage_commit_large_files() {
+  local dir="$1" tag="$2" sha="${3:-}"
+  local suffix=""
+  [ -n "${sha}" ] && suffix=" (${sha:0:7})"
+  local size name
+  while IFS=' ' read -r size name; do
+    [ -n "${name}" ] || continue
+    git -C "${dir}" add -- "${name}"
+    git -C "${dir}" commit -qm "release: ${tag}${suffix} · ${name}"
+    git -C "${dir}" rev-parse HEAD
+  done < <(find "${dir}" -maxdepth 1 -type f -size +1M -printf '%s %f\n' | sort -rn)
+  git -C "${dir}" add -A
+  git -C "${dir}" commit -qm "release: ${tag}${suffix}"
+}
+
+# push_stages <仓库目录> <推送地址> <目标分支> <给人看的名称> <阶段 SHA>...
+push_stages() {
+  local dir="$1" url="$2" branch="$3" label="$4"
+  shift 4
+  local staging="zviewer-release-staging" ref
+  for ref in "$@"; do
+    if ! push_mirror_force "${dir}" "${url}" "${branch}" \
+      "${label}（${ref:0:7}）" "${ref}:refs/heads/${staging}"; then
+      echo "::warning::${label} 分阶段推送在 ${ref:0:7} 处失败；远端 ${branch} 保持原样，链路恢复后重跑即可"
+      return 1
+    fi
+  done
+  if ! push_mirror_force "${dir}" "${url}" "${branch}" "${label}（完整树）"; then
+    echo "::warning::${label} 主分支切换失败；远端 ${branch} 仍是旧版本，包对象已上传，重跑只需重传清单"
+    return 1
+  fi
+  # 临时分支只是中转，删不掉不影响客户端（下次推送会覆盖它）
+  GIT_TERMINAL_PROMPT=0 timeout 120 git -C "${dir}" push --quiet "${url}" \
+    --delete "${staging}" >/dev/null 2>&1 \
+    || echo "::warning::临时分支 ${staging} 删除失败（可忽略，下次推送会覆盖它）"
+  return 0
 }
