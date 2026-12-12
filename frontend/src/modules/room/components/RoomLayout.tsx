@@ -370,6 +370,18 @@ export function RoomLayout({
             {isNativeFullscreen && !webFullscreen && rightPanelNode}
           </div>
         </div>
+        {/* 桌面端右侧占位区：宽度动画与侧栏的 translateX 同步（同 300ms 同缓动），
+            开合时播放器跟着收放，而不是被滑入的面板盖住一块。
+            移动端由 portal 抽屉覆盖播放器，不需要占位（md:block 兜住）。 */}
+        {!isNativeFullscreen && !webFullscreen && !hideRightPanel && (
+          <div
+            className={cn(
+              'hidden flex-shrink-0 overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:block',
+              isRightPanelOpen ? 'w-[320px]' : 'w-0'
+            )}
+            aria-hidden="true"
+          />
+        )}
         {/* 移动端抽屉：portal 到 body 才能铺满视口。
             卡片带 glass 的 transform 会给 fixed 子元素造包含块，
             留在卡片里只能铺成「卡片高度」的一小块；portal 后
