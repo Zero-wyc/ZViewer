@@ -1,9 +1,12 @@
 {
   "bucket": "modules/piik-share",
   "items": [
+    "",
     " (Primary)",
     "",
     "",
+    "",
+    "Encoder",
     "Capture settings",
     "Don't share audio",
     "Not in the desktop shell; native capture is unavailable",
@@ -11,6 +14,7 @@
     "Hole punching succeeded: {{local}} ↔ {{remote}}",
     "The current room settings do not allow this connection type.",
     "Not running in the desktop shell, so capture sources can't be listed",
+    "",
     "Timed out waiting for the shared screen selection",
     "Timed out waiting for the shared content selection",
     "",
@@ -28,6 +32,7 @@
     "The capture canvas does not support captureStream",
     "Video source",
     "",
+    "Steadier quality and CPU usage; a few older devices have incomplete H.264 support",
     "Session closed",
     "",
     "",
@@ -67,7 +72,9 @@
     "Received remote video",
     "Received remote audio",
     "Local candidate gathered: {{candidate}}",
+    "Works in every browser; slightly softer than H.264 at the same bitrate, and heavier on the CPU",
     "",
+    "Sharper and lighter on bandwidth at the same bitrate; encoding is heavier on the CPU, and every viewer must be able to decode AV1 or their picture goes black",
     "",
     "",
     "",
@@ -90,6 +97,7 @@
     "",
     "",
     "",
+    "Use the hardware H.264 encoder when available; otherwise software H.264, which is lighter on the CPU than VP8",
     "",
     "Native capture failed",
     "Invalid native capture URL",
@@ -112,14 +120,6 @@
     "Reload",
     "",
     "The desktop shell returned no usable capture sources",
-    "Desktop audio failed to start; click share again or turn off shared audio",
-    "Desktop audio authorization timed out",
-    "",
-    "",
-    "",
-    "",
-    "ICE state: {{state}}",
-    "",
-    ""
+    "Desktop audio failed to start; click share again or turn off shared audio"
   ]
 }

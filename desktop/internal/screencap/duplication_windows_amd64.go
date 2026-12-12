@@ -55,6 +55,10 @@ const (
 const (
 	d3d11SDKVersion       = 7
 	d3d11CreateDeviceBGRA = 0x20 // D3D11_CREATE_DEVICE_BGRA_SUPPORT
+	// D3D11_CREATE_DEVICE_VIDEO_SUPPORT:使能视频处理器/编解码器这条驱动路径。
+	// 只有 GPU 色彩转换（nv12_windows_amd64.go）用得着；老驱动不接受这个
+	// 标志时 dxgiCreateDevice 会去掉它重试。
+	d3d11CreateDeviceVideoSupport = 0x800
 
 	d3dDriverTypeUnknown  = 0 // required whenever an explicit adapter is passed
 	d3dDriverTypeHardware = 1
@@ -341,6 +345,10 @@ type duplicator struct {
 	stageFormat uint32
 
 	img *image.RGBA
+
+	// gpu 把 BGRA 帧直接转成 NV12（GPU 色彩转换 + 缩放），省掉回读之后的
+	// 全部 CPU 换算；建不起来时由调用方退回 CPU 路径。
+	gpu gpuConverter
 }
 
 // newDuplicator opens Desktop Duplication for monitor monitorIndex (1-based,
@@ -511,18 +519,28 @@ func dxgiCreateDevice(adapter uintptr) (device, context uintptr, err error) {
 		driverType = d3dDriverTypeHardware
 	}
 	var level uint32
-	hr, _, _ := procD3D11CreateDevice.Call(
-		adapter,
-		driverType,
-		0,                     // Software
-		d3d11CreateDeviceBGRA, // Flags: required for BGRA/D2D interop
-		0,                     // pFeatureLevels: pick the default chain
-		0,                     // FeatureLevels
-		d3d11SDKVersion,
-		uintptr(unsafe.Pointer(&device)),
-		uintptr(unsafe.Pointer(&level)),
-		uintptr(unsafe.Pointer(&context)),
-	)
+	create := func(flags uintptr) uintptr {
+		hr, _, _ := procD3D11CreateDevice.Call(
+			adapter,
+			driverType,
+			0,     // Software
+			flags, // D3D11_CREATE_DEVICE_* flags
+			0,     // pFeatureLevels: pick the default chain
+			0,     // FeatureLevels
+			d3d11SDKVersion,
+			uintptr(unsafe.Pointer(&device)),
+			uintptr(unsafe.Pointer(&level)),
+			uintptr(unsafe.Pointer(&context)),
+		)
+		return hr
+	}
+	// 先要视频支持（GPU 色彩转换需要），老驱动不认就退回只有 BGRA 的老样子，
+	// 采集本身不能被一个可选优化拖死。
+	hr := create(d3d11CreateDeviceBGRA | d3d11CreateDeviceVideoSupport)
+	if failed(hr) {
+		device, context = 0, 0
+		hr = create(d3d11CreateDeviceBGRA)
+	}
 	if failed(hr) {
 		return 0, 0, fmt.Errorf("%w: D3D11CreateDevice: %s", errDXGIUnavailable, hresultName(hr))
 	}
@@ -576,10 +594,12 @@ func (d *duplicator) rebuild() error {
 	return d.open()
 }
 
-// grabOnce is one acquire/copy/map cycle.
-func (d *duplicator) grabOnce() (*image.RGBA, error) {
+// withFrame acquires the desktop frame and runs fn on its texture. The frame
+// and the texture are released on every path, which the duplication requires
+// before the next AcquireNextFrame.
+func (d *duplicator) withFrame(fn func(tex uintptr, desc *d3d11Texture2DDesc) error) error {
 	if d.dup == 0 {
-		return nil, errDXGIRetryNeeded
+		return errDXGIRetryNeeded
 	}
 
 	var info dxgiOutduplFrameInfo
@@ -591,9 +611,9 @@ func (d *duplicator) grabOnce() (*image.RGBA, error) {
 	if failed(hr) {
 		if uint32(hr) == dxgiErrorWaitTimeout {
 			// Nothing on the desktop changed: not an error, just no new frame.
-			return nil, errFrameSkipped
+			return errFrameSkipped
 		}
-		return nil, &dxgiError{op: "IDXGIOutputDuplication::AcquireNextFrame", hr: hr, retry: retryable(hr)}
+		return &dxgiError{op: "IDXGIOutputDuplication::AcquireNextFrame", hr: hr, retry: retryable(hr)}
 	}
 	// The duplication now holds the desktop image. ReleaseFrame must run after
 	// the copy (the resource dies with it) and on every path, otherwise the next
@@ -604,43 +624,100 @@ func (d *duplicator) grabOnce() (*image.RGBA, error) {
 	tex, err := dxQueryInterface(resource, &iidID3D11Texture2D, "ID3D11Texture2D")
 	dxRelease(resource)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer dxRelease(tex)
 
 	var desc d3d11Texture2DDesc
 	dxCall(tex, slotTexture2DGetDesc, uintptr(unsafe.Pointer(&desc)))
 	if desc.Format != dxgiFormatB8G8R8A8UNorm {
-		return nil, fmt.Errorf("screencap: unsupported desktop format %d (want DXGI_FORMAT_B8G8R8A8_UNORM)", desc.Format)
+		return fmt.Errorf("screencap: unsupported desktop format %d (want DXGI_FORMAT_B8G8R8A8_UNORM)", desc.Format)
 	}
 	if desc.Width == 0 || desc.Height == 0 {
-		return nil, errFrameSkipped
+		return errFrameSkipped
 	}
 	if int(desc.Width) != d.expectW || int(desc.Height) != d.expectH {
 		// The mode changed without an ACCESS_LOST (happens on driver-level
 		// switches and on remote sessions). Start over with a fresh duplication.
-		return nil, fmt.Errorf("screencap: desktop size changed to %dx%d (expected %dx%d): %w",
+		return fmt.Errorf("screencap: desktop size changed to %dx%d (expected %dx%d): %w",
 			desc.Width, desc.Height, d.expectW, d.expectH, errDXGIRetryNeeded)
 	}
+	return fn(tex, &desc)
+}
 
-	if err := d.ensureStaging(&desc); err != nil {
+// grabOnce is one acquire/copy/map cycle: the frame lands in RGBA pixels.
+func (d *duplicator) grabOnce() (*image.RGBA, error) {
+	var img *image.RGBA
+	err := d.withFrame(func(tex uintptr, desc *d3d11Texture2DDesc) error {
+		if err := d.ensureStaging(desc); err != nil {
+			return err
+		}
+		// CopyResource returns void (d3d11.h), so RAX is whatever the callee left
+		// there: it must not be read as an HRESULT. A removed device surfaces as a
+		// failure of the Map below, or of the next AcquireNextFrame.
+		dxCall(d.context, slotContextCopyResource, d.staging, tex)
+
+		var mapped d3d11MappedSubresource
+		hr := dxCall(d.context, slotContextMap, d.staging, 0, d3d11MapRead, 0, uintptr(unsafe.Pointer(&mapped)))
+		if failed(hr) {
+			return &dxgiError{op: "ID3D11DeviceContext::Map", hr: hr, retry: retryable(hr)}
+		}
+		defer dxCall(d.context, slotContextUnmap, d.staging, 0)
+		if mapped.Data == nil {
+			return errors.New("screencap: D3D11 Map returned no data")
+		}
+		img = d.readPixels(&mapped, int(desc.Width), int(desc.Height))
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	// CopyResource returns void (d3d11.h), so RAX is whatever the callee left
-	// there: it must not be read as an HRESULT. A removed device surfaces as a
-	// failure of the Map below, or of the next AcquireNextFrame.
-	dxCall(d.context, slotContextCopyResource, d.staging, tex)
+	return img, nil
+}
 
-	var mapped d3d11MappedSubresource
-	hr = dxCall(d.context, slotContextMap, d.staging, 0, d3d11MapRead, 0, uintptr(unsafe.Pointer(&mapped)))
-	if failed(hr) {
-		return nil, &dxgiError{op: "ID3D11DeviceContext::Map", hr: hr, retry: retryable(hr)}
+// grabPayload returns the frame already converted to an NV12 wire payload on
+// the GPU. errGPUFallback means this machine cannot do the conversion and the
+// caller should use grab() for the rest of the capture. The payload is reused
+// between calls, so it is only valid until the next grabPayload.
+func (d *duplicator) grabPayload(ctx context.Context, maxWidth int) ([]byte, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
-	defer dxCall(d.context, slotContextUnmap, d.staging, 0)
-	if mapped.Data == nil {
-		return nil, errors.New("screencap: D3D11 Map returned no data")
+	payload, err := d.payloadOnce(maxWidth)
+	if err == nil || errors.Is(err, errFrameSkipped) || errors.Is(err, errGPUFallback) {
+		return payload, err
 	}
-	return d.readPixels(&mapped, int(desc.Width), int(desc.Height)), nil
+	if !errors.Is(err, errDXGIRetryNeeded) {
+		return nil, err
+	}
+	if ctx != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+	}
+	if rerr := d.rebuild(); rerr != nil {
+		return nil, fmt.Errorf("%w (rebuild failed: %v)", err, rerr)
+	}
+	return d.payloadOnce(maxWidth)
+}
+
+// payloadOnce is one acquire/convert cycle.
+func (d *duplicator) payloadOnce(maxWidth int) ([]byte, error) {
+	var payload []byte
+	err := d.withFrame(func(tex uintptr, desc *d3d11Texture2DDesc) error {
+		out, err := d.gpu.convert(d.device, d.context, tex, int(desc.Width), int(desc.Height), maxWidth)
+		if err != nil {
+			return err
+		}
+		payload = out
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return payload, nil
 }
 
 // ensureStaging (re)creates the CPU-readable staging texture when the frame
@@ -707,6 +784,8 @@ func (d *duplicator) close() {
 }
 
 func (d *duplicator) releaseObjects() {
+	// 转换器绑在这块 device 上，必须先于 device 释放。
+	d.gpu.close()
 	dxRelease(d.staging)
 	dxRelease(d.dup)
 	dxRelease(d.context)

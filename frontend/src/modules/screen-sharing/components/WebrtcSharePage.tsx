@@ -3,7 +3,14 @@
  * 设置卡片渲染在 RoomPage 控制区，本页通过 useShareSettingsBridge 发布状态与动作
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Monitor, Copy, ExternalLink, Settings2, ChevronRight } from 'lucide-react'
+import {
+  Monitor,
+  Copy,
+  ExternalLink,
+  EyeOff,
+  Settings2,
+  ChevronRight,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { Space } from '@/components/ui/Space'
@@ -113,7 +120,8 @@ function WebrtcSharePage({
   /** 可选摄像头（enumerateDevices 的结果，未授权时 label 为空） */
   const [cameras, setCameras] = useState<CaptureDevice[]>([])
   /** 桌面壳里的捕获设置：画面/声音来源与采集参数，持久化在 localStorage。 */
-  const [capturePrefs, setCapturePrefs] = useState<CapturePrefs>(loadCapturePrefs)
+  const [capturePrefs, setCapturePrefs] =
+    useState<CapturePrefs>(loadCapturePrefs)
   const [captureDialogOpen, setCaptureDialogOpen] = useState(false)
   /** 共享中改捕获设置后正在重采：入口显示「正在应用」并禁用，防连点。 */
   const [captureApplying, setCaptureApplying] = useState(false)
@@ -247,10 +255,37 @@ function WebrtcSharePage({
   const handleTogglePause = useCallback(() => {
     setPaused(!isPaused)
   }, [isPaused, setPaused])
+  /**
+   * 只暂停本机预览：把预览 <video> 停住即可，采集轨与发送轨都不动，
+   * 观众端照常收流。共享暂停（setPaused）才是真的停发。
+   */
+  const [previewPaused, setPreviewPaused] = useState(false)
+
+  const handleTogglePreview = useCallback(() => {
+    setPreviewPaused((value) => !value)
+  }, [])
+
+  // 暂停预览只操作 video 元素；播放器或新流挂载时可能自动 play，
+  // 因此暂停期间要持续压住 play 事件。
+  useEffect(() => {
+    if (!isSharing) return
+    const video = localVideoRef.current
+    if (!video) return
+    if (!previewPaused) {
+      void video.play().catch(() => {})
+      return
+    }
+    const keepPaused = () => video.pause()
+    keepPaused()
+    video.addEventListener('play', keepPaused)
+    return () => video.removeEventListener('play', keepPaused)
+  }, [isSharing, previewPaused, previewStream, localVideoVersion])
 
   const handleStart = useCallback(async () => {
     if (starting) return
     setStarting(true)
+    // 每次开播都从「预览在跑」开始，不能带着上一轮的暂停状态进来。
+    setPreviewPaused(false)
     try {
       await start(settingsRef.current)
     } finally {
@@ -369,7 +404,12 @@ function WebrtcSharePage({
         setCapturePrefs(
           saveCapturePrefs({
             ...capturePrefs,
-            audio: { ...capturePrefs.audio, mode: 'exclude-self', pid: 0, pids: [] },
+            audio: {
+              ...capturePrefs.audio,
+              mode: 'exclude-self',
+              pid: 0,
+              pids: [],
+            },
           })
         )
         return
@@ -435,7 +475,9 @@ function WebrtcSharePage({
     return t('画面：{{video}} ｜ 声音：{{audio}}', {
       video: t(summary.video),
       audio:
-        count > 1 ? t('{{label}}（{{count}} 个）', { label: audio, count }) : audio,
+        count > 1
+          ? t('{{label}}（{{count}} 个）', { label: audio, count })
+          : audio,
     })
   }, [capturePrefs])
 
@@ -701,7 +743,7 @@ function WebrtcSharePage({
         <>
           <div
             className="h-full w-full"
-            style={{ opacity: isPaused ? 0.6 : 1 }}
+            style={{ opacity: isPaused ? 0.6 : previewPaused ? 0.85 : 1 }}
           >
             <LiveArtPlayer
               muted
@@ -711,6 +753,21 @@ function WebrtcSharePage({
           </div>
           <AnnotationLayer socket={socket} roomId={currentRoomId} readOnly />
           <SharingPausedOverlay visible={isPaused} />
+          {previewPaused && (
+            <div
+              className="pointer-events-none absolute left-4 top-4 z-10 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs shadow-sm"
+              style={{
+                border: '1px solid var(--md-sys-color-outline-variant)',
+                backgroundColor: 'var(--glass-bg)',
+                color: 'var(--md-sys-color-on-surface-variant)',
+                backdropFilter: 'blur(var(--glass-blur-strong))',
+                WebkitBackdropFilter: 'blur(var(--glass-blur-strong))',
+              }}
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+              {t('预览已暂停，观众仍在观看')}
+            </div>
+          )}
           {overrideText && (
             <div
               className="pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full px-3 py-1.5 text-xs shadow-sm"
@@ -728,12 +785,14 @@ function WebrtcSharePage({
           <ShareControlsBar
             visible={controlBarVisible}
             isPaused={isPaused}
+            previewPaused={previewPaused}
             connected={connected}
             viewerCount={viewerCount}
             connectionCount={peerCount}
             relaying={sharingMode === 'relay'}
             closing={closing}
             onTogglePause={handleTogglePause}
+            onTogglePreview={handleTogglePreview}
             onCopyLink={handleCopy}
             onClearAnnotations={handleClearAnnotations}
             onClose={() => setConfirmClose(true)}

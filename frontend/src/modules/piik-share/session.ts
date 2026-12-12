@@ -22,6 +22,7 @@ import {
 } from '../piik-signal/client.ts'
 import { acquireLink, linkKey, type PiikLink } from '../piik-signal/link.ts'
 import { ShareEndpoint, type ShareHealthSample } from './endpoint.ts'
+import type { VideoCodec } from './encoder-choice.ts'
 import type { ConnectionLogEntry } from './connection-log.ts'
 import type { ShareEdgeStats } from '../screen-sharing/core/edge-stats.ts'
 import type {
@@ -149,6 +150,12 @@ export class PiikShareSession {
   private shareGeneration = ''
   private iceConfig: PiikIceConfig = { iceServers: [] }
   private started = false
+  /** 本次发布用的视频编码；「自动」已经在调用方解析成具体值。 */
+  private videoCodec: VideoCodec = 'vp8'
+  /** 正在换编码重发布：这段时间里的 sharing-stopped 是过程，不是用户停播。 */
+  private republishing = false
+  /** 用户是否暂停了共享：换编码重发布后要把暂停状态补回去。 */
+  private paused = false
 
   constructor(roomID: string, handlers: ShareSessionHandlers) {
     this.roomID = roomID
@@ -177,22 +184,36 @@ export class PiikShareSession {
     return this.endpoint?.relaySubscribed ?? false
   }
 
+  /** 当前发布用的编码：换编码必须重开一次发布，调用方靠它判断。 */
+  get publishedCodec(): VideoCodec {
+    return this.endpoint?.publishedCodec ?? this.videoCodec
+  }
+
   /**
    * 连上并发起共享（房主）或等待接入（观众）。
    *
    * 房主必须先把屏幕流准备好：`start-sharing` 之后服务端才分配观众，
    * 那时再要流就来不及了——第一条 offer 里会没有视频轨。
    */
-  async start(stream?: MediaStream): Promise<void> {
+  async start(
+    stream?: MediaStream,
+    videoCodec: VideoCodec = 'vp8'
+  ): Promise<void> {
     if (this.started) return
     this.started = true
     this.stream = stream ?? null
-    this.endpoint = new ShareEndpoint(this.iceConfig, this.stream, {
-      send: (message) => this.client?.send(message) ?? false,
-      onStream: this.handlers.onStream,
-      onStateChange: this.handlers.onStateChange,
-      onLog: this.handlers.onLog,
-    })
+    this.videoCodec = videoCodec
+    this.endpoint = new ShareEndpoint(
+      this.iceConfig,
+      this.stream,
+      {
+        send: (message) => this.client?.send(message) ?? false,
+        onStream: this.handlers.onStream,
+        onStateChange: this.handlers.onStateChange,
+        onLog: this.handlers.onLog,
+      },
+      videoCodec
+    )
     // 同房间只维持一条连接：语音、共享共用，各自只订阅自己认得的消息。
     this.link = acquireLink(
       linkKey(this.roomID),
@@ -230,6 +251,58 @@ export class PiikShareSession {
   }
 
   /**
+   * 换编码后重开一次发布。
+   *
+   * 编码在发布时协商，`replaceTrack` 改不了，必须重来一遍；但**不能**重开会话：
+   * 新建会话会换一条 WebSocket，旧连接的 stop-sharing 与新连接的 start-sharing
+   * 到达顺序不受控，服务端会以「已有画面共享」拒掉新的这次。这里沿用同一条
+   * 连接与客户端，stop/start 在同一个 socket 上排队，服务端按序处理。
+   */
+  async republish(stream: MediaStream, videoCodec: VideoCodec): Promise<void> {
+    this.stream = stream
+    this.videoCodec = videoCodec
+    if (!this.started || !this.client) {
+      // 连接已经没了（凭证过期、被关）：按新编码从头来一次。
+      this.started = false
+      await this.start(stream, videoCodec)
+      if (this.paused) {
+        this.client?.send({
+          type: 'set-sharing-paused',
+          shareGeneration: this.shareGeneration,
+          paused: true,
+        })
+        void this.endpoint?.setSending(true)
+      }
+      return
+    }
+    // 观众当中转节点时发的是上游的流，编码跟着上游走，不能自己挑。
+    if (this.role !== 'host') {
+      await this.replaceStream(stream)
+      return
+    }
+    this.endpoint?.close()
+    this.endpoint = new ShareEndpoint(
+      this.iceConfig,
+      this.stream,
+      {
+        send: (message) => this.client?.send(message) ?? false,
+        onStream: this.handlers.onStream,
+        onStateChange: this.handlers.onStateChange,
+        onLog: this.handlers.onLog,
+      },
+      videoCodec
+    )
+    if (this.paused) void this.endpoint?.setSending(true)
+    const previous = this.shareGeneration
+    this.shareGeneration = ''
+    this.republishing = true
+    if (previous) {
+      this.client.send({ type: 'stop-sharing', shareGeneration: previous })
+    }
+    this.startSharing()
+  }
+
+  /**
    * 换本地推出去的流（换源 / 换分辨率）。
    *
    * 只在房主侧有意义：观众当中间节点时推的是上游来的流，换不了。
@@ -248,6 +321,7 @@ export class PiikShareSession {
    * 直连边的媒体不经过服务端，它没法替你停。
    */
   setPaused(paused: boolean): void {
+    this.paused = paused
     if (this.role !== 'host' || !this.shareGeneration) return
     this.client?.send({
       type: 'set-sharing-paused',
@@ -281,6 +355,8 @@ export class PiikShareSession {
 
   stop(): void {
     this.started = false
+    this.republishing = false
+    this.paused = false
     if (this.client && this.role === 'host' && this.shareGeneration) {
       this.client.send({
         type: 'stop-sharing',
@@ -351,6 +427,7 @@ export class PiikShareSession {
         return
       }
       case 'sharing-started':
+        this.republishing = false
         this.handlers.onSharingStarted?.(
           message as unknown as PiikSharingStarted
         )
@@ -364,7 +441,8 @@ export class PiikShareSession {
         return
       }
       case 'sharing-stopped':
-        this.handlers.onSharingStopped?.()
+        // 换编码时服务端先回一次「已停止」，界面不该因此闪一下停播提示。
+        if (!this.republishing) this.handlers.onSharingStopped?.()
         return
       case 'room-closed':
         this.handlers.onRoomClosed?.(
@@ -372,6 +450,7 @@ export class PiikShareSession {
         )
         return
       case 'sharing-start-failed':
+        this.republishing = false
         this.handlers.onError(t('开播失败：服务端拒绝了这个代际'))
         return
       case 'route-status': {

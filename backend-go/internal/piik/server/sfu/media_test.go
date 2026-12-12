@@ -76,6 +76,20 @@ func TestUnsupportedPublicationDescriptionDoesNotAllocate(t *testing.T) {
 	}
 }
 
+func TestPublicationAdmitsAV1(t *testing.T) {
+	service := NewMedia(MediaOptions{})
+	defer service.Close()
+	fence := ResourceFence{RoomID: "1234", ShareGeneration: "share_12345678", PublicationGeneration: "publication_12345678"}
+	metadata := PublicationMedia{Codec: "av1", RIDs: []string{""},
+		Formats: []forwarding.LayerFormat{{Width: 1920, Height: 1080, Bitrate: 4_000_000}}}
+	if err := service.PreparePublication(fence, "publisher_12345678", metadata); err != nil {
+		t.Fatalf("prepare AV1 publisher: %v", err)
+	}
+	if !service.HasPublication(fence, "publisher_12345678") {
+		t.Fatal("AV1 publication was not allocated")
+	}
+}
+
 func TestPublicationAdmitsSupportedBitrateCeilings(t *testing.T) {
 	service := NewMedia(MediaOptions{})
 	defer service.Close()

@@ -46,6 +46,7 @@ import {
   type ConnectionLogEntry,
   type ConnectionLogLevel,
 } from './connection-log.ts'
+import type { VideoCodec } from './encoder-choice.ts'
 import { t } from '../../i18n/index.ts'
 
 export interface ShareEndpointHandlers {
@@ -151,15 +152,30 @@ export class ShareEndpoint {
   /** 最近的连接日志，面板晚于会话挂载时用来补历史。 */
   private readonly logEntries: ConnectionLogEntry[] = []
   private logSeq = 0
+  /**
+   * 发布用的视频编码。
+   *
+   * 服务端按 `media.codec` 校验实际轨的 mimeType（见 backend-go
+   * `piik/media.go`），与 SDP 里协商出来的编码必须一致，所以它同时决定
+   * codec 偏好顺序与 media 声明，不能只改其中一处。
+   */
+  private videoCodec: VideoCodec
 
   constructor(
     iceConfig: PiikIceConfig,
     localStream: MediaStream | null,
-    handlers: ShareEndpointHandlers
+    handlers: ShareEndpointHandlers,
+    videoCodec: VideoCodec = 'vp8'
   ) {
     this.iceConfig = iceConfig
     this.localStream = localStream
     this.handlers = handlers
+    this.videoCodec = videoCodec
+  }
+
+  /** 本端发布用的编码：换编码要重新发布，调用方靠它判断。 */
+  get publishedCodec(): VideoCodec {
+    return this.videoCodec
   }
 
   setIceConfig(config: PiikIceConfig): void {
@@ -807,7 +823,10 @@ export class ShareEndpoint {
     )
     if (!edge) return
     try {
-      edge.pc.addTransceiver(track, { direction: 'sendonly' })
+      const video = edge.pc.addTransceiver(track, { direction: 'sendonly' })
+      // 必须在 createOffer 之前排好序：SDP 生成后再改设置不会影响这次协商。
+      // 老实现/测试替身可能不返回 transceiver，拿不到就跳过排序。
+      if (video) this.preferVideoCodec(video)
       // 共享系统声音时加一路音频：服务端按 media.audio 决定是否转发，
       // 不发这条 transceiver 的话中转过去只有画面。
       if (audio) edge.pc.addTransceiver(audio, { direction: 'sendonly' })
@@ -998,6 +1017,46 @@ export class ShareEndpoint {
     this.handlers.onStateChange(connectionId, 'closed')
   }
 
+  /**
+   * 把发布编码排到 SDP 的第一位。
+   *
+   * 只调顺序、不删别的编码：对端若没有首选编码，浏览器还能退回其余候选，
+   * 不会把整条发布谈崩。必须在 createOffer/createAnswer 之前调用。
+   */
+  private preferVideoCodec(transceiver: RTCRtpTransceiver): void {
+    if (typeof transceiver.setCodecPreferences !== 'function') return
+    // 还没协商的 transceiver 上 kind 可能为空，按挂在它上面的轨判断。
+    const kind =
+      transceiver.sender.track?.kind || transceiver.receiver.track?.kind
+    if (kind !== 'video') return
+    const capabilities = RTCRtpSender.getCapabilities?.('video')?.codecs ?? []
+    if (capabilities.length === 0) return
+    type CodecEntry = (typeof capabilities)[number]
+    const split = (codecName: VideoCodec) => {
+      const wanted: CodecEntry[] = []
+      const rest: CodecEntry[] = []
+      for (const codec of capabilities) {
+        const same = codec.mimeType.toLowerCase() === `video/${codecName}`
+        ;(same ? wanted : rest).push(codec)
+      }
+      return { wanted, rest }
+    }
+    let { wanted, rest } = split(this.videoCodec)
+    if (wanted.length === 0 && this.videoCodec !== 'vp8') {
+      // 这个浏览器没提供所选编码（H.264 被裁掉的构建）。声明一旦写了 H.264
+      // 而实际谈成 VP8，服务端会按 mime 不符把发布丢掉，所以这里退回 VP8。
+      console.warn(`[share] 浏览器不支持 ${this.videoCodec}，退回 VP8 发布`)
+      this.videoCodec = 'vp8'
+      ;({ wanted, rest } = split('vp8'))
+    }
+    if (wanted.length === 0) return
+    try {
+      transceiver.setCodecPreferences([...wanted, ...rest])
+    } catch {
+      // 浏览器不认这份候选（或实现不支持）：退回默认顺序，不影响共享。
+    }
+  }
+
   /** 发布声明：宽高优先取画质档，其次轨道实际设置，拿不到时按 1080p 兜底。 */
   private sfuMediaFor(
     track: MediaStreamTrack,
@@ -1016,7 +1075,7 @@ export class ShareEndpoint {
       }
     }
     return {
-      codec: 'vp8',
+      codec: this.videoCodec,
       layers: [
         {
           rid: '',
@@ -1112,6 +1171,12 @@ export class ShareEndpoint {
     const source = this.localStream ?? this.incoming
     if (source) {
       for (const track of source.getTracks()) pc.addTrack(track, source)
+      // 房主发的是自己的屏幕：直连也按选的编码排序，否则浏览器默认让 VP8 抢先。
+      // 观众当中转节点时发的是上游来的流，编码必须跟上游一致，不给它排序。
+      if (this.localStream) {
+        for (const transceiver of pc.getTransceivers())
+          this.preferVideoCodec(transceiver)
+      }
       // 暂停期间新进来的观众不该看到画面：挂上轨后立刻摘掉。
       if (this.sendingPaused) void this.applySending(pc, true)
     }

@@ -21,8 +21,9 @@ type Target struct {
 type Options struct {
 	FPS      int    // 默认 30
 	MaxWidth int    // 默认 1920，等比缩放
-	Quality  int    // JPEG 质量，默认 70
+	Quality  int    // JPEG 质量，默认 70（Raw 为 true 时不使用）
 	Method   string // 窗口抓取方式（仅 Windows 有意义）
+	Raw      bool   // 为 true 时推未压缩 I420（仅 Windows 实现支持）
 }
 
 // Screen 一台显示器（供界面列出可选屏幕）。

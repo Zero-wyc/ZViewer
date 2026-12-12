@@ -371,6 +371,9 @@ type wgcCapturer struct {
 
 	img *image.RGBA
 
+	// gpu 把窗口帧直接转成 NV12；建不起来时整场退回 CPU 路径。
+	gpu gpuConverter
+
 	comInitialized bool
 	opened         time.Time
 	delivered      int // frames handed to the pipeline
@@ -571,31 +574,82 @@ func (w *wgcCapturer) itemSize() (sizeInt32, error) {
 // screen, minimised window, ...). The pipeline answers errFrameSkipped by
 // re-sending the previous frame, exactly like the DXGI path.
 func (w *wgcCapturer) grab() (*image.RGBA, error) {
+	var img *image.RGBA
+	err := w.withFrame(func(tex uintptr, desc *d3d11Texture2DDesc) error {
+		if err := w.ensureStaging(desc); err != nil {
+			return err
+		}
+		// CopyResource returns void, so its RAX is not an HRESULT and must not be
+		// read as one; a removed device surfaces in the Map below.
+		dxCall(w.context, slotContextCopyResource, w.staging, tex)
+
+		var mapped d3d11MappedSubresource
+		if hr := dxCall(w.context, slotContextMap,
+			w.staging, 0, d3d11MapRead, 0,
+			uintptr(unsafe.Pointer(&mapped)),
+		); failed(hr) {
+			return &winrtError{op: "ID3D11DeviceContext::Map", hr: hr, retry: true}
+		}
+		defer dxCall(w.context, slotContextUnmap, w.staging, 0)
+		if mapped.Data == nil {
+			return errors.New("screencap: D3D11 Map returned no data")
+		}
+		w.delivered++
+		img = w.readPixels(&mapped, int(desc.Width), int(desc.Height))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return img, nil
+}
+
+// grabPayload returns the newest frame as an NV12 wire payload, converted and
+// scaled on the GPU. The payload is reused between calls.
+func (w *wgcCapturer) grabPayload(maxWidth int) ([]byte, error) {
+	var payload []byte
+	err := w.withFrame(func(tex uintptr, desc *d3d11Texture2DDesc) error {
+		out, err := w.gpu.convert(w.device, w.context, tex, int(desc.Width), int(desc.Height), maxWidth)
+		if err != nil {
+			return err
+		}
+		w.delivered++
+		payload = out
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return payload, nil
+}
+
+// withFrame waits for the pool's newest frame and runs fn on its texture. The
+// frame is closed and released on every path: a frame that is only released
+// starves the pool after wgcBufferCount frames.
+func (w *wgcCapturer) withFrame(fn func(tex uintptr, desc *d3d11Texture2DDesc) error) error {
 	if w.pool == 0 {
-		return nil, errWGCStale
+		return errWGCStale
 	}
 	// A resize has to reach the pool explicitly; frames of the old size would
 	// otherwise keep coming.
 	if size, err := w.itemSize(); err == nil {
 		if size.Width > 0 && size.Height > 0 && (int(size.Width) != w.poolW || int(size.Height) != w.poolH) {
 			if err := w.recreatePool(size); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
 
 	var frame uintptr
 	if hr := dxCall(w.pool, slotFramePoolTryGetNextFrame, uintptr(unsafe.Pointer(&frame))); failed(hr) {
-		return nil, &winrtError{op: "IDirect3D11CaptureFramePool::TryGetNextFrame", hr: hr, retry: true}
+		return &winrtError{op: "IDirect3D11CaptureFramePool::TryGetNextFrame", hr: hr, retry: true}
 	}
 	if frame == 0 {
 		if w.delivered == 0 && time.Since(w.opened) > wgcFirstFrameWait {
-			return nil, fmt.Errorf("%w: no frame within %v of StartCapture", errWGCStale, wgcFirstFrameWait)
+			return fmt.Errorf("%w: no frame within %v of StartCapture", errWGCStale, wgcFirstFrameWait)
 		}
-		return nil, errFrameSkipped
+		return errFrameSkipped
 	}
-	// Close hands the buffer back to the pool and Release drops our reference;
-	// a frame that is only released starves the pool after wgcBufferCount frames.
 	defer dxRelease(frame)
 	if closable, err := dxQueryInterface(frame, &iidIClosable, "IClosable"); err == nil {
 		defer dxRelease(closable)
@@ -604,13 +658,13 @@ func (w *wgcCapturer) grab() (*image.RGBA, error) {
 
 	var surface uintptr
 	if hr := dxCall(frame, slotFrameGetSurface, uintptr(unsafe.Pointer(&surface))); failed(hr) || surface == 0 {
-		return nil, &winrtError{op: "IDirect3D11CaptureFrame::get_Surface", hr: hr, retry: true}
+		return &winrtError{op: "IDirect3D11CaptureFrame::get_Surface", hr: hr, retry: true}
 	}
 	defer dxRelease(surface)
 
 	access, err := dxQueryInterface(surface, &iidIDirect3DDxgiInterfaceAccess, "IDirect3DDxgiInterfaceAccess")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errWGCStale, err)
+		return fmt.Errorf("%w: %v", errWGCStale, err)
 	}
 	defer dxRelease(access)
 
@@ -619,7 +673,7 @@ func (w *wgcCapturer) grab() (*image.RGBA, error) {
 		uintptr(unsafe.Pointer(&iidID3D11Texture2D)),
 		uintptr(unsafe.Pointer(&tex)),
 	); failed(hr) || tex == 0 {
-		return nil, &winrtError{op: "IDirect3DDxgiInterfaceAccess::GetInterface", hr: hr, retry: true}
+		return &winrtError{op: "IDirect3DDxgiInterfaceAccess::GetInterface", hr: hr, retry: true}
 	}
 	defer dxRelease(tex)
 
@@ -628,31 +682,12 @@ func (w *wgcCapturer) grab() (*image.RGBA, error) {
 	if desc.Format != dxgiFormatB8G8R8A8UNorm {
 		// The pool was created for B8G8R8A8, so anything else means the
 		// compositor changed the format under us.
-		return nil, fmt.Errorf("screencap: WGC frame format %d is not DXGI_FORMAT_B8G8R8A8_UNORM", desc.Format)
+		return fmt.Errorf("screencap: WGC frame format %d is not DXGI_FORMAT_B8G8R8A8_UNORM", desc.Format)
 	}
 	if desc.Width == 0 || desc.Height == 0 {
-		return nil, errFrameSkipped
+		return errFrameSkipped
 	}
-	if err := w.ensureStaging(&desc); err != nil {
-		return nil, err
-	}
-	// CopyResource returns void, so its RAX is not an HRESULT and must not be
-	// read as one; a removed device surfaces in the Map below.
-	dxCall(w.context, slotContextCopyResource, w.staging, tex)
-
-	var mapped d3d11MappedSubresource
-	if hr := dxCall(w.context, slotContextMap,
-		w.staging, 0, d3d11MapRead, 0,
-		uintptr(unsafe.Pointer(&mapped)),
-	); failed(hr) {
-		return nil, &winrtError{op: "ID3D11DeviceContext::Map", hr: hr, retry: true}
-	}
-	defer dxCall(w.context, slotContextUnmap, w.staging, 0)
-	if mapped.Data == nil {
-		return nil, errors.New("screencap: D3D11 Map returned no data")
-	}
-	w.delivered++
-	return w.readPixels(&mapped, int(desc.Width), int(desc.Height)), nil
+	return fn(tex, &desc)
 }
 
 // ensureStaging (re)creates the CPU-readable texture the frame is copied into.
@@ -716,6 +751,8 @@ func (w *wgcCapturer) readPixels(mapped *d3d11MappedSubresource, width, height i
 func (w *wgcCapturer) close() {
 	dropObject(w.session) // Close on the session is what stops the capture
 	dropObject(w.pool)
+	// 转换器绑在这块 device 上，必须先于 device 释放。
+	w.gpu.close()
 	dxRelease(w.item)
 	dxRelease(w.staging)
 	dxRelease(w.d3dDevice)
@@ -819,6 +856,74 @@ func (s *wgcState) grab(c *capturer) (*image.RGBA, error) {
 	s.noteFailure(err)
 	s.shutdown()
 	return fallback(err)
+}
+
+// grabPayload is grab() for the GPU path: the frame comes back already
+// converted to NV12. There is no GDI equivalent of a payload, so every case
+// that would fall back to GDI in grab() returns errGPUFallback here instead:
+// the caller then finishes the capture on the CPU path, which is what that
+// fallback amounts to - just once instead of once per frame.
+func (s *wgcState) grabPayload(c *capturer, maxWidth int) ([]byte, error) {
+	if s.disabled {
+		if s.strict {
+			return nil, fmt.Errorf("screencap: Windows Graphics Capture unavailable: %w", s.lastErr)
+		}
+		return nil, fmt.Errorf("%w: WGC is disabled for this target", errGPUFallback)
+	}
+	if s.cap == nil {
+		if time.Now().Before(s.retryAt) {
+			return nil, errFrameSkipped
+		}
+		cap, err := newWGCCapturer(c.hwnd)
+		if err != nil {
+			s.noteFailure(err)
+			if s.strict {
+				return nil, err
+			}
+			return nil, fmt.Errorf("%w: %v", errGPUFallback, err)
+		}
+		s.cap = cap
+	}
+
+	payload, err := s.cap.grabPayload(maxWidth)
+	switch {
+	case err == nil:
+		s.failures = 0
+		if !s.sawContent {
+			if !nv12Dark(payload) {
+				s.sawContent = true
+			} else {
+				s.blackRun++
+				if s.blackRun >= wgcBlackRunLimit {
+					// Only give up when the old path actually has something to
+					// show; a window that is genuinely black keeps WGC.
+					if gdi, gdiErr := c.grabWindowGDI(); !s.strict && gdiErr == nil && !isBlack(gdi) {
+						s.sawContent = true
+						s.shutdown()
+						return nil, fmt.Errorf("%w: WGC keeps returning black frames", errGPUFallback)
+					}
+					s.blackRun = 0
+				}
+			}
+		}
+		return payload, nil
+	case errors.Is(err, errFrameSkipped):
+		// Warm-up: WGC has not produced a frame yet. grab() bridges that gap
+		// with GDI frames; here the pipeline simply repeats the previous payload
+		// until either WGC delivers or the warm-up window closes.
+		if s.cap.delivered == 0 && !s.strict && time.Since(s.cap.opened) > wgcFirstFrameWait {
+			s.shutdown()
+			return nil, fmt.Errorf("%w: WGC delivered no frame within %v", errGPUFallback, wgcFirstFrameWait)
+		}
+		return nil, errFrameSkipped
+	}
+
+	s.noteFailure(err)
+	s.shutdown()
+	if s.strict {
+		return nil, err
+	}
+	return nil, fmt.Errorf("%w: %v", errGPUFallback, err)
 }
 
 // noteFailure records one broken WGC attempt and decides when to stop trying.

@@ -224,9 +224,9 @@ export interface SfuLayer {
   bitrate: number
 }
 
-/** 发布端的媒体声明；`codec` 只有协议认可的这两种。 */
+/** 发布端的媒体声明；`codec` 只有协议认可的这三种。 */
 export interface SfuMedia {
-  codec: 'vp8' | 'h264'
+  codec: 'vp8' | 'h264' | 'av1'
   layers: SfuLayer[]
   audio: boolean
   audioBitrate: number

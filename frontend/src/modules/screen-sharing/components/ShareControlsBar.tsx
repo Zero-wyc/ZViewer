@@ -1,12 +1,22 @@
 import { Button } from '@/components/ui/Button'
 import { Space } from '@/components/ui/Space'
 import { Tag } from '@/components/ui/Tag'
-import { Copy, PauseCircle, PlayCircle, Power, RefreshCw } from 'lucide-react'
+import {
+  Copy,
+  Eye,
+  EyeOff,
+  PauseCircle,
+  PlayCircle,
+  Power,
+  RefreshCw,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
 interface ShareControlsBarProps {
   isPaused: boolean
+  /** 只冻结本机预览，采集与发送照常 */
+  previewPaused: boolean
   connected: boolean
   viewerCount: number
   connectionCount: number
@@ -14,6 +24,7 @@ interface ShareControlsBarProps {
   relaying?: boolean
   closing: boolean
   onTogglePause: () => void
+  onTogglePreview: () => void
   onCopyLink: () => void
   onClearAnnotations: () => void
   onClose: () => void
@@ -25,12 +36,14 @@ interface ShareControlsBarProps {
 
 export function ShareControlsBar({
   isPaused,
+  previewPaused,
   connected,
   viewerCount,
   connectionCount,
   relaying = false,
   closing,
   onTogglePause,
+  onTogglePreview,
   onCopyLink,
   onClearAnnotations,
   onClose,
@@ -49,11 +62,30 @@ export function ShareControlsBar({
     >
       <div className="glass-strong rounded-xl px-2.5 py-2 shadow-lg">
         <Space className="w-full" wrap>
+          <Button
+            variant="secondary"
+            icon={
+              previewPaused ? (
+                <Eye className="h-5 w-5" />
+              ) : (
+                <EyeOff className="h-5 w-5" />
+              )
+            }
+            onClick={onTogglePreview}
+            title={
+              previewPaused
+                ? t('恢复本机预览')
+                : t('只暂停本机预览，观众不受影响')
+            }
+          >
+            {previewPaused ? t('恢复预览') : t('暂停预览')}
+          </Button>
           {isPaused ? (
             <Button
               variant="primary"
               icon={<PlayCircle className="h-5 w-5" />}
               onClick={onTogglePause}
+              title={t('恢复向观众发送画面')}
             >
               {t('恢复共享')}
             </Button>
@@ -61,6 +93,7 @@ export function ShareControlsBar({
             <Button
               icon={<PauseCircle className="h-5 w-5" />}
               onClick={onTogglePause}
+              title={t('暂停向所有观众发送画面')}
             >
               {t('暂停共享')}
             </Button>
@@ -98,6 +131,7 @@ export function ShareControlsBar({
           <Tag color="primary">{t('共享中')}</Tag>
           {isPaused && <Tag color="warning">{t('已暂停')}</Tag>}
           {!isPaused && <Tag color="cyan">{t('传输中')}</Tag>}
+          {previewPaused && <Tag color="default">{t('预览已暂停')}</Tag>}
           <Tag color="purple">
             {t('在线观众：{{viewerCount}} / {{connectionCount}} 连接', {
               viewerCount,

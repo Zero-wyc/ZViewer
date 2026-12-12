@@ -58,7 +58,10 @@
     "Quality presets",
     "Picture-in-picture",
     "Picture-in-picture is unavailable",
+    "Resume local preview",
     "Resume sharing",
+    "Resume sending to viewers",
+    "Resume preview",
     "Failed to load the publishing settings",
     "Failed to get watch permission",
     "Join room",
@@ -117,9 +120,6 @@
     "Exit picture-in-picture",
     "Cannot get watch permission",
     "System audio needs sharing to restart before it can change; the microphone and audio bitrate can be adjusted at any time",
-    "Failed to download the OBS settings: {{status}} {{text}}",
-    "Download OBS settings",
-    "Download failed",
-    "Show the stream preview"
+    "Failed to download the OBS settings: {{status}} {{text}}"
   ]
 }

@@ -19,6 +19,9 @@ import {
   CAPTURE_AUDIO_MAX_PROGRAMS,
   CAPTURE_AUDIO_MODES,
   CAPTURE_AUDIO_MODE_LABELS,
+  CAPTURE_ENCODERS,
+  CAPTURE_ENCODER_HINTS,
+  CAPTURE_ENCODER_LABELS,
   CAPTURE_METHODS,
   CAPTURE_METHOD_HINTS,
   CAPTURE_METHOD_LABELS,
@@ -26,6 +29,7 @@ import {
   CAPTURE_VIDEO_SOURCE_LABELS,
   audioModeNeedsPid,
   normalizeNameList,
+  type CaptureEncoder,
   type CaptureMethod,
   type CapturePrefs,
   type CaptureVideoSource,
@@ -288,6 +292,14 @@ export function CaptureSettingsDialog({
       })),
     []
   )
+  const encoderOptions = useMemo<SelectOption[]>(
+    () =>
+      CAPTURE_ENCODERS.map((encoder) => ({
+        value: encoder,
+        label: t(CAPTURE_ENCODER_LABELS[encoder]),
+      })),
+    []
+  )
   const screenOptions = useMemo<SelectOption[]>(
     () =>
       screens.map((screen) => ({
@@ -342,6 +354,7 @@ export function CaptureSettingsDialog({
             source,
             target: firstTarget(source, screens, windows),
             method: current.video.method,
+            encoder: current.video.encoder,
           },
         }
       })
@@ -519,6 +532,25 @@ export function CaptureSettingsDialog({
             {draft.video.source === 'window'
               ? t(CAPTURE_METHOD_HINTS[draft.video.method])
               : t('只影响「指定窗口」：整屏与指定显示器走系统桌面复制')}
+          </Paragraph>
+          <Select
+            label={t('编码器')}
+            value={draft.video.encoder}
+            options={encoderOptions}
+            onChange={(value) => {
+              const encoder = CAPTURE_ENCODERS.find((item) => item === value)
+              if (!encoder) return
+              setDraft((current) => ({
+                ...current,
+                video: {
+                  ...current.video,
+                  encoder: encoder as CaptureEncoder,
+                },
+              }))
+            }}
+          />
+          <Paragraph type="secondary" className="m-0 text-xs">
+            {t(CAPTURE_ENCODER_HINTS[draft.video.encoder])}
           </Paragraph>
         </section>
 
