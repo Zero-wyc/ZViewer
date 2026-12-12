@@ -23,7 +23,9 @@ set -u
 REPO=/f/Code/ZViewer/ZViewer
 TAG=route-parity
 WORK=/tmp/zv-$TAG
-NODE=C:/Users/Zero_/.workbuddy/binaries/node/versions/22.22.2-6/node.exe
+# 端点审计用 node 跑；别写死本机某个 WorkBuddy 版本目录——升级后路径就没了。
+# 需要指定解释器时用 ZVIEWER_NODE 覆盖。
+NODE="${ZVIEWER_NODE:-node}"
 GOBIN="$WORK/zviewerd.exe"
 FIXTURE=backend-go/testdata/contract/routes.json
 
