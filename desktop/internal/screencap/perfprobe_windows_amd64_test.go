@@ -20,7 +20,8 @@ var (
 	gdiPerf                = windows.NewLazySystemDLL("gdi32.dll")
 	procStretchBltPerf     = gdiPerf.NewProc("StretchBlt")
 	procSetStretchModePerf = gdiPerf.NewProc("SetStretchBltMode")
-	procCreateDIBSection   = gdiPerf.NewProc("CreateDIBSection")
+	// procCreateDIBSection 由 screencap_windows_amd64.go 声明（生产的 DIB 通路
+	// 也用它），这里不要再声明一遍。
 )
 
 type stretchCapturer struct {

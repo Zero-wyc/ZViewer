@@ -54,6 +54,11 @@ const (
 	slotVideoContextSetStreamSourceRect  = 30
 	slotVideoContextSetStreamDestRect    = 31
 	slotVideoContextBlt                  = 53
+
+	// ID3D11DeviceContext::UpdateSubresource 紧跟在 CopyResource(47) 后面。
+	// 只有 BitBlt 通路用得着：那一帧的像素还在系统内存（DIB 区）里，直接
+	// 写进输入纹理，省掉先把内存拷成一张显存纹理的那趟 8.3MB CopyResource。
+	slotContextUpdateSubresource = 48
 )
 
 const (
@@ -218,7 +223,45 @@ func (c *nv12Converter) convert(src uintptr, srcW, srcH, maxWidth int) ([]byte, 
 	// CopyResource returns void, so its (garbage) RAX is never read; a dead
 	// device surfaces as a failing blit or Map below.
 	dxCall(c.context, slotContextCopyResource, c.inTex, src)
+	return c.blitRead()
+}
 
+// convertDIB is convert for a frame that is still in system memory, which is
+// the BitBlt path: GDI blitted the window straight into a DIB section, so the
+// only copy left is the upload. UpdateSubresource writes the pixels into the
+// processor's input texture and replaces the CopyResource convert() needs
+// (there is no GPU-side source texture to copy from). The row pitch is 4*width
+// because a 32bpp DIB section has no padding.
+//
+// This is what makes BitBlt affordable: the old path paid ~16ms per 1080p
+// frame, ~10.5ms of it in the CPU BGRA->I420 pass plus two 8.3MB copies.
+func (c *nv12Converter) convertDIB(bits unsafe.Pointer, srcW, srcH, maxWidth int) ([]byte, error) {
+	if bits == nil {
+		return nil, errors.New("screencap: DIB pixels are nil")
+	}
+	outW, outH := nv12TargetSize(srcW, srcH, maxWidth)
+	if err := c.ensure(srcW, srcH, outW, outH); err != nil {
+		return nil, err
+	}
+	// ID3D11DeviceContext::UpdateSubresource 的返回值是 void，跟 CopyResource
+	// 一样：RAX 里是垃圾，绝不能拿它判断失败（曾经这么写，垃圾高位让
+	// failed() 随机命中，1920x1080 这条测试就间歇报 E_INVALIDARG）。真的失败
+	// 会在下面的 blit 或 Map 上显形。
+	dxCall(c.context, slotContextUpdateSubresource,
+		c.inTex,
+		0, // 目标子资源
+		0, // 整张纹理
+		uintptr(bits),
+		uintptr(srcW)*4, // 源行间距
+		0,               // 2D 纹理忽略深度间距
+	)
+	return c.blitRead()
+}
+
+// blitRead runs the processor on the already-filled input texture and packs the
+// NV12 planes into the wire payload. Both input paths (GPU texture and DIB
+// upload) end here.
+func (c *nv12Converter) blitRead() ([]byte, error) {
 	stream := videoProcessorStream{Enable: 1, InputSurface: c.inView}
 	if hr := dxCall(c.vc, slotVideoContextBlt, c.processor, c.outView, 0, 1, uintptr(unsafe.Pointer(&stream))); failed(hr) {
 		return nil, &dxgiError{op: "ID3D11VideoContext::VideoProcessorBlt", hr: hr}
@@ -448,6 +491,38 @@ func (g *gpuConverter) convert(device, context, src uintptr, w, h, maxWidth int)
 		return nil, fmt.Errorf("%w: %v", errGPUFallback, err)
 	}
 	return payload, nil
+}
+
+// convertDIB is convert for a frame that lives in system memory (BitBlt's DIB
+// section). Same contract as convert: the returned slice is owned by the
+// converter and stays valid until the next call.
+func (g *gpuConverter) convertDIB(device, context uintptr, bits unsafe.Pointer, w, h, maxWidth int) ([]byte, error) {
+	if g.err != nil {
+		return nil, fmt.Errorf("%w: %v", errGPUFallback, g.err)
+	}
+	if g.conv == nil {
+		conv, err := newNV12Converter(device, context)
+		if err != nil {
+			g.err = err
+			return nil, fmt.Errorf("%w: %v", errGPUFallback, err)
+		}
+		g.conv = conv
+	}
+	payload, err := g.conv.convertDIB(bits, w, h, maxWidth)
+	if err != nil {
+		g.err = err
+		g.close()
+		return nil, fmt.Errorf("%w: %v", errGPUFallback, err)
+	}
+	return payload, nil
+}
+
+// reset 忘掉之前记录的失败，下一次 convert 会重新建转换器。
+// 粘性错误是给「失败就整场不再重试」的旧行为准备的；现在 GPU 通路会退避
+// 重试，重试前必须把它清掉，否则每次重试都只会立刻拿到同一个错误。
+func (g *gpuConverter) reset() {
+	g.close()
+	g.err = nil
 }
 
 // close releases the converter, if any.

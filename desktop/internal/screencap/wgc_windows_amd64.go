@@ -952,6 +952,20 @@ func (s *wgcState) shutdown() {
 	s.blackRun = 0
 }
 
+// rearm 把「整场放弃」的状态清掉，让下一次 grabPayload 重新开一个会话。
+//
+// noteFailure 攒够 wgcMaxFailures 次（或遇到 errWGCUnavailable）就会把 WGC
+// 标成 disabled，以前这意味着采集剩下的时间都在 CPU 通路上。现在 GPU 通路
+// 会退避重试，但如果不把 disabled 清掉，重试只会立刻拿到同一个错误——所以
+// captureFrames 在每次 GPU 失败后调它。
+func (s *wgcState) rearm() {
+	s.shutdown()
+	s.disabled = false
+	s.failures = 0
+	s.lastErr = nil
+	s.retryAt = time.Time{}
+}
+
 // close releases the WGC path for good; the capture goroutine calls it when it
 // is about to exit so the apartment is left on the thread that entered it.
 func (s *wgcState) close() {

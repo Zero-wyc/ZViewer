@@ -545,6 +545,9 @@ func (a *App) startScreenCapture(id string, kind string, target string, options 
 		cancel()
 		return "", err
 	}
+	// 采集侧的诊断（GPU 通路翻转、桌面复制丢失、退避与恢复）只有壳能写盘，
+	// 接到 share-diag.log 上：CPU 占用异常时第一眼要看的就是这几行。
+	options.Logf = func(line string) { _ = a.ShareDiag(line) }
 	// 首帧看门狗：2.5 秒还没有一帧就通过 ws 告诉页面真实原因，
 	// 页面据此直接报错，而不是等超时后回退系统选择器。
 	firstFrame := make(chan struct{})
@@ -571,6 +574,10 @@ func (a *App) startScreenCapture(id string, kind string, target string, options 
 		// 统计，出问题时看不出瓶颈在抓屏、编码还是页面，这里给一个直接读数。
 		frames := 0
 		bytes := 0
+		// format 是最近一帧的线格式：3=NV12（GPU 通路）、2=I420（CPU 通路）、
+		// 1=JPEG。写进报告是为了让「此刻到底走没走 GPU」一眼可查——两条通路
+		// 的帧率和帧大小完全一样，以前只能靠 CPU 占用反推。
+		format := byte(0)
 		started := time.Now()
 		_ = a.ShareDiag(fmt.Sprintf("capture loop start: kind=%s target=%s", kind, target))
 		lastReport := started
@@ -583,9 +590,18 @@ func (a *App) startScreenCapture(id string, kind string, target string, options 
 			if frames > 0 {
 				avgKB = float64(bytes) / float64(frames) / 1024
 			}
+			path := "unknown"
+			switch format {
+			case 3:
+				path = "nv12(gpu)"
+			case 2:
+				path = "i420(cpu)"
+			case 1:
+				path = "jpeg(cpu)"
+			}
 			_ = a.ShareDiag(fmt.Sprintf(
-				"capture fps: %.1f (frames=%d, %.0f KB/frame, settings fps=%d width=%d quality=%d)",
-				float64(frames)/elapsed, frames, avgKB, options.FPS, options.MaxWidth, options.Quality))
+				"capture fps: %.1f (frames=%d, %.0f KB/frame, path=%s, settings fps=%d width=%d quality=%d)",
+				float64(frames)/elapsed, frames, avgKB, path, options.FPS, options.MaxWidth, options.Quality))
 			frames, bytes, lastReport = 0, 0, time.Now()
 		}
 		err := screencap.Frames(ctx, targetSpec, options, func(jpeg []byte) error {
@@ -597,6 +613,9 @@ func (a *App) startScreenCapture(id string, kind string, target string, options 
 			}
 			frames++
 			bytes += len(jpeg)
+			if len(jpeg) > 1 {
+				format = jpeg[1]
+			}
 			firstFrameOnce.Do(func() { close(firstFrame) })
 			if time.Since(lastReport) >= 5*time.Second {
 				report()
