@@ -22,6 +22,8 @@ package controller
 // 每个组件只钉死版本与文件名，下载后不比对摘要：组件库里的文件随时可能被换成新版本，
 // 若把哈希写进代码，换一次文件就要跟着改常量、发一次版，反而更容易出现「一直校验不过」。
 // 下载完整性靠大小上限、Content-Length 与安装阶段的格式检查（PE 头 / ZIP 结构）保证。
+// 但 Version 不只是展示值：cloudflared 每次连接前会拿本地 --version 与它比较，低于它就重下，
+// 所以替换组件库里的 cloudflared 时必须同步改 Version，否则装过旧版的用户永远不会更新。
 
 import (
 	"archive/zip"
@@ -71,9 +73,9 @@ var cloudflaredSpec = componentSpec{
 	Name:    componentCloudflared,
 	File:    "cloudflared-windows-amd64.exe",
 	Target:  "cloudflared.exe",
-	Version: "2026.10.3",
-	Size:    55329336,
-	GitHub:  "https://github.com/cloudflare/cloudflared/releases/download/2026.10.3/cloudflared-windows-amd64.exe",
+	Version: "2026.12.0",
+	Size:    55584112,
+	GitHub:  "https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe",
 }
 
 var meshSpec = componentSpec{

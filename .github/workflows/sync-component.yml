@@ -1,0 +1,130 @@
+# 组件库升级：把某个可选组件的新版本同步到 ZviewerRelease 的 components 分支
+# （GitHub 与 GitCode 两处），客户端下次连接时按新版本号重下。
+#
+# 为什么单独做一个工作流：组件二进制有 55 MB，走 GitHub API 建 blob 会被拒
+# （422 input too large），本地跨境 clone/push 又常卡在几 MB/s；runner 在境外，
+# 下载与推送都在同一侧完成，最稳。GitHub 是唯一真相源，GitCode 只是镜像。
+#
+# 用法：Actions → Sync Component Library → Run workflow
+#   component  目前只支持 cloudflared
+#   version    上游版本号，如 2026.12.0
+#   sha256     上游文件的 SHA-256（64 位小写），校验不过直接失败，避免把半截文件推进去
+#
+# 需要的 Secret：
+#   RELEASE_REPO_TOKEN  对 Zero-wyc/ZviewerRelease 有 contents:write（GitHub 侧）
+#   GITCODE_TOKEN       对 GitCode 的 Zero-wyc/ZviewerRelease 有写权限；缺失时只更 GitHub
+#
+# 推完记得把 desktop/controller/components.go 的 Version/Size 改成同一版本——
+# 客户端靠它判断本地组件是否落后，两边不一致会反复下载。
+
+name: Sync Component Library
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: '组件名（目前支持 cloudflared）'
+        required: true
+        default: cloudflared
+      version:
+        description: '上游版本号，如 2026.12.0'
+        required: true
+        default: ''
+      sha256:
+        description: '上游文件的 SHA-256（64 位小写十六进制）'
+        required: true
+        default: ''
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 校验输入并解析下载地址
+        env:
+          COMPONENT: ${{ inputs.component }}
+          VERSION: ${{ inputs.version }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          case "${COMPONENT}" in
+            cloudflared)
+              FILE=cloudflared-windows-amd64.exe
+              URL="https://github.com/cloudflare/cloudflared/releases/download/${VERSION}/${FILE}"
+              ;;
+            *)
+              echo "::error::暂不支持的组件：${COMPONENT}（目前只做 cloudflared）"
+              exit 1
+              ;;
+          esac
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::版本号格式不对：${VERSION}"
+            exit 1
+          fi
+          if [[ ! "${SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::sha256 需要 64 位小写十六进制"
+            exit 1
+          fi
+          {
+            echo "FILE=${FILE}"
+            echo "URL=${URL}"
+          } >> "${GITHUB_ENV}"
+
+      - name: 下载并校验上游文件
+        env:
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 5 -o /tmp/component "${URL}"
+          echo "${SHA256}  /tmp/component" | sha256sum -c -
+          ls -l /tmp/component
+
+      - name: 提交到产物仓库并推 GitCode
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_REPO_TOKEN}" ]; then
+            echo "::error::未配置 Secret RELEASE_REPO_TOKEN（需要对 Zero-wyc/ZviewerRelease 有 contents:write）"
+            exit 1
+          fi
+          git clone --depth 1 --branch components \
+            "https://x-access-token:${RELEASE_REPO_TOKEN}@github.com/Zero-wyc/ZviewerRelease.git" repo
+          cd repo
+          cp /tmp/component "${FILE}"
+          node -e '
+            const fs = require("fs");
+            const file = process.argv[1];
+            const version = process.argv[2];
+            const manifest = "components.json";
+            const data = JSON.parse(fs.readFileSync(manifest, "utf8"));
+            const entry = (data.components || []).find((c) => c.file === file);
+            if (!entry) throw new Error(`components.json 里没有 ${file}`);
+            entry.version = version;
+            entry.size = fs.statSync(file).size;
+            entry.sha256 = process.env.SHA256;
+            data.updatedAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+            fs.writeFileSync(manifest, JSON.stringify(data, null, 2) + "\n");
+            console.log(`${file}: ${entry.version} / ${entry.size} bytes`);
+          ' "${FILE}" "${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${FILE}" components.json
+          if git diff --cached --quiet; then
+            echo "::notice::组件库已是 ${VERSION}，无需提交"
+          else
+            git commit -m "components: 升级 ${FILE} 到 ${VERSION}"
+            git push origin components
+          fi
+          if [ -z "${GITCODE_TOKEN}" ]; then
+            echo "::warning::未配置 GITCODE_TOKEN，GitCode 镜像未更新（客户端默认从那边下载）"
+            exit 0
+          fi
+          # GitCode 侧若是只读镜像仓会回 CH.00905403：GitHub 已是真相源，平台会自行拉取，
+          # 这里只告警，不把已经成功的 GitHub 更新判成失败。
+          if ! git push "https://Zero-wyc:${GITCODE_TOKEN}@gitcode.com/Zero-wyc/ZviewerRelease.git" components; then
+            echo "::warning::GitCode 推送失败（镜像仓只读或令牌失效）；GitHub 已更新，稍后可在 Actions → Sync Release Mirror 补同步"
+          fi

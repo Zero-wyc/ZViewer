@@ -282,6 +282,13 @@ func cloudflaredVersionIsOlder(installed, latest string) bool {
 	return false
 }
 
+// cloudflaredNeedsUpdate 判断本地组件是否要重下：只有明确读到更旧的版本才重下。
+// 探测失败（空串）按「未知」放过——杀软扫描或临时占用都会让 --version 超时，
+// 若据此重下，用户每次启动都要多等一次 55 MB 下载；真损坏时 cloudflared 自己会报错。
+func cloudflaredNeedsUpdate(installed, want string) bool {
+	return installed != "" && cloudflaredVersionIsOlder(installed, want)
+}
+
 // downloadCloudflared 获取 Cloudflare 官方 Windows x64 单文件，先落到同目录临时文件，
 // 确认是合理大小的 PE 文件后再原子改名，避免断线留下损坏的 cloudflared.exe。
 // expectedSHA256 只用于官方 Release 自带校验值的情况（调用方拿不到就传空，例如仓库直链）。
