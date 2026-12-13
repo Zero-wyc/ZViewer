@@ -365,3 +365,65 @@ func TestTunnelProbeAdvice(t *testing.T) {
 		t.Fatalf("unexpected advice for generic error: %q", got)
 	}
 }
+
+func TestClassifyCloudflaredExit(t *testing.T) {
+	// 样本来自 2026.12.0 实测：429 与 5xx 都是退出码 1，只能靠最后一条输出分开。
+	cases := []struct {
+		name     string
+		code     int
+		output   string
+		wantCode string
+		wantText string
+	}{
+		{"graceful stop", 0, "INF Tunnel server stopped", "cloudflared_exit_closed", "正常结束"},
+		{"rate limited", 1, "quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed", "cloudflared_exit_limited", "限流"},
+		{"provisioning 500", 1, "quick tunnel provisioning failed with status 500: internal error", "cloudflared_exit_rejected", "拒绝"},
+		{"dns failure", 1, `ERR failed to connect: dial tcp: lookup region1.v2.argotunnel.com: no such host`, "cloudflared_exit_network", "网络或 DNS"},
+		{"tls failure", 1, "ERR x509: certificate signed by unknown authority", "cloudflared_exit_tls", "TLS"},
+		{"invalid token", 255, "Provided Tunnel token is not valid.", "cloudflared_exit_args", "令牌"},
+		{"flag error", 2, "", "cloudflared_exit_args", "参数"},
+		{"ctrl-c on windows", windowsExitControlC, "", "cloudflared_exit_killed", "强制结束"},
+		{"access violation", windowsExitAccessViolation, "", "cloudflared_exit_crashed", "崩溃"},
+		{"signal on unix", -1, "", "cloudflared_exit_killed", "信号"},
+		{"silent exit", 1, "", "cloudflared_exit_unknown", "没有任何错误输出"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyCloudflaredExit(tc.code, tc.output)
+			if got.ErrorCode != tc.wantCode {
+				t.Fatalf("code=%s, want %s (message=%q)", got.ErrorCode, tc.wantCode, got.Error())
+			}
+			if !strings.Contains(got.Error(), tc.wantText) {
+				t.Fatalf("message %q does not mention %q", got.Error(), tc.wantText)
+			}
+			if tc.code >= 0 && !strings.Contains(got.Error(), fmt.Sprintf("%d", tc.code)) {
+				t.Fatalf("message %q lost exit code %d", got.Error(), tc.code)
+			}
+		})
+	}
+}
+
+func TestTunnelFailureCodeSurvivesWrapping(t *testing.T) {
+	exit := classifyCloudflaredExit(1, "quick tunnel provisioning failed with status 429")
+	wrapped := fmt.Errorf("已自动刷新 5 次，仍无法连通：%w", exit)
+	if got := tunnelFailureCode(wrapped); got != "cloudflared_exit_limited" {
+		t.Fatalf("wrapped exit code=%q", got)
+	}
+	if got := tunnelFailureCode(errCloudflaredDownloadIdle); got != cloudflaredDownloadIdleCode {
+		t.Fatalf("download idle code=%q", got)
+	}
+	if got := tunnelFailureCode(errors.New("普通错误")); got != "" {
+		t.Fatalf("generic error should have no code: %q", got)
+	}
+}
+
+func TestTunnelExitSuffixKeepsReason(t *testing.T) {
+	original := classifyCloudflaredExit(1, "")
+	withSuffix := original.withSuffix("当前地址已失效，未自动更换地址")
+	if !strings.HasSuffix(withSuffix.Error(), "当前地址已失效，未自动更换地址") {
+		t.Fatalf("suffix missing: %q", withSuffix.Error())
+	}
+	if original.Suffix != "" {
+		t.Fatalf("withSuffix mutated the original: %q", original.Suffix)
+	}
+}

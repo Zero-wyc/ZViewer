@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -54,6 +55,179 @@ var errTunnelEdgeWarming = errors.New("Cloudflare 边缘尚未就绪")
 // errTunnelRateLimited 表示 quick tunnel 创建太密被 Cloudflare 限流（HTTP 429）。
 var errTunnelRateLimited = errors.New("Cloudflare 暂时限流")
 
+// cloudflared 的退出码没有公开文档，这里以 2026.12.0 的实测为准：
+//
+//	0    正常结束（Ctrl+C / SIGTERM 走优雅退出，也是 0）
+//	1    一般错误：429 限流、5xx、网络、证书都落在这一类，只能看最后一条输出
+//	2    参数解析失败（用法错误）
+//	255  令牌或必填参数非法（tunnel run --token 给错即 255）
+//	-1   Linux/macOS 被信号杀死（Go 的 ExitCode 对信号终止返回 -1）
+//
+// Windows 上强杀与崩溃是 NTSTATUS，单独列出。
+const (
+	windowsExitControlC        = 3221225786 // 0xC000013A：Ctrl+C / 终端被关闭
+	windowsExitAccessViolation = 3221225477 // 0xC0000005：访问违例，常见于组件损坏或杀软注入
+	windowsExitStackOverflow   = 3221225725 // 0xC00000FD：栈溢出
+	windowsExitFailFast        = 3221226505 // 0xC0000409：/GS 检测，多为杀软或注入
+)
+
+// cloudflaredExitError 把一次异常退出翻译成「原因 + 下一步动作」。
+// 原始退出码保留给日志排查，ErrorCode 给界面做分支（例如提示重新下载组件）。
+type cloudflaredExitError struct {
+	Code      int
+	Reason    string
+	Advice    string
+	ErrorCode string
+	Suffix    string
+}
+
+func (e *cloudflaredExitError) Error() string {
+	label := fmt.Sprintf("退出码 %d", e.Code)
+	if e.Code < 0 {
+		label = "被信号终止"
+	}
+	message := fmt.Sprintf("cloudflared 提前退出（%s）：%s", label, e.Reason)
+	if e.Advice != "" {
+		message += "；" + e.Advice
+	}
+	if e.Suffix != "" {
+		message += "；" + e.Suffix
+	}
+	return message
+}
+
+func (e *cloudflaredExitError) withSuffix(suffix string) *cloudflaredExitError {
+	clone := *e
+	clone.Suffix = suffix
+	return &clone
+}
+
+func windowsExitName(code int) string {
+	switch code {
+	case windowsExitControlC:
+		return "0xC000013A"
+	case windowsExitAccessViolation:
+		return "0xC0000005"
+	case windowsExitStackOverflow:
+		return "0xC00000FD"
+	case windowsExitFailFast:
+		return "0xC0000409"
+	}
+	return ""
+}
+
+func isCloudflaredKilled(code int) bool {
+	return code < 0 || code == 130 || code == 137 || code == 143 ||
+		code == windowsExitControlC || code == windowsExitFailFast
+}
+
+// classifyCloudflaredExit 先按退出码归类，再用最后一条输出细分 code 1：
+// 429 与 5xx 在 cloudflared 里同样是 1，只能靠文案区分。
+func classifyCloudflaredExit(code int, lastOutput string) *cloudflaredExitError {
+	output := strings.TrimSpace(lastOutput)
+	lower := strings.ToLower(output)
+	exit := &cloudflaredExitError{Code: code}
+
+	switch {
+	case code == 0:
+		exit.ErrorCode = "cloudflared_exit_closed"
+		exit.Reason = "连接被主动关闭，进程正常结束"
+		exit.Advice = "多为本机其他程序或用户结束了 cloudflared.exe；重新启动即可，反复出现请检查安全软件"
+		return exit
+	case code == windowsExitAccessViolation || code == windowsExitStackOverflow:
+		exit.ErrorCode = "cloudflared_exit_crashed"
+		exit.Reason = "进程异常崩溃（" + windowsExitName(code) + "）"
+		exit.Advice = "多为组件损坏或被安全软件注入；重新下载 cloudflared 组件后再试，仍崩溃请反馈日志"
+		return exit
+	case isCloudflaredKilled(code):
+		exit.ErrorCode = "cloudflared_exit_killed"
+		exit.Reason = "进程被系统或安全软件强制结束"
+		if name := windowsExitName(code); name != "" {
+			exit.Reason = "进程被 Ctrl+C 或系统强制结束（" + name + "）"
+		}
+		exit.Advice = "把 cloudflared.exe 加入杀毒软件与防火墙白名单后再试"
+		return exit
+	case code == 2 || code == 255 ||
+		strings.Contains(lower, "provided tunnel token is not valid") ||
+		strings.Contains(lower, "flag provided but not defined") ||
+		strings.Contains(lower, "incorrect usage") ||
+		strings.Contains(lower, "is no longer supported"):
+		exit.ErrorCode = "cloudflared_exit_args"
+		exit.Reason = "启动参数或隧道令牌不被接受"
+		exit.Advice = "组件可能损坏或版本过旧；在设置里重新下载 cloudflared 组件后再试"
+		return exit
+	}
+
+	switch {
+	case strings.Contains(lower, "status 429"), strings.Contains(lower, "too many requests"),
+		strings.Contains(lower, "rate limit"), strings.Contains(lower, "tunnelstore request failed"):
+		exit.ErrorCode = "cloudflared_exit_limited"
+		exit.Reason = "Quick Tunnel 创建被 Cloudflare 限流（HTTP 429）"
+		exit.Advice = "等 1-2 分钟再试；仍失败可换网络或改用固定命名隧道"
+	case strings.Contains(lower, "provisioning failed"), strings.Contains(lower, "status 5"):
+		exit.ErrorCode = "cloudflared_exit_rejected"
+		exit.Reason = "Cloudflare 拒绝了隧道创建请求"
+		if detail := clipText(output, 140); detail != "" {
+			exit.Reason += "：" + detail
+		}
+		exit.Advice = "稍后重试；持续失败请检查系统时间、代理与 DNS，或改用固定命名隧道"
+	case strings.Contains(lower, "failed to get tunnel"), strings.Contains(lower, "register tunnel error"),
+		strings.Contains(lower, "unauthorized"):
+		exit.ErrorCode = "cloudflared_exit_rejected"
+		exit.Reason = "Cloudflare 拒绝注册隧道连接"
+		exit.Advice = "检查系统时间是否准确、代理是否拦截；quick tunnel 可直接重新刷新地址"
+	case strings.Contains(lower, "no such host"), strings.Contains(lower, "server misbehaving"),
+		strings.Contains(lower, "dial tcp"), strings.Contains(lower, "i/o timeout"),
+		strings.Contains(lower, "network is unreachable"), strings.Contains(lower, "connection refused"),
+		strings.Contains(lower, "connect: "):
+		exit.ErrorCode = "cloudflared_exit_network"
+		exit.Reason = "无法连到 Cloudflare 边缘（网络或 DNS 不通）"
+		exit.Advice = "检查网络与 DNS（223.5.5.5 / 1.1.1.1），关闭系统代理或 TUN 后重试"
+	case strings.Contains(lower, "x509"), strings.Contains(lower, "certificate"),
+		strings.Contains(lower, "tls:"), strings.Contains(lower, "handshake"):
+		exit.ErrorCode = "cloudflared_exit_tls"
+		exit.Reason = "TLS 握手失败（证书或系统时间异常）"
+		exit.Advice = "校准系统时间；若开了代理或抓包工具，先关闭它们"
+	}
+
+	if exit.ErrorCode != "" {
+		return exit
+	}
+	exit.ErrorCode = "cloudflared_exit_unknown"
+	if output == "" {
+		exit.Reason = "没有任何错误输出就退出了"
+		exit.Advice = "多为被安全软件拦截或组件损坏；重新下载组件后再试"
+		return exit
+	}
+	exit.Reason = "异常退出"
+	if detail := clipText(output, 140); detail != "" {
+		exit.Reason += "：" + detail
+	}
+	exit.Advice = "查看隧道日志；可尝试重新下载组件或切换获取源"
+	return exit
+}
+
+// clipText 按字符截断，避免把一整行日志塞进界面提示。
+func clipText(text string, limit int) string {
+	runes := []rune(strings.TrimSpace(text))
+	if len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit]) + "…"
+}
+
+// tunnelFailureCode 提取给界面用的失败分类；没有分类就返回空串。
+func tunnelFailureCode(err error) string {
+	var exit *cloudflaredExitError
+	if errors.As(err, &exit) {
+		return exit.ErrorCode
+	}
+	if errors.Is(err, errCloudflaredDownloadIdle) {
+		return cloudflaredDownloadIdleCode
+	}
+	return ""
+}
+
 type tunnelHealthPayload struct {
 	Status    string `json:"status"`
 	StartedAt int64  `json:"startedAt"`
@@ -72,6 +246,16 @@ type tunnelCandidate struct {
 	events    chan tunnelEvent
 	url       string
 	latencyMs int64
+	// lastOutput 取最后一条进程输出：退出码只有类别，具体原因仍要看它。
+	lastOutput func() string
+}
+
+// tailOutput 在测试或旧路径没挂 lastOutput 时返回空串，不 panic。
+func (c *tunnelCandidate) tailOutput() string {
+	if c == nil || c.lastOutput == nil {
+		return ""
+	}
+	return c.lastOutput()
 }
 
 func (c *Controller) tunnelReport() TunnelReport {
@@ -514,10 +698,21 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 	if config.Https {
 		args = append(args, "--no-tls-verify", "--origin-server-name", "localhost")
 	}
+	// cloudflared 的 stdout/stderr 由两个 goroutine 并发回调，最后一行要加锁记。
+	var outputMu sync.Mutex
+	lastOutput := ""
+	snapshotOutput := func() string {
+		outputMu.Lock()
+		defer outputMu.Unlock()
+		return lastOutput
+	}
 	proc, err := startProcessContext(attemptCtx, "", exe, args, nil, filepath.Dir(exe), func(line string) {
 		if attemptCtx.Err() != nil {
 			return
 		}
+		outputMu.Lock()
+		lastOutput = c.sanitize(line)
+		outputMu.Unlock()
 		c.log(tunnelPattern.ReplaceAllString(line, "[等待健康检查]"), "tunnel", classifyLevel(line))
 		event := tunnelEvent{url: tunnelPattern.FindString(line), registered: strings.Contains(line, "Registered tunnel connection")}
 		if strings.Contains(line, " ERR ") || strings.Contains(line, "Unable to reach the origin") {
@@ -536,7 +731,7 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 		cancel()
 		return nil, err
 	}
-	candidate := &tunnelCandidate{proc: proc, cancel: cancel, events: events}
+	candidate := &tunnelCandidate{proc: proc, cancel: cancel, events: events, lastOutput: snapshotOutput}
 	defer func() {
 		if resultErr != nil {
 			if err := stopTunnelCandidate(candidate); err != nil {
@@ -567,7 +762,11 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-proc.done:
-			return nil, fmt.Errorf("cloudflared 提前退出（%d）：%s", proc.Wait(), lastError)
+			output := snapshotOutput()
+			if strings.TrimSpace(output) == "" {
+				output = lastError
+			}
+			return nil, classifyCloudflaredExit(proc.Wait(), output)
 		case <-timer.C:
 			return nil, fmt.Errorf("连接建立超时（%s）：%s", readyBudget, lastError)
 		case event := <-events:
@@ -585,7 +784,7 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 	warmingLogged := false
 	candidate.latencyMs, err = checkTunnelCandidate(ctx, func(probeCtx context.Context) (time.Duration, error) {
 		if proc.Exited() {
-			return 0, fmt.Errorf("cloudflared 已退出（%d）", proc.Wait())
+			return 0, classifyCloudflaredExit(proc.Wait(), snapshotOutput())
 		}
 		return probePublicTunnel(probeCtx, candidate.url, startedAt, probeClient)
 	}, func(err error) {
@@ -650,11 +849,10 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 	}()
 	fail := func(err error) {
 		if ctx.Err() == nil {
+			code := tunnelFailureCode(err)
 			c.updateTunnel(generation, "error", err.Error()+tunnelProbeAdvice(err), func() {
 				c.tunnelURL, c.tunnelHealth = "", "unhealthy"
-				if errors.Is(err, errCloudflaredDownloadIdle) {
-					c.tunnelErrorCode = cloudflaredDownloadIdleCode
-				}
+				c.tunnelErrorCode = code
 			})
 			c.log(err.Error(), "tunnel", "ERROR")
 		}
@@ -732,7 +930,8 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 		case <-ctx.Done():
 			return
 		case <-candidate.proc.done:
-			fail(fmt.Errorf("cloudflared 已退出（%d），当前地址已失效；未自动更换地址", candidate.proc.Wait()))
+			exit := classifyCloudflaredExit(candidate.proc.Wait(), candidate.tailOutput())
+			fail(exit.withSuffix("当前地址已失效，未自动更换地址"))
 			return
 		case event := <-candidate.events:
 			originFailed = c.observeTunnelEvent(generation, event, originFailed)
