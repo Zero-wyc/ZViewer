@@ -91,7 +91,10 @@ jobs:
             echo "::error::未配置 Secret RELEASE_REPO_TOKEN（需要对 Zero-wyc/ZviewerRelease 有 contents:write）"
             exit 1
           fi
-          git clone --depth 2 --branch components \
+          # 不能浅克隆：GitCode 会拒绝 shallow push（shallow update not allowed）。
+          # 完整历史里主要是几十个 55 MB 的旧 blob，用 partial clone 只要提交与 tree，
+          # checkout 时按需取当前文件，克隆体积仍然很小。
+          git clone --branch components --single-branch --filter=blob:none \
             "https://x-access-token:${RELEASE_REPO_TOKEN}@github.com/Zero-wyc/ZviewerRelease.git" repo
           cd repo
           cp /tmp/component "${FILE}"
@@ -133,10 +136,10 @@ jobs:
           # 换 HTTP/1.1 并加大 postBuffer 重试，比一次失败就放弃稳。
           gitcode_ok=0
           for attempt in 1 2 3; do
-            # GitCode 是镜像仓，force 覆盖即可；浅克隆拿不到远端全部历史，
-            # 普通 push 会被判成 non-fast-forward（fetch first），force 语义才对。
+            # 本地是完整提交历史（只是 blob 按需），普通 push 就是 fast-forward；
+            # 跨境推 55 MB 偶尔 502，换 HTTP/1.1 并加大 postBuffer 重试。
             if git -c http.version=HTTP/1.1 -c http.postBuffer=536870912 \
-              push --force "https://Zero-wyc:${GITCODE_TOKEN}@gitcode.com/Zero-wyc/ZviewerRelease.git" components; then
+              push "https://Zero-wyc:${GITCODE_TOKEN}@gitcode.com/Zero-wyc/ZviewerRelease.git" components; then
               gitcode_ok=1
               break
             fi
