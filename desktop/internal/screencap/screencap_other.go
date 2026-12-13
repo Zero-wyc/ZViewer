@@ -24,6 +24,8 @@ type Options struct {
 	Quality  int    // JPEG 质量，默认 70（Raw 为 true 时不使用）
 	Method   string // 窗口抓取方式（仅 Windows 有意义）
 	Raw      bool   // 为 true 时推未压缩 I420（仅 Windows 实现支持）
+	// Logf 接收采集侧诊断（仅 Windows 实现会调用，其它平台永远不回调）。
+	Logf func(string)
 }
 
 // Screen 一台显示器（供界面列出可选屏幕）。
