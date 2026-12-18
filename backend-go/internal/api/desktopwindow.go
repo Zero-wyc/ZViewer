@@ -286,12 +286,87 @@ func launchDesktopWindow(exePath, flag, target string) error {
 	return nil
 }
 
-// requestFromLocalMachine 判断请求是否来自本机，回环或本机网卡地址
+// requestFromLocalMachine 判断请求是否来自本机直连。
+//
+// Cloudflare Tunnel、FRP 等反代都从 127.0.0.1 连接后端，只看 RemoteAddr 会把
+// 公网访客误判为本机：隧道请求会带着公网 Host 与 CF-* 转发头，必须排除；
+//
+//	Host 也必须是 localhost、回环地址或本机网卡地址，避免公网域名反代直达。
 func requestFromLocalMachine(r *http.Request) bool {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
+	if r == nil || requestHasForwardedHeaders(r) || !requestHostIsLocal(r.Host) {
+		return false
 	}
+	host := remoteHost(r.RemoteAddr)
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return strings.EqualFold(host, "localhost")
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, local := range localInterfaceIPs() {
+		if local.Equal(ip) && !local.IsUnspecified() {
+			return true
+		}
+	}
+	return false
+}
+
+// requestHasForwardedHeaders 判断请求是否经过 Cloudflare Tunnel / 反代。
+// 这些头由边缘或反代写入，公网流量不会以「本机直连」身份通过。
+func requestHasForwardedHeaders(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	for _, name := range []string{"CF-Ray", "CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP", "Forwarded"} {
+		if strings.TrimSpace(r.Header.Get(name)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// requestHostIsLocal 只接受本机名（localhost / *.localhost）、回环 IP 或本机网卡 IP。
+func requestHostIsLocal(hostport string) bool {
+	host := strings.TrimSpace(hostport)
+	if host == "" {
+		return false
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	} else {
+		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || ip.IsUnspecified() {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, local := range localInterfaceIPs() {
+		if local.Equal(ip) && !local.IsUnspecified() {
+			return true
+		}
+	}
+	return false
+}
+
+// remoteHost 取出 RemoteAddr 中的地址部分（去掉端口与方括号）。
+func remoteHost(remoteAddr string) string {
+	host := strings.TrimSpace(remoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.Trim(host, "[]")
+}
+
+// isLocalAddrText 判断一个已去掉端口的地址是否属于本机直连。
+func isLocalAddrText(host string) bool {
 	ip := net.ParseIP(strings.Trim(host, "[]"))
 	if ip == nil {
 		return strings.EqualFold(host, "localhost")
@@ -300,7 +375,7 @@ func requestFromLocalMachine(r *http.Request) bool {
 		return true
 	}
 	for _, local := range localInterfaceIPs() {
-		if local.Equal(ip) {
+		if local.Equal(ip) && !local.IsUnspecified() {
 			return true
 		}
 	}

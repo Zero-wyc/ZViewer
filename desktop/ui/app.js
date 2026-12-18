@@ -811,7 +811,13 @@
     } else if (!tunnel.available) {
       tunnelBody = `<p class="connect-value is-empty">${tunnel.state === 'health-checking' ? '正在检查本机服务' : tunnel.state === 'downloading' ? '正在获取 cloudflared' : tunnel.state === 'error' ? '启动条件未通过' : '首次使用时自动下载'}</p><p class="connect-note">${esc(tunnel.message || `点击一键启动，程序会通过 ${tunnelSourceName} 获取组件并启动临时隧道。`)}</p>`;
     } else if (tunnel.url) {
-      tunnelBody = `<p class="connect-value"><code>${esc(tunnel.url)}</code></p><p class="connect-note">${tunnel.health === 'degraded' ? esc(tunnel.message) : `启动检查通过 · ${Number(tunnel.latencyMs || 0)} ms · HTTP/2。运行中保持当前地址。`}</p>`;
+      const tunnelStats = [
+        Number(tunnel.connections) > 0 ? `连接 ${Number(tunnel.connections)}` : '',
+        tunnel.edgeLocation ? `边缘 ${esc(tunnel.edgeLocation)}` : '',
+        Number(tunnel.retries) > 0 ? `重试 ${Number(tunnel.retries)}` : ''
+      ].filter(Boolean).join(' · ');
+      const tunnelSummary = `启动检查通过 · ${Number(tunnel.latencyMs || 0)} ms · HTTP/2${tunnelStats ? ` · ${tunnelStats}` : ''}。运行中保持当前地址。`;
+      tunnelBody = `<p class="connect-value"><code>${esc(tunnel.url)}</code></p><p class="connect-note">${tunnel.health === 'degraded' ? esc(tunnel.message) : tunnelSummary}</p>`;
     } else {
       tunnelBody = `<p class="connect-value is-empty">${tunnelLabels[tunnel.state] || '未运行'}</p><p class="connect-note">${esc(tunnel.message || (tunnel.state === 'error' ? '隧道已退出。' : '启动后检查本机源站与公网访问，检查通过才显示地址。'))}</p>`;
     }
@@ -833,7 +839,7 @@
         connectCard({
           name: 'cloud', title: 'Cloudflare Tunnel · 新手推荐', copy: '一键启动，无需额外配置。',
           status: tunnelStatus, tone: tunnel?.state === 'running' ? 'green' : '',
-          body: tunnelBody + linkList(connectLinks.tunnel) + (tunnelSourceVisible ? `<p class="connect-note">组件下载及更新检查共用此源。${tunnelSource === 'proxy' ? '反代不可用时自动回退 GitHub 官方。' : ''}</p>` : ''), actions: tunnelActions
+          body: tunnelBody + linkList(connectLinks.tunnel) + `<p class="connect-note">Quick Tunnel 为免费临时通道，单隧道约 200 并发请求上限；高并发或长期使用建议改用 FRP。</p>` + (tunnelSourceVisible ? `<p class="connect-note">组件下载及更新检查共用此源。${tunnelSource === 'proxy' ? '反代不可用时自动回退 GitHub 官方。' : ''}</p>` : ''), actions: tunnelActions
         })
       }${
         connectCard({

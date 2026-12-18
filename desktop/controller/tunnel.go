@@ -21,7 +21,8 @@ const (
 	tunnelMaxRefreshes = 5
 	// 单次探测 3s：跨境首包 + DNS 冷启动常超过 2s，2s 会把刚建好的隧道判死。
 	tunnelProbeTimeout = 3 * time.Second
-	// 探测间隔 400ms：比原来的 300ms 稍松，给边缘路由收敛留一点时间。
+	// 探测起始间隔 400ms：比原来的 300ms 稍松，给边缘路由收敛留一点时间；
+	// 后续按 1s → 2s → 5s 退避，避免 DNS 等待/预热期间持续高频握手的浪费。
 	tunnelProbeInterval = 400 * time.Millisecond
 	// 连续失败 3 次且至少观察 6s 才判死：真实故障几秒内就能确定，
 	// 而刚注册的隧道常在 1-3s 内先返回 530，不该被两次快速失败带走。
@@ -227,6 +228,10 @@ func clipText(text string, limit int) string {
 
 // tunnelFailureCode 提取给界面用的失败分类；没有分类就返回空串。
 func tunnelFailureCode(err error) string {
+	var cooldown *tunnelCooldownError
+	if errors.As(err, &cooldown) {
+		return tunnelCooldownCode
+	}
 	var exit *cloudflaredExitError
 	if errors.As(err, &exit) {
 		return exit.ErrorCode
@@ -250,11 +255,12 @@ type tunnelEvent struct {
 }
 
 type tunnelCandidate struct {
-	proc      *Proc
-	cancel    context.CancelFunc
-	events    chan tunnelEvent
-	url       string
-	latencyMs int64
+	proc        *Proc
+	cancel      context.CancelFunc
+	events      chan tunnelEvent
+	url         string
+	latencyMs   int64
+	metricsAddr string
 	// lastOutput 取最后一条进程输出：退出码只有类别，具体原因仍要看它。
 	lastOutput func() string
 }
@@ -269,7 +275,7 @@ func (c *tunnelCandidate) tailOutput() string {
 
 func (c *Controller) tunnelReport() TunnelReport {
 	c.mu.RLock()
-	report := TunnelReport{State: c.tunnelState, URL: c.tunnelURL, Health: c.tunnelHealth, LatencyMs: c.tunnelLatencyMs, Message: c.tunnelMessage, ErrorCode: c.tunnelErrorCode, RefreshCount: c.tunnelRefreshCount, MaxRefreshes: tunnelMaxRefreshes, Protocol: "http2"}
+	report := TunnelReport{State: c.tunnelState, URL: c.tunnelURL, Health: c.tunnelHealth, LatencyMs: c.tunnelLatencyMs, Message: c.tunnelMessage, ErrorCode: c.tunnelErrorCode, RefreshCount: c.tunnelRefreshCount, MaxRefreshes: tunnelMaxRefreshes, Protocol: "http2", Connections: c.tunnelConnections, Retries: c.tunnelRetries, EdgeLocation: c.tunnelEdgeLocation}
 	c.mu.RUnlock()
 	report.Available = c.cloudflared() != ""
 	return report
@@ -353,6 +359,7 @@ func (c *Controller) startTunnel() (any, error) {
 	c.tunnelState, c.tunnelHealth = "health-checking", "checking"
 	c.tunnelErrorCode = ""
 	c.tunnelLatencyMs = 0
+	c.tunnelConnections, c.tunnelRetries, c.tunnelEdgeLocation = 0, 0, ""
 	c.mu.Unlock()
 	c.emit()
 	go c.runTunnelSession(ctx, cancel, done, generation, config)
@@ -429,19 +436,43 @@ func tunnelRefreshDelay(index int) time.Duration {
 type tunnelProbeConfig struct {
 	timeout     time.Duration
 	interval    time.Duration
+	backoffs    []time.Duration
 	grace       time.Duration
 	deadline    time.Duration
 	dnsDeadline time.Duration
 	failures    int
 }
 
+var tunnelProbeBackoff = []time.Duration{
+	400 * time.Millisecond,
+	time.Second,
+	2 * time.Second,
+	5 * time.Second,
+}
+
 var defaultTunnelProbeConfig = tunnelProbeConfig{
 	timeout:     tunnelProbeTimeout,
 	interval:    tunnelProbeInterval,
+	backoffs:    tunnelProbeBackoff,
 	grace:       tunnelProbeGrace,
 	deadline:    tunnelProbeDeadline,
 	dnsDeadline: tunnelDNSDeadline,
 	failures:    tunnelProbeFailures,
+}
+
+// tunnelProbeWait 返回第 round 次探测（从 0 开始）后的等待时间；
+// 测试用的短配置没有 backoffs 时沿用固定 interval。
+func tunnelProbeWait(cfg tunnelProbeConfig, round int) time.Duration {
+	if len(cfg.backoffs) == 0 {
+		return cfg.interval
+	}
+	if round < 0 {
+		round = 0
+	}
+	if round >= len(cfg.backoffs) {
+		round = len(cfg.backoffs) - 1
+	}
+	return cfg.backoffs[round]
 }
 
 // Each failed request is bounded to three seconds. Three failures plus a six-second
@@ -454,6 +485,7 @@ func checkTunnelCandidate(ctx context.Context, probe func(context.Context) (time
 func checkTunnelCandidateWith(ctx context.Context, probe func(context.Context) (time.Duration, error), failure func(error), cfg tunnelProbeConfig) (int64, error) {
 	started := time.Now()
 	failures, successes := 0, 0
+	round := 0
 	var elapsed time.Duration
 	var lastErr error
 	var dnsSince, warmingSince time.Time
@@ -512,9 +544,10 @@ func checkTunnelCandidateWith(ctx context.Context, probe func(context.Context) (
 				}
 			}
 		}
-		if err := waitTunnel(ctx, cfg.interval); err != nil {
+		if err := waitTunnel(ctx, tunnelProbeWait(cfg, round)); err != nil {
 			return 0, err
 		}
+		round++
 	}
 }
 
@@ -567,7 +600,7 @@ func newTunnelProbeClient() *http.Client {
 		Transport: &http.Transport{
 			Proxy: http.ProxyFromEnvironment,
 			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-				return dialer.DialContext(ctx, "tcp4", addr)
+				return dialTunnelContext(ctx, dialer, addr)
 			},
 			DisableKeepAlives:   true,
 			TLSHandshakeTimeout: tunnelProbeTimeout,
@@ -586,6 +619,10 @@ func probePublicTunnel(ctx context.Context, candidate string, startedAt int64, c
 	request.Header.Set("User-Agent", "ZViewerDesktop-TunnelHealth")
 	response, err := client.Do(request)
 	if err != nil {
+		// DoH 解析失败已经是分类过的错误，直接保留，避免重复包一层。
+		if errors.Is(err, errTunnelDNSUnpublished) {
+			return 0, err
+		}
 		var dns *net.DNSError
 		if errors.As(err, &dns) {
 			return 0, fmt.Errorf("公网域名解析失败：%w：%v", errTunnelDNSUnpublished, err)
@@ -715,23 +752,34 @@ func (c *Controller) prepareCloudflared(ctx context.Context, generation uint64, 
 	return "", errors.New("没有可用的 cloudflared 获取源")
 }
 
+// waitTunnelProcess 等待取消触发后的优雅退出（Unix 为 SIGTERM），
+// 超时再强杀，避免每次停止都把 cloudflared 直接 TerminateProcess。
+func waitTunnelProcess(proc *Proc, grace time.Duration) error {
+	if proc == nil || proc.Exited() {
+		return nil
+	}
+	select {
+	case <-proc.done:
+		return nil
+	case <-time.After(grace):
+	}
+	if proc.cmd != nil && proc.cmd.Process != nil {
+		_ = proc.cmd.Process.Kill()
+	}
+	select {
+	case <-proc.done:
+		return nil
+	case <-time.After(2 * time.Second):
+		return errors.New("旧隧道进程尚未退出，已取消后续刷新")
+	}
+}
+
 func stopTunnelCandidate(candidate *tunnelCandidate) error {
 	if candidate == nil {
 		return nil
 	}
 	candidate.cancel()
-	if candidate.proc.Exited() {
-		return nil
-	}
-	if candidate.proc.cmd.Process != nil {
-		_ = candidate.proc.cmd.Process.Kill()
-	}
-	select {
-	case <-candidate.proc.done:
-		return nil
-	case <-time.After(2 * time.Second):
-		return errors.New("旧隧道进程尚未退出，已取消后续刷新")
-	}
+	return waitTunnelProcess(candidate.proc, 2*time.Second)
 }
 
 func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64, config Config, exe string, startedAt int64, readyBudget time.Duration) (winner *tunnelCandidate, resultErr error) {
@@ -740,9 +788,15 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 	}
 	attemptCtx, cancel := context.WithCancel(ctx)
 	events := make(chan tunnelEvent, 64)
+	metricsAddr, err := freeTunnelMetricsAddr()
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("无法为 cloudflared 分配本地 metrics 端口：%w", err)
+	}
 	// --edge-ip-version 4：国内不少网络的 IPv6 是黑洞，cloudflared 默认 auto 可能先试 v6
 	// 再回落，注册窗口被白白吃掉；探测侧也固定 tcp4，保证两边走同一条路。
-	args := []string{"tunnel", "--url", tunnelOriginURL(config), "--no-autoupdate", "--protocol", "http2", "--edge-ip-version", "4", "--proxy-connect-timeout", "3s", "--proxy-tls-timeout", "3s"}
+	// --metrics：只绑定 127.0.0.1 的临时端口，用于 /ready 与 /metrics 观测。
+	args := []string{"tunnel", "--url", tunnelOriginURL(config), "--no-autoupdate", "--protocol", "http2", "--edge-ip-version", "4", "--proxy-connect-timeout", "3s", "--proxy-tls-timeout", "3s", "--metrics", metricsAddr}
 	if config.Https {
 		args = append(args, "--no-tls-verify", "--origin-server-name", "localhost")
 	}
@@ -779,7 +833,7 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 		cancel()
 		return nil, err
 	}
-	candidate := &tunnelCandidate{proc: proc, cancel: cancel, events: events, lastOutput: snapshotOutput}
+	candidate := &tunnelCandidate{proc: proc, cancel: cancel, events: events, lastOutput: snapshotOutput, metricsAddr: metricsAddr}
 	defer func() {
 		if resultErr != nil {
 			if err := stopTunnelCandidate(candidate); err != nil {
@@ -904,6 +958,7 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 				c.tunnelURL = ""
 				c.tunnelMessage = "已停止隧道和自动刷新"
 			}
+			c.tunnelConnections, c.tunnelRetries, c.tunnelEdgeLocation = 0, 0, ""
 		}
 		close(done)
 		c.mu.Unlock()
@@ -915,9 +970,14 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 			c.updateTunnel(generation, "error", err.Error()+tunnelProbeAdvice(err), func() {
 				c.tunnelURL, c.tunnelHealth = "", "unhealthy"
 				c.tunnelErrorCode = code
+				c.tunnelConnections, c.tunnelRetries, c.tunnelEdgeLocation = 0, 0, ""
 			})
 			c.log(err.Error(), "tunnel", "ERROR")
 		}
+	}
+	if err := c.checkTunnelCooldown(); err != nil {
+		fail(err)
+		return
 	}
 	var origin tunnelHealthPayload
 	var err error
@@ -955,6 +1015,7 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 			c.tunnelURL = ""
 			c.tunnelHealth = "checking"
 			c.tunnelLatencyMs = 0
+			c.tunnelConnections, c.tunnelRetries, c.tunnelEdgeLocation = 0, 0, ""
 		})
 		if _, err := c.probeTunnelOrigin(ctx, config); err != nil {
 			if c.mainServiceState() != "running" {
@@ -974,18 +1035,25 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 		c.log(fmt.Sprintf("自动刷新隧道 %d/%d：%v", index, tunnelMaxRefreshes, err), "tunnel", "WARN")
 	})
 	if err != nil {
+		if isTunnelRateLimited(err) {
+			until := c.recordTunnelRateLimit(err.Error())
+			c.log("Cloudflare Quick Tunnel 创建被限流，冷却至 "+until.Format("15:04:05"), "tunnel", "WARN")
+			err = fmt.Errorf("%w（已进入限流冷却，约 %s 后可重试）", err, formatTunnelCooldown(time.Until(until)))
+		}
 		fail(err)
 		return
 	}
 	if ctx.Err() != nil {
 		return
 	}
+	c.clearTunnelCooldown()
 	c.updateTunnel(generation, "running", "启动健康检查通过；此后保持当前地址，连接中断时仅在原地址重连。", func() {
 		c.tunnelURL = candidate.url
 		c.tunnelHealth = "healthy"
 		c.tunnelLatencyMs = candidate.latencyMs
 	})
 	c.log(fmt.Sprintf("HTTP/2 隧道健康检查通过：%s，平均耗时 %d ms，自动刷新 %d 次", candidate.url, candidate.latencyMs, c.tunnelReport().RefreshCount), "tunnel", "INFO")
+	go c.watchTunnelRuntime(ctx, generation, candidate, origin.StartedAt)
 	originFailed := false
 	for {
 		select {
@@ -1031,8 +1099,14 @@ func (c *Controller) stopTunnel() error {
 	c.mu.Unlock()
 	c.emit()
 	cancel()
-	if proc != nil && !proc.Exited() && proc.cmd.Process != nil {
-		_ = proc.cmd.Process.Kill()
+	if err := waitTunnelProcess(proc, 3*time.Second); err != nil {
+		// 候选可能还没写回 c.tunnel（探测/下载阶段），继续等会话收尾。
+		select {
+		case <-done:
+			return nil
+		case <-time.After(2 * time.Second):
+			return errors.New("已取消自动刷新，正在等待隧道进程退出")
+		}
 	}
 	select {
 	case <-done:

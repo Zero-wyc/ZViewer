@@ -152,6 +152,9 @@ type Controller struct {
 	tunnelExe          string
 	tunnelHealth       string
 	tunnelLatencyMs    int64
+	tunnelConnections  int
+	tunnelRetries      int
+	tunnelEdgeLocation string
 	tunnelGeneration   uint64
 	tunnelCancel       context.CancelFunc
 	tunnelDone         chan struct{}

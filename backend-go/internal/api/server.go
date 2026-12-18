@@ -230,8 +230,8 @@ func (s *Server) Handler() http.Handler {
 	// 前端产物与 SPA 回退
 	mux.Handle("/", s.spaHandler())
 
-	// 中间件：由外向内 = 恢复 → 日志 → CORS → 路由
-	return s.recoverer(s.requestLogger(s.cors(mux)))
+	// 中间件：由外向内 = 恢复 → 日志 → CORS → gzip 压缩 → 路由
+	return s.recoverer(s.requestLogger(s.cors(s.gzipResponses(mux))))
 }
 
 // recoverer 兜住 panic，单个请求出错不打挂整个进程

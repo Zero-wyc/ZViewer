@@ -46,6 +46,10 @@ type TunnelReport struct {
 	Protocol     string `json:"protocol"`
 	Message      string `json:"message"`
 	ErrorCode    string `json:"errorCode,omitempty"`
+	// 运行期通过 cloudflared 本地 /ready 与 /metrics 刷新，用于界面展示。
+	Connections  int    `json:"connections,omitempty"`
+	Retries      int    `json:"retries,omitempty"`
+	EdgeLocation string `json:"edgeLocation,omitempty"`
 }
 
 // ipv6Sources 均只有 AAAA 记录；按国内可达性排序。

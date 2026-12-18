@@ -95,8 +95,10 @@ func TestResolveDesktopCapabilities(t *testing.T) {
 
 	local := httptest.NewRequest("GET", "/api/desktop/capabilities", nil)
 	local.RemoteAddr = "127.0.0.1:54321"
+	local.Host = "127.0.0.1:31000"
 	remote := httptest.NewRequest("GET", "/api/desktop/capabilities", nil)
 	remote.RemoteAddr = "203.0.113.9:54321"
+	remote.Host = "127.0.0.1:31000"
 
 	cases := []struct {
 		name        string
@@ -186,16 +188,58 @@ func TestResolveDesktopCapabilities(t *testing.T) {
 }
 
 func TestRequestFromLocalMachine(t *testing.T) {
-	cases := map[string]bool{
-		"127.0.0.1:1234":   true,
-		"[::1]:1234":       true,
-		"203.0.113.9:1234": false,
+	cases := []struct {
+		name string
+		addr string
+		host string
+		hdr  map[string]string
+		want bool
+	}{
+		{name: "IPv4 回环直连", addr: "127.0.0.1:1234", host: "127.0.0.1:3333", want: true},
+		{name: "IPv6 回环直连", addr: "[::1]:1234", host: "localhost:3333", want: true},
+		{name: "公网直连", addr: "203.0.113.9:1234", host: "127.0.0.1:3333", want: false},
+		{name: "隧道公网域名", addr: "127.0.0.1:1234", host: "demo-123.trycloudflare.com", want: false},
+		{name: "隧道 CF-Connecting-IP", addr: "127.0.0.1:1234", host: "127.0.0.1:3333", hdr: map[string]string{"CF-Connecting-IP": "198.51.100.8"}, want: false},
+		{name: "隧道 CF-Ray", addr: "127.0.0.1:1234", host: "localhost:3333", hdr: map[string]string{"CF-Ray": "abc-SIN"}, want: false},
+		{name: "本地反代转发头", addr: "127.0.0.1:1234", host: "127.0.0.1:3333", hdr: map[string]string{"X-Forwarded-For": "198.51.100.8"}, want: false},
+		{name: "非本机 Host", addr: "127.0.0.1:1234", host: "example.com", want: false},
 	}
-	for addr, want := range cases {
-		req := httptest.NewRequest("GET", "/", nil)
-		req.RemoteAddr = addr
-		if got := requestFromLocalMachine(req); got != want {
-			t.Fatalf("%s: got %v, want %v", addr, got, want)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/", nil)
+			req.RemoteAddr = tc.addr
+			req.Host = tc.host
+			for key, value := range tc.hdr {
+				req.Header.Set(key, value)
+			}
+			if got := requestFromLocalMachine(req); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestClientIPTrustsForwardedOnlyFromLocalProxy(t *testing.T) {
+	public := httptest.NewRequest("GET", "/", nil)
+	public.RemoteAddr = "203.0.113.9:4321"
+	public.Header.Set("X-Forwarded-For", "198.51.100.1")
+	public.Header.Set("CF-Connecting-IP", "198.51.100.2")
+	if got := clientIP(public); got != "203.0.113.9" {
+		t.Fatalf("公网直连伪造转发头被信任: %q", got)
+	}
+
+	tunnel := httptest.NewRequest("GET", "/", nil)
+	tunnel.RemoteAddr = "127.0.0.1:4321"
+	tunnel.Header.Set("X-Forwarded-For", "198.51.100.2, 198.51.100.1")
+	tunnel.Header.Set("CF-Connecting-IP", "198.51.100.9")
+	if got := clientIP(tunnel); got != "198.51.100.9" {
+		t.Fatalf("隧道请求未优先取 CF-Connecting-IP: %q", got)
+	}
+
+	localProxy := httptest.NewRequest("GET", "/", nil)
+	localProxy.RemoteAddr = "127.0.0.1:4321"
+	localProxy.Header.Set("X-Forwarded-For", "198.51.100.2, 10.0.0.1")
+	if got := clientIP(localProxy); got != "198.51.100.2" {
+		t.Fatalf("本地反代 XFF 第一跳取值错误: %q", got)
 	}
 }

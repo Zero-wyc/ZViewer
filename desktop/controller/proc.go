@@ -66,6 +66,7 @@ func startProcessContext(ctx context.Context, hostExe, target string, extraArgs,
 	} else {
 		cmd = exec.CommandContext(ctx, target, extraArgs...)
 	}
+	configureProcessCancel(cmd)
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
