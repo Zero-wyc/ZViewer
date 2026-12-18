@@ -61,6 +61,26 @@ func TestTunnelRefreshLimitAndCancellation(t *testing.T) {
 			t.Fatalf("healthy candidate was replaced: %d %v", attempts, err)
 		}
 	})
+	t.Run("unpublished dns stops without refreshing", func(t *testing.T) {
+		attempts, refreshes := 0, 0
+		err := runTunnelRefreshes(context.Background(), func(context.Context, int) error {
+			attempts++
+			return fmt.Errorf("检测超时：%w", errTunnelDNSUnpublished)
+		}, func(int, error) { refreshes++ })
+		if !errors.Is(err, errTunnelDNSUnpublished) || attempts != 1 || refreshes != 0 {
+			t.Fatalf("dns waiting triggered a new tunnel: attempts=%d refreshes=%d error=%v", attempts, refreshes, err)
+		}
+	})
+	t.Run("rate limited exit stops without refreshing", func(t *testing.T) {
+		attempts, refreshes := 0, 0
+		err := runTunnelRefreshes(context.Background(), func(context.Context, int) error {
+			attempts++
+			return classifyCloudflaredExit(1, "quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed")
+		}, func(int, error) { refreshes++ })
+		if tunnelFailureCode(err) != "cloudflared_exit_limited" || attempts != 1 || refreshes != 0 {
+			t.Fatalf("rate limit triggered more tunnel creation: attempts=%d refreshes=%d error=%v", attempts, refreshes, err)
+		}
+	})
 }
 
 func TestTunnelShortHealthChecks(t *testing.T) {
@@ -98,6 +118,38 @@ func TestTunnelShortHealthChecks(t *testing.T) {
 		elapsed := time.Since(started)
 		if err == nil || !errors.Is(err, errTunnelEdgeWarming) || calls < 5 || elapsed < cfg.deadline {
 			t.Fatalf("warming errors were treated as hard failures: calls=%d elapsed=%s error=%v", calls, elapsed, err)
+		}
+	})
+	t.Run("dns failure is not a hard failure", func(t *testing.T) {
+		dnsCfg := cfg
+		dnsCfg.deadline = 60 * time.Millisecond
+		dnsCfg.grace = 40 * time.Millisecond
+		dnsCfg.dnsDeadline = 500 * time.Millisecond
+		calls := 0
+		latency, err := checkTunnelCandidateWith(context.Background(), func(context.Context) (time.Duration, error) {
+			calls++
+			if calls <= 8 {
+				return 0, fmt.Errorf("公网域名解析失败：%w：lookup x: no such host", errTunnelDNSUnpublished)
+			}
+			return 10 * time.Millisecond, nil
+		}, func(error) {}, dnsCfg)
+		if err != nil || latency != 10 || calls < 10 {
+			t.Fatalf("dns delay still reached success path: calls=%d latency=%d error=%v", calls, latency, err)
+		}
+	})
+	t.Run("dns unpublished waits for dns deadline", func(t *testing.T) {
+		dnsCfg := cfg
+		dnsCfg.deadline = 80 * time.Millisecond
+		dnsCfg.dnsDeadline = 260 * time.Millisecond
+		calls := 0
+		started := time.Now()
+		_, err := checkTunnelCandidateWith(context.Background(), func(context.Context) (time.Duration, error) {
+			calls++
+			return 0, fmt.Errorf("公网域名解析失败：%w：lookup x: no such host", errTunnelDNSUnpublished)
+		}, func(error) {}, dnsCfg)
+		elapsed := time.Since(started)
+		if err == nil || !errors.Is(err, errTunnelDNSUnpublished) || calls < 5 || elapsed < dnsCfg.dnsDeadline {
+			t.Fatalf("dns waiting did not use its own deadline: calls=%d elapsed=%s error=%v", calls, elapsed, err)
 		}
 	})
 	t.Run("cancel interrupts an in-flight request", func(t *testing.T) {
@@ -331,14 +383,14 @@ func TestTunnelRefreshBackoffGrows(t *testing.T) {
 	}
 }
 
-func TestTunnelProbeClientBypassesProxy(t *testing.T) {
+func TestTunnelProbeClientHonorsProxyEnv(t *testing.T) {
 	client := newTunnelProbeClient()
 	transport, ok := client.Transport.(*http.Transport)
 	if !ok {
 		t.Fatalf("unexpected transport %T", client.Transport)
 	}
-	if transport.Proxy != nil {
-		t.Fatal("probe client must not read system proxy settings")
+	if transport.Proxy == nil {
+		t.Fatal("probe client must honor HTTP_PROXY/HTTPS_PROXY like cloudflared")
 	}
 	if transport.DialContext == nil {
 		t.Fatal("probe client must dial IPv4 explicitly")
@@ -357,6 +409,9 @@ func TestTunnelProbeAdvice(t *testing.T) {
 	}
 	if got := tunnelProbeAdvice(fmt.Errorf("检测超时：%w", errTunnelRateLimited)); !strings.Contains(got, "限流") {
 		t.Fatalf("rate limit advice missing: %q", got)
+	}
+	if got := tunnelProbeAdvice(fmt.Errorf("检测超时：%w", errTunnelDNSUnpublished)); !strings.Contains(got, "DNS") || !strings.Contains(got, "固定命名隧道") {
+		t.Fatalf("unpublished dns advice missing: %q", got)
 	}
 	if got := tunnelProbeAdvice(errors.New("公网域名解析失败：lookup x")); !strings.Contains(got, "DNS") {
 		t.Fatalf("dns advice missing: %q", got)

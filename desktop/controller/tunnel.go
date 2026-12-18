@@ -29,6 +29,10 @@ const (
 	tunnelProbeGrace    = 6 * time.Second
 	// 单个候选的探测硬上限：530 预热不计数失败，但也不能无限等。
 	tunnelProbeDeadline = 15 * time.Second
+	// Cloudflare 临时域名的 DNS 下发可能延迟数分钟（2026-12 官方确认的 quick tunnel
+	// 故障）：域名没解析时不计硬失败，也不换候选（刷新会拿到新域名重新排队），
+	// 而是在原地址上最多等这么久。
+	tunnelDNSDeadline = 2 * time.Minute
 	// 首个候选要过杀软扫描、建 4 条连接、跨境握手，给 28s；后续候选复用已下载的
 	// 组件与 TLS 会话，15s 足够，避免整体启动被拖到几分钟。
 	tunnelReadyTimeout      = 28 * time.Second
@@ -54,6 +58,11 @@ var errTunnelEdgeWarming = errors.New("Cloudflare 边缘尚未就绪")
 
 // errTunnelRateLimited 表示 quick tunnel 创建太密被 Cloudflare 限流（HTTP 429）。
 var errTunnelRateLimited = errors.New("Cloudflare 暂时限流")
+
+// errTunnelDNSUnpublished 表示公网域名还没有解析记录（NXDOMAIN / 解析失败）。
+// 这是 quick tunnel 刚创建后的常态，Cloudflare DNS 下发延迟时可长达数分钟；
+// 不计入硬失败，也不触发自动刷新——刷新会换一个新域名重新排队。
+var errTunnelDNSUnpublished = errors.New("Cloudflare 临时域名尚未解析")
 
 // cloudflared 的退出码没有公开文档，这里以 2026.12.0 的实测为准：
 //
@@ -383,11 +392,25 @@ func runTunnelRefreshes(ctx context.Context, attempt func(context.Context, int) 
 			}
 		}
 		last = attempt(ctx, index)
-		if last == nil || errors.Is(last, errTunnelOrigin) || errors.Is(last, errTunnelCannotRetry) {
+		if last == nil || tunnelShouldStopRefresh(last) {
 			return last
 		}
 	}
 	return fmt.Errorf("已自动刷新 %d 次，仍无法连通：%w", tunnelMaxRefreshes, last)
+}
+
+// tunnelShouldStopRefresh 判断换新隧道也不会好转、必须立即停下的错误：
+//   - 源站不可用或旧进程无法安全退出；
+//   - 临时域名还没下发 DNS：刷新会换成另一个新域名，解析等待重新开始；
+//   - 已触发 Cloudflare quick tunnel 限流（429）：继续创建只会延长限流窗口。
+func tunnelShouldStopRefresh(err error) bool {
+	if err == nil || errors.Is(err, errTunnelOrigin) || errors.Is(err, errTunnelCannotRetry) ||
+		errors.Is(err, errTunnelDNSUnpublished) || errors.Is(err, errTunnelRateLimited) {
+		return true
+	}
+	var exit *cloudflaredExitError
+	return errors.As(err, &exit) &&
+		(exit.ErrorCode == "cloudflared_exit_limited" || exit.ErrorCode == "cloudflared_exit_args")
 }
 
 // tunnelRefreshDelay 返回第 index 次刷新前的等待时间（index 从 1 开始）。
@@ -404,19 +427,21 @@ func tunnelRefreshDelay(index int) time.Duration {
 // tunnelProbeConfig 把探测参数收在一起：生产用默认值，测试传短参数，
 // 既不用为了跑得快去改全局常量，也不用真的等 15 秒。
 type tunnelProbeConfig struct {
-	timeout  time.Duration
-	interval time.Duration
-	grace    time.Duration
-	deadline time.Duration
-	failures int
+	timeout     time.Duration
+	interval    time.Duration
+	grace       time.Duration
+	deadline    time.Duration
+	dnsDeadline time.Duration
+	failures    int
 }
 
 var defaultTunnelProbeConfig = tunnelProbeConfig{
-	timeout:  tunnelProbeTimeout,
-	interval: tunnelProbeInterval,
-	grace:    tunnelProbeGrace,
-	deadline: tunnelProbeDeadline,
-	failures: tunnelProbeFailures,
+	timeout:     tunnelProbeTimeout,
+	interval:    tunnelProbeInterval,
+	grace:       tunnelProbeGrace,
+	deadline:    tunnelProbeDeadline,
+	dnsDeadline: tunnelDNSDeadline,
+	failures:    tunnelProbeFailures,
 }
 
 // Each failed request is bounded to three seconds. Three failures plus a six-second
@@ -431,6 +456,7 @@ func checkTunnelCandidateWith(ctx context.Context, probe func(context.Context) (
 	failures, successes := 0, 0
 	var elapsed time.Duration
 	var lastErr error
+	var dnsSince, warmingSince time.Time
 	for {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -450,18 +476,40 @@ func checkTunnelCandidateWith(ctx context.Context, probe func(context.Context) (
 		} else {
 			lastErr = err
 			successes = 0
-			// 530/1033 是刚拿到 URL 时的常态：边缘知道隧道，但连接器还没注册完。
-			// 把它算成硬失败会让本来 1-2s 后就能用的隧道被提前换掉。
-			if !errors.Is(err, errTunnelEdgeWarming) {
+			dnsPending := errors.Is(err, errTunnelDNSUnpublished)
+			warming := errors.Is(err, errTunnelEdgeWarming)
+			// DNS 还没下发、530/1033 都是刚拿到 URL 时的常态：不计入硬失败。
+			// 尤其域名未解析时不能按 6s 判死，也不能触发刷新换新域名。
+			if !warming && !dnsPending {
 				failures++
 			}
 			failure(err)
 			spent := time.Since(started)
-			if failures >= cfg.failures && spent >= cfg.grace {
-				return 0, fmt.Errorf("连续 %d 次检测未通过：%w", failures, lastErr)
-			}
-			if spent >= cfg.deadline {
-				return 0, fmt.Errorf("检测超时（%s 内未就绪）：%w", cfg.deadline, lastErr)
+			if dnsPending {
+				if dnsSince.IsZero() {
+					dnsSince = time.Now()
+				}
+				limit := cfg.dnsDeadline
+				if limit <= 0 {
+					limit = cfg.deadline
+				}
+				if time.Since(dnsSince) >= limit {
+					return 0, fmt.Errorf("%w（已等待 %s）：%v", errTunnelDNSUnpublished, limit, lastErr)
+				}
+			} else {
+				if failures >= cfg.failures && spent >= cfg.grace {
+					return 0, fmt.Errorf("连续 %d 次检测未通过：%w", failures, lastErr)
+				}
+				if warming {
+					if warmingSince.IsZero() {
+						warmingSince = time.Now()
+					}
+					if time.Since(warmingSince) >= cfg.deadline {
+						return 0, fmt.Errorf("检测超时（%s 内未就绪）：%w", cfg.deadline, lastErr)
+					}
+				} else if spent >= cfg.deadline {
+					return 0, fmt.Errorf("检测超时（%s 内未就绪）：%w", cfg.deadline, lastErr)
+				}
 			}
 		}
 		if err := waitTunnel(ctx, cfg.interval); err != nil {
@@ -509,15 +557,15 @@ func (c *Controller) probeTunnelOrigin(ctx context.Context, config Config) (tunn
 	return health, nil
 }
 
-// newTunnelProbeClient 探测公网隧道时不走系统代理：用户开着 Clash/TUN 时，
-// 探测请求会被代理接管、cloudflared 却按直连走，于是「隧道其实通了、探测判失败」。
-// 固定 IPv4 与 cloudflared 的 --edge-ip-version 4 对齐，避开 IPv6 黑洞。
+// newTunnelProbeClient 探测公网隧道：保留 HTTP_PROXY/HTTPS_PROXY 环境变量支持，
+// 与 cloudflared 使用同一出口——强制直连会把「隧道已通但只能经代理探测」的网络误判为失败。
+// 未配置代理时直连，固定 IPv4 与 cloudflared 的 --edge-ip-version 4 对齐，避开 IPv6 黑洞。
 func newTunnelProbeClient() *http.Client {
 	dialer := &net.Dialer{Timeout: tunnelProbeTimeout, KeepAlive: -1}
 	return &http.Client{
 		Timeout: tunnelProbeTimeout,
 		Transport: &http.Transport{
-			Proxy: nil,
+			Proxy: http.ProxyFromEnvironment,
 			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 				return dialer.DialContext(ctx, "tcp4", addr)
 			},
@@ -540,7 +588,7 @@ func probePublicTunnel(ctx context.Context, candidate string, startedAt int64, c
 	if err != nil {
 		var dns *net.DNSError
 		if errors.As(err, &dns) {
-			return 0, fmt.Errorf("公网域名解析失败：%w", err)
+			return 0, fmt.Errorf("公网域名解析失败：%w：%v", errTunnelDNSUnpublished, err)
 		}
 		return 0, err
 	}
@@ -781,18 +829,30 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 	c.updateTunnel(generation, "health-checking", "已拿到公网地址，正在检测公网访问…", nil)
 	probeClient := newTunnelProbeClient()
 	defer probeClient.CloseIdleConnections()
-	warmingLogged := false
+	warmingLogged, dnsWaiting := false, false
 	candidate.latencyMs, err = checkTunnelCandidate(ctx, func(probeCtx context.Context) (time.Duration, error) {
 		if proc.Exited() {
 			return 0, classifyCloudflaredExit(proc.Wait(), snapshotOutput())
 		}
 		return probePublicTunnel(probeCtx, candidate.url, startedAt, probeClient)
 	}, func(err error) {
+		if errors.Is(err, errTunnelDNSUnpublished) {
+			// DNS 延迟期间每 400ms 一条会刷屏，只提示并记录第一次；同一个域名继续等，
+			// 不刷新换候选（换新域名只会重新排队）。
+			if !dnsWaiting {
+				dnsWaiting = true
+				c.updateTunnel(generation, "health-checking", "Cloudflare 临时域名尚未解析，正在等待 DNS 下发（最长 2 分钟，可手动中断）…", nil)
+				c.log("Cloudflare 临时域名尚未解析，继续等待同一候选："+err.Error(), "tunnel", "INFO")
+			}
+			return
+		}
 		if errors.Is(err, errTunnelEdgeWarming) {
 			// 预热期间每 400ms 一条会刷屏，只记第一次。
 			if !warmingLogged {
-				c.log("Cloudflare 边缘还在路由该地址，继续等待："+err.Error(), "tunnel", "INFO")
 				warmingLogged = true
+				dnsWaiting = false
+				c.updateTunnel(generation, "health-checking", "Cloudflare 边缘还在路由该地址，继续等待…", nil)
+				c.log("Cloudflare 边缘还在路由该地址，继续等待："+err.Error(), "tunnel", "INFO")
 			}
 			return
 		}
@@ -818,10 +878,12 @@ func tunnelProbeAdvice(err error) string {
 		return ""
 	}
 	switch {
+	case errors.Is(err, errTunnelDNSUnpublished):
+		return "。Cloudflare 的临时域名 DNS 尚未下发（官方近期存在分钟级延迟），通常需等几分钟；请稍后重新启动，或改用固定命名隧道。"
 	case errors.Is(err, errTunnelEdgeWarming):
 		return "。Cloudflare 边缘持续返回 530/1033，通常是本机到边缘的线路或 DNS 问题：换手机热点、关闭系统代理后重试；仍不行可改用固定命名隧道。"
 	case errors.Is(err, errTunnelRateLimited):
-		return "。Quick Tunnel 创建被 Cloudflare 限流，等 1-2 分钟再试。"
+		return "。Quick Tunnel 创建被 Cloudflare 限流，等 1-2 分钟再试，或改用固定命名隧道。"
 	case strings.Contains(err.Error(), "域名解析失败"):
 		return "。公网域名解析失败，可能是 DNS 污染：换 DNS（223.5.5.5 / 1.1.1.1）或关闭代理后重试。"
 	}
