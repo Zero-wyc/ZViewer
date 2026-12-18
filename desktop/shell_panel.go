@@ -16,9 +16,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2"
@@ -78,9 +83,22 @@ var (
 // 两种面板共用同一个绑定名：外壳页里 `window.go.main.PanelWindow` 指的就是它，
 // 换 html 不用换调用方式。
 type PanelWindow struct {
+	mu      sync.RWMutex
 	ctx     context.Context
 	pageURL string
 	pinned  atomic.Bool
+}
+
+func (p *PanelWindow) getContext() context.Context {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.ctx
+}
+
+func (p *PanelWindow) setContext(ctx context.Context) {
+	p.mu.Lock()
+	p.ctx = ctx
+	p.mu.Unlock()
 }
 
 // Info 返回 iframe 要加载的地址与当前置顶状态。
@@ -94,18 +112,40 @@ func (p *PanelWindow) Info() (map[string]any, error) {
 // SetPinned 切换窗口置顶。
 func (p *PanelWindow) SetPinned(pinned bool) error {
 	p.pinned.Store(pinned)
-	if p.ctx != nil {
-		runtime.WindowSetAlwaysOnTop(p.ctx, pinned)
+	if ctx := p.getContext(); ctx != nil {
+		runtime.WindowSetAlwaysOnTop(ctx, pinned)
 	}
 	return nil
 }
 
 // Close 关闭面板窗口（只退出这个进程，不影响主窗口的后端）。
 func (p *PanelWindow) Close() error {
-	if p.ctx != nil {
-		runtime.Quit(p.ctx)
+	if ctx := p.getContext(); ctx != nil {
+		runtime.Quit(ctx)
 	}
 	return nil
+}
+
+// show 把已有面板窗口唤到前台（同房间再次打开时复用当前进程）。
+func (p *PanelWindow) show() {
+	ctx := p.getContext()
+	if ctx == nil {
+		return
+	}
+	runtime.WindowUnminimise(ctx)
+	runtime.WindowShow(ctx)
+	runtime.WindowSetAlwaysOnTop(ctx, p.pinned.Load())
+}
+
+// panelInstanceID 按「面板种类 + 房间页面（去掉临时票据查询串）」生成单实例
+// 标识：同一房间重复点击只唤出已有窗口，不同房间仍可各开一个窗口。
+func panelInstanceID(spec panelSpec, pageURL string) string {
+	key := strings.TrimSpace(pageURL)
+	if parsed, err := url.Parse(key); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+		key = parsed.Scheme + "://" + parsed.Host + parsed.Path
+	}
+	sum := sha1.Sum([]byte(key))
+	return "xyz.zviewer.desktop.panel." + spec.windowClass + "." + hex.EncodeToString(sum[:8])
 }
 
 // panelAssets 把根路径改写成专用外壳页，资源仍然走内嵌 ui。
@@ -175,13 +215,21 @@ func runPanelWindow(stateDir, pageURL string, spec panelSpec) {
 		},
 		Bind: []interface{}{window},
 		OnStartup: func(ctx context.Context) {
-			window.ctx = ctx
+			window.setContext(ctx)
 			// Wails 在创建窗口时按 AlwaysOnTop 加 WS_EX_TOPMOST，实测有时不生效，
 			// 这里显式再设一次（浮层必须压在其他窗口之上）。
 			runtime.WindowSetAlwaysOnTop(ctx, true)
 			if spec.placeBottomRight {
-				placeBottomRight(ctx, spec.width, spec.height)
+				// 优先用 Win32 工作区把窗口贴到当前/前台窗口所在显示器的右下角；
+				// 取不到时退回 Wails 的主屏计算。
+				if !placePanelBottomRight(spec.title, spec.width, spec.height) {
+					placeBottomRight(ctx, spec.width, spec.height)
+				}
 			}
+		},
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId:               panelInstanceID(spec, pageURL),
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) { window.show() },
 		},
 		Windows: &windowsopts.Options{
 			Theme:                windowsopts.SystemDefault,

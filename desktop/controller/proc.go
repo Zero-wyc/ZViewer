@@ -217,6 +217,10 @@ func (i inspection) owns(list []int) bool {
 	return false
 }
 
+// inspectTimeout 限制端口归属检查（PowerShell 冷启动 + WMI/CIM 查询可能较慢），
+// 防止助手卡死时把启动/停止流程无限挂住。
+const inspectTimeout = 20 * time.Second
+
 // inspect 校验端口归属：监听端口必须属于 GUI 启动的进程树。
 func (c *Controller) inspect(pid, port int, expected string, udpPort, mediaTCP int) (inspection, error) {
 	args := []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", c.helper,
@@ -227,10 +231,15 @@ func (c *Controller) inspect(pid, port int, expected string, udpPort, mediaTCP i
 	if mediaTCP > 0 {
 		args = append(args, "-MediaTcpPort", strconv.Itoa(mediaTCP))
 	}
-	cmd := exec.Command("powershell.exe", args...)
+	ctx, cancel := context.WithTimeout(context.Background(), inspectTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell.exe", args...)
 	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return inspection{}, errors.New("端口归属检查超时")
+		}
 		return inspection{}, err
 	}
 	var result inspection
@@ -255,10 +264,12 @@ func (c *Controller) kill(proc *Proc, exe string) error {
 		}
 	}
 	if isWindows() {
-		cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 			"-File", c.helper, "-Action", "stop", "-ProcessId", strconv.Itoa(proc.Pid()), "-ExpectedPath", exe)
 		hideWindow(cmd)
 		_ = cmd.Run()
+		cancel()
 	} else if proc.cmd.Process != nil {
 		_ = proc.cmd.Process.Kill()
 	}

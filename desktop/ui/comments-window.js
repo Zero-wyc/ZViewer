@@ -67,17 +67,29 @@
       : '0 1px 2px rgba(255,255,255,0.92), 0 0 4px rgba(255,255,255,0.8), 0 0 1px rgba(255,255,255,0.95)';
   };
 
+  /** iframe 当前来源：只允许同源（后端页面）互发消息，目标也不再用 '*' */
+  const frameOrigin = () => {
+    try {
+      const src = frame.getAttribute('src');
+      return src ? new URL(src, location.href).origin : '';
+    } catch {
+      return '';
+    }
+  };
+  const postToFrame = (message) => {
+    const origin = frameOrigin();
+    if (!origin) return;
+    try { frame.contentWindow?.postMessage(message, origin); } catch { /* iframe 还没就绪，忽略 */ }
+  };
+  const fromFrame = (event) => {
+    const origin = frameOrigin();
+    return Boolean(origin) && event.source === frame.contentWindow && event.origin === origin;
+  };
+
   /** 通知 iframe 应用文字颜色（颜色/描边都写进 CSS 变量） */
   const postStyle = () => {
     const color = colorInput.value;
-    try {
-      frame.contentWindow?.postMessage(
-        { type: 'zviewer:lyrics-style', color, shadow: shadowFor(color) },
-        '*'
-      );
-    } catch {
-      // iframe 还没就绪，忽略
-    }
+    postToFrame({ type: 'zviewer:lyrics-style', color, shadow: shadowFor(color) });
   };
 
   const applyColor = (value) => {
@@ -105,11 +117,7 @@
 
   /** 通知 iframe 展开/收起输入框 */
   const postHover = (value) => {
-    try {
-      frame.contentWindow?.postMessage({ type: 'zviewer:lyrics-hover', hover: value }, '*');
-    } catch {
-      // iframe 还没就绪，忽略
-    }
+    postToFrame({ type: 'zviewer:lyrics-hover', hover: value });
   };
 
   const renderHover = (value) => {
@@ -160,8 +168,9 @@
 
   // iframe 内部把鼠标进入/离开窗口的事件转发过来
   window.addEventListener('message', (event) => {
+    if (!fromFrame(event)) return;
     const data = event.data;
-    if (!data) return;
+    if (!data || typeof data.type !== 'string') return;
     if (data.type === 'zviewer:lyrics-pointer') {
       if (data.hover) renderHover(true);
       else scheduleHide();

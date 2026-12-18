@@ -87,7 +87,7 @@ func (a *App) StartShareAudio(id, mode string, pid uint32, pids []uint32, names 
 	// 这里直接顶掉旧会话，避免「已有音频共享，请先停止」卡死下一次共享。
 	a.roomAudio.supersede(3 * time.Second)
 
-	ctx, cancel := context.WithCancel(a.ctx)
+	ctx, cancel := a.appContext()
 	session := &audioSession{id: id, cancel: cancel, done: make(chan struct{})}
 	s := &a.roomAudio
 	s.Lock()

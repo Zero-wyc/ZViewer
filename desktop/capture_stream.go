@@ -52,6 +52,11 @@ const (
 	// 不花 CPU，页面要 1080p 就给 1080p；回退到 JPEG 时这里仍是省 CPU 的
 	// 保守默认值（1080p JPEG 单帧 40ms 以上，1280 宽才落进 60ms 预算）。
 	captureMaxWidth = 1280
+	// captureMaxClientFrame 限制客户端帧负载：页面只需要发关闭帧/心跳，
+	// 大帧声明一律断开，避免本机任意页面借回环 WS 灌内存。
+	captureMaxClientFrame = 64 << 10
+	// captureClientFrameTimeout 限制「收到帧头后读完这一帧」的耗时。
+	captureClientFrameTimeout = 5 * time.Second
 	// captureFPS 是没指定时的采集帧率；超过机器能力时 screencap 自己丢帧追赶。
 	captureFPS = 20
 	// captureMinFPS/captureMaxFPS 是页面能要求的帧率区间。上限放到 60 是为了
@@ -69,6 +74,9 @@ type captureStream struct {
 	server  *http.Server
 	port    int
 	session *captureSession
+	// allowedOrigins 是页面 iframe 的合法来源（按后端当前可访问地址计算）。
+	// 浏览器握手带 Origin 时必须命中；非浏览器客户端不带 Origin 时仅凭随机会话令牌。
+	allowedOrigins map[string]struct{}
 }
 
 // captureSession 是一次 StartScreenCapture 对应的采集会话。
@@ -119,6 +127,7 @@ func (s *captureStream) stop() {
 	s.mu.Lock()
 	server, session := s.server, s.session
 	s.server, s.port, s.session = nil, 0, nil
+	s.allowedOrigins = nil
 	s.mu.Unlock()
 	if session != nil {
 		session.close()
@@ -130,13 +139,20 @@ func (s *captureStream) stop() {
 	}
 }
 
-// begin 登记一路采集会话并返回监听端口。
-func (s *captureStream) begin(id, token string, cancel context.CancelFunc) (int, error) {
+// begin 登记一路采集会话并返回监听端口。origins 是页面允许的来源列表。
+func (s *captureStream) begin(id, token string, cancel context.CancelFunc, origins []string) (int, error) {
 	s.mu.Lock()
 	if s.server == nil || s.port == 0 {
 		s.mu.Unlock()
 		return 0, errors.New("画面采集服务未启动")
 	}
+	allowed := make(map[string]struct{}, len(origins))
+	for _, origin := range origins {
+		if normalized := normalizeOrigin(origin); normalized != "" {
+			allowed[normalized] = struct{}{}
+		}
+	}
+	s.allowedOrigins = allowed
 	// 页面在「保存捕获设置」和「开始共享」连点时会并发发起两路请求，
 	// 以前这里直接报「已有画面共享」，用户看到的是莫名其妙的失败。
 	// 采集本来同一时刻只留一路，新请求直接接管旧的。
@@ -151,6 +167,30 @@ func (s *captureStream) begin(id, token string, cancel context.CancelFunc) (int,
 		previous.close()
 	}
 	return port, nil
+}
+
+func normalizeOrigin(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return ""
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "http", "https":
+	default:
+		return ""
+	}
+	return strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host)
+}
+
+func (s *captureStream) originAllowed(raw string) bool {
+	origin := normalizeOrigin(raw)
+	if origin == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.allowedOrigins[origin]
+	return ok
 }
 
 // finish 结束匹配 id/token 的会话；token 为空表示只按 id 匹配（StopScreenCapture）。
@@ -205,21 +245,45 @@ func (s *captureStream) authorize(id, token string) bool {
 	return subtle.ConstantTimeCompare([]byte(session.token), []byte(token)) == 1
 }
 
-// attach 把升级后的连接挂到会话上；会话已被停止/已有连接时返回 nil。
+// attach 把升级后的连接挂到会话上；会话已被停止/替换时返回 nil。
+// 同一会话已有旧连接时新连接直接接管并关闭旧连接（页面刷新/旧 TCP 半开不再卡死）。
 func (s *captureStream) attach(id, token string, conn net.Conn) *captureSession {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	session := s.session
 	if session == nil || session.id != id || session.token != token {
+		s.mu.Unlock()
 		return nil
 	}
 	session.mu.Lock()
-	defer session.mu.Unlock()
-	if session.conn != nil {
-		return nil
-	}
+	previous := session.conn
 	session.conn = conn
+	session.mu.Unlock()
+	s.mu.Unlock()
+	if previous != nil && previous != conn {
+		_ = previous.Close()
+	}
 	return session
+}
+
+// disconnect 在客户端连接结束时收尾：只有仍是当前连接（或已被写失败清空）
+// 才结束整路采集；被新连接替换掉的旧连接静默退出，不误停新连接。
+func (s *captureStream) disconnect(id, token string, conn net.Conn) {
+	s.mu.Lock()
+	session := s.session
+	if session == nil || session.id != id || session.token != token {
+		s.mu.Unlock()
+		return
+	}
+	session.mu.Lock()
+	if session.conn != nil && session.conn != conn {
+		session.mu.Unlock()
+		s.mu.Unlock()
+		return
+	}
+	session.conn = nil
+	session.mu.Unlock()
+	s.mu.Unlock()
+	s.finish(id, token)
 }
 
 // ---------------------------------------------------------------- 会话写端
@@ -298,9 +362,26 @@ func (s *captureStream) handleCapture(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "需要 WebSocket 升级", http.StatusBadRequest)
 		return
 	}
+	// 浏览器握手会带 Origin：只允许当前后端页面（内嵌回环地址/局域网地址）
+	// 连接，挡住本机其他站点借回环 WS 偷帧。非浏览器客户端不带 Origin，仍要
+	// 凭随机会话令牌通过 authorize。
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !s.originAllowed(origin) {
+		http.Error(w, "不允许的来源", http.StatusForbidden)
+		return
+	}
+	version := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Version"))
+	if version != "13" {
+		w.Header().Set("Sec-WebSocket-Version", "13")
+		http.Error(w, "仅支持 WebSocket 13", http.StatusUpgradeRequired)
+		return
+	}
 	key := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))
 	if key == "" {
 		http.Error(w, "缺少 Sec-WebSocket-Key", http.StatusBadRequest)
+		return
+	}
+	if rawKey, err := base64.StdEncoding.DecodeString(key); err != nil || len(rawKey) != 16 {
+		http.Error(w, "无效的 Sec-WebSocket-Key", http.StatusBadRequest)
 		return
 	}
 	query := r.URL.Query()
@@ -335,8 +416,8 @@ func (s *captureStream) handleCapture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() {
-		// 连接无论怎么结束，都让这一路采集随会话一起收尾。
-		s.finish(id, token)
+		// 连接无论怎么结束都收尾，但被新连接顶替的旧连接不能停掉新会话。
+		s.disconnect(id, token, conn)
 		_ = conn.Close()
 	}()
 	s.serveClient(conn, session)
@@ -346,27 +427,41 @@ func (s *captureStream) handleCapture(w http.ResponseWriter, r *http.Request) {
 func (s *captureStream) serveClient(conn net.Conn, session *captureSession) {
 	reader := bufio.NewReader(conn)
 	for {
+		// 页面正常时长期不主动发帧：先等字节（此刻不设超时，避免空闲断链）；
+		// 一旦开始收到一帧，再限时读完，防止半截帧一直占着连接。
+		if _, err := reader.Peek(1); err != nil {
+			return
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(captureClientFrameTimeout))
 		opcode, length, err := readClientFrame(reader)
 		if err != nil {
 			return
 		}
-		if opcode == 0x8 { // close
-			session.writeClose()
+		if length > captureMaxClientFrame {
 			return
 		}
 		// 数据帧与控制帧负载都整体丢弃（不解析内容）。
 		if _, err := io.CopyN(io.Discard, reader, int64(length)); err != nil {
 			return
 		}
+		_ = conn.SetReadDeadline(time.Time{})
+		if opcode == 0x8 { // close
+			session.writeClose()
+			return
+		}
 	}
 }
 
-// readClientFrame 解析客户端帧头，返回 opcode 与负载长度，负载留给调用方丢弃。
+// readClientFrame 解析并校验客户端帧头，返回 opcode 与负载长度，负载留给调用方丢弃。
 func readClientFrame(reader *bufio.Reader) (byte, uint64, error) {
 	var head [2]byte
 	if _, err := io.ReadFull(reader, head[:]); err != nil {
 		return 0, 0, err
 	}
+	if head[0]&0x70 != 0 { // RSV 位必须为 0（未协商任何扩展）
+		return 0, 0, errors.New("不支持的 WebSocket 扩展帧")
+	}
+	fin := head[0]&0x80 != 0
 	opcode := head[0] & 0x0f
 	masked := head[1]&0x80 != 0
 	length := uint64(head[1] & 0x7f)
@@ -384,11 +479,19 @@ func readClientFrame(reader *bufio.Reader) (byte, uint64, error) {
 		}
 		length = binary.BigEndian.Uint64(ext[:])
 	}
-	if masked {
-		var mask [4]byte
-		if _, err := io.ReadFull(reader, mask[:]); err != nil {
-			return 0, 0, err
-		}
+	if !masked {
+		// RFC 6455：客户端发往服务端的帧必须掩码。
+		return 0, 0, errors.New("客户端帧未掩码")
+	}
+	if opcode >= 0x8 && (!fin || length > 125) {
+		return 0, 0, errors.New("控制帧格式无效")
+	}
+	if length > captureMaxClientFrame {
+		return 0, 0, errors.New("客户端帧过大")
+	}
+	var mask [4]byte
+	if _, err := io.ReadFull(reader, mask[:]); err != nil {
+		return 0, 0, err
 	}
 	return opcode, length, nil
 }
@@ -539,8 +642,8 @@ func (a *App) startScreenCapture(id string, kind string, target string, options 
 	}
 	// 正常路径下 startup 已经起过；这里再兜一层，避免监听瞬时失败后永久不可用。
 	a.captureStream.start()
-	ctx, cancel := context.WithCancel(a.ctx)
-	port, err := a.captureStream.begin(id, token, cancel)
+	ctx, cancel := a.appContext()
+	port, err := a.captureStream.begin(id, token, cancel, a.captureOrigins())
 	if err != nil {
 		cancel()
 		return "", err
@@ -651,6 +754,37 @@ func (a *App) startScreenCapture(id string, kind string, target string, options 
 		a.emitEvent("share-video-ended", id, message)
 	}()
 	return captureWebSocketURL(port, id, token), nil
+}
+
+// appContext 返回可取消的壳生命周期 context；窗口尚未启动（测试或极早调用）时
+// 用 Background，避免 context.WithCancel(nil) panic。
+func (a *App) appContext() (context.Context, context.CancelFunc) {
+	if a.ctx != nil {
+		return context.WithCancel(a.ctx)
+	}
+	return context.WithCancel(context.Background())
+}
+
+// captureOrigins 汇总浏览器可能加载后端页面的来源：内嵌回环地址、主地址与
+// 局域网地址。采集 WebSocket 只接受这些 Origin。
+func (a *App) captureOrigins() []string {
+	if a.core == nil || a.core.Ctrl() == nil {
+		return nil
+	}
+	ctrl := a.core.Ctrl()
+	raw := []string{ctrl.EmbedURL(), ctrl.WebURL()}
+	raw = append(raw, ctrl.WebURLs()...)
+	seen := map[string]bool{}
+	var out []string
+	for _, value := range raw {
+		origin := normalizeOrigin(value)
+		if origin == "" || seen[origin] {
+			continue
+		}
+		seen[origin] = true
+		out = append(out, origin)
+	}
+	return out
 }
 
 // emitEvent 向页面发事件；窗口正在关闭时 Wails 会 panic，这里吞掉——

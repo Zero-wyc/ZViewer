@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -43,7 +44,11 @@ type App struct {
 	// 而不是把「还没起来」误报成「端口可能被占用」。
 	webStarting atomic.Bool
 	tray        *trayIcon
-	quitting    atomic.Bool
+	// quitState 是退出流程状态机：只有清理全部完成（quitReady）后才允许
+	// Wails 真正关闭窗口，避免清理中途再次点关闭把进程提前杀掉。
+	quitState   atomic.Int32
+	quitNotice  sync.Once
+	cleanupOnce sync.Once
 	roomAudio   shareAudioState
 	// darkTheme 记录页面当前主题：Windows 10 的亚克力着色要跟着它走。
 	darkTheme atomic.Bool
@@ -118,25 +123,47 @@ func (a *App) assetMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+const (
+	// quitStateIdle 正常运行；quitStateStopping 正在清理受管服务与资源；
+	// quitStateReady 清理完成，可以放行 Wails 关闭窗口。
+	quitStateIdle int32 = iota
+	quitStateStopping
+	quitStateReady
+)
+
+// quitTimeout 是退出时等待在途启停操作 + 停止受管进程的总预算。
+// 旧实现先在 quit() 里等 60 秒、ShutdownManaged 里又等 60 秒，一旦
+// 有操作卡住要串行拖满两分钟；这里只保留一层等待。
+const quitTimeout = 60 * time.Second
+
 func (a *App) beforeClose(ctx context.Context) bool {
-	if a.quitting.Load() {
+	switch a.quitState.Load() {
+	case quitStateReady:
 		return false
+	case quitStateStopping:
+		// 清理尚未完成：拦住二次关闭，避免窗口先消失、服务却还没停完。
+		a.quitNotice.Do(func() {
+			if a.tray != nil {
+				a.tray.balloon("ZViewer 正在退出", "正在停止受管服务，请稍候…")
+			}
+		})
+		return true
 	}
 	a.requestClose()
 	return true
 }
 
 func (a *App) shutdown(ctx context.Context) {
-	a.roomAudio.stop("")
-	a.captureStream.stop()
-	a.core.StopCrawler()
-	if a.tray != nil {
-		a.tray.remove()
-	}
+	// Wails 真正关闭窗口时兜底再收一次：正常途径 quit() 已清理完（Once 幂等），
+	// 系统注销/关机直接触发 OnShutdown 时也能回收子进程并移除托盘图标。
+	a.cleanup()
 }
 
 func (a *App) requestClose() {
-	if a.tray != nil && a.core.Ctrl().Snapshot().Config.CloseToTray && !a.quitting.Load() {
+	if a.quitState.Load() != quitStateIdle {
+		return
+	}
+	if a.tray != nil && a.core.Ctrl().Snapshot().Config.CloseToTray {
 		runtime.WindowHide(a.ctx)
 		return
 	}
@@ -144,28 +171,38 @@ func (a *App) requestClose() {
 }
 
 func (a *App) quit() {
-	if !a.quitting.CompareAndSwap(false, true) {
+	if !a.quitState.CompareAndSwap(quitStateIdle, quitStateStopping) {
 		return
 	}
 	a.core.SetQuitting()
 	go func() {
-		// 等正在进行的启停操作收尾，最多 60 秒，避免留下半截进程。
-		for index := 0; index < 600 && a.core.Ctrl().Busy(); index++ {
-			sleep(100)
+		a.cleanup()
+		a.quitState.Store(quitStateReady)
+		if a.ctx != nil {
+			runtime.Quit(a.ctx)
 		}
-		a.core.ShutdownManaged()
+	}()
+}
+
+// cleanup 回收桌面壳持有的全部资源；同步执行且只执行一次。
+func (a *App) cleanup() {
+	a.cleanupOnce.Do(func() {
+		if a.tray != nil {
+			// 托盘先收起：退出过程中不再响应菜单里的启停/打开页面。
+			a.tray.remove()
+		}
+		a.roomAudio.stop("")
+		a.captureStream.stop()
+		a.core.StopCrawler()
 		if a.web != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			_ = a.web.Close(ctx)
 			cancel()
 		}
-		if a.tray != nil {
-			a.tray.remove()
-		}
-		if a.ctx != nil {
-			runtime.Quit(a.ctx)
-		}
-	}()
+		ctx, cancel := context.WithTimeout(context.Background(), quitTimeout)
+		a.core.ShutdownManagedContext(ctx)
+		cancel()
+	})
 }
 
 func (a *App) showWindow() {
@@ -261,7 +298,7 @@ func (a *App) Window(action string) error {
 		runtime.WindowHide(a.ctx)
 	case "tray-menu":
 		if a.tray != nil {
-			a.tray.popup()
+			a.tray.requestPopup()
 		}
 	default:
 		return errors.New("未知窗口操作")

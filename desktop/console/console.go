@@ -6,6 +6,7 @@ package console
 // 于是两边行为一致，Linux 也能用同一份控制台逻辑。
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -61,12 +62,17 @@ type Console struct {
 	host   Host
 
 	quitting atomic.Bool
+	// done 在 SetQuitting 时关闭，让所有后台轮询立即醒来退出，
+	// 而不是等 2s/6s/8s 的 ticker 或一次阻塞的网络请求。
+	done     chan struct{}
+	doneOnce sync.Once
 }
 
 // New 初始化控制器与爬虫桥接。此时不会启动任何服务，启动时机由 StartBackground
 // 或界面上的「启动服务」决定。
 func New(opts Options) (*Console, error) {
 	console := &Console{
+		done:               make(chan struct{}),
 		exeDir:             opts.ExeDir,
 		stateDir:           opts.StateDir,
 		root:               opts.Root,
@@ -149,8 +155,23 @@ func (c *Console) CrawlerRoot() string {
 	return c.crawler.root
 }
 
-// SetQuitting 通知后台轮询（更新检查/人机验证）退出。
-func (c *Console) SetQuitting() { c.quitting.Store(true) }
+// SetQuitting 通知后台轮询（外部后端发现/更新检查/人机验证）立即退出。
+func (c *Console) SetQuitting() {
+	c.quitting.Store(true)
+	c.doneOnce.Do(func() {
+		if c.done != nil {
+			close(c.done)
+		}
+	})
+}
+
+// stopping 返回退出通知通道；未初始化时返回 nil（select 会忽略 nil 通道）。
+func (c *Console) stopping() <-chan struct{} {
+	if c == nil {
+		return nil
+	}
+	return c.done
+}
 
 // ---------------------------------------------------------------- 生命周期
 
@@ -199,7 +220,13 @@ func (c *Console) watchExternalBackend() {
 	}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
-	for range ticker.C {
+	stop := c.stopping()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
 		if c.quitting.Load() {
 			return
 		}
@@ -213,8 +240,13 @@ func (c *Console) watchExternalBackend() {
 func (c *Console) checkUpdatesPeriodically() {
 	timer := time.NewTimer(6 * time.Second)
 	defer timer.Stop()
+	stop := c.stopping()
 	for {
-		<-timer.C
+		select {
+		case <-stop:
+			return
+		case <-timer.C:
+		}
 		if c.quitting.Load() {
 			return
 		}
@@ -247,13 +279,30 @@ func (c *Console) Emit(name string, payload any) {
 
 // ShutdownManaged 等待进行中的操作结束（最多 60 秒）后停止受管进程。
 func (c *Console) ShutdownManaged() {
-	for index := 0; index < 600 && c.ctrl.Busy(); index++ {
-		time.Sleep(100 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	c.ShutdownManagedContext(ctx)
+}
+
+// ShutdownManagedContext 在 ctx 预算内等待进行中的启停操作收尾，再停止受管进程。
+// 等待期间 ctx 到期仍会尝试停止（此时若操作仍占着锁会返回明确错误并记日志）。
+func (c *Console) ShutdownManagedContext(ctx context.Context) error {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for c.ctrl.Busy() {
+		select {
+		case <-ctx.Done():
+			goto stop
+		case <-ticker.C:
+		}
 	}
-	if err := c.ctrl.Shutdown(); err != nil {
+stop:
+	err := c.ctrl.Shutdown()
+	if err != nil {
 		c.ctrl.Log("停止受管服务失败："+err.Error(), "console", "ERROR")
 	}
 	c.StopCrawler()
+	return err
 }
 
 // StopCrawler 回收爬虫桥接（引擎随后端退出，这里只是清钩子）。

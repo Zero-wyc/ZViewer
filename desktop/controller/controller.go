@@ -247,6 +247,20 @@ func (c *Controller) emit() {
 
 var ansiPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
 var secretPattern = regexp.MustCompile(`(?i)((?:token|secret|password|密码|authorization|cookie|SESSDATA|bili_jct)\s*[:=：]\s*)([^\r\n]+)`)
+var secretEnvKeyPattern = regexp.MustCompile(`(?i)SECRET|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY`)
+
+// appendRedaction 追加一个待脱敏值：太短的值替换会误伤正常日志，重复值不再追加。
+func appendRedaction(list []string, value string) []string {
+	if len([]rune(value)) < 4 {
+		return list
+	}
+	for _, existing := range list {
+		if existing == value {
+			return list
+		}
+	}
+	return append(list, value)
+}
 
 func (c *Controller) sanitize(text string) string {
 	message := ansiPattern.ReplaceAllString(text, "")
@@ -602,10 +616,22 @@ func (c *Controller) environment() ([]string, error) {
 	config := c.store.Value
 	paths := c.certs.Paths()
 
-	redactions := []string{c.voiceKey, c.voiceSecret}
+	// 壳内随机令牌、语音密钥与 .env / 父进程环境里的密钥值都必须在日志里隐藏。
+	redactions := []string{}
+	for _, secret := range []string{c.voiceKey, c.voiceSecret, c.desktopToken} {
+		redactions = appendRedaction(redactions, secret)
+	}
+	for _, entry := range os.Environ() {
+		if index := strings.Index(entry, "="); index > 0 {
+			key, value := entry[:index], entry[index+1:]
+			if secretEnvKeyPattern.MatchString(key) {
+				redactions = appendRedaction(redactions, value)
+			}
+		}
+	}
 	for key, value := range values {
-		if regexp.MustCompile(`SECRET|TOKEN|PASSWORD|API_KEY`).MatchString(key) && value != "" {
-			redactions = append(redactions, value)
+		if secretEnvKeyPattern.MatchString(key) {
+			redactions = appendRedaction(redactions, value)
 		}
 	}
 	c.mu.Lock()
@@ -1071,7 +1097,7 @@ func (c *Controller) StartFrp() (any, error) {
 		}
 		if token != "" {
 			c.mu.Lock()
-			c.redactions = append(c.redactions, token)
+			c.redactions = appendRedaction(c.redactions, token)
 			c.mu.Unlock()
 		}
 		if err := c.checkFrpVersion(); err != nil {

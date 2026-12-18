@@ -78,10 +78,11 @@ func verifyAdminLogin(root, username, password string) adminVerdict {
 
 	verdict, err := checkAdminAccount(path, username, password)
 	if err != nil {
-		// 表还没建、库文件损坏、驱动打不开：都当作「库未就绪」。
-		// 真实的读取错误仍要留痕，否则用户只会看到「请用 root/root」而不知道为什么。
+		// 表还没建、库文件损坏、驱动打不开：都当作「库未就绪」，继续允许
+		// root/root 兜底以便用户能进控制台恢复后端。底层错误不直接回给
+		// 浏览器（可能包含本机路径/驱动细节），只返回统一说明。
 		fallback := fallbackVerdict(username, password)
-		fallback.Reason = fallback.Reason + "（数据库不可用：" + err.Error() + "）"
+		fallback.Reason = fallback.Reason + "（数据库暂不可用）"
 		return fallback
 	}
 	return verdict

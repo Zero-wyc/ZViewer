@@ -380,9 +380,9 @@
       web: true,
       auth: {
         status: () => api('/api/auth/status'),
-        login: password => authRequest('/api/auth/login', { password }),
-        // 服务启动即生成随机密码，不再有「首次设置」；空 new 表示重置为随机密码。
-        resetPassword: current => authRequest('/api/auth/password', { current, new: '' }),
+        // 控制台账号跟随 ZViewer 超级管理员（root），登录需要用户名 + 密码；
+        // 改密请到 ZViewer 管理端修改，这里不再提供不存在的改密接口。
+        login: (username, password) => authRequest('/api/auth/login', { username, password }),
         logout: () => authRequest('/api/auth/logout', {})
       }
     };

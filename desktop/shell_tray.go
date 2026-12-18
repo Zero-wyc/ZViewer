@@ -18,6 +18,7 @@ import (
 const (
 	wmApp            = 0x8000
 	wmTrayCallback   = wmApp + 1
+	wmTrayMenu       = wmApp + 2
 	wmRButtonUp      = 0x0205
 	wmLButtonUp      = 0x0202
 	wmClose          = 0x0010
@@ -63,6 +64,7 @@ var (
 	procGetModuleHandle  = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
 	procUnregisterClass  = user32.NewProc("UnregisterClassW")
 	procPostQuitMessage  = user32.NewProc("PostQuitMessage")
+	procDestroyIcon      = user32.NewProc("DestroyIcon")
 )
 
 type point struct {
@@ -114,10 +116,13 @@ type notifyIconData struct {
 }
 
 type trayIcon struct {
-	app  *App
-	hwnd uintptr
-	mu   sync.Mutex
-	done bool
+	app      *App
+	hwnd     uintptr
+	mu       sync.Mutex
+	done     bool
+	popping  bool
+	iconOnce sync.Once
+	icon     uintptr
 }
 
 func utf16Ptr(value string) *uint16 {
@@ -218,12 +223,17 @@ func (t *trayIcon) notify(modify bool, tooltip string) error {
 }
 
 func (t *trayIcon) iconHandle() uintptr {
-	path := filepath.Join(t.app.core.StateDir(), "app.ico")
-	if !fileExists(path) {
-		_ = os.WriteFile(path, appIconICO, 0o600)
-	}
-	handle, _, _ := procLoadImage.Call(0, uintptr(unsafe.Pointer(utf16Ptr(path))), imageIcon, 0, 0, 0x0010) // LR_LOADFROMFILE
-	return handle
+	// 图标句柄长期复用并在 remove() 销毁：每次 refresh 都 LoadImage 会持续泄漏
+	// USER/GDI 句柄（状态推送频繁，长时间运行句柄数只增不减）。
+	t.iconOnce.Do(func() {
+		path := filepath.Join(t.app.core.StateDir(), "app.ico")
+		if !fileExists(path) {
+			_ = os.WriteFile(path, appIconICO, 0o600)
+		}
+		handle, _, _ := procLoadImage.Call(0, uintptr(unsafe.Pointer(utf16Ptr(path))), imageIcon, 0, 0, 0x0010) // LR_LOADFROMFILE
+		t.icon = handle
+	})
+	return t.icon
 }
 
 func (t *trayIcon) tooltip() string {
@@ -290,6 +300,10 @@ func (t *trayIcon) remove() {
 	data := notifyIconData{Wnd: t.hwnd, ID: 1}
 	data.Size = uint32(unsafe.Sizeof(data))
 	procShellNotifyIcon.Call(2, uintptr(unsafe.Pointer(&data))) // NIM_DELETE
+	if t.icon != 0 {
+		procDestroyIcon.Call(t.icon)
+		t.icon = 0
+	}
 	if t.hwnd != 0 {
 		// DestroyWindow 只能由创建它的线程调用，这里交给托盘消息循环收尾。
 		procPostMessage.Call(t.hwnd, wmClose, 0, 0)
@@ -319,10 +333,15 @@ func trayWindowProc(hwnd, message, wparam, lparam uintptr) uintptr {
 		procPostQuitMessage.Call(0)
 		return 0
 	}
+	if message == wmTrayMenu && tray != nil {
+		// 跨线程请求弹出菜单：在托盘窗口所属线程执行 TrackPopupMenu。
+		tray.popup()
+		return 0
+	}
 	if message == wmTrayCallback && tray != nil {
 		switch uint32(lparam) & 0xFFFF {
 		case wmLButtonUp:
-			tray.app.showWindow()
+			go tray.app.showWindow()
 		case wmRButtonUp:
 			tray.popup()
 		}
@@ -332,11 +351,33 @@ func trayWindowProc(hwnd, message, wparam, lparam uintptr) uintptr {
 	return result
 }
 
-// popup 弹出托盘右键菜单。
-func (t *trayIcon) popup() {
-	if t == nil || t.hwnd == 0 {
+// requestPopup 从任意 goroutine 请求弹出托盘菜单。
+//
+// TrackPopupMenu 要求 owner 窗口与调用线程同属消息循环线程：Wails 绑定调用
+// 跑在别的 goroutine，直接 popup 会卡死或菜单一闪而过。这里 PostMessage 到
+// 托盘窗口线程，由 wmTrayMenu 执行真正的弹出。
+func (t *trayIcon) requestPopup() {
+	if t == nil {
 		return
 	}
+	if t.hwnd != 0 {
+		procPostMessage.Call(t.hwnd, wmTrayMenu, 0, 0)
+	}
+}
+
+// popup 弹出托盘右键菜单（必须在托盘窗口线程调用）。
+func (t *trayIcon) popup() {
+	if t == nil || t.hwnd == 0 || t.popping {
+		return
+	}
+	t.mu.Lock()
+	done := t.done
+	t.mu.Unlock()
+	if done {
+		return
+	}
+	t.popping = true
+	defer func() { t.popping = false }()
 	snapshot := t.app.core.Ctrl().Snapshot()
 	status := map[string]string{
 		"stopped": "未启动", "starting": "启动中", "running": "运行中", "stopping": "停止中", "error": "异常",
@@ -389,7 +430,7 @@ func (t *trayIcon) runMenuCommand(id uint32) {
 	}
 	switch id {
 	case menuShow:
-		app.showWindow()
+		go app.showWindow()
 	case menuToggle:
 		if app.core.Ctrl().Snapshot().Pid != nil {
 			run(func() error { _, err := app.core.Ctrl().Stop(); return err })
@@ -400,15 +441,21 @@ func (t *trayIcon) runMenuCommand(id uint32) {
 		run(func() error { _, err := app.core.Ctrl().Restart(); return err })
 	case menuOpenWeb:
 		// 与界面上的「打开网页端」一致：内嵌到控制台网页端页，服务未启动时后台拉起。
-		app.showWindow()
-		app.Navigate("web")
-		run(func() error { return app.core.EnsureBackend() })
+		run(func() error {
+			app.showWindow()
+			app.Navigate("web")
+			return app.core.EnsureBackend()
+		})
 	case menuCli:
-		app.showWindow()
-		app.Navigate("cli")
+		go func() {
+			app.showWindow()
+			app.Navigate("cli")
+		}()
 	case menuLogs:
-		app.showWindow()
-		app.Navigate("logs")
+		go func() {
+			app.showWindow()
+			app.Navigate("logs")
+		}()
 	case menuQuit:
 		app.quit()
 	}

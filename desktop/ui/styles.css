@@ -1102,6 +1102,19 @@ dialog p { margin-top: 8px; color: var(--text-secondary); font-size: 12px; line-
 }
 #web-view[hidden] { display: none !important; }
 #web-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+/* 后端尚未就绪时 iframe 先不加载，避免显示连接失败/自签证书错误页。 */
+#web-view { position: relative; }
+#web-view.web-pending #web-frame { visibility: hidden; }
+#web-view.web-pending::after {
+  content: '正在启动本地服务，请稍候…';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  opacity: .7;
+  pointer-events: none;
+}
 .web-toolbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 #main[data-view="web"] .web-toolbar { margin-bottom: 0; }
 .web-address { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 280px; }

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"zviewer/desktop/controller"
 )
 
 // embedSessionTTL 是票据缓存时长：access token 有效期 24h，取一半多留余量
@@ -52,7 +54,7 @@ func (a *App) EmbedAuthQuery() (string, error) {
 		return embedSessionCache.query, nil
 	}
 
-	query := a.fetchEmbedAuthQuery(origin, ctrl.DesktopToken())
+	query := a.fetchEmbedAuthQuery(ctrl, origin, ctrl.DesktopToken())
 	if query == "" {
 		return "", nil
 	}
@@ -62,7 +64,7 @@ func (a *App) EmbedAuthQuery() (string, error) {
 	return query, nil
 }
 
-func (a *App) fetchEmbedAuthQuery(origin, desktopToken string) string {
+func (a *App) fetchEmbedAuthQuery(ctrl *controller.Controller, origin, desktopToken string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), embedSessionTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/desktop/session", nil)
@@ -70,7 +72,8 @@ func (a *App) fetchEmbedAuthQuery(origin, desktopToken string) string {
 		return ""
 	}
 	request.Header.Set("X-Desktop-Token", desktopToken)
-	response, err := http.DefaultClient.Do(request)
+	// 走控制器的本地客户端：HTTPS 兜底地址下信任本地自签 CA。
+	response, err := ctrl.LocalHTTPClient(embedSessionTimeout).Do(request)
 	if err != nil {
 		return ""
 	}

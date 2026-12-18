@@ -22,6 +22,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -80,6 +81,11 @@ type Server struct {
 
 	downloadMu sync.Mutex
 	downloads  map[string]downloadEntry
+
+	// done 通知维护协程退出；Close 时关闭（closeOnce 保证幂等）。
+	done      chan struct{}
+	closeOnce sync.Once
+	wg        sync.WaitGroup
 }
 
 // normalizePort 把非法端口归一为默认端口。
@@ -126,6 +132,7 @@ func New(cfg Config) (*Server, error) {
 		hub:       newHub(),
 		webFS:     webFS,
 		downloads: map[string]downloadEntry{},
+		done:      make(chan struct{}),
 	}, nil
 }
 
@@ -164,7 +171,11 @@ func (s *Server) Start() error {
 			s.logger.Printf("网页控制台已停止：%v", serveErr)
 		}
 	}()
-	go s.maintenance()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.maintenance()
+	}()
 	return nil
 }
 
@@ -202,22 +213,32 @@ func (s *Server) Addr() string {
 	return s.listener.Addr().String()
 }
 
-// Close 优雅关闭：先断开 SSE，再关 HTTP。
+// Close 优雅关闭：先断开 SSE，再关 HTTP，并等维护协程退出。
 func (s *Server) Close(ctx context.Context) error {
-	s.hub.closeAll()
-	if s.httpServer == nil {
-		return nil
+	if s.done != nil {
+		s.closeOnce.Do(func() { close(s.done) })
 	}
-	return s.httpServer.Shutdown(ctx)
+	s.hub.closeAll()
+	var err error
+	if s.httpServer != nil {
+		err = s.httpServer.Shutdown(ctx)
+	}
+	s.wg.Wait()
+	return err
 }
 
 // maintenance 周期性清理会话、下载令牌与限速记录。
 func (s *Server) maintenance() {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
-	for range ticker.C {
-		s.auth.pruneSessions()
-		s.pruneDownloads()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-ticker.C:
+			s.auth.pruneSessions()
+			s.pruneDownloads()
+		}
 	}
 }
 
@@ -759,7 +780,8 @@ func (s *Server) InitialAdmin(admin controller.InitialAdmin) {
 		"username": admin.Username,
 		"password": admin.Password,
 	})
-	s.logger.Printf("已创建初始管理员账号：%s / %s", admin.Username, admin.Password)
+	// 密码只经界面提示展示一次，不写普通日志（日志会被导出/排查时转发）。
+	s.logger.Printf("已创建初始管理员账号：%s（初始密码仅通过界面提示显示）", admin.Username)
 }
 
 // ---------------------------------------------------------------- 工具函数
@@ -791,6 +813,10 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func decodeJSON(r *http.Request, target any) error {
+	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil ||
+		!strings.EqualFold(mediaType, "application/json") {
+		return errors.New("Content-Type 必须是 application/json")
+	}
 	defer r.Body.Close()
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 16<<20))
 	return decoder.Decode(target)
@@ -825,7 +851,21 @@ func sanitizeFileName(name string) string {
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	// 只有本机回环来的请求才可能是同机反代（cloudflared / nginx / Caddy）：
+	// 从这些头还原真实来源 IP，否则登录限速会把所有公网用户都算成 127.0.0.1，
+	// 一个人输错五次就能把管理员锁住。公网直连一律不信转发头。
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(cf) != nil {
+			return cf
+		}
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			first := strings.TrimSpace(strings.Split(forwarded, ",")[0])
+			if net.ParseIP(first) != nil {
+				return first
+			}
+		}
 	}
 	return host
 }

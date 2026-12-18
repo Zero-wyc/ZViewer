@@ -40,6 +40,10 @@ func newHub() *hub {
 }
 
 // subscribe 注册一个连接，返回事件通道与注销函数。
+//
+// 订阅通道只会在持有 h.mu 时关闭，而 broadcast 也在同一把锁内做非阻塞
+// 发送：这样取消/关闭连接不可能与广播并发，杜绝向已关闭 channel 发送导致
+// 整个桌面壳 panic。发送本身带缓冲且 default 丢弃，持锁不会阻塞。
 func (h *hub) subscribe() (<-chan sseMessage, func()) {
 	channel := make(chan sseMessage, 32)
 	h.mu.Lock()
@@ -58,15 +62,12 @@ func (h *hub) subscribe() (<-chan sseMessage, func()) {
 
 // broadcast 向所有连接推送；任何慢连接只会丢自己的事件。
 func (h *hub) broadcast(event string, data any) {
+	message := sseMessage{event: event, data: data}
 	h.mu.Lock()
-	targets := make([]chan sseMessage, 0, len(h.clients))
+	defer h.mu.Unlock()
 	for channel := range h.clients {
-		targets = append(targets, channel)
-	}
-	h.mu.Unlock()
-	for _, channel := range targets {
 		select {
-		case channel <- sseMessage{event: event, data: data}:
+		case channel <- message:
 		default:
 			// 客户端读得太慢：丢这一条，保证广播不阻塞。
 		}

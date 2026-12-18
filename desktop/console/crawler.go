@@ -112,6 +112,15 @@ func (b *crawlerBridge) backend() (string, string, error) {
 	return base, b.console.ctrl.DesktopToken(), nil
 }
 
+// client 返回信任本地 CA 的后端 HTTP 客户端（默认 HTTPS 下自签证书只有
+// 这样才不会报 x509: certificate signed by unknown authority）。
+func (b *crawlerBridge) client(timeout time.Duration) *http.Client {
+	if b.console != nil && b.console.ctrl != nil {
+		return b.console.ctrl.LocalHTTPClient(timeout)
+	}
+	return &http.Client{Timeout: timeout}
+}
+
 // port 解析后端端口，供界面显示。
 func (b *crawlerBridge) port() int {
 	base, _, err := b.backend()
@@ -189,7 +198,7 @@ func (b *crawlerBridge) healthy() bool {
 	if err != nil {
 		return false
 	}
-	client := &http.Client{Timeout: 1500 * time.Millisecond}
+	client := b.client(1500 * time.Millisecond)
 	// 带上控制台令牌：否则每 8 秒一次的探活会在后端日志里刷一条 401。
 	request, err := http.NewRequest(http.MethodGet, base+"/api/crawler/status", nil)
 	if err != nil {
@@ -359,7 +368,7 @@ func (b *crawlerBridge) forwardProxy(w http.ResponseWriter, r *http.Request, tim
 	}
 	// 验证页可能带大图/视频，超时给足；不缓冲响应，边收边回。
 	// GET 请求在后端刚启动/重启的几秒内会连接失败，重试一次再报错。
-	client := &http.Client{Timeout: timeout}
+	client := b.client(timeout)
 	resp, err := client.Do(request)
 	if err != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		select {
@@ -433,7 +442,7 @@ func (b *crawlerBridge) do(method, path string, body any) (map[string]any, error
 		request.Header.Set("X-Desktop-Token", token)
 	}
 	// Agent 对话可能跑几分钟（多步工具调用），超时给足。
-	client := &http.Client{Timeout: 10 * time.Minute}
+	client := b.client(10 * time.Minute)
 	resp, err := client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("后端服务未响应：%w", err)
@@ -714,8 +723,15 @@ func (c *Console) watchChallenges() {
 	}
 	seen := map[string]bool{}
 	first := true
+	ticker := time.NewTicker(8 * time.Second)
+	defer ticker.Stop()
+	stop := c.stopping()
 	for {
-		time.Sleep(8 * time.Second)
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
 		if c.quitting.Load() {
 			return
 		}

@@ -351,22 +351,41 @@
   // 内嵌页面的登录态：壳窗口里用户不会登录，页面原本只能以游客身份跑；游客被定期
   // 清理后 token 失效，房间归属与站点通行证一起丢掉，共享时就会报
   // AUTH_REQUIRED: Site access is required。这里用壳内管理令牌换一份本机管理员票据。
-  const embedAuth = { ready: false, query: '', promise: null, deadline: 0 };
+  const embedAuth = { ready: false, query: '', promise: null, deadline: 0, lastAttempt: 0 };
+  function resetEmbedAuth() {
+    if (embedAuth.deadline) {
+      clearTimeout(embedAuth.deadline);
+      embedAuth.deadline = 0;
+    }
+    embedAuth.ready = false;
+    embedAuth.query = '';
+    embedAuth.promise = null;
+  }
   function ensureEmbedAuth() {
     if (embedAuth.promise) return embedAuth.promise;
     const call = window.go?.main?.App?.EmbedAuthQuery;
     if (typeof call !== 'function') { embedAuth.ready = true; return Promise.resolve(''); }
+    embedAuth.lastAttempt = Date.now();
     embedAuth.promise = Promise.resolve()
       .then(() => call())
       .catch(() => '')
       .then(query => {
+        if (embedAuth.deadline) {
+          clearTimeout(embedAuth.deadline);
+          embedAuth.deadline = 0;
+        }
         embedAuth.query = typeof query === 'string' ? query : '';
         embedAuth.ready = true;
-        if (embedAuth.query && state.page === 'web') syncWebFrame(true);
+        if (state.page === 'web') syncWebFrame(true);
         return embedAuth.query;
       });
     return embedAuth.promise;
   }
+  // 后端重启/首次起来后桌面令牌与登录库都可能变化：旧票据作废，重新换一份。
+  window.addEventListener('zviewer-backend-running', () => {
+    resetEmbedAuth();
+    if (state.page === 'web') syncWebFrame(true);
+  });
   // 「刷新网页端」：壳读不到跨域 iframe 的当前地址，直接重设 src 会把路由打回
   // 首页（正在房间里的人刷一下就掉出来了）。改成让页面自己 location.reload()：
   // 地址、路由原样重来。老版本页面不回 ack，超时后退回换 src。
@@ -443,6 +462,19 @@
     // 只有内嵌回环地址才打壳标记；换成局域网地址时清掉，免得子页面误判。
     const embedded = target === embedURL();
     frame.setAttribute('name', embedded ? SHELL_FRAME_NAME : '');
+    // 桌面壳内嵌页走后端进程：服务没起来时先别把 HTTPS 自签错误页/游客页加载进
+    // iframe，等 live.js 把服务拉起来后这里会随快照重绘再填 src。
+    if (embedded && state.live && !state.web && state.server?.backend !== 'running') {
+      container.classList.add('web-pending');
+      return;
+    }
+    container.classList.remove('web-pending');
+    // 上次换票失败（后端刚起/瞬时错误）留下空票据时，间隔一段时间允许重试，
+    // 否则一次失败会让 iframe 整个生命周期都以游客身份跑。
+    if (embedded && state.server?.backend === 'running' && embedAuth.ready && !embedAuth.query &&
+        Date.now() - embedAuth.lastAttempt > 10000) {
+      resetEmbedAuth();
+    }
     // 先等登录态票据（最多 3s）：避免先以游客身份加载一次、拿到票据后再整页重载。
     if (embedded && !embedAuth.ready) {
       ensureEmbedAuth();
@@ -1194,6 +1226,8 @@
         state.cliEmbedUrl = '';
         $('#cli-settings-frame')?.remove();
       }
+      // 网页端口后端刚起来时快照可能先于 live.js 到达，补一次 iframe 同步。
+      if (snapshot?.backend === 'running' && state.page === 'web' && state.live) syncWebFrame();
     });
   }
 })();
