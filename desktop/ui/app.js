@@ -376,7 +376,9 @@
         }
         embedAuth.query = typeof query === 'string' ? query : '';
         embedAuth.ready = true;
-        if (state.page === 'web') syncWebFrame(true);
+        // 非强制：只有票据真的变了（src 不同）才重设 src。换票失败/没变化时
+        // 重设同一个 src 会把页面整页重载回首页（表现为不断刷新回主页）。
+        if (state.page === 'web') syncWebFrame();
         return embedAuth.query;
       });
     return embedAuth.promise;
@@ -384,7 +386,7 @@
   // 后端重启/首次起来后桌面令牌与登录库都可能变化：旧票据作废，重新换一份。
   window.addEventListener('zviewer-backend-running', () => {
     resetEmbedAuth();
-    if (state.page === 'web') syncWebFrame(true);
+    if (state.page === 'web') syncWebFrame();
   });
   // 「刷新网页端」：壳读不到跨域 iframe 的当前地址，直接重设 src 会把路由打回
   // 首页（正在房间里的人刷一下就掉出来了）。改成让页面自己 location.reload()：
@@ -470,15 +472,17 @@
     }
     container.classList.remove('web-pending');
     // 上次换票失败（后端刚起/瞬时错误）留下空票据时，间隔一段时间允许重试，
-    // 否则一次失败会让 iframe 整个生命周期都以游客身份跑。
+    // 否则一次失败会让 iframe 整个生命周期都以游客身份跑。重试只换票据、不强制
+    // 重设 src，所以不会变成定时刷新回主页的死循环。
     if (embedded && state.server?.backend === 'running' && embedAuth.ready && !embedAuth.query &&
-        Date.now() - embedAuth.lastAttempt > 10000) {
+        Date.now() - embedAuth.lastAttempt > 30000) {
       resetEmbedAuth();
     }
     // 先等登录态票据（最多 3s）：避免先以游客身份加载一次、拿到票据后再整页重载。
     if (embedded && !embedAuth.ready) {
       ensureEmbedAuth();
-      if (!embedAuth.deadline) embedAuth.deadline = setTimeout(() => { embedAuth.ready = true; syncWebFrame(true); }, 3000);
+      // 超时兜底也只按 src 变化决定是否重设，别强制刷新
+      if (!embedAuth.deadline) embedAuth.deadline = setTimeout(() => { embedAuth.ready = true; syncWebFrame(); }, 3000);
       return;
     }
     const src = embedded ? shellEmbedSrc(target) : target;
