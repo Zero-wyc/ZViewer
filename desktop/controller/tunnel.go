@@ -455,7 +455,8 @@ func (c *Controller) probeTunnelOrigin(ctx context.Context, config Config) (tunn
 }
 
 // newTunnelProbeClient 探测公网隧道：走 HTTP_PROXY/HTTPS_PROXY（与 cloudflared 同出口），
-// 域名默认解析成 IPv4，与 --edge-ip-version 4 对齐。
+// 直连时域名用 DoH 解析成 IPv4（绕开系统 DNS 对临时域名的 NXDOMAIN 负缓存），
+// 与 --edge-ip-version 4 对齐。
 func newTunnelProbeClient() *http.Client {
 	dialer := &net.Dialer{Timeout: tunnelProbeTimeout, KeepAlive: -1}
 	return &http.Client{
@@ -463,10 +464,29 @@ func newTunnelProbeClient() *http.Client {
 		Transport: &http.Transport{
 			Proxy: http.ProxyFromEnvironment,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				if host, _, err := net.SplitHostPort(addr); err == nil && net.ParseIP(host) == nil && !strings.EqualFold(host, "localhost") {
-					network = "tcp4"
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					return dialer.DialContext(ctx, network, addr)
 				}
-				return dialer.DialContext(ctx, network, addr)
+				if net.ParseIP(host) != nil || strings.EqualFold(host, "localhost") {
+					return dialer.DialContext(ctx, network, addr)
+				}
+				ips, err := resolveTunnelIPv4(ctx, host)
+				if err != nil {
+					return nil, err
+				}
+				var lastErr error
+				for _, ip := range ips {
+					conn, err := dialer.DialContext(ctx, "tcp4", net.JoinHostPort(ip.String(), port))
+					if err == nil {
+						return conn, nil
+					}
+					lastErr = err
+				}
+				if lastErr == nil {
+					lastErr = errors.New("域名没有可用的 IPv4 地址")
+				}
+				return nil, lastErr
 			},
 			DisableKeepAlives:   true,
 			TLSHandshakeTimeout: tunnelProbeTimeout,

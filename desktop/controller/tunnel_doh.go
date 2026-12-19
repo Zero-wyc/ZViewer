@@ -1,0 +1,150 @@
+package controller
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Cloudflare 临时域名刚创建时首次解析常先拿到 NXDOMAIN，Windows DNS 客户端会按
+// 否定缓存保留几分钟，之后记录已下发系统解析仍报 no such host（探测全部失败、
+// 刷新出来的新域名又踩同一个坑）。所以探测直连时直接用 DoH JSON 接口解析，
+// 只缓存成功结果，绕开系统负缓存。
+
+var tunnelDoHEndpoints = []string{
+	"https://dns.alidns.com/resolve",
+	"https://cloudflare-dns.com/dns-query",
+}
+
+var tunnelDoHTimeout = 2 * time.Second
+var tunnelDNSPositiveTTL = 30 * time.Second
+
+var tunnelDoHClient = &http.Client{
+	Timeout: tunnelDoHTimeout,
+	Transport: &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DisableKeepAlives:   true,
+		TLSHandshakeTimeout: tunnelDoHTimeout,
+	},
+}
+
+type tunnelDNSCacheEntry struct {
+	ips     []net.IP
+	expires time.Time
+}
+
+var tunnelDNSCache = struct {
+	sync.Mutex
+	m map[string]tunnelDNSCacheEntry
+}{m: map[string]tunnelDNSCacheEntry{}}
+
+func queryTunnelDoH(ctx context.Context, endpoint, host string) ([]net.IP, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?name="+url.QueryEscape(host)+"&type=A", nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/dns-json")
+	response, err := tunnelDoHClient.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("DoH 返回 HTTP %d", response.StatusCode)
+	}
+	if response.Header.Get("Content-Type") == "application/dns-message" {
+		return nil, errors.New("DoH 返回了 DNS 二进制而不是 JSON")
+	}
+	var payload struct {
+		Status int `json:"Status"`
+		Answer []struct {
+			Type int    `json:"type"`
+			Data string `json:"data"`
+		} `json:"Answer"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&payload); err != nil {
+		return nil, err
+	}
+	if payload.Status != 0 {
+		return nil, fmt.Errorf("DoH 返回状态码 %d", payload.Status)
+	}
+	var ips []net.IP
+	for _, answer := range payload.Answer {
+		if answer.Type == 1 {
+			if ip := net.ParseIP(answer.Data).To4(); ip != nil {
+				ips = append(ips, ip)
+			}
+		}
+	}
+	return ips, nil
+}
+
+// resolveTunnelIPv4 依次尝试 DoH JSON 端点，成功结果缓存 30s；全部端点不可用时
+// 退回系统解析；DoH 明确没有 A 记录时直接报错（系统同样解析不到，还可能被负缓存）。
+func resolveTunnelIPv4(ctx context.Context, host string) ([]net.IP, error) {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return nil, errors.New("空主机名")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return []net.IP{v4}, nil
+		}
+		return nil, fmt.Errorf("不支持 IPv6 目标 %s", host)
+	}
+	if host == "localhost" {
+		return []net.IP{net.IPv4(127, 0, 0, 1)}, nil
+	}
+	tunnelDNSCache.Lock()
+	if entry, ok := tunnelDNSCache.m[host]; ok && time.Now().Before(entry.expires) {
+		ips := append([]net.IP(nil), entry.ips...)
+		tunnelDNSCache.Unlock()
+		return ips, nil
+	}
+	tunnelDNSCache.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, tunnelDoHTimeout)
+	defer cancel()
+	var lastErr error
+	for _, endpoint := range tunnelDoHEndpoints {
+		ips, err := queryTunnelDoH(ctx, endpoint, host)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("公网域名 %s 尚未下发 A 记录", host)
+		}
+		if tunnelDNSPositiveTTL > 0 {
+			tunnelDNSCache.Lock()
+			tunnelDNSCache.m[host] = tunnelDNSCacheEntry{ips: ips, expires: time.Now().Add(tunnelDNSPositiveTTL)}
+			tunnelDNSCache.Unlock()
+		}
+		return ips, nil
+	}
+	// DoH 端点本身不可用（网络受限/代理拦截）才退回系统解析。
+	addrs, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
+	if err != nil {
+		if lastErr != nil {
+			return nil, fmt.Errorf("公网域名解析失败：%v；系统解析：%w", lastErr, err)
+		}
+		return nil, err
+	}
+	ips := make([]net.IP, 0, len(addrs))
+	for _, addr := range addrs {
+		if v4 := addr.To4(); v4 != nil {
+			ips = append(ips, v4)
+		}
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("公网域名 %s 没有 IPv4 记录", host)
+	}
+	return ips, nil
+}
