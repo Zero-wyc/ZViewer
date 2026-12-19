@@ -111,6 +111,41 @@ func httpClient(timeout time.Duration) *http.Client {
 	}
 }
 
+// LocalHTTPClient 返回访问本机后端的 HTTP 客户端：HTTPS 开启时信任本地
+// root-ca.pem 并以 localhost 校验证书，避免系统信任库未安装自签 CA 时
+// 控制台内部请求全部 x509 失败；HTTP 时等价于普通超时客户端。
+//
+// 每次新建 Transport 并关闭长连接：调用方超时差异很大（探活 1.5s、Agent
+// 对话 10 分钟），不适合共享一个连接池。
+func (c *Controller) LocalHTTPClient(timeout time.Duration) *http.Client {
+	client := httpClient(timeout)
+	if c == nil || c.store == nil {
+		return client
+	}
+	c.mu.RLock()
+	active := c.active
+	hasCerts := c.certs != nil
+	c.mu.RUnlock()
+	config := c.store.Value
+	if active != nil {
+		config = *active
+	}
+	if !config.Https || !hasCerts {
+		return client
+	}
+	raw, err := os.ReadFile(c.certs.Paths().CA)
+	if err != nil {
+		return client
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(raw) {
+		return client
+	}
+	transport := client.Transport.(*http.Transport)
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool, ServerName: "localhost"}
+	return client
+}
+
 func livekitReady(port int) bool {
 	client := httpClient(1 * time.Second)
 	response, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", port))

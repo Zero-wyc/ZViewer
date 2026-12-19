@@ -271,6 +271,9 @@ func (c *Certificates) ensureCA(paths CertPaths, before time.Time) (*x509.Certif
 		return nil, nil, err
 	}
 	if err := Atomic(paths.CA, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))); err != nil {
+		// CA 证书写失败时回滚刚生成的私钥：否则留下「有 key 没 cert」的残缺状态，
+		// 下次启动会被 ensureCA 判定为文件不完整并永久拒绝自愈。
+		_ = os.Remove(paths.CAKey)
 		return nil, nil, err
 	}
 	c.log("已创建本机专用 CA，尚未安装系统信任", "cert", "INFO")
@@ -335,6 +338,14 @@ func (c *Certificates) Ensure(domain, ip string) (CertInfo, error) {
 	// 证书覆盖：回环 + 本机局域网 IPv4 + 调用方传入的地址（IPv6 走这里）。
 	targets := certIPs(ip)
 	paths := c.Paths()
+	// 即便证书已存在且覆盖完整，也要每次收紧一次目录权限：旧版本只在重签路径
+	// 调 protect()，被外部工具改过 ACL 或从旧安装迁移过来的私钥目录会一直裸着。
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		return CertInfo{}, err
+	}
+	if err := c.protect(); err != nil {
+		return CertInfo{}, err
+	}
 	info := c.Inspect()
 	if info.Valid {
 		if raw, err := os.ReadFile(paths.Cert); err == nil {
@@ -358,12 +369,6 @@ func (c *Certificates) Ensure(domain, ip string) (CertInfo, error) {
 		if old, err := parseCertificate(raw); err == nil {
 			targets = mergeIPs(targets, old.IPAddresses)
 		}
-	}
-	if err := os.MkdirAll(c.dir, 0o700); err != nil {
-		return CertInfo{}, err
-	}
-	if err := c.protect(); err != nil {
-		return CertInfo{}, err
 	}
 	before := time.Now().Add(-5 * time.Minute)
 	root, rootKey, err := c.ensureCA(paths, before)
@@ -419,10 +424,18 @@ func (c *Certificates) Ensure(domain, ip string) (CertInfo, error) {
 			_ = copyFile(paths.Key, filepath.Join(backup, "key.pem"))
 		}
 	}
+	oldKey, oldKeyErr := os.ReadFile(paths.Key)
 	if err := Atomic(paths.Key, keyText); err != nil {
 		return CertInfo{}, err
 	}
 	if err := Atomic(paths.Cert, certText); err != nil {
+		// 私钥与证书必须成对更新：证书写失败时恢复旧私钥（或删除新私钥），
+		// 避免留下「新 key + 旧 cert」的错配导致后端 HTTPS 起不来。
+		if oldKeyErr == nil {
+			_ = Atomic(paths.Key, string(oldKey))
+		} else {
+			_ = os.Remove(paths.Key)
+		}
 		return CertInfo{}, err
 	}
 	target := domain

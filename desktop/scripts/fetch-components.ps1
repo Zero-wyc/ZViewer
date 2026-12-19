@@ -51,10 +51,10 @@ function Fetch-Verified([string]$Url, [string]$File, [string]$Sha256) {
 }
 
 # cloudflared：GUI 的 Cloudflare Tunnel 组件（单文件）。
-$cloudflaredVersion = '2026.10.3'
+$cloudflaredVersion = '2026.12.0'
 Fetch-Verified "https://github.com/cloudflare/cloudflared/releases/download/$cloudflaredVersion/cloudflared-windows-amd64.exe" `
     (Join-Path $outDir 'cloudflared-windows-amd64.exe') `
-    '76b2805253d0d6ffacb092a7acfbee99e7af6917835c0c5410e23f3ef5052da2'
+    'd0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba'
 
 # EasyTier：虚拟组网组件。原样保存官方 zip（GUI 安装时只解出 core/cli 与两个驱动）。
 $etVersion = '2.6.4'

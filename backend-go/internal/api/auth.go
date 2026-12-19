@@ -350,15 +350,26 @@ func (s *Server) writeAudit(ctx context.Context, entry store.AuditEntry) {
 	}
 }
 
-// clientIP 取真实客户端 IP，反代场景取 X-Forwarded-For 的第一跳
+// clientIP 取真实客户端 IP。
+//
+// 只有对端确实是本机回环/本机网卡（本地反代或 cloudflared）时才信任转发头：
+// 直连的公网请求带 X-Forwarded-For 一律忽略，避免伪造审计与限流来源。
+// Cloudflare Tunnel 场景优先用边缘覆盖写入的 CF-Connecting-IP，其次 XFF 第一跳。
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {
-			return first
-		}
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+	host := remoteHost(r.RemoteAddr)
+	if !isLocalAddrText(host) {
 		return host
 	}
-	return r.RemoteAddr
+	if forwarded := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); forwarded != "" {
+		if ip := net.ParseIP(forwarded); ip != nil {
+			return ip.String()
+		}
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		first := strings.TrimSpace(strings.Split(xff, ",")[0])
+		if ip := net.ParseIP(first); ip != nil {
+			return ip.String()
+		}
+	}
+	return host
 }

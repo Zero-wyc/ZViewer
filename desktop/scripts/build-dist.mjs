@@ -140,7 +140,7 @@ const manifest = {
   // library 是 ZviewerRelease 的 components 分支上的路径（客户端的实际下载地址由
   // controller/components.go 按同一份文件名拼出）。
   components: {
-    cloudflared: { version: '2026.10.3', delivery: 'download', library: 'components/cloudflared-windows-amd64.exe' },
+    cloudflared: { version: '2026.12.0', delivery: 'download', library: 'components/cloudflared-windows-amd64.exe' },
     easytier: { version: '2.6.4', delivery: 'download', library: 'components/easytier-windows-x86_64-v2.6.4.zip' },
     frpc: { version: '0.71.1', delivery: 'download', library: 'components/frp_0.71.1_windows_amd64.zip' }
   },

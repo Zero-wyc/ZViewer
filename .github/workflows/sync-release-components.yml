@@ -1,0 +1,62 @@
+name: Sync Release Components (GitCode)
+
+# 只改 components 分支（组件库 README / components.json / 增删组件包）时用：
+# 把 GitHub 侧 Zero-wyc/ZviewerRelease 的该分支直接推到 GitCode，不必整仓 force push。
+#
+# 用法：Actions → Sync Release Components (GitCode) → Run workflow
+# 需要 Secret：GITCODE_TOKEN（对 GitCode 的 Zero-wyc/ZviewerRelease 有写权限）。
+#
+# GitCode 侧若开着 Pull 镜像会拒绝推送（CH.00905403）：那种情况平台会自己从 GitHub
+# 拉取，本工作流按「告警跳过」处理，等几分钟再查即可。
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'GitHub 侧产物仓库的分支'
+        required: false
+        default: components
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Push components branch to GitCode
+        shell: bash
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITCODE_TOKEN}" ]; then
+            echo "::error::未配置 Secret GITCODE_TOKEN（需对 GitCode 的 Zero-wyc/ZviewerRelease 有写权限）"
+            exit 1
+          fi
+          # blob:none 只取提交与树，文件按需拉；这一分支有大安装包，浅克隆反而会被 GitCode 拒。
+          git clone --branch "${REF:-components}" --single-branch --filter=blob:none \
+            https://github.com/Zero-wyc/ZviewerRelease.git /tmp/rel
+          cd /tmp/rel
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          url="https://Zero-wyc:${GITCODE_TOKEN}@gitcode.com/Zero-wyc/ZviewerRelease.git"
+          log=/tmp/push.log
+          ok=0
+          for i in 1 2 3; do
+            if git -c http.version=HTTP/1.1 -c http.postBuffer=536870912 push "${url}" "${REF:-components}" 2>&1 | tee "${log}"; then
+              ok=1; break
+            fi
+            if grep -qiE 'image repository|CH\.00905403|readonly|只读' "${log}"; then
+              echo "::warning::GitCode 侧是只读镜像仓，拒绝推送；平台会自己从 GitHub 拉取，稍后复查即可"
+              exit 0
+            fi
+            echo "第 ${i} 次推送失败，重试"
+            sleep 5
+          done
+          [ "${ok}" = "1" ] || { echo "::error::推送 GitCode 失败，见上方日志"; exit 1; }
+          echo "== GitCode components 分支已更新"

@@ -177,3 +177,26 @@ func TestCloudflaredProxyDownloadLive(t *testing.T) {
 		t.Logf("installed cloudflared %s from proxy", version)
 	}
 }
+
+// GitCode 源原本「有文件就用」，装过一次旧版的用户永远不更新（2026-12-03 隧道事故
+// 就卡在 2026.10.3 上）。这里锁住重下判定：只认明确更旧的版本，探测失败不能触发重下。
+func TestCloudflaredNeedsUpdate(t *testing.T) {
+	cases := []struct {
+		name      string
+		installed string
+		want      string
+		update    bool
+	}{
+		{name: "未安装", installed: "", want: "2026.12.0", update: false},
+		{name: "旧版重下", installed: "2026.10.3", want: "2026.12.0", update: true},
+		{name: "小版本落后", installed: "2026.11.2", want: "2026.12.0", update: true},
+		{name: "同版本跳过", installed: "2026.12.0", want: "2026.12.0", update: false},
+		{name: "本地更新不降级", installed: "2026.12.7", want: "2026.12.0", update: false},
+		{name: "跨年比较", installed: "2027.1.0", want: "2026.12.0", update: false},
+	}
+	for _, tc := range cases {
+		if got := cloudflaredNeedsUpdate(tc.installed, tc.want); got != tc.update {
+			t.Errorf("%s: cloudflaredNeedsUpdate(%q, %q)=%v, want %v", tc.name, tc.installed, tc.want, got, tc.update)
+		}
+	}
+}

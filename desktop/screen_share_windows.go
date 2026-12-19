@@ -5,6 +5,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -51,6 +53,13 @@ func enumerateScreenShareSources() ([]map[string]any, error) {
 		return nil, fmt.Errorf("枚举进程失败：%w", callErr)
 	}
 	selfPid := windows.GetCurrentProcessId()
+	selfName := ""
+	if exe, err := os.Executable(); err == nil {
+		selfName = filepath.Base(exe)
+	}
+	if selfName == "" && len(os.Args) > 0 {
+		selfName = filepath.Base(os.Args[0])
+	}
 	callback := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
 		visible, _, _ := procShareIsWindowVisible.Call(hwnd)
 		if visible == 0 {
@@ -72,12 +81,14 @@ func enumerateScreenShareSources() ([]map[string]any, error) {
 		}
 		var pid uint32
 		procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if pid == selfPid {
+		if pid == selfPid || isDescendantProcess(pid, selfPid, parents) {
 			return 1
 		}
 		name := processes[pid]
-		// 分享自己（壳窗口 / 内嵌 WebView2）只会无限镜像，没有意义。
-		if strings.EqualFold(name, "ZViewerDesktop-share.exe") || strings.EqualFold(name, "msedgewebview2.exe") {
+		// 分享自己（壳窗口 / 内嵌 WebView2 及其子进程）只会无限镜像，没有意义。
+		// 旧实现写死排除 ZViewerDesktop-share.exe，实际入口已改名，这里改为
+		// 当前可执行文件名 + 进程树判断。
+		if selfName != "" && strings.EqualFold(name, selfName) {
 			return 1
 		}
 		out = append(out, map[string]any{"id": fmt.Sprintf("%x", hwnd), "title": title, "pid": pid, "ppid": parents[pid], "process": name, "path": imagePath(pid)})
@@ -120,4 +131,20 @@ func imagePath(pid uint32) string {
 		buf = make([]uint16, 32768)
 	}
 	return ""
+}
+
+// isDescendantProcess 判断 pid 是否在当前进程的进程树里（含多层 WebView2 子进程）。
+func isDescendantProcess(pid, root uint32, parents map[uint32]uint32) bool {
+	current := pid
+	for depth := 0; depth < 64 && current != 0; depth++ {
+		parent, ok := parents[current]
+		if !ok || parent == current {
+			return false
+		}
+		if parent == root {
+			return true
+		}
+		current = parent
+	}
+	return false
 }

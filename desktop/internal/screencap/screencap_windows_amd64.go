@@ -45,6 +45,18 @@ type Options struct {
 	// Raw 为 true 时不做 JPEG 编码，直接推未压缩的 I420（帧头 + YUV 平面）。
 	// 本机回环链路上这比 JPEG 便宜一个数量级：省掉壳侧编码和页面侧解码。
 	Raw bool
+	// Logf 接收采集侧的诊断（GPU 通路翻转、桌面复制丢失、退避与恢复）。
+	// 这些事件以前完全静默：两条通路都是同样的帧率和帧大小，只有 CPU 占用
+	// 从 0.15 核跳到 0.7 核，日志里一个字都没有。宿主把它接到 ShareDiag。
+	Logf func(string)
+}
+
+// logf 打一条诊断日志；宿主没接线时什么都不做。
+func (o Options) logf(format string, args ...interface{}) {
+	if o.Logf == nil {
+		return
+	}
+	o.Logf(fmt.Sprintf(format, args...))
 }
 
 // 窗口抓取方式。BitBlt 是 PrintWindow + BitBlt 的老路子，兼容性最好但看不到
@@ -124,6 +136,7 @@ var (
 	procDeleteDC               = gdi32.NewProc("DeleteDC")
 	procBitBlt                 = gdi32.NewProc("BitBlt")
 	procGetDIBits              = gdi32.NewProc("GetDIBits")
+	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
 	procPatBlt                 = gdi32.NewProc("PatBlt")
 	procCreateDCW              = gdi32.NewProc("CreateDCW")
 
@@ -441,7 +454,27 @@ const (
 	frameJobQueue    = 2 // 采集与编码之间的缓冲帧数
 	frameResultQueue = 8 // 编码完成但尚未发出的帧
 	framePoolSize    = 8 // 复用的像素缓冲数量
+
+	// GPU 通路失败后的重试节奏：先快后慢，一直试到采集结束。
+	// 第一次失败多半是瞬时的（WGC 首帧还没到、窗口刚被切走、视频处理器
+	// 刚建好），半秒后再试；之后 2s、8s、30s 封顶。以前这里是一次失败
+	// 整场作废，于是「机器明明支持 GPU」的实例跑一两分钟就悄悄掉到 CPU
+	// 通路：帧率、帧大小都看不出变化，只有 shell CPU 从 0.15 核涨到 0.7 核。
+	gpuRetryFirst = 500 * time.Millisecond
+	gpuRetryMax   = 30 * time.Second
 )
+
+// nextGPURetryDelay 给出 GPU 通路下一次重试前的等待时间：0 → 500ms → 1s →
+// 2s → 4s … 30s 封顶。单独拎成函数是为了能直接测这条退避曲线。
+func nextGPURetryDelay(current time.Duration) time.Duration {
+	if current <= 0 {
+		return gpuRetryFirst
+	}
+	if next := current * 2; next < gpuRetryMax {
+		return next
+	}
+	return gpuRetryMax
+}
 
 // encodeWorkers 取 CPU 数的四分之一（2..4 个）。再多并不能提高帧率——瓶颈
 // 会落到抓屏，而额外的 goroutine 只会和采集抢内存带宽。
@@ -517,9 +550,11 @@ func putFrame(free chan *image.RGBA, buf *image.RGBA) {
 // captureFrames 是流水线的生产者：抓屏、缩放、把像素拷进缓冲后交给编码端。
 // 它必须独占一个 OS 线程，因为 grab 里用到的位图/DC 是线程亲和的。
 //
-// 两条路：GPU 通路（Raw + DXGI/WGC）直接把 BGRA 转成 NV12 交给 emit，编码
-// worker 完全不参与；CPU 通路就是原来的 RGBA + 编码队列。GPU 通路任何一次
-// 失败都会永久退出，剩下的帧走 CPU 通路，不会每帧都卡一次。
+// 两条路：GPU 通路（Raw + DXGI/WGC/BitBlt-DIB）直接把 BGRA 转成 NV12 交给
+// emit，编码 worker 完全不参与；CPU 通路就是原来的 RGBA + 编码队列。GPU 通路
+// 失败只让它退避一会儿，期间用 CPU 通路顶上，随后自动重试（见 gpuRetryFirst）：
+// 以前一次失败就整场作废，于是「机器明明支持 GPU」的实例跑一两分钟就悄悄掉到
+// CPU 通路，CPU 从 0.15 核涨到 0.7 核而日志里一个字都没有。
 func captureFrames(ctx context.Context, c *capturer, opts Options, jobs chan<- frameJob, free chan *image.RGBA, emit func([]byte) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -539,6 +574,9 @@ func captureFrames(ctx context.Context, c *capturer, opts Options, jobs chan<- f
 	if c.hwnd != 0 {
 		defer c.closeWGC()
 	}
+	// DIB 区、转换器和 BitBlt 通路的 D3D11 设备都在这个线程上建，也只能在这个
+	// 线程上释放（GDI 对象与 D3D11 立即上下文都是线程亲和的）。
+	defer c.closeWindowGPU()
 
 	interval := time.Second / time.Duration(opts.FPS)
 	if interval < time.Millisecond {
@@ -552,45 +590,84 @@ func captureFrames(ctx context.Context, c *capturer, opts Options, jobs chan<- f
 	// 等于让编码器一直空转（共享时鼠标发飘的一大来源）。
 	var lastEmit time.Time
 	// gpu 表示这条链路还在走 GPU 色彩转换（NV12 负载）：整屏/显示器靠 DXGI，
-	// 窗口靠 WGC。任何一次失败就永久关掉，不做每帧来回切换。
-	gpu := opts.Raw && (dup != nil || (c.hwnd != 0 && c.method != MethodBitBlt))
+	// 窗口靠 WGC，BitBlt 窗口靠「DIB 区 + UpdateSubresource 上传」。失败只让
+	// 这条通路歇一会儿（gpuRetryAt），不再整场作废——见 gpuRetryFirst。
+	gpu := opts.Raw && (dup != nil || c.hwnd != 0)
 	// lastPayload 指向转换器复用的缓冲；桌面没变化时原样重发，不再转换。
 	var lastPayload []byte
+	// GPU 通路的退避状态：失败次数、下次可以再试的时刻、当前的退避间隔。
+	var (
+		gpuFails      int
+		gpuRetryAt    time.Time
+		gpuRetryDelay time.Duration
+	)
+	// gpuFailed 记一次 GPU 通路失败并安排重试。
+	//
+	// WGC 自己的状态机攒够 wgcMaxFailures 次会把整条路标成 disabled（整场
+	// 不再尝试），这里同步 rearm 一下，否则「退避后重试」每次只会立刻拿到
+	// 同一个错误，重试等于没做。
+	gpuFailed := func(err error) {
+		gpuFails++
+		gpuRetryDelay = nextGPURetryDelay(gpuRetryDelay)
+		gpuRetryAt = time.Now().Add(gpuRetryDelay)
+		// 负载缓冲属于转换器，通路换了就得让重发逻辑别再指着旧缓冲。
+		lastPayload = nil
+		if c.wgc != nil {
+			c.wgc.rearm()
+		}
+		// 窗口 BitBlt 通路的转换器和 D3D11 设备是粘性状态（一次失败就一直
+		// 失败），重试前一起扔掉，下一帧会重新建。
+		if c.hwnd != 0 {
+			c.closeWindowGPU()
+			c.gpu.reset()
+		}
+		opts.logf("gpu path failed: %v (using cpu for %v, attempt %d)", err, gpuRetryDelay, gpuFails)
+	}
 
 	// grabFrame 抓一帧，并处理两条通路的退让：GPU 转换不可用→CPU 通路，
 	// DXGI 设备丢失→GDI，窗口的 WGC 通路失败→CPU 抓取。
 	grabFrame := func() (*image.RGBA, []byte, error) {
 		for attempt := 0; ; attempt++ {
+			// 退避期内只走 CPU 通路；到点了就再试一次 GPU，成功就回到 NV12。
+			useGPU := gpu && !time.Now().Before(gpuRetryAt)
 			var (
 				img     *image.RGBA
 				payload []byte
 				err     error
 			)
-			if gpu {
+			if useGPU {
 				payload, err = c.capturePayload(ctx, dup, opts.MaxWidth)
 			} else if dup != nil {
 				img, err = dup.grab(ctx)
 			} else {
 				img, err = c.grab()
 			}
+			if useGPU && err == nil {
+				if gpuFails > 0 {
+					opts.logf("gpu path recovered (nv12) after %d failure(s)", gpuFails)
+				}
+				gpuFails, gpuRetryDelay, gpuRetryAt = 0, 0, time.Time{}
+			}
 			if err == nil || errors.Is(err, errFrameSkipped) || attempt >= 2 {
 				return img, payload, err
 			}
 			switch {
-			case errors.Is(err, errGPUFallback):
-				// 这台机器/这个目标做不了 GPU 转换：这一场剩下的帧都走 CPU。
+			case errors.Is(err, errWGCUnavailable):
+				// WGC 在这台机器上根本不可用（系统太老、权限被拦）：重试没有
+				// 意义，这一场剩下的帧都走 CPU。
 				gpu = false
 				lastPayload = nil
+				opts.logf("gpu path unavailable: %v (using cpu for the rest of this capture)", err)
+			case errors.Is(err, errGPUFallback), useGPU:
+				// GPU 转换这一帧失败了：退避后重试，期间用 CPU 通路顶上。
+				gpuFailed(err)
 			case dup != nil:
-				// 设备丢失、被别的程序占用之类：关掉快速通路，退回 GDI 继续。
+				// 桌面复制整场不可用了（设备丢失、被别的程序独占）：退回 GDI。
 				dup.close()
 				dup = nil
 				gpu = false
 				lastPayload = nil
-			case gpu:
-				// 窗口目标：WGC 的 GPU 通路失败，退回 CPU 抓取。
-				gpu = false
-				lastPayload = nil
+				opts.logf("dxgi duplication lost: %v (using gdi for the rest of this capture)", err)
 			default:
 				return img, payload, err
 			}
@@ -759,6 +836,16 @@ type capturer struct {
 	// full-screen PatBlt + GetDIBits every frame for nothing.
 	pwFailUntil time.Time
 	pwFailDelay time.Duration
+	// dib 是窗口采集的落点（BitBlt 只能画进内存），CPU 和 GPU 两条路共用它：
+	// GPU 路直接把这块内存上传给视频处理器，CPU 路就地换通道后当 RGBA 用。
+	dib dibSurface
+	// d3dDevice/d3dContext 只服务 BitBlt 通路的 GPU 色彩转换。桌面复制和 WGC
+	// 各自建自己的设备，窗口这条路没有 DXGI 输出可依附，所以单独懒建。
+	d3dDevice  uintptr
+	d3dContext uintptr
+	// gpu 把 BGRA 帧直接转成 NV12（GPU 色彩转换 + 缩放）。建不起来时由调用方
+	// 退回 CPU 通路，整场采集只失败一帧。
+	gpu gpuConverter
 }
 
 func newCapturer(target Target) (*capturer, error) {
@@ -847,12 +934,13 @@ func (c *capturer) capturePayload(ctx context.Context, dup *duplicator, maxWidth
 	return nil, fmt.Errorf("%w: 这个采集目标没有 GPU 通路", errGPUFallback)
 }
 
-// grabWindowPayload 是 grabWindow 的 GPU 版本。只有 WGC 能直接在 GPU 上拿到
-// 窗口纹理；BitBlt 本来就要把像素读回内存，没有可省的转换。
+// grabWindowPayload 是 grabWindow 的 GPU 版本。WGC 能直接在 GPU 上拿到窗口
+// 纹理；BitBlt 拿不到纹理，但像素落在 DIB 区之后，色彩转换、缩放和 NV12 打包
+// 都可以交给视频处理器，只剩一次 BitBlt 和一次显存上传。
 func (c *capturer) grabWindowPayload(maxWidth int) ([]byte, error) {
 	switch c.method {
 	case MethodBitBlt:
-		return nil, fmt.Errorf("%w: BitBlt 采集没有 GPU 转换", errGPUFallback)
+		return c.grabBitBltPayload(maxWidth)
 	case MethodWGC:
 		if c.wgc == nil {
 			c.wgc = &wgcState{strict: true}
@@ -864,6 +952,56 @@ func (c *capturer) grabWindowPayload(maxWidth int) ([]byte, error) {
 		}
 		return c.wgc.grabPayload(c, maxWidth)
 	}
+}
+
+// grabBitBltPayload 是 BitBlt 窗口采集的 GPU 通路：GDI 画进 DIB 区，然后
+// UpdateSubresource 把这块内存直接写进视频处理器的输入纹理，NV12 输出和缩放
+// 都在 GPU 上完成。
+//
+// 这是让 BitBlt 变便宜的关键——老路径每帧 16ms 里，约 5.7ms 是 GetDIBits +
+// swapBGRA 的回读，约 5.7ms 是纯 Go 的 BGRA->I420，约 1.1ms 是两次整帧拷贝；
+// 现在只剩一次 BitBlt（约 1.4ms）和一次上传（约 0.6ms）。
+func (c *capturer) grabBitBltPayload(maxWidth int) ([]byte, error) {
+	img, err := c.windowDIBFrame()
+	if err != nil {
+		return nil, err
+	}
+	device, context, err := c.windowDevice()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errGPUFallback, err)
+	}
+	bounds := img.Bounds()
+	// 像素已经是 BGRA，正是视频处理器要的输入格式：这里不做 swapBGRA。
+	return c.gpu.convertDIB(device, context, unsafe.Pointer(&img.Pix[0]), bounds.Dx(), bounds.Dy(), maxWidth)
+}
+
+// windowDevice 懒建 BitBlt 通路自己的 D3D11 设备。桌面复制和 WGC 各有自己的
+// 设备，窗口 BitBlt 这条路没有 DXGI 输出可依附，所以按默认适配器建一个。
+func (c *capturer) windowDevice() (device, context uintptr, err error) {
+	if c.d3dDevice != 0 && c.d3dContext != 0 {
+		return c.d3dDevice, c.d3dContext, nil
+	}
+	device, context, err = dxgiCreateDevice(0)
+	if err != nil {
+		return 0, 0, err
+	}
+	c.d3dDevice, c.d3dContext = device, context
+	return device, context, nil
+}
+
+// closeWindowGPU 释放窗口通的 GPU 一侧：转换器、设备、DIB 区。必须跑在采集
+// goroutine 上（GDI 对象与 D3D11 立即上下文都是线程亲和的）。
+func (c *capturer) closeWindowGPU() {
+	c.gpu.close()
+	if c.d3dContext != 0 {
+		dxRelease(c.d3dContext)
+		c.d3dContext = 0
+	}
+	if c.d3dDevice != 0 {
+		dxRelease(c.d3dDevice)
+		c.d3dDevice = 0
+	}
+	c.dib.release()
 }
 
 // composite blits every monitor into one bitmap anchored at c.region.
@@ -990,33 +1128,58 @@ func (c *capturer) closeWGC() {
 	}
 }
 
-// grabWindowGDI is the original PrintWindow/BitBlt implementation, kept
-// verbatim as the fallback for every target WGC cannot serve.
+// grabWindowGDI is the original PrintWindow/BitBlt implementation, kept as the
+// fallback for every target WGC cannot serve and for machines without a usable
+// GPU converter. The pixels now land in the reusable DIB section, so this path
+// is one paint plus a BGRA->RGBA swap instead of paint + GetDIBits + swap.
 func (c *capturer) grabWindowGDI() (*image.RGBA, error) {
-	hwnd := c.hwnd
-	if r, _, _ := procIsIconic.Call(hwnd); r != 0 {
+	img, err := c.windowDIBFrame()
+	if err != nil {
+		return nil, err
+	}
+	swapBGRA(img.Pix)
+	return img, nil
+}
+
+// windowDIBFrame paints the window into the DIB section and hands back those
+// pixels as BGRA — no copy, no swap. The image is the DIB's own memory and is
+// only valid until the next call, which is all the pipeline needs: fit/remember
+// and the GPU upload both finish within the same tick.
+func (c *capturer) windowDIBFrame() (*image.RGBA, error) {
+	if r, _, _ := procIsIconic.Call(c.hwnd); r != 0 {
 		return nil, errFrameSkipped
 	}
-	bounds := windowBounds(hwnd)
+	bounds := windowBounds(c.hwnd)
 	w, h := bounds.width(), bounds.height()
 	if w <= 0 || h <= 0 {
 		return nil, errFrameSkipped
 	}
-	screenDC, _, err := procGetDC.Call(0)
-	if screenDC == 0 {
-		return nil, callError("GetDC(NULL)", err)
+	if err := c.dib.ensure(int(w), int(h)); err != nil {
+		return nil, err
 	}
-	defer procReleaseDC.Call(0, screenDC)
+	if err := c.paintWindow(bounds, w, h); err != nil {
+		return nil, err
+	}
+	return c.dib.image(), nil
+}
 
+// paintWindow draws the window into the DIB section: PrintWindow first (it also
+// renders occluded windows), then a plain BitBlt of the window DC for the ones
+// PrintWindow cannot render. The failed-attempt backoff lives here, so the CPU
+// and GPU paths make the same decision about such a window.
+func (c *capturer) paintWindow(bounds rect, w, h int32) error {
+	hwnd := c.hwnd
 	// PrintWindow with PW_RENDERFULLCONTENT works for most windows, including
 	// hardware accelerated ones, and does not care about occlusion. Direct3D /
 	// DirectComposition windows answer it with a black bitmap every single frame,
 	// so after a failure we back off (2s, 4s … 30s) instead of painting a
-	// full-screen bitmap per frame only to discard it.
+	// full-screen surface per frame only to discard it.
 	if time.Now().After(c.pwFailUntil) {
-		if img, ok := c.printWindow(screenDC, hwnd, w, h); ok && !isBlack(img) {
+		// 先涂黑：PrintWindow 什么都没画时能看出来，而不是读到上一帧的残留。
+		procPatBlt.Call(c.dib.dc, 0, 0, uintptr(w), uintptr(h), blackness)
+		if ok, _, _ := procPrintWindow.Call(hwnd, c.dib.dc, pwRenderFullContent); ok != 0 && !isBlack(c.dib.image()) {
 			c.pwFailDelay, c.pwFailUntil = 0, time.Time{}
-			return img, nil
+			return nil
 		}
 		if c.pwFailDelay == 0 {
 			c.pwFailDelay = 2 * time.Second
@@ -1033,7 +1196,7 @@ func (c *capturer) grabWindowGDI() (*image.RGBA, error) {
 	// better than dropping frames for windows PrintWindow cannot render.
 	windowDC, _, err := procGetWindowDC.Call(hwnd)
 	if windowDC == 0 {
-		return nil, callError("GetWindowDC", err)
+		return callError("GetWindowDC", err)
 	}
 	defer procReleaseDC.Call(hwnd, windowDC)
 
@@ -1047,64 +1210,12 @@ func (c *capturer) grabWindowGDI() (*image.RGBA, error) {
 	if offY < 0 {
 		offY = 0
 	}
-	return c.blit(screenDC, windowDC, offX, offY, w, h)
-}
-
-func (c *capturer) printWindow(screenDC, hwnd uintptr, w, h int32) (*image.RGBA, bool) {
-	memDC, _, _ := procCreateCompatibleDC.Call(screenDC)
-	if memDC == 0 {
-		return nil, false
-	}
-	defer procDeleteDC.Call(memDC)
-	bmp, _, _ := procCreateCompatibleBitmap.Call(screenDC, uintptr(w), uintptr(h))
-	if bmp == 0 {
-		return nil, false
-	}
-	defer procDeleteObject.Call(bmp)
-	old, _, _ := procSelectObject.Call(memDC, bmp)
-	if old == 0 || old == ^uintptr(0) {
-		return nil, false
-	}
-	// Start from black so "PrintWindow painted nothing" is detectable instead
-	// of reading uninitialised bitmap memory.
-	procPatBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), blackness)
-	ok, _, _ := procPrintWindow.Call(hwnd, memDC, pwRenderFullContent)
-	procSelectObject.Call(memDC, old)
-	if ok == 0 {
-		return nil, false
-	}
-	img, err := c.readPixels(memDC, bmp, w, h)
-	if err != nil {
-		return nil, false
-	}
-	return img, true
-}
-
-// blit copies srcDC[sx,sy,w,h] into a fresh memory bitmap, converts it to RGBA
-// and releases every GDI object before returning.
-func (c *capturer) blit(screenDC, srcDC uintptr, sx, sy, w, h int32) (*image.RGBA, error) {
-	memDC, _, err := procCreateCompatibleDC.Call(screenDC)
-	if memDC == 0 {
-		return nil, callError("CreateCompatibleDC", err)
-	}
-	defer procDeleteDC.Call(memDC)
-	bmp, _, err := procCreateCompatibleBitmap.Call(screenDC, uintptr(w), uintptr(h))
-	if bmp == 0 {
-		return nil, callError("CreateCompatibleBitmap", err)
-	}
-	defer procDeleteObject.Call(bmp)
-	old, _, err := procSelectObject.Call(memDC, bmp)
-	if old == 0 || old == ^uintptr(0) {
-		return nil, callError("SelectObject", err)
-	}
 	// 同上：CAPTUREBLT 会让光标隐藏/恢复一次，高帧率下肉眼可见闪烁。
-	ropped, _, err := procBitBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), srcDC, uintptr(sx), uintptr(sy), srcCopy)
-	// GetDIBits requires the bitmap not to be selected into a DC.
-	procSelectObject.Call(memDC, old)
-	if ropped == 0 {
-		return nil, callError("BitBlt", err)
+	ok, _, err := procBitBlt.Call(c.dib.dc, 0, 0, uintptr(w), uintptr(h), windowDC, uintptr(offX), uintptr(offY), srcCopy)
+	if ok == 0 {
+		return callError("BitBlt", err)
 	}
-	return c.readPixels(memDC, bmp, w, h)
+	return nil
 }
 
 // readPixels pulls the bitmap out as top-down 32bpp BGRA straight into the

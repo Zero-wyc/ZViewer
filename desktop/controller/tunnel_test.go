@@ -17,6 +17,10 @@ import (
 )
 
 func TestTunnelRefreshLimitAndCancellation(t *testing.T) {
+	// 退避是为了避开 Cloudflare 的创建限流；测试里不需要真等 14 秒。
+	previousBackoff := tunnelRefreshBackoff
+	tunnelRefreshBackoff = []time.Duration{0, 0, 0, 0, 0}
+	defer func() { tunnelRefreshBackoff = previousBackoff }()
 	t.Run("five refreshes after initial candidate", func(t *testing.T) {
 		attempts, refreshes := 0, 0
 		err := runTunnelRefreshes(context.Background(), func(_ context.Context, index int) error {
@@ -57,23 +61,95 @@ func TestTunnelRefreshLimitAndCancellation(t *testing.T) {
 			t.Fatalf("healthy candidate was replaced: %d %v", attempts, err)
 		}
 	})
+	t.Run("unpublished dns stops without refreshing", func(t *testing.T) {
+		attempts, refreshes := 0, 0
+		err := runTunnelRefreshes(context.Background(), func(context.Context, int) error {
+			attempts++
+			return fmt.Errorf("检测超时：%w", errTunnelDNSUnpublished)
+		}, func(int, error) { refreshes++ })
+		if !errors.Is(err, errTunnelDNSUnpublished) || attempts != 1 || refreshes != 0 {
+			t.Fatalf("dns waiting triggered a new tunnel: attempts=%d refreshes=%d error=%v", attempts, refreshes, err)
+		}
+	})
+	t.Run("rate limited exit stops without refreshing", func(t *testing.T) {
+		attempts, refreshes := 0, 0
+		err := runTunnelRefreshes(context.Background(), func(context.Context, int) error {
+			attempts++
+			return classifyCloudflaredExit(1, "quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed")
+		}, func(int, error) { refreshes++ })
+		if tunnelFailureCode(err) != "cloudflared_exit_limited" || attempts != 1 || refreshes != 0 {
+			t.Fatalf("rate limit triggered more tunnel creation: attempts=%d refreshes=%d error=%v", attempts, refreshes, err)
+		}
+	})
 }
 
 func TestTunnelShortHealthChecks(t *testing.T) {
-	t.Run("two timed out requests do not wait forty five seconds", func(t *testing.T) {
+	// 用短参数跑同一套判定：生产值是 3s/6s/15s，测试没必要真的等。
+	cfg := tunnelProbeConfig{
+		timeout:  40 * time.Millisecond,
+		interval: 10 * time.Millisecond,
+		grace:    100 * time.Millisecond,
+		deadline: 400 * time.Millisecond,
+		failures: 3,
+	}
+	t.Run("timed out requests are bounded", func(t *testing.T) {
 		calls := 0
 		started := time.Now()
-		_, err := checkTunnelCandidate(context.Background(), func(ctx context.Context) (time.Duration, error) { calls++; <-ctx.Done(); return 0, ctx.Err() }, func(error) {})
-		if err == nil || calls != 2 || time.Since(started) > 6*time.Second {
+		_, err := checkTunnelCandidateWith(context.Background(), func(ctx context.Context) (time.Duration, error) { calls++; <-ctx.Done(); return 0, ctx.Err() }, func(error) {}, cfg)
+		if err == nil || calls < 3 || time.Since(started) > time.Second {
 			t.Fatalf("request budgets were not bounded: calls=%d elapsed=%s error=%v", calls, time.Since(started), err)
 		}
 	})
-	t.Run("two failures stop this candidate promptly", func(t *testing.T) {
+	t.Run("repeated failures stop this candidate", func(t *testing.T) {
 		calls := 0
 		started := time.Now()
-		_, err := checkTunnelCandidate(context.Background(), func(context.Context) (time.Duration, error) { calls++; return 0, errors.New("HTTP 502") }, func(error) {})
-		if err == nil || calls != 2 || time.Since(started) > time.Second {
+		_, err := checkTunnelCandidateWith(context.Background(), func(context.Context) (time.Duration, error) { calls++; return 0, errors.New("HTTP 502") }, func(error) {}, cfg)
+		if err == nil || calls < 3 || time.Since(started) > time.Second {
 			t.Fatalf("slow or unbounded detection: calls=%d elapsed=%s error=%v", calls, time.Since(started), err)
+		}
+	})
+	t.Run("530 warming only counts against the deadline", func(t *testing.T) {
+		calls := 0
+		started := time.Now()
+		_, err := checkTunnelCandidateWith(context.Background(), func(context.Context) (time.Duration, error) {
+			calls++
+			return 0, fmt.Errorf("%w（HTTP 530 / 1033）", errTunnelEdgeWarming)
+		}, func(error) {}, cfg)
+		elapsed := time.Since(started)
+		if err == nil || !errors.Is(err, errTunnelEdgeWarming) || calls < 5 || elapsed < cfg.deadline {
+			t.Fatalf("warming errors were treated as hard failures: calls=%d elapsed=%s error=%v", calls, elapsed, err)
+		}
+	})
+	t.Run("dns failure is not a hard failure", func(t *testing.T) {
+		dnsCfg := cfg
+		dnsCfg.deadline = 60 * time.Millisecond
+		dnsCfg.grace = 40 * time.Millisecond
+		dnsCfg.dnsDeadline = 500 * time.Millisecond
+		calls := 0
+		latency, err := checkTunnelCandidateWith(context.Background(), func(context.Context) (time.Duration, error) {
+			calls++
+			if calls <= 8 {
+				return 0, fmt.Errorf("公网域名解析失败：%w：lookup x: no such host", errTunnelDNSUnpublished)
+			}
+			return 10 * time.Millisecond, nil
+		}, func(error) {}, dnsCfg)
+		if err != nil || latency != 10 || calls < 10 {
+			t.Fatalf("dns delay still reached success path: calls=%d latency=%d error=%v", calls, latency, err)
+		}
+	})
+	t.Run("dns unpublished waits for dns deadline", func(t *testing.T) {
+		dnsCfg := cfg
+		dnsCfg.deadline = 80 * time.Millisecond
+		dnsCfg.dnsDeadline = 260 * time.Millisecond
+		calls := 0
+		started := time.Now()
+		_, err := checkTunnelCandidateWith(context.Background(), func(context.Context) (time.Duration, error) {
+			calls++
+			return 0, fmt.Errorf("公网域名解析失败：%w：lookup x: no such host", errTunnelDNSUnpublished)
+		}, func(error) {}, dnsCfg)
+		elapsed := time.Since(started)
+		if err == nil || !errors.Is(err, errTunnelDNSUnpublished) || calls < 5 || elapsed < dnsCfg.dnsDeadline {
+			t.Fatalf("dns waiting did not use its own deadline: calls=%d elapsed=%s error=%v", calls, elapsed, err)
 		}
 	})
 	t.Run("cancel interrupts an in-flight request", func(t *testing.T) {
@@ -119,6 +195,11 @@ func TestTunnelPublicOriginIdentity(t *testing.T) {
 	defer bad.Close()
 	if _, err := probePublicTunnel(ctx, bad.URL, 0, bad.Client()); err == nil || !strings.Contains(err.Error(), "502") {
 		t.Fatalf("gateway failure not identified: %v", err)
+	}
+	warming := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(530) }))
+	defer warming.Close()
+	if _, err := probePublicTunnel(ctx, warming.URL, 0, warming.Client()); !errors.Is(err, errTunnelEdgeWarming) {
+		t.Fatalf("530 should be classified as edge warming: %v", err)
 	}
 }
 
@@ -253,7 +334,7 @@ func TestTunnelHTTP2Live(t *testing.T) {
 	var candidate *tunnelCandidate
 	err = runTunnelRefreshes(ctx, func(ctx context.Context, index int) error {
 		var err error
-		candidate, err = controller.startTunnelCandidate(ctx, 1, config, exe, 123)
+		candidate, err = controller.startTunnelCandidate(ctx, 1, config, exe, 123, tunnelReadyTimeout)
 		return err
 	}, func(index int, err error) { t.Logf("startup refresh %d/5: %v", index, err) })
 	if err != nil {
@@ -282,4 +363,122 @@ func TestTunnelHTTP2Live(t *testing.T) {
 		t.Fatalf("public homepage did not match HTTPS origin: HTTP %d %q %v", response.StatusCode, body, err)
 	}
 	t.Logf("HTTP/2 HTTPS fixture passed repeated end-to-end requests; initial probe %d ms", candidate.latencyMs)
+}
+
+func TestTunnelRefreshBackoffGrows(t *testing.T) {
+	want := []time.Duration{time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second, 4 * time.Second}
+	if len(tunnelRefreshBackoff) != tunnelMaxRefreshes {
+		t.Fatalf("backoff covers %d refreshes, want %d", len(tunnelRefreshBackoff), tunnelMaxRefreshes)
+	}
+	for index, delay := range want {
+		if got := tunnelRefreshDelay(index + 1); got != delay {
+			t.Fatalf("refresh %d delay=%s, want %s", index+1, got, delay)
+		}
+	}
+	if tunnelRefreshDelay(0) != 0 {
+		t.Fatal("the initial candidate must not wait")
+	}
+	if got := tunnelRefreshDelay(len(want) + 3); got != want[len(want)-1] {
+		t.Fatalf("out-of-range refresh delay=%s, want %s", got, want[len(want)-1])
+	}
+}
+
+func TestTunnelProbeClientHonorsProxyEnv(t *testing.T) {
+	client := newTunnelProbeClient()
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("unexpected transport %T", client.Transport)
+	}
+	if transport.Proxy == nil {
+		t.Fatal("probe client must honor HTTP_PROXY/HTTPS_PROXY like cloudflared")
+	}
+	if transport.DialContext == nil {
+		t.Fatal("probe client must dial IPv4 explicitly")
+	}
+	if client.Timeout != tunnelProbeTimeout {
+		t.Fatalf("probe client timeout=%s, want %s", client.Timeout, tunnelProbeTimeout)
+	}
+}
+
+func TestTunnelProbeAdvice(t *testing.T) {
+	if got := tunnelProbeAdvice(nil); got != "" {
+		t.Fatalf("nil error should have no advice: %q", got)
+	}
+	if got := tunnelProbeAdvice(fmt.Errorf("检测超时：%w", errTunnelEdgeWarming)); !strings.Contains(got, "530") {
+		t.Fatalf("edge warming advice missing: %q", got)
+	}
+	if got := tunnelProbeAdvice(fmt.Errorf("检测超时：%w", errTunnelRateLimited)); !strings.Contains(got, "限流") {
+		t.Fatalf("rate limit advice missing: %q", got)
+	}
+	if got := tunnelProbeAdvice(fmt.Errorf("检测超时：%w", errTunnelDNSUnpublished)); !strings.Contains(got, "DNS") || !strings.Contains(got, "固定命名隧道") {
+		t.Fatalf("unpublished dns advice missing: %q", got)
+	}
+	if got := tunnelProbeAdvice(errors.New("公网域名解析失败：lookup x")); !strings.Contains(got, "DNS") {
+		t.Fatalf("dns advice missing: %q", got)
+	}
+	if got := tunnelProbeAdvice(errors.New("cloudflared 提前退出（1）")); got != "" {
+		t.Fatalf("unexpected advice for generic error: %q", got)
+	}
+}
+
+func TestClassifyCloudflaredExit(t *testing.T) {
+	// 样本来自 2026.12.0 实测：429 与 5xx 都是退出码 1，只能靠最后一条输出分开。
+	cases := []struct {
+		name     string
+		code     int
+		output   string
+		wantCode string
+		wantText string
+	}{
+		{"graceful stop", 0, "INF Tunnel server stopped", "cloudflared_exit_closed", "正常结束"},
+		{"rate limited", 1, "quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed", "cloudflared_exit_limited", "限流"},
+		{"provisioning 500", 1, "quick tunnel provisioning failed with status 500: internal error", "cloudflared_exit_rejected", "拒绝"},
+		{"dns failure", 1, `ERR failed to connect: dial tcp: lookup region1.v2.argotunnel.com: no such host`, "cloudflared_exit_network", "网络或 DNS"},
+		{"tls failure", 1, "ERR x509: certificate signed by unknown authority", "cloudflared_exit_tls", "TLS"},
+		{"invalid token", 255, "Provided Tunnel token is not valid.", "cloudflared_exit_args", "令牌"},
+		{"flag error", 2, "", "cloudflared_exit_args", "参数"},
+		{"ctrl-c on windows", windowsExitControlC, "", "cloudflared_exit_killed", "强制结束"},
+		{"access violation", windowsExitAccessViolation, "", "cloudflared_exit_crashed", "崩溃"},
+		{"signal on unix", -1, "", "cloudflared_exit_killed", "信号"},
+		{"silent exit", 1, "", "cloudflared_exit_unknown", "没有任何错误输出"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyCloudflaredExit(tc.code, tc.output)
+			if got.ErrorCode != tc.wantCode {
+				t.Fatalf("code=%s, want %s (message=%q)", got.ErrorCode, tc.wantCode, got.Error())
+			}
+			if !strings.Contains(got.Error(), tc.wantText) {
+				t.Fatalf("message %q does not mention %q", got.Error(), tc.wantText)
+			}
+			if tc.code >= 0 && !strings.Contains(got.Error(), fmt.Sprintf("%d", tc.code)) {
+				t.Fatalf("message %q lost exit code %d", got.Error(), tc.code)
+			}
+		})
+	}
+}
+
+func TestTunnelFailureCodeSurvivesWrapping(t *testing.T) {
+	exit := classifyCloudflaredExit(1, "quick tunnel provisioning failed with status 429")
+	wrapped := fmt.Errorf("已自动刷新 5 次，仍无法连通：%w", exit)
+	if got := tunnelFailureCode(wrapped); got != "cloudflared_exit_limited" {
+		t.Fatalf("wrapped exit code=%q", got)
+	}
+	if got := tunnelFailureCode(errCloudflaredDownloadIdle); got != cloudflaredDownloadIdleCode {
+		t.Fatalf("download idle code=%q", got)
+	}
+	if got := tunnelFailureCode(errors.New("普通错误")); got != "" {
+		t.Fatalf("generic error should have no code: %q", got)
+	}
+}
+
+func TestTunnelExitSuffixKeepsReason(t *testing.T) {
+	original := classifyCloudflaredExit(1, "")
+	withSuffix := original.withSuffix("当前地址已失效，未自动更换地址")
+	if !strings.HasSuffix(withSuffix.Error(), "当前地址已失效，未自动更换地址") {
+		t.Fatalf("suffix missing: %q", withSuffix.Error())
+	}
+	if original.Suffix != "" {
+		t.Fatalf("withSuffix mutated the original: %q", original.Suffix)
+	}
 }

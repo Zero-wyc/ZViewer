@@ -28,13 +28,28 @@
     }
   };
 
+  /** iframe 当前来源：只允许同源（后端页面）互发消息，目标也不再用 '*' */
+  const frameOrigin = () => {
+    try {
+      const src = frame.getAttribute('src');
+      return src ? new URL(src, location.href).origin : '';
+    } catch {
+      return '';
+    }
+  };
+  const postToFrame = (message) => {
+    const origin = frameOrigin();
+    if (!origin) return;
+    try { frame.contentWindow?.postMessage(message, origin); } catch { /* iframe 还没就绪，忽略 */ }
+  };
+  const fromFrame = (event) => {
+    const origin = frameOrigin();
+    return Boolean(origin) && event.source === frame.contentWindow && event.origin === origin;
+  };
+
   /** 通知 iframe 当前是否悬停：页面据此决定要不要展开自己的工具（暂未使用，留给后续） */
   const postHover = (value) => {
-    try {
-      frame.contentWindow?.postMessage({ type: 'zviewer:live2d-hover', hover: value }, '*');
-    } catch {
-      // iframe 还没就绪，忽略
-    }
+    postToFrame({ type: 'zviewer:live2d-hover', hover: value });
   };
 
   const renderHover = (value) => {
@@ -74,6 +89,7 @@
   // iframe 内部把鼠标进入/离开窗口的事件转发过来（页面自己的 pointer-events
   // 是 none 的那一层在房间页，这里整页可命中，所以事件一定收得到）
   window.addEventListener('message', (event) => {
+    if (!fromFrame(event)) return;
     const data = event.data;
     if (!data || typeof data.type !== 'string') return;
     if (data.type === 'zviewer:live2d-pointer') {

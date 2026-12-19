@@ -5,7 +5,7 @@
   const { state, icon, esc, heading, button, notice, tutorial } = ui;
   const $ = selector => document.querySelector(selector);
   const labels = { stopped: '未启动', starting: '启动中', running: '运行中', stopping: '停止中', error: '异常', degraded: '待检查', connecting: '连接中', registered: '代理已注册', missing: '待下载' };
-  let initialized = false, busy = false, serviceDraft = null, cliEmbedPending = false, ipv6Pending = false, ipv6Tried = false;
+  let initialized = false, busy = false, serviceDraft = null, cliEmbedPending = false, ipv6Pending = false, ipv6Tried = false, webEnsurePending = false, previousBackend = null;
   function current() { return state.server.active || state.config; }
   function pill(status) { return `<span class="pill ${['running','registered'].includes(status) ? 'green' : ''}"><i></i>${labels[status] || status}</span>`; }
   function activity() {
@@ -243,7 +243,11 @@
   function sync(snapshot, initial = false) {
     const cliBefore = cliViewKey(state.server), tunnelBefore = tunnelKey(state.server), entryBefore = entryKey(state.server);
     const embedChanged = syncCliEmbed(snapshot);
+    const becameRunning = snapshot.backend === 'running' && previousBackend !== 'running';
+    previousBackend = snapshot.backend;
     state.server = snapshot; state.events = snapshot.events; state.info.runtime = snapshot.runtime;
+    // 后端刚进入运行态：让内嵌网页端重新换一次登录票据（首次失败/重启后旧票据失效）。
+    if (becameRunning) window.dispatchEvent(new Event('zviewer-backend-running'));
     // 网页端（3332）的可用地址/端口随启动与重启变化，必须跟着快照走；
     // 只更新 runtime 会让卡片永远停在打开窗口那一瞬的状态。
     if (snapshot.webgui) state.info.webgui = snapshot.webgui;
@@ -273,6 +277,15 @@
       .then(report => { state.ipv6 = report; if (state.page === 'connect' || state.page === 'cert') ui.render(); })
       .catch(error => ui.toast(error.message.replace(/^.*Error: /, '')))
       .finally(() => { ipv6Pending = false; });
+  }
+  // 进入「网页端」页时确保后端在跑：默认不自动启动服务时，iframe 直接去连
+  // 只会看到连接失败/自签证书错误页；这里顺手拉起，界面也能看到真实启动进度。
+  function ensureWebBackend() {
+    if (!state.live || state.page !== 'web') return;
+    if (!state.server || ['running', 'starting', 'stopping'].includes(state.server.backend)) return;
+    if (webEnsurePending || busy) return;
+    webEnsurePending = true;
+    command('open-web').catch(error => ui.toast(error.message.replace(/^.*Error: /, ''))).finally(() => { webEnsurePending = false; });
   }
   async function command(action, payload) {
     if (busy) { ui.toast('正在处理上一项操作，请稍后'); return; }
@@ -584,6 +597,7 @@
     sync(info,true);
     ensureFrpConfig();
     ensureIPv6();
+    ensureWebBackend();
     window.zviewerDesktop.onUpdate(snapshot => sync(snapshot));
   }
   // 网页端可能在窗口打开之后才监听成功（bind 要几百毫秒），启动瞬态如果不刷新
@@ -596,7 +610,7 @@
       sync(snapshot, false);
     } catch { /* 控制台短暂不可用（重启中）时忽略 */ }
   }, 5000);
-  window.addEventListener('hashchange', () => setTimeout(ensureIPv6, 0));
+  window.addEventListener('hashchange', () => setTimeout(() => { ensureIPv6(); ensureWebBackend(); }, 0));
   window.addEventListener('zviewer-ready',event=>init(event.detail));
   if (state.info?.live) init(state.info);
 })();

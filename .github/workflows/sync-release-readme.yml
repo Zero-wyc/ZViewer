@@ -1,0 +1,89 @@
+name: Sync Release README (GitCode)
+
+# 只改文案时用：把 GitHub 产物仓库（Zero-wyc/ZviewerRelease）的 README.md 同步到 GitCode，
+# 不必为了一页说明重发 187MB 的整棵树（Sync Release Mirror 会整仓 force push）。
+#
+# 用法：Actions → Sync Release README (GitCode) → Run workflow
+# 需要 Secret：GITCODE_TOKEN（对 GitCode 的 Zero-wyc/ZviewerRelease 有写权限）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'GitHub 侧产物仓库的分支'
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Push README to GitCode
+        shell: bash
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITCODE_TOKEN}" ]; then
+            echo "::error::未配置 Secret GITCODE_TOKEN（需对 GitCode 的 Zero-wyc/ZviewerRelease 有写权限）"
+            exit 1
+          fi
+          # GitHub 侧是唯一真相源：README 的文案改动先落到产物仓库，再同步过来。
+          curl -fsSL "https://raw.githubusercontent.com/Zero-wyc/ZviewerRelease/${REF:-main}/README.md" -o /tmp/README.md
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          token = os.environ["GITCODE_TOKEN"]
+          branch = os.environ.get("REF") or "main"
+          api = "https://api.gitcode.com/api/v5/repos/Zero-wyc/ZviewerRelease/contents/README.md"
+          content = open("/tmp/README.md", "rb").read()
+
+          def call(method, url, body=None):
+              data = json.dumps(body).encode() if body else None
+              req = urllib.request.Request(
+                  url,
+                  method=method,
+                  data=data,
+                  headers={"Content-Type": "application/json", "Accept": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  print("HTTP", error.code, error.read().decode("utf-8", "replace")[:800])
+                  raise
+
+          current = call("GET", f"{api}?ref={branch}")
+          if base64.b64decode(current["content"]) == content:
+              print("README 已一致，无需更新")
+              sys.exit(0)
+
+          result = call(
+              "PUT",
+              f"{api}?access_token={token}",
+              {
+                  "content": base64.b64encode(content).decode(),
+                  "sha": current["sha"],
+                  "branch": branch,
+                  "message": "docs: 可选组件去掉 livekit，删除校验说明",
+              },
+          )
+          print("GitCode commit:", (result.get("commit") or {}).get("sha"))
+
+          updated = call("GET", f"{api}?ref={branch}")
+          text = base64.b64decode(updated["content"]).decode("utf-8", "replace")
+          if "livekit" in text or "SHA-256" in text:
+              print("::error::回读到的 README 仍含旧文案，请检查 GitCode 是否在反向覆盖")
+              sys.exit(1)
+          print("已同步，README 长度", len(text))
+          PY
