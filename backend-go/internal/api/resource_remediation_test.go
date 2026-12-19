@@ -204,11 +204,14 @@ func TestRemediationExplicitMountAndPortablePoster(t *testing.T) {
 	if _, err := e.conn.Exec(`UPDATE user_mount SET password='fixture-new-password' WHERE id=?`, m2.ID); err != nil {
 		t.Fatal(err)
 	}
+	// 锚定挂载同样走 30s 缓存；挂载保存/删除必须按 mountID 失效
+	resolver.InvalidateMount(m2.ID)
 	resolved, err := resolver.Resolve(ctx, id, "webdav", nil)
 	if err != nil || resolved.Password != "fixture-new-password" {
 		t.Fatal("anchored mount retained stale credentials", resolved, err)
 	}
 	e.conn.Exec(`DELETE FROM user_mount WHERE id=?`, m2.ID)
+	resolver.InvalidateMount(m2.ID)
 	if _, err := resolver.Resolve(ctx, id, "webdav", nil); err == nil {
 		t.Fatal("deleted mount silently rebound to first account")
 	}

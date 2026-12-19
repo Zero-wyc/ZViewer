@@ -264,8 +264,12 @@ type davProp struct {
 var insecureClient = &http.Client{
 	Transport: &http.Transport{
 		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
-		MaxIdleConnsPerHost: 8,
+		MaxIdleConns:        64,
+		MaxIdleConnsPerHost: 16,
 		IdleConnTimeout:     60 * time.Second,
+		TLSHandshakeTimeout: 15 * time.Second,
+		// 只覆盖到收到响应头；长流 body 传输不受限，半开连接/TLS 卡住不会无限挂起
+		ResponseHeaderTimeout: 30 * time.Second,
 		DialContext: (&net.Dialer{
 			Timeout:   15 * time.Second,
 			KeepAlive: 30 * time.Second,
@@ -653,6 +657,13 @@ func NewStatCache() *StatCache {
 	return &StatCache{entries: make(map[string]statEntry), ttl: 30 * time.Second, max: 200}
 }
 
+// Clear 清空全部属性缓存，挂载地址/凭证变更后调用
+func (c *StatCache) Clear() {
+	c.mu.Lock()
+	c.entries = make(map[string]statEntry)
+	c.mu.Unlock()
+}
+
 func statKey(p Params) string {
 	return p.ServerURL + "|" + p.Username + "|" + p.Path
 }
@@ -710,6 +721,13 @@ type dirEntry struct {
 // NewDirCache 构造目录缓存，ttl=60s，上限 300 条
 func NewDirCache() *DirCache {
 	return &DirCache{entries: make(map[string]dirEntry), ttl: time.Minute, max: 300}
+}
+
+// Clear 清空全部目录缓存，挂载地址/凭证变更后调用
+func (c *DirCache) Clear() {
+	c.mu.Lock()
+	c.entries = make(map[string]dirEntry)
+	c.mu.Unlock()
 }
 
 // ListDirCached 优先读缓存，未命中时回源

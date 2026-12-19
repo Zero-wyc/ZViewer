@@ -16,9 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,12 +39,21 @@ const (
 type Error struct {
 	Message string
 	Code    string
+	// AList 表示这是 AList 进程自己返回的业务信封错误（非通用 HTTP 状态码），
+	// 用于 WebDAV 挂载识别「这个地址确实是 AList」而回落后不再当普通 WebDAV
+	AList bool
 }
 
 func (e *Error) Error() string { return e.Message }
 
 func newError(code, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// IsAListError 判断错误是否来自 AList 自身业务响应
+func IsAListError(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.AList
 }
 
 // CodeOf 提取错误码，非 *Error 一律视为 UNREACHABLE
@@ -118,35 +129,14 @@ func HashPassword(plain string) string {
 // 路由层会先哈希再入库，旧数据是明文；哈希走 /api/auth/login/hash，明文走 /api/auth/login
 func IsHashedPassword(v string) bool { return hashedPassword.MatchString(v) }
 
-// Related 是 fs/get 返回的同目录条目，type==4 表示字幕
-type Related struct {
-	Name string `json:"name"`
-	Type int    `json:"type"`
-}
-
 // FileInfo 是 fs/get 的归一化结果
+//
+// 不再解析同目录 related 字幕：全仓没有消费方，每次冷解析会额外发 N 次 fs/get
 type FileInfo struct {
 	RawURL   string
 	Name     string
 	Size     int64
 	Provider string
-	// Subtitles 是同目录字幕，已解析成绝对 raw_url
-	Subtitles []Subtitle
-}
-
-// Subtitle 是一条字幕
-type Subtitle struct {
-	Name   string
-	RawURL string
-}
-
-type fsGetData struct {
-	Name     string    `json:"name"`
-	Size     int64     `json:"size"`
-	IsDir    bool      `json:"is_dir"`
-	Provider string    `json:"provider"`
-	RawURL   string    `json:"raw_url"`
-	Related  []Related `json:"related"`
 }
 
 // DirEntry 是 /api/fs/list 返回的单条目录项
@@ -165,6 +155,14 @@ type DirListing struct {
 	Entries  []DirEntry
 	Total    int64
 	Provider string
+}
+
+type fsGetData struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	IsDir    bool   `json:"is_dir"`
+	Provider string `json:"provider"`
+	RawURL   string `json:"raw_url"`
 }
 
 type fsListData struct {
@@ -209,9 +207,23 @@ type rawCall struct {
 
 // NewClient 构造客户端
 func NewClient() *Client {
+	// 独立 Transport：播放分片是高频并发请求，默认 MaxIdleConnsPerHost=2 会在
+	// 同主机超过 2 条连接时反复 TLS 握手；连接阶段加超时，body 长流不受影响
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: requestTimeout,
+		ExpectContinueTimeout: time.Second,
+	}
 	return &Client{
 		HTTP: &http.Client{
-			Timeout: requestTimeout,
+			Timeout:   requestTimeout,
+			Transport: transport,
 			// 不跟随重定向：raw_url 的跳转由代理层原样透传，在这里跟随会丢 Range 语义
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
@@ -220,6 +232,18 @@ func NewClient() *Client {
 		tokens:   make(map[string]tokenEntry, 16),
 		raws:     make(map[string]rawEntry, 32),
 		inflight: make(map[string]*rawCall, 8),
+	}
+}
+
+// InvalidateMount 失效指定挂载的全部 raw_url 缓存（键前缀 mount:<id>|）
+func (c *Client) InvalidateMount(mountID int64) {
+	prefix := "mount:" + strconv.FormatInt(mountID, 10) + "|"
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key := range c.raws {
+		if strings.HasPrefix(key, prefix) {
+			delete(c.raws, key)
+		}
 	}
 }
 
@@ -308,7 +332,9 @@ func (c *Client) request(ctx context.Context, baseURL, method, apiPath string, b
 		}
 		// 前缀区分 AList 服务器错误与 ZViewer 自身问题；上游存储驱动
 		// （115、阿里云盘等）出错时返回 Go 风格文案
-		return nil, newError(code, "[AList 服务器] %s", msg)
+		err := newError(code, "[AList 服务器] %s", msg)
+		err.AList = true
+		return nil, err
 	}
 	return env.Data, nil
 }
@@ -358,10 +384,22 @@ func (c *Client) token(ctx context.Context, serverURL, username, password string
 
 	c.mu.Lock()
 	if len(c.tokens) >= tokenMaxSize {
+		now := time.Now()
 		for k, v := range c.tokens {
-			if time.Now().After(v.expire) {
+			if now.After(v.expire) {
 				delete(c.tokens, k)
 			}
+		}
+		// 全未过期时淘汰最早过期的一条，避免缓存无界增长
+		if len(c.tokens) >= tokenMaxSize {
+			var oldestKey string
+			var oldest time.Time
+			for k, v := range c.tokens {
+				if oldestKey == "" || v.expire.Before(oldest) {
+					oldestKey, oldest = k, v.expire
+				}
+			}
+			delete(c.tokens, oldestKey)
 		}
 	}
 	c.tokens[key] = tokenEntry{token: tok, expire: time.Now().Add(tokenTTL), passwordHash: passwordHash}
@@ -494,9 +532,13 @@ func (c *Client) FetchFileInfo(ctx context.Context, serverURL, username, passwor
 		// 转成用户能看懂的文案，原始的 "AList HTTP 401" 没有指导意义
 		switch CodeOf(err) {
 		case CodeAuthFailed:
-			return nil, newError(CodeAuthFailed, "OpenList 认证失败，请检查挂载的用户名和密码")
+			wrapped := newError(CodeAuthFailed, "OpenList 认证失败，请检查挂载的用户名和密码")
+			wrapped.AList = IsAListError(err)
+			return nil, wrapped
 		case CodeNotFound:
-			return nil, newError(CodeNotFound, "文件不存在或路径错误: %s", targetPath)
+			wrapped := newError(CodeNotFound, "文件不存在或路径错误: %s", targetPath)
+			wrapped.AList = IsAListError(err)
+			return nil, wrapped
 		}
 		return nil, err
 	}
@@ -521,47 +563,6 @@ func (c *Client) FetchFileInfo(ctx context.Context, serverURL, username, passwor
 		Size:     data.Size,
 		Provider: data.Provider,
 	}
-
-	// 同目录字幕取 type==4 且非 XML 的条目，XML 通常是弹幕元数据
-	// 并行取，串行会让 N 个字幕变成 N 次往返
-	if len(data.Related) > 0 {
-		prefix := targetPath
-		if idx := strings.LastIndex(prefix, "/"); idx >= 0 {
-			prefix = prefix[:idx+1]
-		}
-		var (
-			mu  sync.Mutex
-			wg  sync.WaitGroup
-			out []Subtitle
-		)
-		for _, rel := range data.Related {
-			if rel.Type != 4 || strings.HasSuffix(strings.ToLower(rel.Name), ".xml") {
-				continue
-			}
-			wg.Add(1)
-			go func(name string) {
-				defer wg.Done()
-				sub, err := c.fsGet(ctx, serverURL, username, password, prefix+name)
-				if err != nil || sub.RawURL == "" {
-					return
-				}
-				subURL := sub.RawURL
-				if !strings.HasPrefix(subURL, "http://") && !strings.HasPrefix(subURL, "https://") {
-					if strings.HasPrefix(subURL, "/") {
-						subURL = baseURL + subURL
-					} else {
-						subURL = baseURL + "/" + subURL
-					}
-				}
-				mu.Lock()
-				out = append(out, Subtitle{Name: name, RawURL: subURL})
-				mu.Unlock()
-			}(rel.Name)
-		}
-		wg.Wait()
-		info.Subtitles = out
-	}
-
 	return info, nil
 }
 
@@ -594,10 +595,22 @@ func (c *Client) CachedFileInfo(ctx context.Context, cacheKey, serverURL, userna
 	c.mu.Lock()
 	if err == nil {
 		if len(c.raws) >= rawURLMaxSize {
+			now := time.Now()
 			for k, v := range c.raws {
-				if time.Now().After(v.expire) {
+				if now.After(v.expire) {
 					delete(c.raws, k)
 				}
+			}
+			// 全未过期时淘汰最早过期的一条：容量到了不能继续无界插入
+			if len(c.raws) >= rawURLMaxSize {
+				var oldestKey string
+				var oldest time.Time
+				for k, v := range c.raws {
+					if oldestKey == "" || v.expire.Before(oldest) {
+						oldestKey, oldest = k, v.expire
+					}
+				}
+				delete(c.raws, oldestKey)
 			}
 		}
 		c.raws[cacheKey] = rawEntry{info: info, expire: time.Now().Add(rawURLTTL)}

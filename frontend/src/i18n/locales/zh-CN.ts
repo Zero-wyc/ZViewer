@@ -1274,6 +1274,7 @@ const zhCN: Record<string, string> = {
   '编辑挂载': '编辑挂载',
   '播放模式：{{value}}': '播放模式：{{value}}',
   '测试连接': '测试连接',
+  '带认证的 WebDAV 无法在浏览器直连，已使用服务器转发模式；AList 请改用 OpenList 类型挂载': '带认证的 WebDAV 无法在浏览器直连，已使用服务器转发模式；AList 请改用 OpenList 类型挂载',
   '端口': '端口',
   '端口：{{port}}': '端口：{{port}}',
   '端口不能为空': '端口不能为空',
@@ -1326,6 +1327,7 @@ const zhCN: Record<string, string> = {
   'FTP 挂载添加成功': 'FTP 挂载添加成功',
   'Jellyfin 挂载更新成功': 'Jellyfin 挂载更新成功',
   'Jellyfin 挂载添加成功': 'Jellyfin 挂载添加成功',
+  'Jellyfin 控制台 → 管理 → API 密钥': 'Jellyfin 控制台 → 管理 → API 密钥',
 
   // ===== modules/movie-source（12 条） =====
   '[movie-source-resolver] 实时直链解析失败，回退影片记录 URL:': '[movie-source-resolver] 实时直链解析失败，回退影片记录 URL:',

@@ -21,6 +21,9 @@ import {
 import { isCliProxyUrl } from '@/modules/player/services/url-proxy'
 import { getAccessToken, isAccessTokenExpired } from '@/lib/authTransport'
 import { refreshAccessToken } from '@/lib/api'
+import { resolveMovieDirectUrl } from '@/modules/direct-link/directLinkApi'
+import { getEmbyApiMovieSource } from '@/modules/emby/embyApi'
+import { getEmbyMediaSourceId } from '@/modules/emby/playbackMode'
 import type { WatchTogetherState } from '../types'
 import type { ResolvedSource } from '@/modules/bilibili/types'
 import { safePlay } from '../safePlay'
@@ -31,6 +34,64 @@ import { t } from '@/i18n'
 interface ViewerLocalOverride {
   movieId: number
   resolved: ResolvedSource
+}
+
+/** 直链挂载源：URL 是签名直链或实时解析结果，需要按影片重解析 */
+function isDirectMountSourceType(sourceType: string | undefined): boolean {
+  return (
+    sourceType === 'openlist' ||
+    sourceType === 'webdav' ||
+    sourceType === 'emby' ||
+    sourceType === 'jellyfin'
+  )
+}
+
+/**
+ * 刷新直链挂载影片的播放地址：
+ * - OpenList/WebDAV 直链签名会过期、挂载地址可能变更，向 /api/direct-resolve 重取；
+ * - Emby/Jellyfin 直链内嵌上游令牌且随版本/能力变化，向 movie-source 实时解析。
+ * 失败时沿用广播中已有地址，不阻断播放。
+ */
+async function refreshDirectMountSource(
+  state: WatchTogetherState,
+  movieId: number | null | undefined,
+  force: boolean
+): Promise<WatchTogetherState> {
+  if (movieId == null || !state.sourceUrl) return state
+  const movie = useRoomStore.getState().movies.find((m) => m.id === movieId)
+  if (!movie || movie.directLink !== true) return state
+  const kind = state.sourceType
+  if (kind === 'openlist' || kind === 'webdav') {
+    try {
+      const url = await resolveMovieDirectUrl(movie.id, { force })
+      if (url && url !== state.sourceUrl) return { ...state, sourceUrl: url }
+    } catch (err) {
+      console.warn('[useVideoSource] 直链重解析失败，沿用当前地址:', err)
+    }
+    return state
+  }
+  if (kind === 'emby' || kind === 'jellyfin') {
+    try {
+      const source = await getEmbyApiMovieSource(
+        kind,
+        movie.id,
+        getEmbyMediaSourceId(state.sourceUrl) ??
+          getEmbyMediaSourceId(movie.url),
+        true
+      )
+      const url = source.resolvedDirectUrl || source.directUrl
+      if (!url) return state
+      return {
+        ...state,
+        sourceUrl: url,
+        format: source.format,
+        audioCodec: source.audioCodec ?? state.audioCodec,
+      }
+    } catch (err) {
+      console.warn('[useVideoSource] 直链影片实时解析失败，沿用当前地址:', err)
+    }
+  }
+  return state
 }
 
 /**
@@ -342,15 +403,32 @@ export function useVideoSource({
   // 防循环：上次自愈的 token 续期成功后才允许再次触发，refresh 失败则回归手动重载
   const authAutoReloadTokenRef = useRef<string | null>(null)
   const authReloadInFlightRef = useRef(false)
+  // 直链刷新重载去重：同一 URL 只自动刷新重载一次，避免失败后无限循环
+  const directRefreshTriedRef = useRef<string | null>(null)
   // reloadVideo 定义在后（依赖 forceReload / resolveViewerEffectiveState），经 ref 前向引用
-  const reloadVideoRef = useRef<(video: HTMLVideoElement) => Promise<void>>(
-    async () => {}
-  )
+  const reloadVideoRef = useRef<
+    (video: HTMLVideoElement, forceDirectRefresh?: boolean) => Promise<void>
+  >(async () => {})
   const handlePlaybackError = useCallback(
     (err: Error) => {
       const state = useRoomStore.getState().watchTogether
       if (state.sourceType === 'bilibili') return
       if (suppressEventsRef.current) return
+      // 直链挂载源超时/过期：先强制刷新 URL 重载一次，仍失败再提示用户
+      if (
+        state.noProxyFallback === true &&
+        state.sourceUrl &&
+        isDirectMountSourceType(state.sourceType) &&
+        directRefreshTriedRef.current !== state.sourceUrl
+      ) {
+        const video = videoRef.current
+        if (video) {
+          directRefreshTriedRef.current = state.sourceUrl
+          console.warn('[useVideoSource] 直链播放中断，刷新直链后重载一次')
+          void reloadVideoRef.current(video, true)
+          return
+        }
+      }
       const currentToken = getAccessToken()
       if (
         state.sourceUrl &&
@@ -401,23 +479,38 @@ export function useVideoSource({
   // 优先复用已有本地覆盖（CLI 清晰度或本地偏好解析），无匹配时按本地偏好重新解析
   // 若部分路径绕过它，观众会在本地覆盖源与房主广播源之间反复翻转引擎，伴随 dash.js 残留崩溃
   const resolveViewerEffectiveState = useCallback(
-    async (state: WatchTogetherState): Promise<WatchTogetherState> => {
-      if (isHostRef.current || !state.sourceUrl) return state
+    async (
+      state: WatchTogetherState,
+      options?: { forceDirectRefresh?: boolean }
+    ): Promise<WatchTogetherState> => {
+      if (!state.sourceUrl) return state
+      // 房主常规挂载已在 resolveMovieSource 里拿到新鲜解析结果，跳过重复刷新；
+      // 房主重载（forceDirectRefresh）与观众首挂载/重载仍要刷新直链地址
+      if (isHostRef.current && !options?.forceDirectRefresh) return state
       const storeState = useRoomStore.getState()
       const currentMovieId = storeState.currentMovieId
-      const existing = storeState.viewerCliResolvedSource
+      const refreshed = await refreshDirectMountSource(
+        state,
+        currentMovieId,
+        options?.forceDirectRefresh === true
+      )
+      if (isHostRef.current) return refreshed
+      // 刷新期间切了影片：旧解析结果不再适用
+      if (useRoomStore.getState().currentMovieId !== currentMovieId)
+        return state
+      const existing = useRoomStore.getState().viewerCliResolvedSource
       // 分P切换检测：override 只记录解析时的 cid，房主切P后 cid 变化说明 override 过期
       // 必须重新解析当前分P，否则观众停留在切P前的旧分P
       const override =
         existing &&
         existing.movieId === currentMovieId &&
-        existing.resolved.cid === state.cid
+        existing.resolved.cid === refreshed.cid
           ? existing
-          : await ensureViewerLocalOverride(state)
+          : await ensureViewerLocalOverride(refreshed)
       if (override && override.movieId === currentMovieId) {
-        return withViewerOverride(state, override.resolved)
+        return withViewerOverride(refreshed, override.resolved)
       }
-      return state
+      return refreshed
     },
     [isHostRef]
   )
@@ -505,7 +598,7 @@ export function useVideoSource({
   // 重载视频源：从当前播放位置附近重新 attach，完成后恢复原状态
   // 用于卡死、花屏、缓冲异常，以及 MSE seek 失败时重建引擎
   const reloadVideo = useCallback(
-    async (video: HTMLVideoElement) => {
+    async (video: HTMLVideoElement, forceDirectRefresh = true) => {
       // 在重载前快照当前播放状态（避免 attach 异步期间状态变化）
       const snapshot = takeSnapshot(video)
 
@@ -514,7 +607,9 @@ export function useVideoSource({
       if (!state.sourceUrl) return
 
       // 观众端必须与 applySourceToVideo 同源（resolveViewerEffectiveState），否则重载会把本地覆盖源换成广播源导致引擎翻转
-      const effectiveState = await resolveViewerEffectiveState(state)
+      const effectiveState = await resolveViewerEffectiveState(state, {
+        forceDirectRefresh,
+      })
 
       suppressEventsRef.current = true
       useRoomStore.getState().setReloadingState(true, snapshot.currentTime)
@@ -564,7 +659,7 @@ export function useVideoSource({
         seekTo,
         suppressEventsRef,
         isReloadingRef,
-        onSeekFailed: reloadVideo,
+        onSeekFailed: (targetVideo) => reloadVideo(targetVideo),
       })
     }
 

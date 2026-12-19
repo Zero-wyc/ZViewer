@@ -95,9 +95,13 @@ export function resolvePlaybackUrl(
  *
  * @throws 影片不存在、挂载缺失或源站不可达时抛错，调用方应回退固化 movie.url
  */
-export async function resolveMovieDirectUrl(movieId: number): Promise<string> {
-  const query = new URLSearchParams({ movieId: String(movieId) }).toString()
-  const res = await apiFetch(`/api/direct-resolve/movie?${query}`)
+export async function resolveMovieDirectUrl(
+  movieId: number,
+  options?: { force?: boolean }
+): Promise<string> {
+  const query = new URLSearchParams({ movieId: String(movieId) })
+  if (options?.force) query.set('refresh', '1')
+  const res = await apiFetch(`/api/direct-resolve/movie?${query.toString()}`)
   const data = (await res.json()) as {
     success: boolean
     message?: string

@@ -1003,7 +1003,8 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       const first = await resolveFn(seriesMountId, episodes[0].path)
       const mount = mounts.find((m) => m.id === seriesMountId)
       await addMovie(roomId!, {
-        url: directLink && first.directUrl ? first.directUrl : first.videoUrl,
+        // 直链 URL 内嵌上游令牌，不落库；播放时经 movie-source 实时解析
+        url: first.videoUrl,
         title: series.name,
         cover: buildEmbyImageUrl(
           api,
@@ -1016,6 +1017,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         format: first.format,
         duration: first.duration,
         serverUrl: mount?.serverUrl,
+        sourceMountId: seriesMountId,
         path: episodes[0].path,
         directLink,
         multiVersion: first.multiVersion,
@@ -1109,14 +1111,16 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 : fetchOpenListDirectUrl
 
             if (isDirect) {
-              // 后端用挂载凭证取直链（OpenList 为 AList 签名直链，WebDAV 为拼接）
-              const movieUrl = await fetchDirect(mountId, normalizedPath)
+              // 后端用挂载凭证取直链（OpenList 为 AList 签名直链，WebDAV 为拼接）与格式
+              const direct = await fetchDirect(mountId, normalizedPath)
               const title = extractTitleFromUrl(normalizedPath)
               await addMovie(roomId, {
-                url: movieUrl,
+                url: direct.directUrl,
                 title,
                 source: sourceType,
+                format: direct.format,
                 serverUrl,
+                sourceMountId: mountId,
                 path: normalizedPath,
                 directLink: true,
               })
@@ -1132,6 +1136,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 format: resolved.format,
                 duration: resolved.duration,
                 serverUrl,
+                sourceMountId: mountId,
                 path: normalizedPath,
                 directLink: false,
               })
@@ -1146,6 +1151,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
               source: 'ftp',
               format: resolved.format,
               serverUrl: ftp.serverUrl.trim(),
+              sourceMountId: mountId,
               path: normalizedPath,
               username: ftp.username || undefined,
               password: ftp.password || undefined,
@@ -1163,15 +1169,14 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 resolved.title || extractTitleFromUrl(normalizedPath)
               const mount = mounts.find((m) => m.id === mountId)
               await addMovie(roomId, {
-                url:
-                  embyDirectLink && resolved.directUrl
-                    ? resolved.directUrl
-                    : resolved.videoUrl,
+                // 直链 URL 内嵌上游令牌，不落库；播放时经 movie-source 实时解析
+                url: resolved.videoUrl,
                 title,
                 source: 'emby',
                 format: resolved.format,
                 duration: resolved.duration,
                 serverUrl: mount?.serverUrl,
+                sourceMountId: mountId,
                 path: normalizedPath,
                 directLink: embyDirectLink,
                 multiVersion: resolved.multiVersion,
@@ -1188,15 +1193,13 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 resolved.title || extractTitleFromUrl(normalizedPath)
               const mount = mounts.find((m) => m.id === mountId)
               await addMovie(roomId, {
-                url:
-                  jellyfinDirectLink && resolved.directUrl
-                    ? resolved.directUrl
-                    : resolved.videoUrl,
+                url: resolved.videoUrl,
                 title,
                 source: 'jellyfin',
                 format: resolved.format,
                 duration: resolved.duration,
                 serverUrl: mount?.serverUrl,
+                sourceMountId: mountId,
                 path: normalizedPath,
                 directLink: jellyfinDirectLink,
                 multiVersion: resolved.multiVersion,

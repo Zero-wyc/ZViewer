@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -237,4 +238,72 @@ func TestDirectResolveCredentialIsolation(t *testing.T) {
 	}
 	b.Username, b.Password = nil, nil
 	resolve(b, "")
+}
+
+// refresh=1 必须绕过 5 分钟缓存重新向上游换直链，普通重复请求仍命中缓存
+func TestDirectResolveForceRefreshBypassesCache(t *testing.T) {
+	var requests atomic.Int32
+	s := directResolveTestServer(func(r *http.Request) (*http.Response, error) {
+		n := requests.Add(1)
+		body := fmt.Sprintf(
+			`{"code":200,"data":{"name":"movie.mp4","raw_url":"https://cdn.example.invalid/movie-%d.mp4"}}`, n)
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+			Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	movie := directResolveTestMovie()
+	first, err := s.resolveMovieDirectURL(context.Background(), movie)
+	if err != nil || first != "https://cdn.example.invalid/movie-1.mp4" {
+		t.Fatalf("first = %q, err=%v", first, err)
+	}
+	cached, err := s.resolveMovieDirectURL(context.Background(), movie)
+	if err != nil || cached != first || requests.Load() != 1 {
+		t.Fatalf("第二次应命中缓存: %q err=%v requests=%d", cached, err, requests.Load())
+	}
+	forced, err := s.resolveMovieDirectURL(context.Background(), movie, true)
+	if err != nil || forced != "https://cdn.example.invalid/movie-2.mp4" || requests.Load() != 2 {
+		t.Fatalf("强制刷新应重新解析: %q err=%v requests=%d", forced, err, requests.Load())
+	}
+}
+
+// 锚定挂载修改 serverUrl 后，直链解析要使用挂载表最新地址而非影片快照
+func TestDirectResolveUsesAnchoredMountServerURL(t *testing.T) {
+	var seenHost string
+	s := directResolveTestServer(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/api/fs/get") {
+			seenHost = r.URL.Host
+			body := fmt.Sprintf(
+				`{"code":200,"data":{"name":"movie.mp4","raw_url":"https://cdn.example.invalid/%s/movie.mp4"}}`,
+				r.URL.Host)
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+				Body: io.NopCloser(strings.NewReader(body))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header),
+			Body: io.NopCloser(strings.NewReader("not found"))}, nil
+	})
+	conn, err := dbutil.OpenForInit(t.TempDir()+"/test.sqlite", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := dbutil.InitSchema(context.Background(), conn); err != nil {
+		t.Fatal(err)
+	}
+	s.Mounts = store.NewMounts(conn)
+	oldURL, newURL := "https://old.example.invalid/dav", "https://new.example.invalid/dav"
+	mount, err := s.Mounts.Create(context.Background(), store.MountInput{
+		UserID: 1, Type: "openlist", Name: "nas", ServerURL: &newURL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	movie := directResolveTestMovie()
+	movie.ServerURL = &oldURL
+	movie.SourceMountID = &mount.ID
+	got, derr := s.resolveMovieDirectURL(context.Background(), movie)
+	if derr != nil {
+		t.Fatalf("resolve failed: %+v", derr)
+	}
+	if seenHost != "new.example.invalid" || got != "https://cdn.example.invalid/new.example.invalid/movie.mp4" {
+		t.Fatalf("应使用挂载最新地址: host=%q url=%q", seenHost, got)
+	}
 }

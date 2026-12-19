@@ -180,8 +180,10 @@ func TestClampClientRange(t *testing.T) {
 		{"开放式", "bytes=0-", chunk, "bytes=0-8388607"},
 		{"有起始的开放式", "bytes=16777216-", chunk, "bytes=16777216-25165823"},
 		{"小闭合区间原样", "bytes=100-199", chunk, "bytes=100-199"},
-		{"大闭合区间收敛", "bytes=0-99999999", chunk, "bytes=0-8388607"},
-		{"尾部区间收敛", "bytes=-99999999", chunk, "bytes=-8388608"},
+		// 显式闭合区间（dash.js 完整片段常 8–15MB）与尾部区间都不截断
+		{"大闭合区间原样", "bytes=0-99999999", chunk, "bytes=0-99999999"},
+		{"15MB 闭合区间原样", "bytes=0-15728639", chunk, "bytes=0-15728639"},
+		{"尾部区间原样", "bytes=-99999999", chunk, "bytes=-99999999"},
 		{"非法多段", "bytes=0-1,5-6", chunk, ""},
 		{"非法格式", "items=0-1", chunk, ""},
 		{"无上限", "bytes=0-", 0, "bytes=0-"},

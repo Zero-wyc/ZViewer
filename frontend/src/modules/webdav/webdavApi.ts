@@ -1,7 +1,7 @@
 /** WebDAV / OpenList 挂载 API 工厂：两者协议兼容，共用一个工厂，类型各自独立 */
 import { apiFetch } from '@/lib/api'
 import { buildProxyUrl } from '@/modules/direct-link/directLinkApi'
-import type { MediaFormat } from '@/lib/mediaFormat'
+import { detectMediaFormat, type MediaFormat } from '@/lib/mediaFormat'
 import type {
   WebDAVMount,
   WebDAVMountFormPayload,
@@ -44,7 +44,10 @@ export interface MountApi<
   browseMount: (id: number, path?: string) => Promise<TEntry[]>
   resolveMount: (mountId: number, path: string) => Promise<TResolved>
   buildProxyUrl: (mountId: number, path: string) => string
-  fetchDirectUrl: (mountId: number, path: string) => Promise<string>
+  fetchDirectUrl: (
+    mountId: number,
+    path: string
+  ) => Promise<{ directUrl: string; format: MediaFormat }>
 }
 
 function jsonHeaders(): Record<string, string> {
@@ -194,8 +197,11 @@ export function createMountApi<
       return buildProxyUrl(module, { mountId, path })
     },
 
-    /** 取直链 URL：后端优先 AList 签名直链，WebDAV 失败回退拼接 */
-    async fetchDirectUrl(mountId: number, path: string): Promise<string> {
+    /** 取直链 URL 与格式：后端优先 AList 签名直链，WebDAV 失败回退拼接 */
+    async fetchDirectUrl(
+      mountId: number,
+      path: string
+    ): Promise<{ directUrl: string; format: MediaFormat }> {
       const query = new URLSearchParams({
         mountId: String(mountId),
         path,
@@ -205,11 +211,18 @@ export function createMountApi<
         success: boolean
         message?: string
         directUrl?: string
+        format?: MediaFormat
       }
       if (!res.ok || !data.success || !data.directUrl) {
         throw new Error(data.message || t('获取 {{label}} 直链失败', { label }))
       }
-      return data.directUrl
+      return {
+        directUrl: data.directUrl,
+        format:
+          data.format && data.format !== 'unknown'
+            ? data.format
+            : detectMediaFormat(path),
+      }
     },
   }
 }

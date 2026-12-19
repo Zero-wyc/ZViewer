@@ -334,3 +334,51 @@ func TestBuildResolvePayloadMarshalable(t *testing.T) {
 		t.Fatalf("载荷无法编码: %v", err)
 	}
 }
+
+// 中转模式不把带上游令牌的 directUrl 暴露给观众端载荷
+func TestBuildResolvePayloadOmitsDirectURL(t *testing.T) {
+	sources := `[{"Id":"m","Path":"a.mkv","MediaStreams":[{"Type":"Audio","Codec":"aac"}]}]`
+	session, baseURL := newFakeSession(t, sources)
+	noHTTPS := false
+	mount := &store.Mount{ID: 1, ServerURL: &baseURL, HttpsDirect: &noHTTPS}
+	movieID := int64(9)
+	payload, err := BuildResolvePayload(context.Background(), ResolveParams{
+		Session: session, Mount: mount, ItemID: "x", MountID: 1, Prefix: "emby",
+		MovieID: &movieID, OmitDirectURL: true, ResolveDirectRedirects: true,
+	})
+	if err != nil {
+		t.Fatalf("构建失败: %v", err)
+	}
+	if _, ok := payload["directUrl"]; ok {
+		t.Error("OmitDirectURL 时不应下发 directUrl")
+	}
+	if _, ok := payload["resolvedDirectUrl"]; ok {
+		t.Error("OmitDirectURL 时不应解析/下发 resolvedDirectUrl")
+	}
+	if payload["streamUrl"] != "/api/emby/stream?movieId=9" {
+		t.Errorf("streamUrl 仍应下发，实际 %v", payload["streamUrl"])
+	}
+}
+
+// 多音轨文件任意一条音轨不兼容就必须转码（取最严格结果）
+func TestBuildResolvePayloadMultiAudioStrictest(t *testing.T) {
+	sources := `[{"Id":"m","Path":"/video/episode.mkv","SupportsTranscoding":true,
+		"MediaStreams":[{"Type":"Video","Height":1080},
+		{"Type":"Audio","Codec":"aac"},{"Type":"Audio","Codec":"dts"}]}]`
+	session, baseURL := newFakeSession(t, sources)
+	noHTTPS := false
+	mount := &store.Mount{ID: 2, ServerURL: &baseURL, HttpsDirect: &noHTTPS}
+	payload, err := BuildResolvePayload(context.Background(), ResolveParams{
+		Session: session, Mount: mount, ItemID: "x", MountID: 2, Prefix: "emby",
+	})
+	if err != nil {
+		t.Fatalf("构建失败: %v", err)
+	}
+	if payload["needsAudioTranscode"] != true || payload["format"] != "hls" {
+		t.Fatalf("含 DTS 多音轨必须触发转码: needs=%v format=%v",
+			payload["needsAudioTranscode"], payload["format"])
+	}
+	if payload["audioCodec"] != "aac" {
+		t.Errorf("audioCodec 保持首条音轨，实际 %v", payload["audioCodec"])
+	}
+}

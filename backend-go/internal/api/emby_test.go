@@ -130,6 +130,57 @@ func TestResolveEmbyHLSResource(t *testing.T) {
 	}
 }
 
+// HLS 改写必须保留原请求的 at/ms/token 等 query，只替换 resource
+func TestRewriteEmbyHLSURIPreservesQuery(t *testing.T) {
+	parseURL := func(raw string) *url.URL {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("URL 解析失败: %s: %v", raw, err)
+		}
+		return u
+	}
+	upstream := "http://nas:8096/emby/Videos/it/main.m3u8?api_key=SECRET&MediaSourceId=ms2"
+	r := httptest.NewRequest(http.MethodGet,
+		"/api/emby/stream?movieId=42&at=0&ms=ms2&token=tk&resource=old", nil)
+	rewrite := rewriteEmbyHLSURI(r, embyKind, "it", upstream)
+	got := rewrite("http://nas:8096/emby/Videos/it/hls1/0.ts?api_key=SECRET&foo=1", upstream)
+	if got == "" {
+		t.Fatal("合法 HLS 子资源不应被作废")
+	}
+	u := parseURL(got)
+	if u.Path != "/api/emby/stream" {
+		t.Fatalf("path = %q", u.Path)
+	}
+	q := u.Query()
+	for key, want := range map[string]string{
+		"movieId": "42",
+		"at":      "0",
+		"ms":      "ms2",
+		"token":   "tk",
+	} {
+		if q.Get(key) != want {
+			t.Errorf("query %s = %q, want %q (url=%s)", key, q.Get(key), want, got)
+		}
+	}
+	if strings.Contains(q.Get("resource"), "api_key") || strings.Contains(got, "SECRET") {
+		t.Errorf("resource 不应带上游令牌: %s", got)
+	}
+	if !strings.Contains(q.Get("resource"), "foo=1") {
+		t.Errorf("resource 应保留其余参数: %s", q.Get("resource"))
+	}
+
+	// proxy 路由：保留 query 并重写 path 参数
+	r = httptest.NewRequest(http.MethodGet,
+		"/api/emby/proxy?mountId=7&path=it&token=tk&resource=old", nil)
+	rewrite = rewriteEmbyHLSURI(r, embyKind, "it", upstream)
+	got = rewrite("http://nas:8096/emby/Videos/it/hls1/0.ts?api_key=SECRET", upstream)
+	u = parseURL(got)
+	if u.Path != "/api/emby/proxy" || u.Query().Get("mountId") != "7" ||
+		u.Query().Get("path") != "it" || u.Query().Get("token") != "tk" {
+		t.Fatalf("proxy 改写不对: %s", got)
+	}
+}
+
 // weakETag 必须与 Express 默认（etag: 'weak'）逐字符一致，期望值由 etag 库生成
 func TestWeakETag(t *testing.T) {
 	cases := map[string]string{

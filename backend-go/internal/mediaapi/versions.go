@@ -131,6 +131,8 @@ type ResolveParams struct {
 	MovieID *int64
 	// ResolveDirectRedirects is requested only for actual direct playback.
 	ResolveDirectRedirects bool
+	// OmitDirectURL 为 true 时不下发带上游令牌的 directUrl；中转模式观众端不需要它
+	OmitDirectURL bool
 }
 
 // BuildResolvePayload 构建 resolve / movie-source 的统一响应
@@ -146,21 +148,26 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 	source := SelectSource(sources, params.MediaSourceID)
 	versions := BuildVersions(sources)
 
-	// Codec 缺失与空串都算不需要转码
+	// Codec 缺失与空串都算不需要转码；多音轨取最严格结果，任意一条不兼容就要转码
 	var audioStream *MediaStream
+	needsAudioTranscode := false
 	for i := range source.MediaStreams {
-		if source.MediaStreams[i].Type == "Audio" {
-			audioStream = &source.MediaStreams[i]
-			break
+		stream := &source.MediaStreams[i]
+		if stream.Type != "Audio" {
+			continue
+		}
+		if audioStream == nil {
+			audioStream = stream
+		}
+		if stream.Codec != nil {
+			if codec := strings.TrimSpace(*stream.Codec); codec != "" && !browserSupportedAudio[strings.ToLower(codec)] {
+				needsAudioTranscode = true
+			}
 		}
 	}
 	var audioCodec any
-	needsAudioTranscode := false
 	if audioStream != nil && audioStream.Codec != nil {
 		audioCodec = *audioStream.Codec
-		if *audioStream.Codec != "" {
-			needsAudioTranscode = !browserSupportedAudio[strings.ToLower(*audioStream.Codec)]
-		}
 	}
 
 	// title 取 Path 的文件名部分，Path 为空或缺失时退化成 item-<id>
@@ -228,7 +235,6 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 	payload := map[string]any{
 		"title":                  title,
 		"videoUrl":               proxyURL,
-		"directUrl":              directURL,
 		"format":                 format,
 		"duration":               0,
 		"audioCodec":             audioCodec,
@@ -242,10 +248,13 @@ func BuildResolvePayload(ctx context.Context, params ResolveParams) (map[string]
 			"container": containerValue(source.Container),
 		},
 	}
+	if !params.OmitDirectURL {
+		payload["directUrl"] = directURL
+	}
 	if params.MovieID != nil {
 		payload["streamUrl"] = streamURL
 	}
-	if params.ResolveDirectRedirects && !useAudioTranscode {
+	if params.ResolveDirectRedirects && !params.OmitDirectURL && !useAudioTranscode {
 		headers := proto.UpstreamHeaders(token)
 		headers["Referer"] = baseURL
 		resolvedDirectURL, err := proxy.ResolveUpstreamURL(ctx, proxy.HTTPOptions{

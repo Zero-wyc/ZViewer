@@ -84,7 +84,8 @@ func (s *Server) handleDirectResolveMovie(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	directURL, resolveErr := s.resolveMovieDirectURL(r.Context(), movie)
+	force := queryBool(r.URL.Query().Get("refresh"))
+	directURL, resolveErr := s.resolveMovieDirectURL(r.Context(), movie, force)
 	if resolveErr != nil {
 		status := http.StatusBadRequest
 		switch resolveErr.Code {
@@ -100,7 +101,11 @@ func (s *Server) handleDirectResolveMovie(w http.ResponseWriter, r *http.Request
 }
 
 // resolveMovieDirectURL 按影片记录解析直链，带 TTL 缓存与单飞
-func (s *Server) resolveMovieDirectURL(ctx context.Context, movie *store.Movie) (string, *directResolveError) {
+//
+// force=true（refresh=1）时跳过已缓存的签名直链重新向上游解析，
+// 用于直链播放出错后的强制刷新；仍复用进行中的同目标请求
+func (s *Server) resolveMovieDirectURL(ctx context.Context, movie *store.Movie, forceRefresh ...bool) (string, *directResolveError) {
+	force := len(forceRefresh) > 0 && forceRefresh[0]
 	target, ok := extractDirectTarget(movie)
 	if !ok {
 		return "", newDirectResolveError("INVALID_MOVIE",
@@ -114,11 +119,26 @@ func (s *Server) resolveMovieDirectURL(ctx context.Context, movie *store.Movie) 
 	if accessErr != nil {
 		return "", accessErr
 	}
+	// 锚定挂载存在时目标地址取挂载表最新值：修改挂载服务器地址后已投影片立即生效
+	if access.mount != nil && access.mount.ServerURL != nil &&
+		strings.TrimSpace(*access.mount.ServerURL) != "" {
+		serverURL := strings.TrimSpace(*access.mount.ServerURL)
+		if target.Kind == "openlist" {
+			serverURL = openlist.NormalizeServerURL(serverURL)
+		} else {
+			serverURL = normalizeWebDAVServerURL(serverURL)
+		}
+		target.ServerURL = serverURL
+		if netutil.IsInternalServerURL(target.ServerURL) {
+			return "", newDirectResolveError("INTERNAL_NETWORK_FORBIDDEN",
+				"该挂载为内网地址，无法使用直链模式，请使用服务器转发")
+		}
+	}
 
 	key := access.cacheKey(target)
 	s.directMu.Lock()
 	if entry, hit := s.directCache[key]; hit {
-		if time.Now().Before(entry.expiresAt) {
+		if !force && time.Now().Before(entry.expiresAt) {
 			s.directMu.Unlock()
 			return entry.url, nil
 		}
@@ -275,9 +295,9 @@ func (s *Server) resolveDirectUncached(ctx context.Context, target directResolve
 			// openlist 不回退拼接，与 /api/openlist/direct-url 一致
 			return "", mapOpenListDirectError(infoErr)
 		}
-		// webdav：AList 服务器但路径或凭证有问题时直接报错，其它错误回退 WebDAV 拼接直链
-		var oe *openlist.Error
-		if errors.As(infoErr, &oe) && (oe.Code == openlist.CodeNotFound || oe.Code == openlist.CodeAuthFailed) {
+		// 只有 AList 自己返回的业务信封错误才算确认是该服务器；普通 WebDAV
+		// 对 /api/auth/login 或 /api/fs/get 返回 401/404 属于正常现象，回落拼接
+		if openlist.IsAListError(infoErr) {
 			return "", mapOpenListDirectError(infoErr)
 		}
 		rawDirectURL = webdav.DirectURL(target.ServerURL, target.Path)
@@ -308,6 +328,15 @@ func derefString(v *string) string {
 		return ""
 	}
 	return *v
+}
+
+// queryBool 解析值型布尔参数（1/true/yes）
+func queryBool(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
 }
 
 // directResolveState 收拢直链缓存与单飞表，嵌入 Server 使用

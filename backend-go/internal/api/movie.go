@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -156,6 +157,42 @@ func sourceMetaOrNull(raw *string) json.RawMessage {
 		}
 	}
 	return json.RawMessage(trimmed)
+}
+
+// sensitiveURLParams 是媒体服务器直链里可能内嵌上游凭证的 query 参数名
+var sensitiveURLParams = map[string]bool{
+	"api_key":              true,
+	"apikey":               true,
+	"x-emby-token":         true,
+	"x-mediabrowser-token": true,
+	"token":                true,
+}
+
+// sanitizeMovieURL 去掉 Emby/Jellyfin 直链 URL 中内嵌的上游令牌。
+//
+// 影片 url 会经 REST 列表与 socket 广播给房间内所有成员；直链播放由
+// /api/<prefix>/movie-source 按需实时解析，不需要把长期凭证写进 DTO/广播
+func sanitizeMovieURL(raw string, source string) string {
+	if source != "emby" && source != "jellyfin" {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.RawQuery == "" {
+		return raw
+	}
+	query := u.Query()
+	changed := false
+	for key := range query {
+		if sensitiveURLParams[strings.ToLower(key)] {
+			query.Del(key)
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	u.RawQuery = query.Encode()
+	return u.String()
 }
 
 var jsonNull = json.RawMessage("null")

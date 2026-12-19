@@ -190,7 +190,7 @@ func PipeRangeStream(w http.ResponseWriter, r *http.Request, opts PipeRangeStrea
 		reader = newThrottledReader(reader, opts.MaxBytesPerSecond, opts.InitialBurstBytes)
 	}
 
-	buf := make([]byte, 32<<10)
+	buf := make([]byte, 128<<10)
 	rc := http.NewResponseController(w)
 	for {
 		n, readErr := reader.Read(buf)

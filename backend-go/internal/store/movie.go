@@ -280,7 +280,10 @@ func (m *Movies) Create(ctx context.Context, roomID string, in MovieInput, userI
 	// 代理模式：url 改写成基于影片 ID 的流地址
 	if !in.DirectLink {
 		if sourceType := derefString(in.Source); isMountSource(sourceType) {
-			streamURL := fmt.Sprintf("/api/%s/stream?movieId=%d", sourceType, id)
+			streamURL := preserveEmbyStreamQuery(
+				fmt.Sprintf("/api/%s/stream?movieId=%d", sourceType, id),
+				in.URL, sourceType,
+			)
 			if _, err := m.conn.ExecContext(ctx,
 				`UPDATE "movie" SET "url" = ? WHERE "id" = ?`, streamURL, id); err != nil {
 				return nil, fmt.Errorf("重写影片流地址失败: %w", err)
@@ -315,7 +318,10 @@ func (m *Movies) Update(ctx context.Context, roomID string, id int64, patch Movi
 	if isMountSource(derefString(src)) && (netutil.IsInternalServerURL(derefString(serverURL)) || netutil.IsInternalServerURL(mediaURL)) {
 		off := false
 		patch.DirectLink = &off
-		streamURL := fmt.Sprintf("/api/%s/stream?movieId=%d", derefString(src), id)
+		streamURL := preserveEmbyStreamQuery(
+			fmt.Sprintf("/api/%s/stream?movieId=%d", derefString(src), id),
+			mediaURL, derefString(src),
+		)
 		patch.URL = &streamURL
 	}
 	if patch.Cover != nil {
@@ -817,6 +823,28 @@ func portableMovieCover(cover *string, source string, mountID int64, itemID stri
 	}
 	canonical := expected + "?itemId=" + url.QueryEscape(u.Query().Get("itemId"))
 	return &canonical
+}
+
+// preserveEmbyStreamQuery 在把代理 URL 重写成基于 movieId 的 stream URL 时，
+// 保留转码意图 at 与版本选择 ms 参数。
+//
+// Emby/Jellyfin 播放端按 at 区分服务端转码与原生直连（at=0），按 ms 选多版本；
+// 丢了 at=0 而 format=hls 时会被误判成转码，丢了 ms 则切版本失效
+func preserveEmbyStreamQuery(streamURL, originalURL, source string) string {
+	if source != "emby" && source != "jellyfin" {
+		return streamURL
+	}
+	parsed, err := url.Parse(originalURL)
+	if err != nil {
+		return streamURL
+	}
+	query := parsed.Query()
+	for _, key := range []string{"at", "ms"} {
+		if value := query.Get(key); value != "" {
+			streamURL += "&" + key + "=" + value
+		}
+	}
+	return streamURL
 }
 
 func (m *Movies) canShareLocalFiles(ctx context.Context, userID int64) bool {

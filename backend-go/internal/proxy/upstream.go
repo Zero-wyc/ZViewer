@@ -91,6 +91,11 @@ type HTTPOptions struct {
 	// OnUpstreamStatus 可选：上游返回非 2xx 时回调
 	// 用于签名直链过期自愈：调用方在此失效自己的直链缓存，下次请求重新换链
 	OnUpstreamStatus func(status int)
+	// RetryOnStatus 上游返回这些状态码且响应尚未写出时，可调用 RetryURL 取新地址重试一次
+	// 用于签名直链在单次 Range 请求内自愈，避免把 401/403/410 直接回给播放器
+	RetryOnStatus []int
+	// RetryURL 返回新的上游地址；返回 false 或空串时按原响应输出
+	RetryURL func(ctx context.Context, status int) (string, bool)
 	// RewriteHLSUri 可选：改写 m3u8 里的每一条 URI
 	RewriteHLSUri func(uri, playlistURL string) string
 	// ManifestCacheTTL > 0 时对点播清单启用进程内短缓存（见 manifestcache.go）。
@@ -230,20 +235,41 @@ func ProxyHTTPUpstream(w http.ResponseWriter, r *http.Request, opts HTTPOptions)
 		state.cancel()
 	}()
 
-	resp, finalURL, err := state.fetch(client, r, opts)
-	// https 连不上就降级 http 重试一次，仅限内网目标
-	// 覆盖快速失败（ECONNREFUSED、证书错误）与 TLS 握手挂到超时
-	if err != nil && shouldDowngradeToHTTP(requestURL) {
-		if clientGone(r) {
-			return
+	fetchWithDowngrade := func() (*http.Response, string, error) {
+		resp, finalURL, err := state.fetch(client, r, opts)
+		// https 连不上就降级 http 重试一次，仅限内网目标
+		// 覆盖快速失败（ECONNREFUSED、证书错误）与 TLS 握手挂到超时
+		if err != nil && shouldDowngradeToHTTP(requestURL) {
+			if clientGone(r) {
+				return nil, finalURL, err
+			}
+			state.stopTimer()
+			state.cancel()
+			requestURL = "http://" + strings.TrimPrefix(requestURL, "https://")
+			opts.URL = requestURL
+			logf("https 上游失败（%v），降级 http 重试: %s", err, truncateURL(requestURL))
+			state = newAttemptState(r.Context(), timeout)
+			resp, finalURL, err = state.fetch(client, r, opts)
 		}
+		return resp, finalURL, err
+	}
+
+	resp, finalURL, err := fetchWithDowngrade()
+	// 签名直链过期自愈：上游非 2xx 且未写出响应时，取新地址重试一次当前请求
+	for retried := 0; err == nil && retried < 1 && opts.RetryURL != nil &&
+		retryStatusContains(opts.RetryOnStatus, resp.StatusCode); retried++ {
+		newURL, ok := opts.RetryURL(r.Context(), resp.StatusCode)
+		if !ok || newURL == "" {
+			break
+		}
+		logf("上游返回 %d，取新地址重试本次请求: %s", resp.StatusCode, truncateURL(newURL))
+		resp.Body.Close()
 		state.stopTimer()
 		state.cancel()
-		requestURL = "http://" + strings.TrimPrefix(requestURL, "https://")
-		opts.URL = requestURL
-		logf("https 上游失败（%v），降级 http 重试: %s", err, truncateURL(requestURL))
 		state = newAttemptState(r.Context(), timeout)
-		resp, finalURL, err = state.fetch(client, r, opts)
+		requestURL = newURL
+		opts.URL = newURL
+		resp, finalURL, err = fetchWithDowngrade()
 	}
 	if err != nil {
 		switch {
@@ -514,7 +540,8 @@ func newProxyClient(publicOnly bool) *http.Client {
 	dial := (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment, DialContext: dial,
-		ForceAttemptHTTP2: true, MaxIdleConns: 64, IdleConnTimeout: 90 * time.Second,
+		ForceAttemptHTTP2: true, MaxIdleConns: 128, MaxIdleConnsPerHost: 32,
+		IdleConnTimeout:     90 * time.Second,
 		TLSHandshakeTimeout: 15 * time.Second, ExpectContinueTimeout: time.Second,
 	}
 	if publicOnly {
@@ -710,7 +737,7 @@ func copyPassthroughHeaders(h http.Header, resp *http.Response) {
 //
 // flush 不能省：m3u8 与短 segment 留在缓冲里会让播放端等缓冲填满，起播慢
 func streamBody(w http.ResponseWriter, body io.Reader, bytesSent *int64) (int64, error) {
-	buf := make([]byte, 32<<10)
+	buf := make([]byte, 128<<10)
 	var copied int64
 	rc := http.NewResponseController(w)
 	for {
@@ -828,6 +855,16 @@ func isRedirect(status int) bool {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
 		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 		return true
+	}
+	return false
+}
+
+// retryStatusContains 判断上游状态是否在可自愈重试列表里
+func retryStatusContains(statuses []int, status int) bool {
+	for _, candidate := range statuses {
+		if candidate == status {
+			return true
+		}
 	}
 	return false
 }

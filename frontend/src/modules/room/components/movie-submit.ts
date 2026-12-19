@@ -260,13 +260,15 @@ export async function addPathMountMovie(ctx: SubmitMovieContext) {
   }
   let title: string
   let movieUrl: string
-  let format: MediaFormat = 'mp4'
+  let format: MediaFormat
   let duration: number | undefined
 
   if (isDirect) {
-    // 直链模式：后端用挂载凭证获取直链 URL
+    // 直链模式：后端用挂载凭证获取直链 URL 与按文件名检测的格式
     ctx.setResolveProgress(t('正在获取 {{label}} 直链...', { label }))
-    movieUrl = await fetchDirect(mountId, mountPath)
+    const direct = await fetchDirect(mountId, mountPath)
+    movieUrl = direct.directUrl
+    format = direct.format
     title = extractTitleFromUrl(mountPath)
   } else {
     // 代理模式：resolve 返回相对 proxy URL，后端按 movieId 重写
@@ -284,6 +286,7 @@ export async function addPathMountMovie(ctx: SubmitMovieContext) {
     format,
     duration,
     serverUrl: mountServerUrl,
+    sourceMountId: mountId,
     path: mountPath,
     directLink: isDirect,
   })
@@ -326,6 +329,7 @@ export async function addFtpMovie(ctx: SubmitMovieContext) {
     source: 'ftp',
     format,
     serverUrl: ctx.ftp.serverUrl.trim(),
+    sourceMountId: mountId || undefined,
     path: ctx.ftp.path.trim(),
     username: ctx.ftp.username || undefined,
     password: ctx.ftp.password || undefined,
@@ -360,13 +364,15 @@ export async function addMediaServerMovie(
   const resolved = await resolveMount(mountId, itemId)
   const mount = ctx.mounts.find((m) => m.id === mountId)
   await ctx.addMovie(ctx.roomId, {
-    url:
-      directLink && resolved.directUrl ? resolved.directUrl : resolved.videoUrl,
+    // 直链 URL 内嵌上游令牌，不落库不广播：统一存稳定代理地址，播放时由
+    // /api/<prefix>/movie-source 按 directLink 实时解析真实直链
+    url: resolved.videoUrl,
     title: resolved.title || extractTitleFromUrl(itemId),
     source,
     format: resolved.format,
     duration: resolved.duration,
     serverUrl: mount?.serverUrl,
+    sourceMountId: mountId,
     path: itemId,
     directLink,
   })

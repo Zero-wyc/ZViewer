@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -71,11 +72,19 @@ func openListParams(mount *store.Mount) (serverURL, username, password string) {
 // notFound=false 用于 /me 与 /search：账号信息与搜索没命中不是资源不存在，
 // 404 会让前端误以为是路由问题
 func mountErrorStatus(code string, fallback int, notFound bool) int {
-	if code == openlist.CodeAuthFailed {
+	switch code {
+	case openlist.CodeAuthFailed:
 		return http.StatusUnauthorized
-	}
-	if notFound && code == openlist.CodeNotFound {
-		return http.StatusNotFound
+	case openlist.CodeNotFound:
+		if notFound {
+			return http.StatusNotFound
+		}
+	case openlist.CodeTimeout:
+		return http.StatusGatewayTimeout
+	case openlist.CodeUnreachable:
+		return http.StatusBadGateway
+	case openlist.CodeInvalidURL:
+		return http.StatusBadRequest
 	}
 	return fallback
 }
@@ -434,9 +443,14 @@ func (s *Server) handleOpenListDirectURL(w http.ResponseWriter, r *http.Request)
 			errText(err, "获取 "+openListDisplayName+" 直链失败"), errCode(err))
 		return
 	}
+	name := info.Name
+	if name == "" {
+		name = targetPath
+	}
 	httpx.OK(w, map[string]any{
 		"success":   true,
 		"directUrl": mountutil.UpgradeDirectURLValidated(r.Context(), s.Mounts, mount, info.RawURL),
+		"format":    string(proxy.DetectMediaFormat(name)),
 	})
 }
 
@@ -504,15 +518,12 @@ func (s *Server) handleOpenListSearch(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{"success": true, "entries": result.Entries, "total": result.Total})
 }
 
-// openListRawURL 取带缓存的 raw_url，失败时失效缓存重试一次
+// openListRawURL 取带缓存的 raw_url
 //
-// 缓存里可能存着已过期的签名直链，不重试的话 5 分钟 TTL 内都会拿着死 URL 反复失败
+// 缓存里存着已过期的签名直链时，由代理层收到 401/403/410 时失效缓存并
+// 在单次请求内重取重试（ProxyHTTPUpstream 的 RetryURL）；fs/get 本身失败
+// 是确定性错误，在这里再重试一次只会放大失败延迟与上游请求量
 func (s *Server) openListRawURL(r *http.Request, cacheKey, serverURL, username, password, targetPath string) (*openlist.FileInfo, error) {
-	info, err := s.OpenList.CachedFileInfo(r.Context(), cacheKey, serverURL, username, password, targetPath)
-	if err == nil {
-		return info, nil
-	}
-	s.OpenList.InvalidateRawURL(cacheKey)
 	return s.OpenList.CachedFileInfo(r.Context(), cacheKey, serverURL, username, password, targetPath)
 }
 
@@ -571,8 +582,17 @@ func (s *Server) proxyOpenListFile(
 		DefaultContentType: proxy.ContentTypeForFormat(proxy.DetectMediaFormat(name)),
 		LogTag:             logTag,
 		ErrorMessage:       errorMessage,
-		// 上游对 raw_url 回 401/403/410 基本等于签名过期，立刻失效缓存，
-		// 下一次 Range 请求重新 fs/get 拿新链接
+		// 上游对 raw_url 回 401/403/410 基本等于签名过期：未写出响应前失效缓存
+		// 并取新 raw_url 重试一次当前请求，避免把过期状态直接回给播放器
+		RetryOnStatus: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusGone},
+		RetryURL: func(ctx context.Context, _ int) (string, bool) {
+			s.OpenList.InvalidateRawURL(cacheKey)
+			info, err := s.OpenList.CachedFileInfo(ctx, cacheKey, serverURL, username, password, targetPath)
+			if err != nil || info.RawURL == "" {
+				return "", false
+			}
+			return info.RawURL, true
+		},
 		OnUpstreamStatus: func(status int) {
 			if status == http.StatusUnauthorized || status == http.StatusForbidden ||
 				status == http.StatusGone {

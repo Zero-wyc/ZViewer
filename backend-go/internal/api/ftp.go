@@ -465,22 +465,24 @@ func (s *Server) handleFTPStream(w http.ResponseWriter, r *http.Request) {
 		failMount(w, http.StatusBadRequest, "缺少 movieId 参数", "")
 		return
 	}
-	if _, ok := s.requireMovieReadAccess(w, r); !ok {
+	movie, ok := s.requireMovieReadAccess(w, r)
+	if !ok {
 		return
 	}
-	movieID, err := proxy.MovieIDFromRequest(r)
-	if err != nil {
-		failMount(w, http.StatusBadRequest, "movieId 不正确", "")
-		return
-	}
-	// FTP 的 serverUrl 不做归一化
-	resolved, err := s.Stream.Resolve(r.Context(), movieID, ftpMountType, nil)
+	// FTP 的 serverUrl 不做归一化；锚定挂载存在时取挂载表最新地址/端口
+	resolved, err := s.Stream.ResolveMovie(r.Context(), movie, ftpMountType, nil)
 	if err != nil {
 		sendStreamError(w, "ftp", err)
 		return
 	}
+	serverURL := derefOr(resolved.Movie.ServerURL, "")
+	if resolved.Mount != nil {
+		if resolved.Mount.ServerURL != nil && strings.TrimSpace(*resolved.Mount.ServerURL) != "" {
+			serverURL = *resolved.Mount.ServerURL
+		}
+	}
 	params := ftp.Params{
-		ServerURL: derefOr(resolved.Movie.ServerURL, ""),
+		ServerURL: serverURL,
 		Path:      derefOr(resolved.Movie.Path, ""),
 		Username:  resolved.Username,
 		Password:  resolved.Password,
@@ -523,7 +525,7 @@ func (s *Server) serveFTPStream(
 		r.Context(), params, r.Header.Get("Range"), s.ftpStats, proxy.MaxRangeChunkBytes,
 	)
 	if err != nil {
-		failMount(w, http.StatusBadRequest, errText(err, errorMessage), "")
+		failMount(w, ftpStreamErrorStatus(err, errorMessage), errText(err, errorMessage), errCode(err))
 		return
 	}
 	opts := proxy.PipeRangeStreamOptions{
@@ -657,6 +659,21 @@ func readFTPDirectParams(r *http.Request) (ftp.Params, bool) {
 	return params, true
 }
 
+// ftpStreamErrorStatus 把 FTP 上游错误映射为流端点状态码：
+// 超时 504、不可达 502，其余回退 400
+func ftpStreamErrorStatus(err error, _ string) int {
+	var ftpErr *ftp.Error
+	if errors.As(err, &ftpErr) {
+		switch ftpErr.Code {
+		case ftp.CodeTimeout:
+			return http.StatusGatewayTimeout
+		case ftp.CodeUnreachable:
+			return http.StatusBadGateway
+		}
+	}
+	return http.StatusBadRequest
+}
+
 func (s *Server) handleResolveFTPDirect(w http.ResponseWriter, r *http.Request) {
 	params, ok := readFTPDirectParams(r)
 	if !ok {
@@ -669,14 +686,17 @@ func (s *Server) handleResolveFTPDirect(w http.ResponseWriter, r *http.Request) 
 		failMount(w, http.StatusInternalServerError, errText(err, "解析 FTP 文件失败"), "")
 		return
 	}
+	name := info.Name
+	if name == "" {
+		name = params.Path
+	}
 	ticket := newTicketID()
 	s.ftpTickets.set(ticket, ftpTicket{params: params, userID: auth.ClaimsFrom(r.Context()).UserID})
 	httpx.OK(w, map[string]any{
 		"success":  true,
 		"title":    info.Name,
 		"videoUrl": "/api/stream/proxy-ftp?ticket=" + ticket,
-		// 临时连接不做格式判定，format 固定 mp4
-		"format":   "mp4",
+		"format":   string(proxy.DetectMediaFormat(name)),
 		"duration": 0,
 	})
 }
@@ -699,18 +719,25 @@ func (s *Server) handleProxyFTPDirect(w http.ResponseWriter, r *http.Request) {
 	// 滑动续期：活跃播放持续续期，闲置 30min 后回收
 	s.ftpTickets.set(ticketKey, payload)
 
-	body, err := ftp.OpenStream(r.Context(), payload.params, 0)
+	// 与挂载代理共用 ftp.Open：支持 Range 偏移与 Content-Range，按路径检测 Content-Type
+	stream, err := ftp.Open(r.Context(), payload.params, r.Header.Get("Range"), nil, proxy.MaxRangeChunkBytes)
 	if err != nil {
 		failMount(w, http.StatusBadGateway, errText(err, "FTP 代理失败"), "")
 		return
 	}
-	proxy.PipeRangeStream(w, r, proxy.PipeRangeStreamOptions{
-		Stream: body,
-		// 固定 video/mp4，且不做 Range
-		ContentType:  "video/mp4",
-		Ranged:       false,
+	name := payload.params.Path
+	opts := proxy.PipeRangeStreamOptions{
+		Stream:       limitFTPRange(stream.Body, stream.Ranged, stream.Start, stream.End),
+		ContentType:  proxy.ContentTypeForFormat(proxy.DetectMediaFormat(name)),
+		Start:        &stream.Start,
+		End:          &stream.End,
+		Ranged:       stream.Ranged,
 		CORS:         proxy.CORSGlobal,
 		LogTag:       "stream",
 		ErrorMessage: "FTP 代理失败",
-	})
+	}
+	if stream.Size > 0 {
+		opts.FileSize = &stream.Size
+	}
+	proxy.PipeRangeStream(w, r, opts)
 }

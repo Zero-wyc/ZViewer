@@ -914,7 +914,8 @@ func (s *Server) failEmbyResolve(w http.ResponseWriter, kind embyLikeKind, err e
 func (s *Server) handleEmbyMovieSource(kind embyLikeKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// 先做 read access 校验再解析 movieId，缺少 movieId 时文案来自该中间件
-		if _, ok := s.requireMovieReadAccess(w, r); !ok {
+		movie, ok := s.requireMovieReadAccess(w, r)
+		if !ok {
 			return
 		}
 		movieID, err := proxy.MovieIDFromRequest(r)
@@ -922,7 +923,7 @@ func (s *Server) handleEmbyMovieSource(kind embyLikeKind) http.HandlerFunc {
 			failEmby(w, http.StatusBadRequest, "movieId 不正确", "")
 			return
 		}
-		resolved, err := s.Stream.Resolve(r.Context(), movieID, kind.MountType, nil)
+		resolved, err := s.Stream.ResolveMovie(r.Context(), movie, kind.MountType, nil)
 		if err != nil {
 			s.sendEmbyStreamResolveError(w, kind, err)
 			return
@@ -941,6 +942,9 @@ func (s *Server) handleEmbyMovieSource(kind embyLikeKind) http.HandlerFunc {
 			return
 		}
 		id := movieID
+		// 中转模式观众端不需要直链，不下发内嵌上游令牌的 directUrl；
+		// 直链模式才按需解析重定向并返回浏览器可访问的真实地址
+		directPlayback := resolved.Movie.DirectLink
 		payload, err := emby.BuildResolvePayload(r.Context(), emby.ResolveParams{
 			Session:                session,
 			Mount:                  resolved.Mount,
@@ -950,7 +954,8 @@ func (s *Server) handleEmbyMovieSource(kind embyLikeKind) http.HandlerFunc {
 			Prefix:                 kind.Prefix,
 			MediaSourceID:          r.URL.Query().Get("ms"),
 			MovieID:                &id,
-			ResolveDirectRedirects: r.URL.Query().Get("direct") == "1",
+			ResolveDirectRedirects: directPlayback && r.URL.Query().Get("direct") == "1",
+			OmitDirectURL:          !directPlayback,
 		})
 		if err != nil {
 			s.failEmbyResolve(w, kind, err, "解析 "+kind.Label+" 影片版本失败")
@@ -1076,15 +1081,21 @@ func rewriteEmbyHLSURI(r *http.Request, kind embyLikeKind, itemID, upstreamURL s
 			resourcePath += "?" + target.RawQuery
 		}
 
+		// 保留原请求 query：at（转码开关）、ms（多版本选择）与前端追加的 token
+		// 都必须跟随子资源请求；丢了 at 会让原生 HLS 被误判成转码，丢 token 则 Safari 401
 		values := url.Values{}
-		if movieID := r.URL.Query().Get("movieId"); movieID != "" {
-			values.Set("movieId", movieID)
-			values.Set("resource", resourcePath)
+		for key, list := range r.URL.Query() {
+			for _, v := range list {
+				values.Add(key, v)
+			}
+		}
+		values.Del("resource")
+		values.Set("resource", resourcePath)
+		if movieID := values.Get("movieId"); movieID != "" {
 			return "/api/" + kind.Prefix + "/stream?" + values.Encode()
 		}
 		values.Set("mountId", r.URL.Query().Get("mountId"))
 		values.Set("path", itemID)
-		values.Set("resource", resourcePath)
 		return "/api/" + kind.Prefix + "/proxy?" + values.Encode()
 	}
 }
@@ -1132,16 +1143,12 @@ func (s *Server) handleEmbyProxy(kind embyLikeKind) http.HandlerFunc {
 
 func (s *Server) handleEmbyStream(kind embyLikeKind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := s.requireMovieReadAccess(w, r); !ok {
-			return
-		}
-		movieID, err := proxy.MovieIDFromRequest(r)
-		if err != nil {
-			failEmby(w, http.StatusBadRequest, "movieId 不正确", "")
+		movie, ok := s.requireMovieReadAccess(w, r)
+		if !ok {
 			return
 		}
 		// 影片 serverUrl 不做归一化，挂载表与影片表存的已是同一串规范化地址
-		resolved, err := s.Stream.Resolve(r.Context(), movieID, kind.MountType, nil)
+		resolved, err := s.Stream.ResolveMovie(r.Context(), movie, kind.MountType, nil)
 		if err != nil {
 			s.sendEmbyStreamResolveError(w, kind, err)
 			return

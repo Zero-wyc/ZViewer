@@ -419,6 +419,8 @@ interface RoomState {
         | null
       currentPage?: number
       serverUrl?: string
+      /** 锚定挂载 ID：同服务器多挂载时后端按此绑定对应凭证 */
+      sourceMountId?: number
       path?: string
       username?: string
       password?: string

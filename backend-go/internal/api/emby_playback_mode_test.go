@@ -55,9 +55,13 @@ func TestEmbyPlaybackDisabledTranscodingAndRedirect(t *testing.T) {
 			legacyFormat, item := "hls", "episode"
 			movie, err := store.NewMovies(e.conn).Create(context.Background(), "EMBYMODE", store.MovieInput{
 				URL: "/old.m3u8", Title: "legacy DTS", Source: &kind, ServerURL: &base,
-				SourceMountID: &mount.ID, Path: &item, Format: &legacyFormat,
+				SourceMountID: &mount.ID, Path: &item, Format: &legacyFormat, DirectLink: true,
 			}, owner)
 			if err != nil {
+				t.Fatal(err)
+			}
+			// 本机测试源会被 Create 判成内网强制中转；直链解析路径单独置回 true
+			if _, err := e.conn.Exec(`UPDATE movie SET directLink=1 WHERE id=?`, movie.ID); err != nil {
 				t.Fatal(err)
 			}
 			resolved := e.do(t, "GET", fmt.Sprintf("/api/%s/movie-source?movieId=%d&ms=ms2&direct=1", kind, movie.ID), token, nil)

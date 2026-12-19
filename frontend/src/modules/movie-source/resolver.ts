@@ -756,7 +756,13 @@ export async function resolveMovieSource({
       )
     }
   }
-  const inferredFormat = movie.format || detectMediaFormat(effectiveUrl)
+  // 格式优先按挂载路径扩展名推断：签名直链形如 /d/<hash>?sign=... 不带扩展名，
+  // 旧数据写死的 mp4 会把 MKV/HLS 路由到错误引擎；无路径的源再回退格式字段/URL
+  const pathFormat = movie.path ? detectMediaFormat(movie.path) : 'unknown'
+  const inferredFormat =
+    pathFormat !== 'unknown'
+      ? pathFormat
+      : movie.format || detectMediaFormat(effectiveUrl)
 
   return {
     sourceUrl: effectiveUrl,

@@ -14,6 +14,7 @@ const (
 	FormatWMV     MediaFormat = "wmv"
 	FormatMOV     MediaFormat = "mov"
 	FormatTS      MediaFormat = "ts"
+	FormatHLS     MediaFormat = "hls"
 	FormatUnknown MediaFormat = "unknown"
 )
 
@@ -28,6 +29,7 @@ var formatByExt = map[string]MediaFormat{
 	"mov":  FormatMOV,
 	"m2ts": FormatTS,
 	"ts":   FormatTS,
+	"m3u8": FormatHLS,
 }
 
 var contentTypeByFormat = map[MediaFormat]string{
@@ -39,6 +41,7 @@ var contentTypeByFormat = map[MediaFormat]string{
 	FormatWMV:     "video/x-ms-wmv",
 	FormatMOV:     "video/quicktime",
 	FormatTS:      "video/mp2t",
+	FormatHLS:     "application/vnd.apple.mpegurl",
 	FormatUnknown: "application/octet-stream",
 }
 
@@ -48,6 +51,10 @@ var contentTypeByFormat = map[MediaFormat]string{
 func DetectMediaFormat(filename string) MediaFormat {
 	if filename == "" {
 		return FormatUnknown
+	}
+	// 先剥离 query/hash，签名直链的扩展名后面常跟 ?sign=...
+	if cut := strings.IndexAny(filename, "?#"); cut >= 0 {
+		filename = filename[:cut]
 	}
 	idx := strings.LastIndex(filename, ".")
 	if idx < 0 || idx == len(filename)-1 {

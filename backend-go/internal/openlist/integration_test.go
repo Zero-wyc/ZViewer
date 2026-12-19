@@ -85,9 +85,9 @@ func TestFetchFileInfo(t *testing.T) {
 	if mock.loginCount.Load() != 1 {
 		t.Errorf("登录次数应为 1，实际 %d", mock.loginCount.Load())
 	}
-	// 字幕只取 type==4 且非 .xml，取不存在的路径会 500 并被静默跳过
-	if len(info.Subtitles) != 0 {
-		t.Logf("字幕条目: %+v（mock 里字幕路径走的也是 /api/fs/get，会被路径校验挡掉）", info.Subtitles)
+	// fs/get 返回的 related 字幕不再二次请求：全仓没有消费方
+	if got := mock.fsGetCount.Load(); got != 1 {
+		t.Errorf("应只有 1 次 fs/get（不抓 related 字幕），实际 %d", got)
 	}
 }
 
@@ -212,5 +212,38 @@ func TestCachedFileInfoSingleFlight(t *testing.T) {
 	}
 	if n := mock.loginCount.Load(); n != 1 {
 		t.Errorf("登录应只发生 1 次，实际 %d", n)
+	}
+}
+
+// 挂载保存/删除后按 mountID 前缀失效 raw_url 缓存
+func TestInvalidateMountClearsCachedRawURL(t *testing.T) {
+	mock := &mockAlist{}
+	srv := httptest.NewServer(mock.handler())
+	defer srv.Close()
+
+	c := NewClient()
+	key := "mount:7|/movie/a.mkv"
+	for i := 0; i < 2; i++ {
+		if _, err := c.CachedFileInfo(context.Background(), key, srv.URL+"/dav", "nas-user", "nas-pass", "/movie/a.mkv"); err != nil {
+			t.Fatalf("CachedFileInfo: %v", err)
+		}
+	}
+	if got := mock.fsGetCount.Load(); got != 1 {
+		t.Fatalf("重复请求应命中 raw_url 缓存，fs/get 次数=%d", got)
+	}
+	// 其他挂载前缀不受影响
+	c.InvalidateMount(8)
+	if _, err := c.CachedFileInfo(context.Background(), key, srv.URL+"/dav", "nas-user", "nas-pass", "/movie/a.mkv"); err != nil {
+		t.Fatal(err)
+	}
+	if got := mock.fsGetCount.Load(); got != 1 {
+		t.Fatalf("失效其他挂载不应清除本挂载缓存，fs/get 次数=%d", got)
+	}
+	c.InvalidateMount(7)
+	if _, err := c.CachedFileInfo(context.Background(), key, srv.URL+"/dav", "nas-user", "nas-pass", "/movie/a.mkv"); err != nil {
+		t.Fatal(err)
+	}
+	if got := mock.fsGetCount.Load(); got != 2 {
+		t.Fatalf("挂载失效后应重新 fs/get，次数=%d", got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"zviewer/backend/internal/auth"
 	"zviewer/backend/internal/httpx"
@@ -73,14 +74,19 @@ func sendStreamError(w http.ResponseWriter, tag string, err error) {
 		httpx.FailWithCode(w, se.Status, se.Message, se.Code)
 		return
 	}
+	// 状态码区分上游故障与客户端问题：反向代理/播放器据此决定重试
 	var oe *openlist.Error
 	if errors.As(err, &oe) {
-		status := http.StatusBadRequest
+		status := http.StatusBadGateway
 		switch oe.Code {
 		case openlist.CodeAuthFailed:
 			status = http.StatusUnauthorized
 		case openlist.CodeNotFound:
 			status = http.StatusNotFound
+		case openlist.CodeTimeout:
+			status = http.StatusGatewayTimeout
+		case openlist.CodeInvalidURL:
+			status = http.StatusBadRequest
 		}
 		log.Printf("[%s] stream %s %d: %s", tag, oe.Code, status, oe.Message)
 		httpx.FailWithCode(w, status, oe.Message, oe.Code)
@@ -96,17 +102,13 @@ func (s *Server) handleOpenListStream(w http.ResponseWriter, r *http.Request) {
 		httpx.BadRequest(w, "缺少 movieId 参数")
 		return
 	}
-	if _, ok := s.requireMovieReadAccess(w, r); !ok {
+	movie, ok := s.requireMovieReadAccess(w, r)
+	if !ok {
 		return
 	}
+	movieID := movie.ID
 
-	movieID, err := proxy.MovieIDFromRequest(r)
-	if err != nil {
-		httpx.BadRequest(w, "movieId 不正确")
-		return
-	}
-
-	resolved, err := s.Stream.Resolve(r.Context(), movieID, "openlist", &proxy.ResolveOptions{
+	resolved, err := s.Stream.ResolveMovie(r.Context(), movie, "openlist", &proxy.ResolveOptions{
 		NormalizeServerURL: openlist.NormalizeServerURL,
 	})
 	if err != nil {
@@ -114,7 +116,13 @@ func (s *Server) handleOpenListStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	serverURL := openlist.NormalizeServerURL(*resolved.Movie.ServerURL)
+	// 锚定挂载存在时取挂载表最新地址（修改挂载地址后已投影片立即生效），
+	// 无挂载的旧记录才回退影片添加时的快照
+	serverURL := openlist.NormalizeServerURL(derefOr(resolved.Movie.ServerURL, ""))
+	if resolved.Mount != nil && resolved.Mount.ServerURL != nil &&
+		strings.TrimSpace(*resolved.Mount.ServerURL) != "" {
+		serverURL = openlist.NormalizeServerURL(*resolved.Mount.ServerURL)
+	}
 	moviePath := *resolved.Movie.Path
 	// 缓存键与 /resolve、/proxy 统一成「挂载+路径」，投片时解析出的 raw_url 首播即可命中
 	// 挂载已删除的旧影片退回按 movieId 记，避免不同挂载的同名路径串用签名直链

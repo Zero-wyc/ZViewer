@@ -368,3 +368,56 @@ func TestFormatBytes(t *testing.T) {
 }
 
 var _ = fmt.Sprintf
+
+// 上游签名过期返回 401 时，在写出响应前取新地址重试一次当前请求
+func TestProxyRetriesUpstreamRetryStatus(t *testing.T) {
+	var expiredCalls, freshCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/expired.mp4":
+			expiredCalls++
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte("signature expired"))
+		case "/fresh.mp4":
+			freshCalls++
+			if got := r.Header.Get("Range"); got != "bytes=0-2" {
+				t.Errorf("重试应沿用客户端 Range，实际 %q", got)
+			}
+			w.Header().Set("Content-Range", "bytes 0-2/100")
+			w.Header().Set("Content-Length", "3")
+			w.Header().Set("Content-Type", "video/mp4")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte("new"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/movie.mp4", nil)
+	req.Header.Set("Range", "bytes=0-2")
+	rec := httptest.NewRecorder()
+	retried := false
+	ProxyHTTPUpstream(rec, req, HTTPOptions{
+		URL:           srv.URL + "/expired.mp4",
+		LogTag:        "test",
+		ErrorMessage:  "代理失败",
+		RetryOnStatus: []int{http.StatusUnauthorized},
+		RetryURL: func(ctx context.Context, status int) (string, bool) {
+			if status != http.StatusUnauthorized {
+				t.Errorf("unexpected status %d", status)
+			}
+			retried = true
+			return srv.URL + "/fresh.mp4", true
+		},
+	})
+	if !retried || expiredCalls != 1 || freshCalls != 1 {
+		t.Fatalf("应重试一次: retried=%v expired=%d fresh=%d", retried, expiredCalls, freshCalls)
+	}
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "new" {
+		t.Fatalf("重试结果不对: %d %q", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Range"); got != "bytes 0-2/100" {
+		t.Fatalf("Content-Range = %q", got)
+	}
+}

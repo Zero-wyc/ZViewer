@@ -81,8 +81,7 @@ func (c *Cache[T]) Run(key string, fn func() (T, error)) (T, error) {
 	return value, err
 }
 
-// Delete 主动移除一个键，进行中的 inflight 不受影响。
-//
+// Delete 主动移除一个键，进行中的 inflight 不受影响。//
 // 用于拿到结果但结果不可用的场景：调用方判断结果不能用时移除它，下一次请求
 // 立即重试，而不是被坏值挡在 TTL 窗口内
 func (c *Cache[T]) Delete(key string) {
@@ -91,6 +90,14 @@ func (c *Cache[T]) Delete(key string) {
 		delete(c.entries, key)
 		c.removeOrder(key)
 	}
+	c.mu.Unlock()
+}
+
+// Clear 清空全部已缓存结果；进行中的 inflight 仍会完成并由调用方各自取用
+func (c *Cache[T]) Clear() {
+	c.mu.Lock()
+	c.entries = make(map[string]entry[T], 32)
+	c.order = c.order[:0]
 	c.mu.Unlock()
 }
 

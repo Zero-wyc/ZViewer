@@ -154,7 +154,9 @@ export function MovieRuntimeSettings({
           getEmbyMediaSourceId(movie.url)
         )
         const directLink = !patch.serverProxy
-        const url = directLink ? source.directUrl : source.streamUrl
+        // url 存稳定代理地址：直链含上游令牌（api_key），只在播放时由
+        // movie-source 按 directLink 实时解析，不能固化进库与广播
+        const url = source.videoUrl
         if (!url) throw new Error(t('未取得影片播放地址'))
         await updateMovie(roomId, movieId, {
           directLink,

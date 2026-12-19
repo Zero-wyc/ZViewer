@@ -118,10 +118,11 @@ func openRangeGet(ctx context.Context, params Params, rangeHeader string) (*http
 	return resp, nil
 }
 
-// clampClientRange 把客户端的 Range 改写成一定能一次拿到且不超过上限的形式
+// clampClientRange 把客户端的开放式 Range 收敛为不超过上限的分片
 //
-// 不需要文件总长：开放式区间用「起始偏移 + maxChunk」封口，上游 206 会回填
-// 真实结束位置与总长；尾部区间把 N 收敛到上限
+// 与 proxy.ClampRangeHeader 语义一致：只收敛开放式区间；显式闭合区间
+// （dash.js 的完整片段常有 8–15MB）和尾部/多段 Range 原样透传，
+// 截断显式区间会让分片播放器反复重试
 //
 // 无法解析的 Range 返回空串按全量处理，非法 Range 不报 416
 func clampClientRange(rangeHeader string, maxChunk int64) string {
@@ -142,14 +143,10 @@ func clampClientRange(rangeHeader string, maxChunk int64) string {
 	endPart := strings.TrimSpace(spec[dash+1:])
 
 	if startPart == "" {
-		// 尾部区间 bytes=-N 原样交给上游，但把 N 收敛到分片上限，
-		// 避免「最后 N 字节」变成整文件下载
+		// 尾部区间 bytes=-N 长度天然有限，原样透传
 		n, err := strconv.ParseInt(endPart, 10, 64)
 		if err != nil || n <= 0 {
 			return ""
-		}
-		if maxChunk > 0 && n > maxChunk {
-			n = maxChunk
 		}
 		return "bytes=-" + strconv.FormatInt(n, 10)
 	}
@@ -158,23 +155,19 @@ func clampClientRange(rangeHeader string, maxChunk int64) string {
 	if err != nil || start < 0 {
 		return ""
 	}
-	end := int64(-1)
 	if endPart != "" {
-		end, err = strconv.ParseInt(endPart, 10, 64)
+		end, err := strconv.ParseInt(endPart, 10, 64)
 		if err != nil || end < start {
 			return ""
 		}
+		// 显式闭合区间是客户端明确所需范围，不能截断
+		return "bytes=" + strconv.FormatInt(start, 10) + "-" + strconv.FormatInt(end, 10)
 	}
 	if maxChunk > 0 {
-		limit := start + maxChunk - 1
-		if end < 0 || end > limit {
-			end = limit
-		}
+		return "bytes=" + strconv.FormatInt(start, 10) + "-" +
+			strconv.FormatInt(start+maxChunk-1, 10)
 	}
-	if end < 0 {
-		return "bytes=" + strconv.FormatInt(start, 10) + "-"
-	}
-	return "bytes=" + strconv.FormatInt(start, 10) + "-" + strconv.FormatInt(end, 10)
+	return "bytes=" + strconv.FormatInt(start, 10) + "-"
 }
 
 // parseContentRange 解析 `bytes 0-8388607/12345`，total 允许为 `*`

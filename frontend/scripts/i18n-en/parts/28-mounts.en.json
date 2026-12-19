@@ -9,6 +9,7 @@
     "Edit mount",
     "Playback mode: {{value}}",
     "Test connection",
+    "Authenticated WebDAV cannot connect directly from the browser; using server relay. For AList, mount it as OpenList instead",
     "Port",
     "Port: {{port}}",
     "Port cannot be empty",
@@ -60,6 +61,7 @@
     "FTP mount updated",
     "FTP mount added",
     "Jellyfin mount updated",
-    "Jellyfin mount added"
+    "Jellyfin mount added",
+    "Jellyfin Dashboard → Administration → API Keys"
   ]
 }

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,6 +45,21 @@ const (
 	CodeNoMediaSource      = "NO_MEDIA_SOURCE"
 	CodeMissingCredentials = "MISSING_CREDENTIALS"
 )
+
+// upstreamHTTPClient 是媒体服务器请求专用客户端：
+// 默认 Transport 的 MaxIdleConnsPerHost 只有 2，多版本/海报/字幕并发请求会反复握手
+var upstreamHTTPClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	},
+}
 
 // defaultTimeout 是默认请求超时
 const defaultTimeout = 10 * time.Second
@@ -314,7 +330,7 @@ func (c *Client) doOnce(
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	client := http.DefaultClient
+	client := upstreamHTTPClient
 	if opts.sameOriginRedirect || opts.deliveryURL != nil {
 		// 上游字幕 URL 不能借重定向越过同源限制或带出鉴权头
 		restricted := *client

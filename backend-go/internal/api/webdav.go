@@ -572,6 +572,48 @@ func (s *Server) handleWebDAVProxy(w http.ResponseWriter, r *http.Request) {
 	proxy.PipeRangeStream(w, r, opts)
 }
 
+// openListErrorHTTPStatus 把 OpenList/AList 错误码映射成 HTTP 状态码
+func openListErrorHTTPStatus(code string) int {
+	switch code {
+	case openlist.CodeAuthFailed:
+		return http.StatusUnauthorized
+	case openlist.CodeNotFound:
+		return http.StatusNotFound
+	case openlist.CodeTimeout:
+		return http.StatusGatewayTimeout
+	case openlist.CodeUnreachable:
+		return http.StatusBadGateway
+	}
+	return http.StatusBadRequest
+}
+
+// resolveWebDAVDirectLink 解析 WebDAV 直链与媒体格式。
+//
+// 只有 AList 自己返回的业务信封错误才算确认是 AList；普通 WebDAV 对
+// /api/auth/login、/api/fs/get 回 401/404/405 是常态，必须回落 serverUrl+path 拼接
+func (s *Server) resolveWebDAVDirectLink(
+	ctx context.Context,
+	mount *store.Mount,
+	serverURL, targetPath string,
+) (string, string, *directResolveError) {
+	if info, err := s.OpenList.FetchFileInfo(
+		ctx, openlist.ToAPIBaseURL(serverURL),
+		derefOr(mount.Username, ""), derefOr(mount.Password, ""), targetPath,
+	); err == nil && info.RawURL != "" {
+		name := info.Name
+		if name == "" {
+			name = targetPath
+		}
+		return mountutil.UpgradeDirectURLValidated(ctx, s.Mounts, mount, info.RawURL),
+			string(proxy.DetectMediaFormat(name)), nil
+	} else if err != nil && openlist.IsAListError(err) {
+		return "", "", newDirectResolveError(errCode(err), errText(err, "获取 WebDAV 直链失败"))
+	}
+	rawDirectURL := webdav.DirectURL(serverURL, targetPath)
+	return mountutil.UpgradeDirectURLValidated(ctx, s.Mounts, mount, rawDirectURL),
+		string(proxy.DetectMediaFormat(targetPath)), nil
+}
+
 func (s *Server) handleWebDAVDirectURL(w http.ResponseWriter, r *http.Request) {
 	mountID, targetPath, ok := s.parseResolveParams(w, r)
 	if !ok {
@@ -590,33 +632,15 @@ func (s *Server) handleWebDAVDirectURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 优先用 AList API 拿带签名的真实直链：很多用户把 AList 以 WebDAV 类型挂载
-	// （AList 同时支持 WebDAV 与 HTTP API）
-	if info, err := s.OpenList.FetchFileInfo(
-		r.Context(), openlist.ToAPIBaseURL(serverURL),
-		derefOr(mount.Username, ""), derefOr(mount.Password, ""), targetPath,
-	); err == nil && info.RawURL != "" {
-		httpx.OK(w, map[string]any{
-			"success":   true,
-			"directUrl": mountutil.UpgradeDirectURLValidated(r.Context(), s.Mounts, mount, info.RawURL),
-		})
+	directURL, format, resolveErr := s.resolveWebDAVDirectLink(r.Context(), mount, serverURL, targetPath)
+	if resolveErr != nil {
+		failMount(w, openListErrorHTTPStatus(resolveErr.Code), resolveErr.Message, resolveErr.Code)
 		return
-	} else if err != nil {
-		code := errCode(err)
-		// 明确是 AList 服务器但路径/凭证有问题：直接报错，不回退拼接
-		if code == openlist.CodeNotFound || code == openlist.CodeAuthFailed {
-			failMount(w, webdav.StatusForCode(code, http.StatusNotFound),
-				errText(err, "获取 WebDAV 直链失败"), code)
-			return
-		}
-		// UNREACHABLE 等错误：可能根本不是 AList，回退到 WebDAV 拼接
 	}
-
-	// WebDAV 协议不支持生成真实直链，只能拼接 serverUrl+path
-	rawDirectURL := webdav.DirectURL(serverURL, targetPath)
 	httpx.OK(w, map[string]any{
 		"success":   true,
-		"directUrl": mountutil.UpgradeDirectURLValidated(r.Context(), s.Mounts, mount, rawDirectURL),
+		"directUrl": directURL,
+		"format":    format,
 	})
 }
 
@@ -625,25 +649,26 @@ func (s *Server) handleWebDAVStream(w http.ResponseWriter, r *http.Request) {
 		failMount(w, http.StatusBadRequest, "缺少 movieId 参数", "")
 		return
 	}
-	if _, ok := s.requireMovieReadAccess(w, r); !ok {
+	movie, ok := s.requireMovieReadAccess(w, r)
+	if !ok {
 		return
 	}
-	movieID, err := proxy.MovieIDFromRequest(r)
-	if err != nil {
-		failMount(w, http.StatusBadRequest, "movieId 不正确", "")
-		return
-	}
-	resolved, err := s.Stream.Resolve(r.Context(), movieID, webdavMountType, &proxy.ResolveOptions{
+	resolved, err := s.Stream.ResolveMovie(r.Context(), movie, webdavMountType, &proxy.ResolveOptions{
 		NormalizeServerURL: normalizeWebDAVServerURL,
 	})
 	if err != nil {
 		sendStreamError(w, "webdav", err)
 		return
 	}
-	movie := resolved.Movie
+	// 锚定挂载存在时地址/凭证取挂载表最新值，修改挂载后已投影片立即生效
+	serverURL := normalizeWebDAVServerURL(derefOr(resolved.Movie.ServerURL, ""))
+	if resolved.Mount != nil && resolved.Mount.ServerURL != nil &&
+		strings.TrimSpace(*resolved.Mount.ServerURL) != "" {
+		serverURL = normalizeWebDAVServerURL(*resolved.Mount.ServerURL)
+	}
 	params := webdav.Params{
-		ServerURL: normalizeWebDAVServerURL(derefOr(movie.ServerURL, "")),
-		Path:      derefOr(movie.Path, ""),
+		ServerURL: serverURL,
+		Path:      derefOr(resolved.Movie.Path, ""),
 		Username:  resolved.Username,
 		Password:  resolved.Password,
 	}
@@ -694,18 +719,47 @@ func normalizeWebDAVServerURL(raw string) string {
 }
 
 // proxyErrorStatus 把挂载错误码映射为流端点的状态码（fallback 400）
+//
+// 上游超时/不可达归为 504/502，便于播放器与反向代理按可重试的上游故障处理
 func proxyErrorStatus(err error, fallback int) int {
-	return webdav.StatusForCode(errCode(err), fallback)
+	switch errCode(err) {
+	case webdav.CodeAuthFailed:
+		return http.StatusUnauthorized
+	case webdav.CodeNotFound:
+		return http.StatusNotFound
+	case webdav.CodeTimeout:
+		return http.StatusGatewayTimeout
+	case webdav.CodeUnreachable, webdav.CodeTLSFailed:
+		return http.StatusBadGateway
+	}
+	return fallback
 }
 
-// InvalidateMount 清掉影片流解析缓存。
+// InvalidateMount 清掉指定挂载相关的解析与列表缓存。
 //
-// 解析缓存按 movieId 存，无法反查哪些影片用了这个挂载，所以整表清空。代价只是下一轮
-// 多几次 DB 查询，换来的是改挂载密码后不会继续用旧凭证
+// 解析缓存按锚定挂载 ID 精确失效；目录/属性缓存体量小、直接整表清空，
+// 避免修改挂载地址/凭证后 30~60s 内仍命中旧记录
 func (s *Server) InvalidateMount(mountID int64) {
-	_ = mountID
 	if s.Stream != nil {
-		s.Stream.Clear()
+		s.Stream.InvalidateMount(mountID)
+	}
+	if s.OpenList != nil {
+		s.OpenList.InvalidateMount(mountID)
+	}
+	if s.webdavStats != nil {
+		s.webdavStats.Clear()
+	}
+	if s.webdavDirs != nil {
+		s.webdavDirs.Clear()
+	}
+	if s.ftpStats != nil {
+		s.ftpStats.Clear()
+	}
+	if s.ftpDirs != nil {
+		s.ftpDirs.Clear()
+	}
+	if s.openListDirs != nil {
+		s.openListDirs.Clear()
 	}
 }
 

@@ -343,8 +343,6 @@ export function usePlayerSource(
       source: PlayerSource,
       authRetried = false
     ): Promise<void> => {
-      const previousUrl = appliedSourceUrlRef.current
-      const previousMediaPolicy = appliedMediaPolicyRef.current
       // 世代基准取 cleanup 之后的值
       let epoch = -1
       try {
@@ -419,9 +417,10 @@ export function usePlayerSource(
       } catch (err) {
         // 等待期间被取代，静默退出且不回滚标记
         if (attachEpochRef.current !== epoch) return
-        // 加载失败时回滚 appliedSourceUrlRef，允许下次重试
-        appliedSourceUrlRef.current = previousUrl
-        appliedMediaPolicyRef.current = previousMediaPolicy
+        // 新源 attach 前已 cleanup 销毁旧引擎：失败后必须清空已应用标记，
+        // 否则上层回滚到旧源时会因 URL/策略相同被去重跳过，旧引擎已不存在而黑屏
+        appliedSourceUrlRef.current = null
+        appliedMediaPolicyRef.current = null
         throw err
       }
     },

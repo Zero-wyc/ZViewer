@@ -81,6 +81,20 @@ func (r *StreamResolver) Invalidate(movieID int64) {
 	delete(r.notFound, movieID)
 }
 
+// InvalidateMount 清除锚定到指定挂载的影片解析缓存
+//
+// 挂载凭证/端口/地址变更后必须调用，否则 30s 内 /stream 仍用旧快照；
+// 按锚定 ID 精确清理由调用方在挂载保存/删除时触发
+func (r *StreamResolver) InvalidateMount(mountID int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, e := range r.streams {
+		if e.value.Movie.SourceMountID != nil && *e.value.Movie.SourceMountID == mountID {
+			delete(r.streams, id)
+		}
+	}
+}
+
 // Clear 清空全部缓存，房间影片被清空后调用
 func (r *StreamResolver) Clear() {
 	r.mu.Lock()
@@ -108,7 +122,7 @@ func (r *StreamResolver) Resolve(ctx context.Context, movieID int64, source stri
 		r.mu.Unlock()
 		return nil, &StreamError{Message: "影片不存在", Code: "NOT_FOUND", Status: http.StatusNotFound, FromCache: true}
 	}
-	if e, ok := r.streams[movieID]; ok && now.Before(e.expire) && e.value.Movie.SourceMountID == nil {
+	if e, ok := r.streams[movieID]; ok && now.Before(e.expire) {
 		r.mu.Unlock()
 		return e.value, nil
 	}
@@ -125,6 +139,35 @@ func (r *StreamResolver) Resolve(ctx context.Context, movieID int64, source stri
 		}
 		return nil, err
 	}
+	return r.resolveFromMovie(ctx, movie, source, opts, now)
+}
+
+// ResolveMovie 复用调用方已读取并完成房间鉴权的影片记录。
+//
+// /stream 每个 Range 都会先走 requireMovieReadAccess 取到 movie，再进这里；
+// 复用该记录可省掉一次按 movieId 的重复查库，缓存语义与 Resolve 完全一致
+func (r *StreamResolver) ResolveMovie(ctx context.Context, movie *store.Movie, source string, opts *ResolveOptions) (*ResolvedMovieStream, error) {
+	now := time.Now()
+	r.mu.Lock()
+	if e, ok := r.streams[movie.ID]; ok && now.Before(e.expire) {
+		r.mu.Unlock()
+		// 缓存只复用挂载与凭证解析；影片字段以调用方本次读到的记录为准
+		copyResolved := *e.value
+		copyResolved.Movie = movie
+		return &copyResolved, nil
+	}
+	r.mu.Unlock()
+	return r.resolveFromMovie(ctx, movie, source, opts, now)
+}
+
+// resolveFromMovie 由已加载的影片记录解析挂载与凭证并写入缓存
+func (r *StreamResolver) resolveFromMovie(
+	ctx context.Context,
+	movie *store.Movie,
+	source string,
+	opts *ResolveOptions,
+	now time.Time,
+) (*ResolvedMovieStream, error) {
 	if movie.ServerURL == nil || *movie.ServerURL == "" || movie.Path == nil || *movie.Path == "" {
 		return nil, &StreamError{Message: "该影片未挂载服务器信息", Code: "NO_SERVER", Status: http.StatusBadRequest}
 	}
@@ -172,7 +215,7 @@ func (r *StreamResolver) Resolve(ctx context.Context, movieID int64, source stri
 
 	resolved := &ResolvedMovieStream{Movie: movie, Mount: mount, Username: username, Password: password}
 	r.mu.Lock()
-	r.streams[movieID] = streamEntry{value: resolved, expire: now.Add(movieStreamTTL)}
+	r.streams[movie.ID] = streamEntry{value: resolved, expire: now.Add(movieStreamTTL)}
 	r.pruneLocked(now)
 	r.mu.Unlock()
 	return resolved, nil

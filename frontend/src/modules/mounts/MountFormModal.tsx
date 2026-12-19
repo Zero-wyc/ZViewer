@@ -102,7 +102,7 @@ function validateForm(values: FormValues): Record<string, string> {
       }
     }
   }
-  if (values.type === 'emby') {
+  if (values.type === 'emby' || values.type === 'jellyfin') {
     if (
       !values.apiKey.trim() &&
       (!values.username.trim() || !values.password)
@@ -268,6 +268,8 @@ export default function MountFormModal({
         directLink,
       } = formValues
       const portNum = port.trim() ? Number(port.trim()) : null
+      // 编辑时密码留空要显式发送空串表示清空（后端 null 视为未传保留旧密码）
+      const editPassword = editingMount ? password : password || null
 
       if (type === 'webdav' || type === 'openlist') {
         // 与 WebDAV 共用表单，仅 API 前缀与 type 不同
@@ -277,8 +279,9 @@ export default function MountFormModal({
           serverUrl: serverUrl.trim() || null,
           path: path.trim() || null,
           username: username.trim() || null,
-          password: password || null,
-          directLink,
+          password: editPassword,
+          directLink:
+            type === 'webdav' && webdavHasCredentials ? false : directLink,
         }
         const label = type === 'webdav' ? 'WebDAV' : 'OpenList'
         if (editingMount) {
@@ -354,7 +357,7 @@ export default function MountFormModal({
           port: portNum !== null && Number.isFinite(portNum) ? portNum : null,
           path: path.trim() || null,
           username: username.trim() || null,
-          password: password || null,
+          password: editPassword,
           directLink: false,
         }
         if (editingMount) {
@@ -382,9 +385,17 @@ export default function MountFormModal({
   const isWebdav = formValues.type === 'webdav'
   const isOpenlist = formValues.type === 'openlist'
   const isEmby = formValues.type === 'emby'
-  const showDirectLink = isWebdav || isOpenlist || isEmby
+  const isJellyfin = formValues.type === 'jellyfin'
+  const showDirectLink = isWebdav || isOpenlist || isEmby || isJellyfin
   const isWebdavOrOpenlistInternal =
     (isWebdav || isOpenlist) && isInternalOpenListServer(formValues.serverUrl)
+  // 普通认证 WebDAV 浏览器拿不到 BasicAuth 直链（只有 AList 类型可换签名直链），
+  // 带凭证时禁用直链开关并强制服务器中转
+  const webdavHasCredentials =
+    isWebdav &&
+    (formValues.username.trim() !== '' ||
+      formValues.password !== '' ||
+      (!!editingMount && 'username' in editingMount && !!editingMount.username))
 
   return (
     <Modal
@@ -445,15 +456,19 @@ export default function MountFormModal({
           onChange={(e) => updateField('serverUrl', e.target.value)}
           error={errors.serverUrl}
         />
-        {isEmby && (
+        {isEmby || isJellyfin ? (
           <Input
             label={t('API Key（推荐）')}
-            placeholder={t('Emby 控制台 → 高级 → API 密钥')}
+            placeholder={
+              isJellyfin
+                ? t('Jellyfin 控制台 → 管理 → API 密钥')
+                : t('Emby 控制台 → 高级 → API 密钥')
+            }
             value={formValues.apiKey}
             onChange={(e) => updateField('apiKey', e.target.value)}
             error={errors.apiKey}
           />
-        )}
+        ) : null}
         {isFtp && (
           <InputNumber
             label={t('端口')}
@@ -492,14 +507,23 @@ export default function MountFormModal({
             <Switch
               label={t('使用直链播放（不经过服务端转发）')}
               checked={
-                isWebdavOrOpenlistInternal ? false : formValues.directLink
+                isWebdavOrOpenlistInternal || webdavHasCredentials
+                  ? false
+                  : formValues.directLink
               }
-              disabled={isWebdavOrOpenlistInternal}
+              disabled={isWebdavOrOpenlistInternal || webdavHasCredentials}
               onChange={(e) => updateField('directLink', e.target.checked)}
             />
             {isWebdavOrOpenlistInternal && (
               <div className="rounded border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
                 {t('检测到内网地址，浏览器无法直连，已强制使用服务器转发模式')}
+              </div>
+            )}
+            {webdavHasCredentials && (
+              <div className="rounded border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                {t(
+                  '带认证的 WebDAV 无法在浏览器直连，已使用服务器转发模式；AList 请改用 OpenList 类型挂载'
+                )}
               </div>
             )}
           </>

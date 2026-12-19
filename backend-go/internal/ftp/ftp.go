@@ -7,7 +7,9 @@ package ftp
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -284,10 +286,11 @@ const (
 	noopTimeout = 1500 * time.Millisecond
 )
 
-// ctrlPool 按服务器、账号、端口缓存空闲控制连接
+// ctrlPool 按服务器、账号、端口与密码摘要缓存空闲控制连接
 type ctrlPool struct {
-	mu   sync.Mutex
-	idle map[string][]pooledConn
+	mu        sync.Mutex
+	idle      map[string][]pooledConn
+	lastSweep time.Time
 }
 
 type pooledConn struct {
@@ -297,10 +300,17 @@ type pooledConn struct {
 
 var idleConns = &ctrlPool{idle: make(map[string][]pooledConn)}
 
-// poolKey 以账号为维度而不是挂载：同账号的多个挂载可互相复用，账号不同必须隔离
-// 服务端按登录会话计连接数
+// passwordDigest 返回密码的短摘要，用于隔离缓存与连接池键且不在键里留明文
+func passwordDigest(password string) string {
+	sum := sha256.Sum256([]byte(password))
+	return hex.EncodeToString(sum[:8])
+}
+
+// poolKey 以服务器、账号、端口与密码摘要为维度：
+// 同账号多挂载可复用连接，但修改密码后绝不能复用旧密码登录的连接
 func poolKey(p Params) string {
-	return p.ServerURL + "\x00" + p.Username + "\x00" + strconv.Itoa(p.port())
+	return p.ServerURL + "\x00" + p.Username + "\x00" + strconv.Itoa(p.port()) +
+		"\x00" + passwordDigest(p.Password)
 }
 
 func (p *ctrlPool) take(key string) *client {
@@ -334,8 +344,32 @@ func (p *ctrlPool) put(key string, c *client) {
 		c.close()
 		return
 	}
-	p.idle[key] = append(p.idle[key], pooledConn{c: c, at: time.Now()})
+	now := time.Now()
+	p.idle[key] = append(p.idle[key], pooledConn{c: c, at: now})
+	// 惰性清理过期连接：修改密码/地址后的旧 key 不再被访问，不清理会缓慢泄漏
+	var expired []*client
+	if now.Sub(p.lastSweep) > ctrlPoolTTL {
+		p.lastSweep = now
+		for bucket, list := range p.idle {
+			kept := list[:0]
+			for _, item := range list {
+				if now.Sub(item.at) > ctrlPoolTTL {
+					expired = append(expired, item.c)
+					continue
+				}
+				kept = append(kept, item)
+			}
+			if len(kept) == 0 {
+				delete(p.idle, bucket)
+			} else {
+				p.idle[bucket] = kept
+			}
+		}
+	}
 	p.mu.Unlock()
+	for _, old := range expired {
+		old.close()
+	}
 }
 
 // dial 建立控制连接并完成登录与默认设置，优先复用池中探活通过的空闲连接
@@ -1249,6 +1283,13 @@ func NewStatCache() *StatCache {
 	return &StatCache{items: make(map[string]statItem, 32)}
 }
 
+// Clear 清空全部 stat 缓存，挂载地址/凭证变更后调用
+func (c *StatCache) Clear() {
+	c.mu.Lock()
+	c.items = make(map[string]statItem, 32)
+	c.mu.Unlock()
+}
+
 // StatCached 走缓存的 Stat
 func StatCached(ctx context.Context, params Params, cache *StatCache) (FileInfo, error) {
 	key := cacheKey(params)
@@ -1322,6 +1363,14 @@ func NewDirCache() *DirCache {
 	return &DirCache{items: make(map[string]dirItem, 32)}
 }
 
+// Clear 清空全部目录缓存，挂载地址/凭证变更后调用
+func (c *DirCache) Clear() {
+	c.mu.Lock()
+	c.items = make(map[string]dirItem, 32)
+	c.order = nil
+	c.mu.Unlock()
+}
+
 // ListDirCached 走缓存的 ListDir，key 取显式 targetPath，否则挂载 path
 func ListDirCached(ctx context.Context, params Params, targetPath string, cache *DirCache) ([]Entry, error) {
 	dir := targetPath
@@ -1387,9 +1436,10 @@ func (c *DirCache) touch(key string) {
 	c.order = append(c.order, key)
 }
 
-// cacheKey 按 serverUrl、port、username、path 生成缓存键
+// cacheKey 按 serverUrl、port、username、密码摘要、path 生成缓存键
 func cacheKey(params Params) string {
-	return fmt.Sprintf("%s|%d|%s|%s", params.ServerURL, params.port(), params.Username, params.Path)
+	return fmt.Sprintf("%s|%d|%s|%s|%s", params.ServerURL, params.port(), params.Username,
+		passwordDigest(params.Password), params.Path)
 }
 
 // NormalizeMountPath 给挂载路径补前导斜杠

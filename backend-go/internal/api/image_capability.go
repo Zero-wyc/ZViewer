@@ -74,6 +74,7 @@ func (s *Server) verifyImageGrant(r *http.Request, token, kind string, mountID i
 
 func (s *Server) authorizedMovieDTO(movie *store.Movie) movieDTO {
 	dto := toMovieDTO(movie)
+	dto.URL = sanitizeMovieURL(dto.URL, derefOr(movie.Source, ""))
 	if derefOr(movie.Source, "") == "server-files" && movie.Path != nil {
 		dto.URL = "/api/server-files/proxy?movieId=" + strconv.FormatInt(movie.ID, 10)
 	}

@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3056 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3058 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -1261,7 +1261,7 @@ const enUS: Record<string, string> = {
   'Live2D 引擎加载失败': 'Live2D engine failed to load',
   'Live2D 引擎加载失败：{{reason}}': 'Live2D engine failed to load: {{reason}}',
 
-  // ===== modules/mounts（60 条） =====
+  // ===== modules/mounts（62 条） =====
   '，用户：{{userName}}': ', user: {{userName}}',
   '{{label}} 挂载更新成功': '{{label}} mount updated',
   '{{label}} 挂载添加成功': '{{label}} mount added',
@@ -1270,6 +1270,7 @@ const enUS: Record<string, string> = {
   '编辑挂载': 'Edit mount',
   '播放模式：{{value}}': 'Playback mode: {{value}}',
   '测试连接': 'Test connection',
+  '带认证的 WebDAV 无法在浏览器直连，已使用服务器转发模式；AList 请改用 OpenList 类型挂载': 'Authenticated WebDAV cannot connect directly from the browser; using server relay. For AList, mount it as OpenList instead',
   '端口': 'Port',
   '端口：{{port}}': 'Port: {{port}}',
   '端口不能为空': 'Port cannot be empty',
@@ -1322,6 +1323,7 @@ const enUS: Record<string, string> = {
   'FTP 挂载添加成功': 'FTP mount added',
   'Jellyfin 挂载更新成功': 'Jellyfin mount updated',
   'Jellyfin 挂载添加成功': 'Jellyfin mount added',
+  'Jellyfin 控制台 → 管理 → API 密钥': 'Jellyfin Dashboard → Administration → API Keys',
 
   // ===== modules/movie-source（12 条） =====
   '[movie-source-resolver] 实时直链解析失败，回退影片记录 URL:': '[movie-source-resolver] Live direct-link resolution failed, falling back to the movie\'s recorded URL:',
