@@ -173,7 +173,7 @@ func classifyCloudflaredExit(code int, lastOutput string) *cloudflaredExitError 
 		strings.Contains(lower, "rate limit"), strings.Contains(lower, "tunnelstore request failed"):
 		exit.ErrorCode = "cloudflared_exit_limited"
 		exit.Reason = "Quick Tunnel 创建被 Cloudflare 限流（HTTP 429）"
-		exit.Advice = "等 1-2 分钟再试；仍失败可换网络或改用固定命名隧道"
+		exit.Advice = "等 1-2 分钟再试；若开着系统代理请确认代理可用；仍失败可换网络或改用固定命名隧道"
 	case strings.Contains(lower, "provisioning failed"), strings.Contains(lower, "status 5"):
 		exit.ErrorCode = "cloudflared_exit_rejected"
 		exit.Reason = "Cloudflare 拒绝了隧道创建请求"
@@ -228,10 +228,6 @@ func clipText(text string, limit int) string {
 
 // tunnelFailureCode 提取给界面用的失败分类；没有分类就返回空串。
 func tunnelFailureCode(err error) string {
-	var cooldown *tunnelCooldownError
-	if errors.As(err, &cooldown) {
-		return tunnelCooldownCode
-	}
 	var exit *cloudflaredExitError
 	if errors.As(err, &exit) {
 		return exit.ErrorCode
@@ -782,7 +778,7 @@ func stopTunnelCandidate(candidate *tunnelCandidate) error {
 	return waitTunnelProcess(candidate.proc, 2*time.Second)
 }
 
-func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64, config Config, exe string, startedAt int64, readyBudget time.Duration) (winner *tunnelCandidate, resultErr error) {
+func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64, config Config, exe string, startedAt int64, quickService string, readyBudget time.Duration) (winner *tunnelCandidate, resultErr error) {
 	if readyBudget <= 0 {
 		readyBudget = tunnelRetryReadyTimeout
 	}
@@ -797,6 +793,10 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 	// 再回落，注册窗口被白白吃掉；探测侧也固定 tcp4，保证两边走同一条路。
 	// --metrics：只绑定 127.0.0.1 的临时端口，用于 /ready 与 /metrics 观测。
 	args := []string{"tunnel", "--url", tunnelOriginURL(config), "--no-autoupdate", "--protocol", "http2", "--edge-ip-version", "4", "--proxy-connect-timeout", "3s", "--proxy-tls-timeout", "3s", "--metrics", metricsAddr}
+	// --quick-service：建票请求改发到壳起的本机中继（直连被 Cloudflare 限流时自动转系统代理）。
+	if quickService != "" {
+		args = append(args, "--quick-service", quickService)
+	}
 	if config.Https {
 		args = append(args, "--no-tls-verify", "--origin-server-name", "localhost")
 	}
@@ -937,7 +937,7 @@ func tunnelProbeAdvice(err error) string {
 	case errors.Is(err, errTunnelEdgeWarming):
 		return "。Cloudflare 边缘持续返回 530/1033，通常是本机到边缘的线路或 DNS 问题：换手机热点、关闭系统代理后重试；仍不行可改用固定命名隧道。"
 	case errors.Is(err, errTunnelRateLimited):
-		return "。Quick Tunnel 创建被 Cloudflare 限流，等 1-2 分钟再试，或改用固定命名隧道。"
+		return "。Quick Tunnel 创建被 Cloudflare 限流（直连与系统代理均未通过），稍后重试或改用固定命名隧道。"
 	case strings.Contains(err.Error(), "域名解析失败"):
 		return "。公网域名解析失败，可能是 DNS 污染：换 DNS（223.5.5.5 / 1.1.1.1）或关闭代理后重试。"
 	}
@@ -975,10 +975,6 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 			c.log(err.Error(), "tunnel", "ERROR")
 		}
 	}
-	if err := c.checkTunnelCooldown(); err != nil {
-		fail(err)
-		return
-	}
 	var origin tunnelHealthPayload
 	var err error
 	for index := 0; index < 2; index++ {
@@ -1009,6 +1005,15 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 		fail(err)
 		return
 	}
+	// 建票中继：cloudflared 自身建票不走系统代理，国内出口 IP 被 Cloudflare 限流时
+	// 由壳代它直连/经代理换票（见 tunnel_provision.go）。起不来就退回原生直连。
+	quickService := ""
+	if relay, relayErr := startTunnelProvisionRelay(c); relayErr != nil {
+		c.log("无法启动本机建票中继，改用 cloudflared 直连建票："+relayErr.Error(), "tunnel", "WARN")
+	} else {
+		quickService = relay.URL()
+		defer relay.Close()
+	}
 	err = runTunnelRefreshes(ctx, func(ctx context.Context, index int) error {
 		c.updateTunnel(generation, "connecting", fmt.Sprintf("正在建立 HTTP/2 隧道（自动刷新 %d/%d）…", index, tunnelMaxRefreshes), func() {
 			c.tunnelRefreshCount = index
@@ -1028,25 +1033,19 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 		if index == 0 {
 			budget = tunnelReadyTimeout
 		}
-		candidate, attemptErr = c.startTunnelCandidate(ctx, generation, config, exe, origin.StartedAt, budget)
+		candidate, attemptErr = c.startTunnelCandidate(ctx, generation, config, exe, origin.StartedAt, quickService, budget)
 		return attemptErr
 	}, func(index int, err error) {
 		c.updateTunnel(generation, "refreshing", fmt.Sprintf("检测未通过，正在自动刷新 %d/%d，可随时中断", index, tunnelMaxRefreshes), func() { c.tunnelRefreshCount = index })
 		c.log(fmt.Sprintf("自动刷新隧道 %d/%d：%v", index, tunnelMaxRefreshes, err), "tunnel", "WARN")
 	})
 	if err != nil {
-		if isTunnelRateLimited(err) {
-			until := c.recordTunnelRateLimit(err.Error())
-			c.log("Cloudflare Quick Tunnel 创建被限流，冷却至 "+until.Format("15:04:05"), "tunnel", "WARN")
-			err = fmt.Errorf("%w（已进入限流冷却，约 %s 后可重试）", err, formatTunnelCooldown(time.Until(until)))
-		}
 		fail(err)
 		return
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	c.clearTunnelCooldown()
 	c.updateTunnel(generation, "running", "启动健康检查通过；此后保持当前地址，连接中断时仅在原地址重连。", func() {
 		c.tunnelURL = candidate.url
 		c.tunnelHealth = "healthy"

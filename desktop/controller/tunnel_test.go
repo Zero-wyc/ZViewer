@@ -334,7 +334,7 @@ func TestTunnelHTTP2Live(t *testing.T) {
 	var candidate *tunnelCandidate
 	err = runTunnelRefreshes(ctx, func(ctx context.Context, index int) error {
 		var err error
-		candidate, err = controller.startTunnelCandidate(ctx, 1, config, exe, 123, tunnelReadyTimeout)
+		candidate, err = controller.startTunnelCandidate(ctx, 1, config, exe, 123, "", tunnelReadyTimeout)
 		return err
 	}, func(index int, err error) { t.Logf("startup refresh %d/5: %v", index, err) })
 	if err != nil {
