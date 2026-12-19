@@ -17,9 +17,8 @@ import (
 // cloudflared 本地观测端口：解析 /ready 的已注册连接数与 /metrics 的核心指标，
 // 既用于界面展示，也比英文日志解析稳定（日志文案随版本变化）。
 var (
-	tunnelMetricsInterval  = 10 * time.Second
-	tunnelWatchdogInterval = 30 * time.Second
-	tunnelMetricsTimeout   = 1500 * time.Millisecond
+	tunnelMetricsInterval = 10 * time.Second
+	tunnelMetricsTimeout  = 1500 * time.Millisecond
 )
 
 // 本地回环请求不能走 HTTP_PROXY，否则代理环境会把 127.0.0.1 也转出去。
@@ -220,71 +219,30 @@ func (c *Controller) updateTunnelMetrics(generation uint64, snapshot tunnelMetri
 	}
 }
 
-func (c *Controller) updateTunnelWatchdog(generation uint64, latency time.Duration, err error) {
-	c.mu.Lock()
-	if generation != c.tunnelGeneration || (c.tunnelState != "running" && c.tunnelState != "reconnecting") {
-		c.mu.Unlock()
-		return
-	}
-	previousHealth := c.tunnelHealth
-	if err != nil {
-		// 不自动换地址：用户可手动刷新，否则会换新域名并可能触发 429。
-		c.tunnelHealth = "degraded"
-		c.tunnelMessage = "运行中公网健康检查失败：" + clipText(err.Error(), 140) + "；当前地址保留不自动更换，可手动刷新换新地址。"
-	} else {
-		if c.tunnelHealth == "degraded" {
-			c.tunnelHealth = "healthy"
-			c.tunnelMessage = "运行中公网健康检查已恢复，继续使用当前地址。"
-		}
-		c.tunnelLatencyMs = latency.Milliseconds()
-	}
-	c.mu.Unlock()
-	if err != nil {
-		if previousHealth != "degraded" {
-			c.log("运行中公网看门狗检测失败："+err.Error(), "tunnel", "WARN")
-		}
-	} else if previousHealth == "degraded" {
-		c.log("运行中公网看门狗检测恢复", "tunnel", "INFO")
-	}
-	c.emit()
-}
-
-// watchTunnelRuntime 在隧道运行期低频轮询 metrics 与公网 /health。
-// 公网探测仅标记 degraded/恢复，不触发自动刷新或更换地址。
-func (c *Controller) watchTunnelRuntime(ctx context.Context, generation uint64, candidate *tunnelCandidate, startedAt int64) {
+// watchTunnelRuntime 在隧道运行期每 10s 读取一次 cloudflared 本地 metrics，
+// 刷新连接数/重试/边缘节点展示。
+func (c *Controller) watchTunnelRuntime(ctx context.Context, generation uint64, candidate *tunnelCandidate) {
 	if candidate == nil {
 		return
 	}
-	metricsTicker := time.NewTicker(tunnelMetricsInterval)
-	defer metricsTicker.Stop()
-	watchdogTicker := time.NewTicker(tunnelWatchdogInterval)
-	defer watchdogTicker.Stop()
-	refreshMetrics := func() {
+	ticker := time.NewTicker(tunnelMetricsInterval)
+	defer ticker.Stop()
+	refresh := func() {
 		probeCtx, cancel := context.WithTimeout(ctx, tunnelMetricsTimeout)
 		defer cancel()
 		if snapshot, err := fetchTunnelMetrics(probeCtx, candidate.metricsAddr); err == nil {
 			c.updateTunnelMetrics(generation, snapshot)
 		}
 	}
-	refreshMetrics()
+	refresh()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-candidate.proc.done:
 			return
-		case <-metricsTicker.C:
-			refreshMetrics()
-		case <-watchdogTicker.C:
-			probeClient := newTunnelProbeClient()
-			probeCtx, cancel := context.WithTimeout(ctx, tunnelProbeTimeout+2*time.Second)
-			latency, err := probePublicTunnel(probeCtx, candidate.url, startedAt, probeClient)
-			cancel()
-			probeClient.CloseIdleConnections()
-			if ctx.Err() != nil {
-				return
-			}
-			c.updateTunnelWatchdog(generation, latency, err)
+		case <-ticker.C:
+			refresh()
 		}
 	}
 }

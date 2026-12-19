@@ -2,12 +2,10 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestParseTunnelMetrics(t *testing.T) {
@@ -61,7 +59,7 @@ func TestFetchTunnelMetricsEndpoints(t *testing.T) {
 	}
 }
 
-func TestTunnelReportMetricsAndWatchdog(t *testing.T) {
+func TestTunnelReportMetrics(t *testing.T) {
 	c := &Controller{
 		tunnelGeneration: 1,
 		tunnelState:      "running",
@@ -74,27 +72,10 @@ func TestTunnelReportMetricsAndWatchdog(t *testing.T) {
 	if report.Connections != 4 || report.Retries != 2 || report.EdgeLocation != "sin01" {
 		t.Fatalf("metrics fields missing in report: %+v", report)
 	}
-
-	c.updateTunnelWatchdog(1, 0, errors.New("HTTP 530"))
-	report = c.tunnelReport()
-	if report.State != "running" || report.Health != "degraded" || report.URL != "https://demo.trycloudflare.com" {
-		t.Fatalf("watchdog failure should degrade without changing address/state: %+v", report)
-	}
-	if !strings.Contains(report.Message, "不自动更换") {
-		t.Fatalf("watchdog message missing manual refresh hint: %q", report.Message)
-	}
-
-	c.updateTunnelWatchdog(1, 25*time.Millisecond, nil)
-	report = c.tunnelReport()
-	if report.Health != "healthy" || report.LatencyMs != 25 {
-		t.Fatalf("watchdog success did not restore health: %+v", report)
-	}
-
 	// 旧 generation 的异步回调不能污染当前状态
 	c.updateTunnelMetrics(99, tunnelMetricsSnapshot{ReadyConnections: 9, HasReady: true})
-	c.updateTunnelWatchdog(99, 1*time.Millisecond, errors.New("stale"))
 	report = c.tunnelReport()
-	if report.Connections != 4 || report.Health != "healthy" {
+	if report.Connections != 4 {
 		t.Fatalf("stale generation modified report: %+v", report)
 	}
 }
