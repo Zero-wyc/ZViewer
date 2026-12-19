@@ -875,7 +875,7 @@
         connectCard({
           name: 'cloud', title: 'Cloudflare Tunnel · 新手推荐', copy: '一键启动，无需额外配置。',
           status: tunnelStatus, tone: tunnel?.state === 'running' ? 'green' : '',
-          body: tunnelBody + linkList(connectLinks.tunnel) + `<p class="connect-note">Quick Tunnel 为免费临时通道，单隧道约 200 并发请求上限；高并发或长期使用建议改用 FRP。</p>` + (tunnelSourceVisible ? `<p class="connect-note">组件下载及更新检查共用此源。${tunnelSource === 'proxy' ? '反代不可用时自动回退 GitHub 官方。' : ''}</p>` : ''), actions: tunnelActions
+          body: tunnelBody + linkList(connectLinks.tunnel) + `<p class="connect-note">Quick Tunnel 为免费临时通道，访问速度较慢，仅建议临时使用。</p>` + (tunnelSourceVisible ? `<p class="connect-note">组件下载及更新检查共用此源。${tunnelSource === 'proxy' ? '反代不可用时自动回退 GitHub 官方。' : ''}</p>` : ''), actions: tunnelActions
         })
       }${
         connectCard({
