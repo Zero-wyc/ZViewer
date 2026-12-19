@@ -212,3 +212,31 @@ func TestHostOnlineCacheTTL(t *testing.T) {
 		t.Error("缓存过期后应重新查询（此时没有房主会话，应为离线）")
 	}
 }
+
+// 房主离线但房间仍有观众/处于无主持时，清理不能删播放记忆
+func TestKeepPlaybackCacheProtectsHostlessRoomWithViewers(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	owner := int64(1)
+	env.insertRoom(t, "ROOMK001", &owner, 10, false)
+	seedPlayback(t, env, "ROOMK001", "sock-gone", time.Now().Add(-2*time.Hour).UnixMilli())
+	env.hub.members["ROOMK001"] = []string{"viewer-1"}
+
+	b := NewBroadcaster(env.svc, nil)
+	if !b.keepPlaybackCache("ROOMK001") {
+		t.Fatal("房间仍有观众时不应清理播放记忆")
+	}
+	env.svc.Playback.CleanupStaleCache(ctx, b.keepPlaybackCache)
+	if !env.svc.Playback.HasCache("ROOMK001") {
+		t.Fatal("活跃无主持房间的播放记忆被清理了")
+	}
+
+	// 无主持定时器存在时同样保留
+	delete(env.hub.members, "ROOMK001")
+	env.svc.markHostless("ROOMK001")
+	t.Cleanup(func() { env.svc.CancelReconnectTimer("ROOMK001") })
+	env.svc.startHostlessTimer("ROOMK001", "sock-host")
+	if !b.keepPlaybackCache("ROOMK001") {
+		t.Fatal("无主持房间有回收定时器时不应清理播放记忆")
+	}
+}

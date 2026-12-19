@@ -179,8 +179,42 @@ func (b *Broadcaster) cleanupOnce() {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupInterval)
 	defer cancel()
 
-	b.svc.Playback.CleanupStaleCache(ctx, b.hostSocketOnline)
+	b.svc.Playback.CleanupStaleCache(ctx, b.keepPlaybackCache)
 	b.svc.CleanupStaleStates(b.hostSocketOnline)
+	b.pruneHostCache()
+}
+
+// keepPlaybackCache 判断播放记忆是否仍被使用，返回 true 表示本轮清理必须跳过
+//
+// 房主掉线转无主持后观众仍靠服务器时间轴继续看：期间没有房主活动、房主 socket 也离线，
+// 只按 UpdatedAt 判定陈旧会把整个房间的进度删掉，因此房间里还有人、有重连/无主持定时器、
+// 或房主在线时一律保留
+func (b *Broadcaster) keepPlaybackCache(roomID string) bool {
+	if b.hostSocketOnline(roomID) {
+		return true
+	}
+	if b.svc.Hub != nil && b.svc.Hub.MemberCount(roomID) > 0 {
+		return true
+	}
+	if b.svc.HasReconnectTimer(roomID) || b.svc.IsHostless(roomID) {
+		return true
+	}
+	return false
+}
+
+// pruneHostCache 清掉已无播放记忆房间的在线判定缓存，避免重启/关房后 map 缓慢泄漏
+func (b *Broadcaster) pruneHostCache() {
+	active := make(map[string]bool)
+	for _, roomID := range b.svc.Playback.ActiveRoomIDs() {
+		active[roomID] = true
+	}
+	b.hostMu.Lock()
+	for roomID := range b.hosts {
+		if !active[roomID] {
+			delete(b.hosts, roomID)
+		}
+	}
+	b.hostMu.Unlock()
 }
 
 // hostSocketOnline 判断缓存里的 hostSocketId 那条连接是否还在线
@@ -210,7 +244,11 @@ func (s *Service) CleanupStaleStates(isHostOnline func(roomID string) bool) {
 	s.mu.Unlock()
 
 	for _, roomID := range ids {
-		if isHostOnline(roomID) || s.Playback.HasCache(roomID) {
+		// 房主在线、还有播放记忆、无主持/重连定时器，或房间里还有观众时都不能清运行时状态，
+		// 否则正在被服务器时钟驱动的房间会丢掉影片列表与 currentMovieId
+		if isHostOnline(roomID) || s.Playback.HasCache(roomID) ||
+			s.IsHostless(roomID) || s.HasReconnectTimer(roomID) ||
+			(s.Hub != nil && s.Hub.MemberCount(roomID) > 0) {
 			continue
 		}
 		ctx, cancel := handlerCtx()

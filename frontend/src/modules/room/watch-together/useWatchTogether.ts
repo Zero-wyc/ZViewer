@@ -168,6 +168,8 @@ export function useWatchTogether({
 
   // 加载代际：旧流程在 await 后发现自己过期就静默放弃，避免慢 A 覆盖快 B
   const loadSeqRef = useRef(0)
+  // 实例存活标记：切影片重挂载会销毁旧实例，旧实例的在途加载不能再写全局 store/广播
+  const mountedRef = useRef(true)
 
   // 自动重载治理：上次时间、当前影片连续次数、达上限后的提示标记。
   // 用 ref 保存，effect 重订阅时不归零
@@ -316,6 +318,8 @@ export function useWatchTogether({
     broadcastState,
     setIsResolving,
     fetchBlobsForBufferMode: fetchBlobsForBufferModeLocal,
+    // 实例卸载（切影片重挂载）后旧清晰度切换流程不再写 store/视频
+    isStale: () => !mountedRef.current,
   })
 
   // 监听影片列表与当前影片同步事件
@@ -378,6 +382,7 @@ export function useWatchTogether({
       suppressEventsRef.current = true
       void applySourceToVideo(video, newState)
         .then(() => {
+          if (!mountedRef.current) return
           video.currentTime = 0
           if (video.paused) {
             void safePlay(video)
@@ -385,6 +390,7 @@ export function useWatchTogether({
           suppressEventsRef.current = false
         })
         .catch((err: unknown) => {
+          if (!mountedRef.current) return
           console.error('[useWatchTogether] 观众端预览源加载失败:', err)
           suppressEventsRef.current = false
           message.error(
@@ -538,7 +544,7 @@ export function useWatchTogether({
           resolvedOptions
         )
         // 已有新加载则放弃本次结果
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
 
         const newState: WatchTogetherState = {
           ...state,
@@ -569,16 +575,19 @@ export function useWatchTogether({
           try {
             blobs = await fetchBlobsForBufferModeLocal(newState, movie)
           } catch {
-            // 缓冲失败已提示，不自动降级，等用户重试
+            // 缓冲失败已提示，不自动降级，等用户重试；store 回滚到变更前避免下一次广播发失败源
+            if (mountedRef.current && loadSeqRef.current === seq) {
+              setWatchTogether(state)
+            }
             return
           }
         }
         // 下载期间已有新加载则放弃 attach
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
 
         // preserveTime 作为 startTime，从对应字节位置下载，避免大跨度跳转后从头加载
         await applySourceToVideo(video, newState, preserveTime, blobs)
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
         video.currentTime = preserveTime
         video.playbackRate = playbackRate
         if (shouldPlay && !wasUserPaused(video)) {
@@ -599,14 +608,17 @@ export function useWatchTogether({
           // 持久化失败不阻塞播放
         }
 
-        if (loadSeqRef.current === seq) broadcastState(newState)
+        if (mountedRef.current && loadSeqRef.current === seq)
+          broadcastState(newState)
       } catch (err) {
         // 过期失败不提示，避免覆盖新状态
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
         console.error('[useWatchTogether] 重新解析 B站 视频失败:', err)
         message.error(
           err instanceof Error ? err.message : translate('重新解析失败')
         )
+        // store 也要回滚：只回退视频源，下一次广播/心跳仍会把失败的新源发出去
+        setWatchTogether(state)
         try {
           await applySourceToVideo(video, state, preserveTime)
           if (preserveTime > 0) {
@@ -620,7 +632,7 @@ export function useWatchTogether({
         }
       } finally {
         // 仅最新代际释放抑制，避免旧流程提前释放导致事件泄漏
-        if (loadSeqRef.current === seq) {
+        if (mountedRef.current && loadSeqRef.current === seq) {
           suppressEventsRef.current = false
         }
         quality.setIsSwitchingQuality(false)
@@ -690,6 +702,7 @@ export function useWatchTogether({
       const hasOverride = existingOverride?.movieId === movieId
 
       suppressEventsRef.current = true
+      const reloadSeq = ++loadSeqRef.current
       try {
         if (cliEnabled && movie?.url && movie.cid && !hasOverride) {
           // CLI 已连走本地 DASH；未连回退服务器 MP4，解析默认用房主 Cookie
@@ -698,6 +711,7 @@ export function useWatchTogether({
             // 多 P 视频按当前分 P 解析
             page: movie.currentPage,
           })
+          if (!mountedRef.current || loadSeqRef.current !== reloadSeq) return
           const resolvedSource: ResolvedSource = {
             videoUrl: resolved.sourceUrl,
             audioUrl: resolved.audioUrl,
@@ -720,7 +734,9 @@ export function useWatchTogether({
         }
 
         await applySourceToVideo(video, state, video.currentTime)
+        if (!mountedRef.current || loadSeqRef.current !== reloadSeq) return
       } catch (err) {
+        if (!mountedRef.current || loadSeqRef.current !== reloadSeq) return
         console.error('[useWatchTogether] 观众重新 attach 源失败:', err)
         message.error(
           err instanceof Error ? err.message : translate('本地代理加载失败')
@@ -774,7 +790,7 @@ export function useWatchTogether({
           recovery: null,
         })
         // 解析期间已有新加载则放弃
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
 
         const nextState: WatchTogetherState = {
           ...state,
@@ -790,7 +806,7 @@ export function useWatchTogether({
         }
         setWatchTogether(nextState)
         await applySourceToVideo(video, nextState, preserveTime || undefined)
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
         if (preserveTime > 0) {
           try {
             video.currentTime = preserveTime
@@ -805,11 +821,13 @@ export function useWatchTogether({
         }
         broadcastState(nextState)
       } catch (err) {
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
         console.error('[useWatchTogether] 应用影片播放设置失败:', err)
         message.error(
           err instanceof Error ? err.message : translate('切换播放设置失败')
         )
+        // store 同步回滚到旧状态，避免后续广播/心跳继续带失败的新源
+        setWatchTogether(state)
         // 回退到变更前的源，避免半挂载
         try {
           await applySourceToVideo(video, state, preserveTime)
@@ -819,7 +837,7 @@ export function useWatchTogether({
           /* 忽略恢复失败 */
         }
       } finally {
-        if (loadSeqRef.current === seq) {
+        if (mountedRef.current && loadSeqRef.current === seq) {
           suppressEventsRef.current = false
         }
       }
@@ -986,7 +1004,7 @@ export function useWatchTogether({
         }
       } catch (err) {
         // 已被更新加载取代则静默放弃
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
         console.error('[useWatchTogether] 解析视频源失败:', err)
         message.error(
           err instanceof Error ? err.message : translate('视频源解析失败')
@@ -997,7 +1015,7 @@ export function useWatchTogether({
         return
       }
       // 解析成功但已过期：不写 store、不 attach
-      if (loadSeqRef.current !== seq) return
+      if (!mountedRef.current || loadSeqRef.current !== seq) return
 
       // 同步清晰度 UI 状态（复用恢复 URL 时保持）
       if (sourceType === 'bilibili' && !resolved.reusedRecoveryUrl) {
@@ -1052,7 +1070,7 @@ export function useWatchTogether({
           isRecovery && recoveryTime > 0 ? recoveryTime : undefined
         await applySourceToVideo(video, state, startTime, blobs)
         // attach 完成后若已过期，不恢复进度也不动抑制
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
         if (isRecovery) {
           // 恢复：先把播放位置对齐，再按刷新前的播放意图继续。
           // 不能无条件 pause——房主一刷新就把整个房间按成暂停，观众跟着停。
@@ -1060,8 +1078,8 @@ export function useWatchTogether({
           if (recoveryTime > 0) {
             seeked = await seekToResumeTime(video, recoveryTime)
           }
-          // 定位期间可能有新的加载接管，别动别人的媒体
-          if (loadSeqRef.current !== seq) {
+          // 定位期间可能有新的加载接管或实例卸载，别动别人的媒体
+          if (!mountedRef.current || loadSeqRef.current !== seq) {
             suppressEventsRef.current = false
             return
           }
@@ -1074,6 +1092,7 @@ export function useWatchTogether({
           suppressEventsRef.current = false
           if (wantPlay) {
             await safePlay(video)
+            if (!mountedRef.current || loadSeqRef.current !== seq) return
           } else if (isHostRef.current) {
             sendControl('pause')
           }
@@ -1118,7 +1137,7 @@ export function useWatchTogether({
       /** 缓冲模式：复用组件作用域的下载函数，避免与清晰度切换实现重复 */
       const newState = buildNewState(resolved)
       // 写 store 前复查代际
-      if (loadSeqRef.current !== seq) return
+      if (!mountedRef.current || loadSeqRef.current !== seq) return
       setWatchTogether(newState)
 
       // attach 前先下载 m4s 到 IndexedDB
@@ -1127,17 +1146,19 @@ export function useWatchTogether({
         try {
           blobs = await fetchBlobsForBufferModeLocal(newState, movie)
         } catch {
-          if (loadSeqRef.current === seq) {
+          if (mountedRef.current && loadSeqRef.current === seq) {
             // 缓冲失败已提示，重置状态允许重试
             resetForRetry(translate('缓冲下载失败'))
           }
           return
         }
       }
+      // 下载期间实例已卸载或新加载接管：不 attach，也不写 store
+      if (!mountedRef.current || loadSeqRef.current !== seq) return
 
       void applyAndRecover(newState, blobs).catch(async (err: unknown) => {
         // 已过期的失败不处理
-        if (loadSeqRef.current !== seq) return
+        if (!mountedRef.current || loadSeqRef.current !== seq) return
         // attach 失败必须释放抑制，否则事件全被吞、观众永久黑屏
         console.error('[useWatchTogether] applySourceToVideo 失败:', err)
 
@@ -1147,7 +1168,7 @@ export function useWatchTogether({
           try {
             // 旧 URL 失效，绕过解析缓存
             const reResolved = await resolveOnline(true)
-            if (loadSeqRef.current !== seq) return
+            if (!mountedRef.current || loadSeqRef.current !== seq) return
             if (reResolved.acceptQuality?.length) {
               quality.setAvailableQualities(reResolved.acceptQuality)
             }
@@ -1167,7 +1188,7 @@ export function useWatchTogether({
                   movie
                 )
               } catch {
-                if (loadSeqRef.current === seq) {
+                if (mountedRef.current && loadSeqRef.current === seq) {
                   resetForRetry(translate('缓冲下载失败'))
                 }
                 return
@@ -1177,7 +1198,7 @@ export function useWatchTogether({
             await applyAndRecover(reResolvedState, reBlobs)
             return
           } catch (retryErr) {
-            if (loadSeqRef.current !== seq) return
+            if (!mountedRef.current || loadSeqRef.current !== seq) return
             console.error('[useWatchTogether] 回退重新解析失败:', retryErr)
             const retryMsg =
               retryErr instanceof Error
@@ -1250,9 +1271,14 @@ export function useWatchTogether({
     setWatchTogether,
   ])
 
-  // 卸载/切房时释放 blob URL 与音频同步资源
+  // 卸载/切房时释放 blob URL 与音频同步资源；同时作废旧实例所有在途加载
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
+      // 旧实例的在途加载即使在 await 后恢复，也会因此判定过期，不再写 store/广播
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 卸载时递增代际以作废在途异步加载
+      loadSeqRef.current++
       cleanupMedia()
     }
   }, [cleanupMedia])
@@ -1427,7 +1453,7 @@ export function useWatchTogether({
       if (!video) return
 
       // 预览即新代际，使进行中的加载过期
-      ++loadSeqRef.current
+      const seq = ++loadSeqRef.current
       // 新代际重置旧抑制
       resetSuppression(suppressEventsRef)
 
@@ -1457,6 +1483,7 @@ export function useWatchTogether({
       suppressEventsRef.current = true
       void applySourceToVideo(video, newState)
         .then(() => {
+          if (!mountedRef.current || loadSeqRef.current !== seq) return
           video.currentTime = 0
           if (video.paused) {
             void safePlay(video)
@@ -1483,6 +1510,7 @@ export function useWatchTogether({
           })
         })
         .catch((err: unknown) => {
+          if (!mountedRef.current || loadSeqRef.current !== seq) return
           console.error('[useWatchTogether] previewPlay 加载失败:', err)
           suppressEventsRef.current = false
           message.error(

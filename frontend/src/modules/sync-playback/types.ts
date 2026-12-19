@@ -86,10 +86,10 @@ export interface ControlPayload {
 /** `watch-together-state` 事件 payload */
 export interface StatePayload {
   state: WatchTogetherState
-  /** 兼容旧接收端的增量字段；新版按完整 state 恢复 */
-  diff?: Partial<WatchTogetherState>
-  /** 房主侧递增序号：观众检出跳号即请求全量状态，避免 diff 基线错位 */
+  /** 房主侧递增序号：观众检出跳号即请求全量状态 */
   seq?: number
+  /** 房主显式强制同步（「同步进度」按钮），观众收到后硬校正进度与播放意图 */
+  force?: boolean
   /**
    * 发送时刻的 Unix 毫秒时间戳，服务端据此补偿传输延迟（clamp 0~1.5s × rate，仅播放中），
    * 使持久化基线锚定在服务器时间轴上

@@ -52,7 +52,6 @@ func (m *PlaybackMemory) SetPlayback(
 		IsPlaying:    state.IsPlaying,
 		Now:          now,
 	})
-	next.CurrentMovieID = currentMovieID
 	next.UpdatedAt = now
 	if hostSocketID != "" {
 		sid := hostSocketID
@@ -70,9 +69,20 @@ func (m *PlaybackMemory) SetPlayback(
 	if next.HostSocketID == nil && c.state != nil {
 		next.HostSocketID = c.state.HostSocketID
 	}
+	// 调用方拿不到运行时影片 ID（重启恢复前）时不能把已有的绑定抹掉；
+	// 只有换片（源变化）才允许随 nil 清空，避免旧影片 ID 粘到新片上
+	if currentMovieID != nil {
+		next.CurrentMovieID = currentMovieID
+	} else if c.state != nil && c.state.CurrentMovieID != nil &&
+		c.state.SourceURL == next.SourceURL && c.state.SourceType == next.SourceType {
+		next.CurrentMovieID = c.state.CurrentMovieID
+	} else {
+		next.CurrentMovieID = nil
+	}
 	c.state = &next
 	c.revision++
 	c.dirty = true
+	c.lastHostActivityAt = now
 	lastWrite := c.lastDBWriteAt
 	m.mu.Unlock()
 
@@ -87,6 +97,9 @@ type HostHeartbeat struct {
 	CurrentTime  float64
 	IsPlaying    bool
 	PlaybackRate float64
+	// Suppressed 表示房主正处于换源/恢复抑制期，只刷新存活时间，不合并进度
+	// 此时上报的 currentTime 往往是加载中的 0 或旧值，合入会把服务器时间轴拽回
+	Suppressed bool
 }
 
 // ApplyHostHeartbeat 把心跳合并进播放记忆，只改进度字段，不覆盖源信息
@@ -105,6 +118,12 @@ func (m *PlaybackMemory) ApplyHostHeartbeat(
 	m.mu.Lock()
 	c := m.cache[roomID]
 	if c == nil || c.state == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	// 任何心跳（包括抑制期与容差内噪声）都证明房主仍在，用于陈旧清理判定
+	c.lastHostActivityAt = now
+	if hb.Suppressed {
 		m.mu.Unlock()
 		return nil
 	}
@@ -149,13 +168,15 @@ func (m *PlaybackMemory) ApplyHostHeartbeat(
 
 // ApplyHostSample 处理房主周期上报的完整播放状态，语义是「采样」而不是「覆盖」
 //
-// 返回 rebased 表示是否重设了服务器锚点。只有四类情况会重设：
+// 返回 rebased 表示是否重设了服务器锚点。只有以下几类情况会重设：
 //   - 首次上报（还没有基线）
 //   - 换片（sourceUrl / sourceType 变化）
 //   - 播放意图变化（isPlaying 或 playbackRate）
 //   - 与服务器推算值偏差超过 MaxHostDriftBeforeRebase（房主 seek 但 CONTROL 没到）
+//   - 房主显式要求强制同步（force=true，房主「同步进度」按钮）
 //
 // 其余情况服务器保留自己的时间轴，房主会被 sync-heartbeat 拉回服务器进度。
+// 但非时间轴元数据（画质策略/引擎开关/时长等）变化必须并入缓存，否则 2s 心跳会把旧值发回观众。
 func (m *PlaybackMemory) ApplyHostSample(
 	ctx context.Context,
 	roomID string,
@@ -163,6 +184,7 @@ func (m *PlaybackMemory) ApplyHostSample(
 	hostSocketID string,
 	clientTs int64,
 	currentMovieID *int64,
+	force bool,
 ) (bool, error) {
 	current, err := m.Raw(ctx, roomID)
 	if errors.Is(err, ErrNoPlayback) {
@@ -182,7 +204,7 @@ func (m *PlaybackMemory) ApplyHostSample(
 
 	sourceChanged := sample.SourceURL != current.SourceURL || sample.SourceType != current.SourceType
 	rateChanged := math.Abs(sample.PlaybackRate-current.PlaybackRate) > 0.001
-	if sourceChanged || sample.IsPlaying != current.IsPlaying || rateChanged {
+	if force || sourceChanged || sample.IsPlaying != current.IsPlaying || rateChanged {
 		sample.CurrentTime = reported
 		return true, m.SetPlayback(ctx, roomID, sample, hostSocketID, 0, currentMovieID)
 	}
@@ -191,12 +213,88 @@ func (m *PlaybackMemory) ApplyHostSample(
 	if err != nil {
 		return false, err
 	}
-	if advanced == nil || math.Abs(reported-advanced.CurrentTime) <= MaxHostDriftBeforeRebase {
+	if advanced != nil && math.Abs(reported-advanced.CurrentTime) > MaxHostDriftBeforeRebase {
+		// 大跳变：房主确实换了位置，接受为新的锚点
+		sample.CurrentTime = reported
+		return true, m.SetPlayback(ctx, roomID, sample, hostSocketID, 0, currentMovieID)
+	}
+
+	// 只有非时间轴字段变化：保留服务器锚点，仅合并新元数据并立刻落盘，
+	// 否则缓存与 DB 里还是旧策略，下一次心跳会把观众改回旧值
+	if playbackMetaSignature(current) != playbackMetaSignature(&sample) {
+		if err := m.mergeHostMetadata(ctx, roomID, sample, hostSocketID, currentMovieID); err != nil {
+			return false, err
+		}
 		return false, nil
 	}
-	// 大跳变：房主确实换了位置，接受为新的锚点
-	sample.CurrentTime = reported
-	return true, m.SetPlayback(ctx, roomID, sample, hostSocketID, 0, currentMovieID)
+	m.touchHostActivity(roomID)
+	return false, nil
+}
+
+// playbackMetaSignature 返回排除时间轴字段后的状态签名，用于判断元数据是否变化
+// 字段顺序由结构体固定，JSON 序列化结果可直接做相等比较
+func playbackMetaSignature(p *Playback) string {
+	cp := *p
+	cp.CurrentTime = 0
+	cp.IsPlaying = false
+	cp.PlaybackRate = 0
+	cp.UpdatedAt = 0
+	cp.HostSocketID = nil
+	cp.CurrentMovieID = nil
+	encoded, err := json.Marshal(cp)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+// mergeHostMetadata 把房主上报的非时间轴元数据并入缓存，时间轴锚点保持原样
+func (m *PlaybackMemory) mergeHostMetadata(
+	ctx context.Context,
+	roomID string,
+	sample Playback,
+	hostSocketID string,
+	currentMovieID *int64,
+) error {
+	m.mu.Lock()
+	c := m.cache[roomID]
+	if c == nil || c.state == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	old := c.state
+	merged := sample
+	merged.CurrentTime = old.CurrentTime
+	merged.IsPlaying = old.IsPlaying
+	merged.PlaybackRate = old.PlaybackRate
+	merged.UpdatedAt = old.UpdatedAt
+	if hostSocketID != "" {
+		sid := hostSocketID
+		merged.HostSocketID = &sid
+	} else {
+		merged.HostSocketID = old.HostSocketID
+	}
+	if currentMovieID != nil {
+		merged.CurrentMovieID = currentMovieID
+	} else {
+		merged.CurrentMovieID = old.CurrentMovieID
+	}
+	c.state = &merged
+	c.revision++
+	c.dirty = true
+	c.lastHostActivityAt = nowMillis()
+	m.mu.Unlock()
+	// 元数据变更是低频事件（策略/画质/时长），立即落盘避免重启读到旧字段
+	return m.flushToDB(ctx, roomID)
+}
+
+// touchHostActivity 刷新房主活动时间，不改时间轴与落盘状态
+func (m *PlaybackMemory) touchHostActivity(roomID string) {
+	m.mu.Lock()
+	if c := m.cache[roomID]; c != nil && c.state != nil {
+		c.lastHostActivityAt = nowMillis()
+	}
+	m.mu.Unlock()
 }
 
 // Raw 返回未推算的原始状态，房主重连恢复最后已知进度时用

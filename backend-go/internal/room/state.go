@@ -359,6 +359,7 @@ func (s *Service) Delete(roomID string) {
 	s.mu.Lock()
 	delete(s.states, roomID)
 	delete(s.streamOfflineAt, roomID)
+	delete(s.hostlessSince, roomID)
 	s.mu.Unlock()
 
 	// live2d 状态不在 states 里，房间删除时必须一并清掉

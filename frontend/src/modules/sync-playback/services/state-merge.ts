@@ -83,48 +83,6 @@ export function buildStateFromVideo(
 }
 
 /**
- * 增量状态合并：把变化的字段合到当前完整 state 上
- *
- * @param current 当前完整 state
- * @param diff 增量字段
- * @returns 合并后的新对象，不修改入参
- */
-export function mergeStateDiff(
-  current: WatchTogetherState,
-  diff: Partial<WatchTogetherState>
-): WatchTogetherState {
-  return { ...current, ...diff }
-}
-
-/**
- * 计算两个状态之间变化的字段，用于增量广播
- * acceptQuality 数组不做深度细化，等价判断已由 isStateEqual 完成
- *
- * @param prev 前一个状态，null 时完整发送
- * @param next 当前状态
- * @returns 只含变化字段的对象，无变化时为空对象
- */
-export function computeStateDiff(
-  prev: WatchTogetherState | null,
-  next: WatchTogetherState
-): Partial<WatchTogetherState> {
-  if (!prev) return next // 首次广播完整发送
-
-  const diff: Partial<WatchTogetherState> = {}
-  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<
-    keyof WatchTogetherState
-  >
-
-  for (const key of keys) {
-    if (prev[key] !== next[key]) {
-      ;(diff as Record<string, unknown>)[key as string] = next[key]
-    }
-  }
-
-  return diff
-}
-
-/**
  * 两个状态是否等价，等价则跳过广播
  * currentTime 差异小于 2s 视为相同（与 STATE_BROADCAST_TIME_THRESHOLD 对齐），
  * acceptQuality 按引用、长度与 qn 字段比较

@@ -5,11 +5,7 @@ import { useRoomStore } from '@/store/roomStore'
 import { getBilibiliParseOptions } from '@/modules/bilibili/parseOptions'
 import type { WatchTogetherState, ControlAction } from '../types'
 import { SOCKET_EVENT } from '../constants'
-import {
-  buildStateFromVideo,
-  isStateEqual,
-  computeStateDiff,
-} from '../services'
+import { buildStateFromVideo, isStateEqual } from '../services'
 
 export interface UseHostBroadcastOptions {
   roomId: string
@@ -37,7 +33,6 @@ export function useHostBroadcast({
   // 最近一次广播的状态：用于浅比较跳过等价广播
   const lastStateRef = useRef<WatchTogetherState | null>(null)
   // 广播序号，每次递增；观众检测跳号（socket 重连窗口丢包）即主动请求全量状态
-  // 避免 diff 合并基线错位导致字段静默发散
   const seqRef = useRef(0)
 
   const broadcastState = useCallback(
@@ -54,14 +49,12 @@ export function useHostBroadcast({
       }
       // 浅比较跳过等价状态：房主正常播放时 currentTime 增长 < 0.5s 不广播
       if (isStateEqual(lastStateRef.current, stateWithCli)) return
-      // 增量 diff，观众合并到现有 state 减少全量替换
-      const diff = computeStateDiff(lastStateRef.current, stateWithCli)
       lastStateRef.current = stateWithCli
       seqRef.current += 1
+      // 完整快照广播：只用于源/策略/画质等非时间轴字段变化，进度变化走 CONTROL + 心跳
       socket.emit(SOCKET_EVENT.STATE, {
         roomId,
         state: stateWithCli,
-        diff,
         seq: seqRef.current,
         // 发送时刻时间戳：服务端据此补偿传输延迟，使持久化基线锚定服务器时间轴
         clientTs: Date.now(),
@@ -93,13 +86,14 @@ export function useHostBroadcast({
     if (movieId != null) {
       newState.hostCliEnabled = getBilibiliParseOptions(movieId).cliEnabled
     }
-    // forceSync 总是广播，跳过浅比较；seq 递增以触发观众端无条件全量应用
+    // forceSync 总是广播并显式带 force；后端旁路漂移容差重设锚点，观众端硬校正进度
     lastStateRef.current = newState
     seqRef.current += 1
     socket.emit(SOCKET_EVENT.STATE, {
       roomId,
       state: newState,
       seq: seqRef.current,
+      force: true,
       clientTs: Date.now(),
     })
   }, [socket, roomId, isHostRef, videoRef])

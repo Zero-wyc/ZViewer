@@ -26,7 +26,17 @@ import {
 import { t } from '@/i18n'
 
 function mediaPolicyKey(source: PlayerSource): string {
-  return `${source.playsvideoEnabled !== false}:${source.noProxyFallback === true}`
+  // 引擎选择、路由与 MSE 合并都依赖这些字段：同 URL 但音频轨/格式/编码/直播标记变了也必须重挂载
+  return JSON.stringify([
+    source.playsvideoEnabled !== false,
+    source.noProxyFallback === true,
+    source.format ?? '',
+    source.audioUrl ?? '',
+    source.videoCodec ?? '',
+    source.audioCodec ?? '',
+    source.isLive === true,
+    source.liveDirect === true,
+  ])
 }
 
 /** 仅本站 API（/api/ 或同源）的 401/403 才可能是 token 过期，第三方 403 刷新无意义 */

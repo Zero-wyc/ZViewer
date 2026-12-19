@@ -7,14 +7,11 @@
 export {
   buildStateFromVideo,
   isStateEqual,
-  computeStateDiff,
-  mergeStateDiff,
   restoreStateSnapshot,
 } from './state-merge'
 
 export {
   getAdaptiveSeekThreshold,
-  shouldSeekToHost,
   isInBufferedRange,
   isMseStream,
   getGapFromLiveEdge,

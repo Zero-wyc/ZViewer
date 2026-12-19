@@ -173,8 +173,9 @@ test('per-movie transcoding survives resolution and broadcasts while paused at t
     const before = {...off, isPlaying:false, currentTime:17, playbackRate:1};
     const after = {...before, playsvideoEnabled:true};
     assert.equal(syncState.isStateEqual(before, after), false);
-    const wire = JSON.parse(JSON.stringify(syncState.computeStateDiff(before, after)));
-    assert.equal(wire.playsvideoEnabled, true);
+    // 非时间轴字段变化走完整快照广播（协议已移除增量 diff）
+    const received = syncState.restoreStateSnapshot(before, JSON.parse(JSON.stringify(after)));
+    assert.equal(received.playsvideoEnabled, true);
   }
 });
 
@@ -314,10 +315,9 @@ const hlsState = {
 const wire = value => JSON.parse(JSON.stringify(value));
 
 test('Bilibili to Kazumi clears omitted audio and source metadata after a real JSON round trip', () => {
-  const payload = wire({ state: hlsState, diff: syncState.computeStateDiff(biliState, hlsState) });
-  assert.equal(Object.hasOwn(payload.diff, 'audioUrl'), false);
-  // Reproduce the old receiver: a diff cannot clear a JSON-omitted field.
-  assert.equal(syncState.mergeStateDiff(biliState, payload.diff).audioUrl, biliState.audioUrl);
+  // 广播始终是完整快照：JSON 省略的 undefined 字段在恢复时被显式补成 undefined
+  const payload = wire({ state: hlsState });
+  assert.equal(Object.hasOwn(payload, 'diff'), false);
   const restored = syncState.restoreStateSnapshot(biliState, payload.state);
   // roomStore intentionally shallow-merges partial progress updates.
   const stored = { ...biliState, ...restored };
@@ -330,14 +330,15 @@ test('Bilibili to Kazumi clears omitted audio and source metadata after a real J
   assert.equal(biliState.audioUrl, 'https://media.example/audio.m4s');
 });
 
-test('full state restores after a missed diff and clears old headers on HLS to DASH switching', () => {
+test('full state restores after a missed broadcast and clears old headers on HLS to DASH switching', () => {
   const stale = { ...hlsState, headers: { Referer: 'https://old.example/', Cookie: 'synthetic-test-cookie' } };
-  const payload = wire({ state: biliState, diff: { currentTime: 30 }, seq: 9 });
+  const payload = wire({ state: biliState, seq: 9, force: true });
   const restored = syncState.restoreStateSnapshot(stale, payload.state);
   assert.equal(restored.sourceUrl, biliState.sourceUrl);
   assert.equal(restored.audioUrl, biliState.audioUrl);
   assert.equal(restored.format, 'dash');
   assert.equal(restored.headers, undefined);
+  assert.equal(payload.force, true);
 });
 
 test('full request/heartbeat snapshots clear optional fields even when the video URL is unchanged', () => {

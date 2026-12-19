@@ -21,11 +21,6 @@ export const SOCKET_EVENT = {
   /** 房主心跳：定时广播当前播放进度与播放状态，用于观众端跟随与离线检测 */
   HOST_HEARTBEAT: 'host-heartbeat',
   /**
-   * 服务器心跳：房主离线期间由服务器每 2s 广播推算后的播放状态，
-   * 观众据此继续播放
-   */
-  SERVER_HEARTBEAT: 'server-heartbeat',
-  /**
    * 统一心跳：房主在线时 source='host'，离线时 source='server'，
    * 观众按 source 区分来源
    */

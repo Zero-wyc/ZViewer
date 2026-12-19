@@ -47,18 +47,6 @@ export function getAdaptiveSeekThreshold(playbackRate: number): number {
 }
 
 /**
- * 观众是否需要 seek 到房主进度
- */
-export function shouldSeekToHost(
-  localTime: number,
-  hostTime: number,
-  playbackRate: number
-): boolean {
-  const threshold = getAdaptiveSeekThreshold(playbackRate)
-  return Math.abs(localTime - hostTime) > threshold
-}
-
-/**
  * 目标时间是否落在 video 的缓冲范围内：true 可直接 seek，
  * false 需要调引擎 seekTo 重新加载
  */

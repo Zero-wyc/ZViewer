@@ -49,6 +49,8 @@ export interface BilibiliQualityContext {
     state: WatchTogetherState,
     movie: Movie
   ) => Promise<{ videoBlob: Blob; audioBlob: Blob }>
+  /** 宿主实例是否已卸载（切影片重挂载后丢弃过期异步结果） */
+  isStale?: () => boolean
 }
 
 export interface ApplyQualityChangeOptions {
@@ -152,6 +154,7 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
           }
         }
 
+        if (ctx.isStale?.()) return
         if (!resolved.videoUrl) {
           throw new Error(t('未获取到对应清晰度的播放地址'))
         }
@@ -186,9 +189,12 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
             return
           }
         }
+        if (ctx.isStale?.()) return
 
         ctx.setWatchTogether(newState)
         await ctx.applySourceToVideo(video, newState, undefined, blobs)
+        // attach 期间已切影片：不动新实例的进度/播放状态
+        if (ctx.isStale?.()) return
         if (!isLive && preserveTime > 0) {
           video.currentTime = preserveTime
         }
@@ -204,7 +210,10 @@ export function useBilibiliQuality(ctx: BilibiliQualityContext) {
           ctx.broadcastState(newState)
         }
       } catch (err) {
+        if (ctx.isStale?.()) return
         console.error('[useBilibiliQuality] 切换清晰度失败:', err)
+        // 失败回滚：store 也要恢复到变更新源之前的快照，否则下一次广播会继续发失败的新源
+        ctx.setWatchTogether(state)
         // 回退到原 source
         try {
           await ctx.applySourceToVideo(video, state)

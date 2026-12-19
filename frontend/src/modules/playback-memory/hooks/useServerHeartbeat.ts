@@ -351,6 +351,14 @@ export function useServerHeartbeat({
     if (!socket || isHostRef.current) return
 
     const checkInFlightRef = { current: false }
+    // ack 可能丢失；无超时会让在途标记永久卡住，自检通道从此静默失效
+    let checkTimeout: ReturnType<typeof setTimeout> | null = null
+    const clearCheckTimeout = () => {
+      if (checkTimeout) {
+        clearTimeout(checkTimeout)
+        checkTimeout = null
+      }
+    }
 
     const intervalId = setInterval(() => {
       const video = videoRef.current
@@ -363,6 +371,10 @@ export function useServerHeartbeat({
       if (video.seeking) return
       if (checkInFlightRef.current) return
       checkInFlightRef.current = true
+      checkTimeout = setTimeout(() => {
+        checkInFlightRef.current = false
+        checkTimeout = null
+      }, 5000)
 
       socket.emit(
         SOCKET_EVENT.CHECK_STATUS,
@@ -374,6 +386,7 @@ export function useServerHeartbeat({
           clientTs: Date.now(),
         },
         (response: { success: boolean; data?: CheckStatusAckData | null }) => {
+          clearCheckTimeout()
           checkInFlightRef.current = false
           if (!response?.success || !response.data?.needsSync) return
           const state = response.data.state
@@ -388,6 +401,8 @@ export function useServerHeartbeat({
 
     return () => {
       clearInterval(intervalId)
+      clearCheckTimeout()
+      checkInFlightRef.current = false
     }
   }, [
     socket,

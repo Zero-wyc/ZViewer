@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"time"
 
 	"zviewer/backend/internal/sio"
 	"zviewer/backend/internal/store"
@@ -36,15 +35,16 @@ func (s *Service) IsWatchTogetherRoom(ctx context.Context, roomID string) (bool,
 type syncStatePayload struct {
 	RoomID   string          `json:"roomId"`
 	State    json.RawMessage `json:"state"`
-	Diff     json.RawMessage `json:"diff"`
 	Seq      json.RawMessage `json:"seq"`
 	ClientTs int64           `json:"clientTs"`
+	// Force 表示房主显式强制同步（「同步进度」按钮），旁路服务器漂移容差重设锚点
+	Force bool `json:"force"`
 }
 
 type syncStateBroadcast struct {
 	State json.RawMessage `json:"state,omitempty"`
-	Diff  json.RawMessage `json:"diff,omitempty"`
 	Seq   json.RawMessage `json:"seq,omitempty"`
+	Force bool            `json:"force,omitempty"`
 }
 
 func (s *Service) bindPlaybackSync(sc *sio.Socket) {
@@ -91,9 +91,9 @@ func (s *Service) handleWatchTogetherState(sc *sio.Socket, args []json.RawMessag
 		return
 	}
 
-	// 房主上报的是「采样」，不是权威值：只有意图变化或大跳变才重设服务器锚点，
+	// 房主上报的是「采样」，不是权威值：只有意图变化、大跳变或显式强制同步才重设服务器锚点，
 	// 正常播放中的缓冲/掉帧噪声不会把服务器时钟拽偏
-	if _, err := s.Playback.ApplyHostSample(ctx, payload.RoomID, state, sc.ID, payload.ClientTs, s.currentMovieID(payload.RoomID)); err != nil {
+	if _, err := s.Playback.ApplyHostSample(ctx, payload.RoomID, state, sc.ID, payload.ClientTs, s.currentMovieID(payload.RoomID), payload.Force); err != nil {
 		s.Logger.Printf("[watch-together-state] 写入播放状态失败: %v", err)
 		ackFail(ack, "同步失败")
 		return
@@ -104,6 +104,7 @@ func (s *Service) handleWatchTogetherState(sc *sio.Socket, args []json.RawMessag
 	s.emitRoomExcept(sc, payload.RoomID, "watch-together-state", syncStateBroadcast{
 		State: s.serverTimelineState(ctx, payload.RoomID, payload.State),
 		Seq:   payload.Seq,
+		Force: payload.Force,
 	})
 	ackOK(ack, nil)
 }
@@ -153,9 +154,12 @@ func (s *Service) handleWatchTogetherRequestState(sc *sio.Socket, args []json.Ra
 
 	state, err := s.Playback.Advanced(ctx, payload.RoomID)
 	if errors.Is(err, ErrNoPlayback) {
-		// 房间还没有播放状态，让房主主动同步一次；事件不带参数
+		// 房间还没有播放状态，只有房主能响应补发；定向发给房主，避免全房观众收无意义事件
 		if s.Hub != nil {
-			s.Hub.EmitRoomExceptNoArgs(payload.RoomID, sc.ID, "watch-together-request-state")
+			if sharer, serr := s.Sharer(ctx, payload.RoomID); serr == nil && sharer != nil &&
+				s.Hub.Connected(sharer.SocketID) {
+				s.Hub.EmitTo(sharer.SocketID, "watch-together-request-state", nil)
+			}
 		}
 		// data 必须是显式 null，前端据此区分没数据与字段缺失
 		// AckResponse 的 Data 带 omitempty 表达不了，这里直接给 map
@@ -205,6 +209,23 @@ func (s *Service) handleWatchTogetherControl(sc *sio.Socket, args []json.RawMess
 		ackFail(ack, "当前房间模式不支持同步播放")
 		return
 	}
+	// 白名单 + 参数校验前置：非法动作既不能广播给观众，也不能触发任何时间轴写入
+	if !validControlAction(payload.Action) {
+		ackFail(ack, "不支持的控制指令")
+		return
+	}
+	switch payload.Action {
+	case "seek":
+		if !validNumber(payload.Value) || *payload.Value < 0 {
+			ackFail(ack, "无效的跳转位置")
+			return
+		}
+	case "rate":
+		if !validNumber(payload.Value) || *payload.Value <= 0 {
+			ackFail(ack, "无效的播放倍速")
+			return
+		}
+	}
 
 	// 先广播再落库：等数据库往返完再发，观众端会明显滞后于房主
 	s.emitRoomExcept(sc, payload.RoomID, "watch-together-control", syncControlBroadcast{
@@ -243,51 +264,52 @@ func (s *Service) applyControlToPlayback(
 	}
 
 	next := *current
-	advanced := func() *Playback {
-		adv, err := s.Playback.Advanced(ctx, roomID)
-		if err != nil {
-			return nil
-		}
-		return adv
+	// 起点统一取服务器推算值：任何合法动作都必须从当前实际进度出发，不能拿旧锚点回写
+	if adv, err := s.Playback.Advanced(ctx, roomID); err == nil && adv != nil {
+		next.CurrentTime = adv.CurrentTime
 	}
 
 	switch action {
 	case "play":
 		next.IsPlaying = true
-		base := next.CurrentTime
-		if adv := advanced(); adv != nil {
-			base = adv.CurrentTime
-		}
 		next.CurrentTime = CompensateTransportDelay(TransportDelayParams{
-			CurrentTime:  base,
+			CurrentTime:  next.CurrentTime,
 			ClientTs:     clientTs,
 			PlaybackRate: next.PlaybackRate,
 			IsPlaying:    true,
 		})
 	case "pause":
 		next.IsPlaying = false
-		if adv := advanced(); adv != nil {
-			next.CurrentTime = adv.CurrentTime
-		}
 	case "seek":
-		if validNumber(value) && *value >= 0 {
-			next.CurrentTime = CompensateTransportDelay(TransportDelayParams{
-				CurrentTime:  *value,
-				ClientTs:     clientTs,
-				PlaybackRate: next.PlaybackRate,
-				IsPlaying:    next.IsPlaying,
-			})
+		if !validNumber(value) || *value < 0 {
+			return nil
 		}
+		next.CurrentTime = CompensateTransportDelay(TransportDelayParams{
+			CurrentTime:  *value,
+			ClientTs:     clientTs,
+			PlaybackRate: next.PlaybackRate,
+			IsPlaying:    next.IsPlaying,
+		})
 	case "rate":
-		if validNumber(value) && *value > 0 {
-			if adv := advanced(); adv != nil {
-				next.CurrentTime = adv.CurrentTime
-			}
-			next.PlaybackRate = *value
+		if !validNumber(value) || *value <= 0 {
+			return nil
 		}
+		next.PlaybackRate = *value
+	default:
+		// 未知动作不写库：否则会把 UpdatedAt 刷新成当前时间而 CurrentTime 仍是旧值，进度凭空倒退
+		return nil
 	}
 
 	return s.Playback.SetPlayback(ctx, roomID, next, hostSocketID, 0, s.currentMovieID(roomID))
+}
+
+func validControlAction(action string) bool {
+	switch action {
+	case "play", "pause", "seek", "rate":
+		return true
+	default:
+		return false
+	}
 }
 
 type checkStatusPayload struct {
@@ -369,18 +391,16 @@ func (s *Service) handleHostHeartbeat(sc *sio.Socket, args []json.RawMessage, ac
 		return
 	}
 
-	// 落盘走独立协程与 10s 超时，不阻塞转发
-	go func() {
-		hbCtx, hbCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer hbCancel()
-		if err := s.Playback.ApplyHostHeartbeat(hbCtx, payload.RoomID, HostHeartbeat{
-			CurrentTime:  payload.CurrentTime,
-			IsPlaying:    payload.IsPlaying,
-			PlaybackRate: payload.PlaybackRate,
-		}, payload.ClientTs); err != nil {
-			s.Logger.Printf("[host-heartbeat] 合并心跳失败: %v", err)
-		}
-	}()
+	// 同步合并而不是开协程：连接内事件原本按顺序执行，另起协程会让旧心跳晚到后覆盖新暂停/seek。
+	// 内存合并很便宜，只有节流窗口到了才落盘一次
+	if err := s.Playback.ApplyHostHeartbeat(ctx, payload.RoomID, HostHeartbeat{
+		CurrentTime:  payload.CurrentTime,
+		IsPlaying:    payload.IsPlaying,
+		PlaybackRate: payload.PlaybackRate,
+		Suppressed:   payload.Suppressed != nil && *payload.Suppressed,
+	}, payload.ClientTs); err != nil {
+		s.Logger.Printf("[host-heartbeat] 合并心跳失败: %v", err)
+	}
 
 	s.emitRoomExcept(sc, payload.RoomID, "host-heartbeat", heartbeatBroadcast{
 		CurrentTime:  payload.CurrentTime,

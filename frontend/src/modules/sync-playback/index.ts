@@ -66,7 +66,6 @@ export {
   buildStateFromVideo,
   isStateEqual,
   getAdaptiveSeekThreshold,
-  shouldSeekToHost,
   isInBufferedRange,
   isMseStream,
   executeSeek,

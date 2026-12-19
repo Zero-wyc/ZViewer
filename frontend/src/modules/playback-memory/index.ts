@@ -10,8 +10,6 @@ export type {
 } from './hooks'
 
 export {
-  estimateCurrentTime,
-  isPlaybackEnded,
   isBilibiliUrlExpired,
   isVideoErrorFromExpiry,
   isVideoSourceExpired,

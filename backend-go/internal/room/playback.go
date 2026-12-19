@@ -77,6 +77,9 @@ type cachedPlayback struct {
 	revision uint64
 	// lastDBWriteAt 是最近一次落盘的时刻（Unix 毫秒），0 表示从未写过
 	lastDBWriteAt int64
+	// lastHostActivityAt 是最近一次收到房主进度上报/心跳的时刻（Unix 毫秒）
+	// 与 UpdatedAt 分开：容差内的采样和 suppressed 心跳不移动时间轴锚点，但仍证明房主在看，清理不能误删
+	lastHostActivityAt int64
 	// dirty 表示内存已变更但还没落盘
 	dirty bool
 }
@@ -132,7 +135,11 @@ func (m *PlaybackMemory) load(ctx context.Context, roomID string) (*Playback, er
 	if existing, ok := m.cache[roomID]; ok && existing.state != nil {
 		p = existing.state
 	} else {
-		m.cache[roomID] = &cachedPlayback{state: p, lastDBWriteAt: time.Now().UnixMilli()}
+		m.cache[roomID] = &cachedPlayback{
+			state:              p,
+			lastDBWriteAt:      time.Now().UnixMilli(),
+			lastHostActivityAt: time.Now().UnixMilli(),
+		}
 	}
 	cp := p.clone()
 	m.mu.Unlock()
@@ -261,7 +268,17 @@ func (m *PlaybackMemory) CleanupStaleCache(ctx context.Context, isHostOnline fun
 		}
 		m.mu.Lock()
 		c := m.cache[roomID]
-		if c == nil || c.state == nil || now-c.state.UpdatedAt <= cacheStaleThreshold.Milliseconds() {
+		if c == nil || c.state == nil {
+			m.mu.Unlock()
+			continue
+		}
+		// 用房主活动时间判陈旧：连续播放时时间轴锚点可能 10 分钟不动（容差内采样不重锚），
+		// 但房主每 5s 的心跳都会刷新活动时间，不能因此把活跃房间的记忆删掉
+		lastActivity := c.lastHostActivityAt
+		if lastActivity == 0 {
+			lastActivity = c.state.UpdatedAt
+		}
+		if now-lastActivity <= cacheStaleThreshold.Milliseconds() {
 			m.mu.Unlock()
 			continue
 		}

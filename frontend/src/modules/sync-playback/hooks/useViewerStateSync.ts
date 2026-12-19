@@ -35,6 +35,8 @@ export interface UseViewerStateSyncOptions {
   reloadVideo: (video: HTMLVideoElement) => Promise<void>
   /** 已应用 sourceUrl 的共享 ref，避免同 sourceUrl 被误判为源变化而重复 attach */
   lastAppliedSourceUrlRef: MutableRefObject<string | null>
+  /** 观众状态应用代际：watch-together-state 与初始 request-state 共用，最新开始的流程胜出 */
+  applyTokenRef: MutableRefObject<number>
 }
 
 export type UseViewerStateSyncReturn = void
@@ -42,8 +44,8 @@ export type UseViewerStateSyncReturn = void
 /**
  * 观众状态同步：接收房主的 watch-together-state 与 watch-together-control 并应用到 video
  * 按字段分离同步（源变化才重挂载，isPlaying/rate 各自判断），避免每次 state 都打断播放
- * 进度校正交给 useServerHeartbeat；房主 forceSync（payload 无 diff）时强制应用 currentTime
- * sourceUrl 变化用 isApplyingRef 加 pendingStateRef 串行，MSE seek 用 isReloadingRef 防并发
+ * 进度校正交给 useServerHeartbeat；仅 payload.force=true（房主「同步进度」）时强制应用 currentTime
+ * 所有 state 走同一串行队列（只保留最新待处理），并用 applyTokenRef 丢弃过期异步流程的尾部操作
  */
 export function useViewerStateSync({
   roomId,
@@ -55,12 +57,19 @@ export function useViewerStateSync({
   seekTo,
   reloadVideo,
   lastAppliedSourceUrlRef,
+  applyTokenRef,
 }: UseViewerStateSyncOptions): UseViewerStateSyncReturn {
   const { socket } = useSocket()
 
   // handleState 串行化：一次只应用一个 state
   const isApplyingRef = useRef(false)
-  const pendingStateRef = useRef<WatchTogetherState | null>(null)
+  // 应用进行中时只保留最新一份待处理 state（含收到的顺序 token）
+  const pendingStateRef = useRef<{
+    state: WatchTogetherState
+    force: boolean
+    token: number
+    isSourceChange: boolean
+  } | null>(null)
   // seek 并发锁：防止 executeSeek 期间重复触发
   const isReloadingRef = useRef(false)
   // 上次应用的 isPlaying，用于判断是否需要 play/pause
@@ -82,12 +91,14 @@ export function useViewerStateSync({
     const applyStateChanges = async (
       state: WatchTogetherState,
       isSourceChange: boolean,
-      force = false
+      force: boolean,
+      token: number
     ) => {
       const video = videoRef.current
       if (!video) return
+      const isCurrent = () => applyTokenRef.current === token
 
-      // sourceUrl 变化 → applySourceToVideo（含完整同步）
+      // sourceUrl 或引擎相关字段变化 → applySourceToVideo（含完整同步）
       if (isSourceChange) {
         // 缓冲模式：先把完整 m4s 下载到 IndexedDB 再用 blob URL 播放，避开 B站 URL 过期与网络波动
         let blobs: { videoBlob: Blob; audioBlob: Blob } | undefined
@@ -115,6 +126,8 @@ export function useViewerStateSync({
             })
             blobs = { videoBlob: result.videoBlob, audioBlob: result.audioBlob }
           } catch (err) {
+            // 已被更新的 state 取代：静默退出，不提示也不动已应用标记
+            if (!isCurrent()) return
             if (err instanceof DownloadAbortedError) {
               console.log('[useViewerStateSync] 缓冲下载已取消')
             } else if (err instanceof UrlExpiredError) {
@@ -138,6 +151,7 @@ export function useViewerStateSync({
               downloadAbortRef.current = null
             }
           }
+          if (!isCurrent()) return
           // 下载完成，清空进度覆盖层
           useRoomStore.getState().setBufferProgress(null)
         }
@@ -150,6 +164,8 @@ export function useViewerStateSync({
           state.isLive === true ? undefined : state.currentTime || undefined,
           blobs
         )
+        // 等待期间已有更新的 state 接管：不再改媒体与已应用标记
+        if (!isCurrent()) return
         // applySourceToVideo 后视频元素可能已替换，重新获取
         const currentVideo = videoRef.current
         if (!currentVideo) return
@@ -189,6 +205,7 @@ export function useViewerStateSync({
       }
 
       // 非 sourceUrl 变化：按字段分离同步
+      if (!isCurrent()) return
       // isPlaying 变化 → play/pause（forceSync 时跳过增量缓存直接应用）
       if (force || lastAppliedIsPlayingRef.current !== state.isPlaying) {
         if (state.isPlaying && video.paused) {
@@ -233,8 +250,8 @@ export function useViewerStateSync({
             isReloadingRef,
             onSeekFailed: reloadVideo,
           }).then((didSeek) => {
-            // 非 MSE 流 / 目标已在缓冲内：普通 seek 即可
-            if (!didSeek) {
+            // 非 MSE 流 / 目标已在缓冲内：普通 seek 即可；已被更新状态取代则放弃
+            if (!didSeek && applyTokenRef.current === token) {
               suppressEventsRef.current = true
               try {
                 video.currentTime = state.currentTime
@@ -248,6 +265,47 @@ export function useViewerStateSync({
       }
     }
 
+    const processState = async (item: {
+      state: WatchTogetherState
+      force: boolean
+      token: number
+      isSourceChange: boolean
+    }) => {
+      // 已被更新的 state 取代则跳过（只对最新代际生效）
+      if (applyTokenRef.current !== item.token) return
+      try {
+        await applyStateChanges(
+          item.state,
+          item.isSourceChange,
+          item.force,
+          item.token
+        )
+      } catch (err: unknown) {
+        if (applyTokenRef.current !== item.token) return
+        console.error('[useViewerStateSync] applyStateChanges failed:', err)
+        message.error(err instanceof Error ? err.message : t('视频源加载失败'))
+      }
+    }
+
+    const drain = async (
+      first: NonNullable<typeof pendingStateRef.current>
+    ) => {
+      isApplyingRef.current = true
+      // 整段应用期间持有一份抑制；队列清空后统一释放
+      suppressEventsRef.current = true
+      try {
+        let item: typeof first | null = first
+        while (item) {
+          await processState(item)
+          item = pendingStateRef.current
+          pendingStateRef.current = null
+        }
+      } finally {
+        isApplyingRef.current = false
+        suppressEventsRef.current = false
+      }
+    }
+
     const handleState = (payload: StatePayload) => {
       // 跳号说明丢了中间广播（socket 重连），按完整 state 应用并请求最新状态
       if (typeof payload.seq === 'number' && payload.seq > 0) {
@@ -258,66 +316,40 @@ export function useViewerStateSync({
         lastSeqRef.current = payload.seq
       }
 
-      // state 始终是完整快照；diff 无法表达 JSON 传输中被省略的 undefined
-      // 例如 B站 → Kazumi 时旧 audioUrl 必须清空，否则 HLS 会误入 DASH 引擎
-      // diff 缺失 = forceSync（broadcastState 恒带 diff，仅 forceSync 不带），观众做强制应用
-      const isForceSync = payload.diff === undefined
+      // state 始终是完整快照：不合并旧字段，B站 → Kazumi 时旧 audioUrl 必须清空
+      // 只有房主显式 force（「同步进度」按钮）时才强制校准 currentTime
+      const isForceSync = payload.force === true
       const previous = useRoomStore.getState().watchTogether
       const state = restoreStateSnapshot(previous, payload.state)
 
-      // 引擎门控（playsvideoEnabled）与直播线路（liveDirect）变化也要重挂载，URL 不变但引擎或线路已不同
+      // URL 不变但引擎/线路/编码/音频轨相关字段变化也要重挂载
       // 旧房主上报可能缺 playsvideoEnabled，按缺省开启归一化后再比
       const isSourceChange =
         lastAppliedSourceUrlRef.current !== state.sourceUrl ||
+        previous.audioUrl !== state.audioUrl ||
+        previous.format !== state.format ||
+        previous.videoCodec !== state.videoCodec ||
+        previous.audioCodec !== state.audioCodec ||
+        (previous.isLive === true) !== (state.isLive === true) ||
         previous.noProxyFallback !== state.noProxyFallback ||
         (previous.liveDirect === true) !== (state.liveDirect === true) ||
         (previous.playsvideoEnabled !== false) !==
           (state.playsvideoEnabled !== false)
       setWatchTogether(state)
 
-      const processState = async (s: WatchTogetherState, force = false) => {
-        isApplyingRef.current = true
-        try {
-          await applyStateChanges(s, isSourceChange, force)
-        } catch (err: unknown) {
-          console.error('[useViewerStateSync] applyStateChanges failed:', err)
-          message.error(
-            err instanceof Error ? err.message : t('视频源加载失败')
-          )
-        } finally {
-          isApplyingRef.current = false
-        }
+      // 每次收到新 state 递增代际：正在跑的旧应用在下一个 await 后会自行退出
+      const item = {
+        state,
+        force: isForceSync,
+        token: ++applyTokenRef.current,
+        isSourceChange,
       }
-
-      const drain = async () => {
-        // 持续消费 pendingStateRef，直到清空
-        while (pendingStateRef.current) {
-          const next = pendingStateRef.current
-          pendingStateRef.current = null
-          await processState(next)
-        }
-        // 释放 drain 启动者获取的那一次抑制
-        suppressEventsRef.current = false
-      }
-
-      // 抑制计数只在确定成为处理者时 +1，由处理完成点释放
-      // 入口无条件 +1 会让 pending 提前 return 后计数悬挂，心跳校正被永久拦截（房主跳转后观众不再跟随）
-
-      // 串行化：上一次 apply 未完成时只缓存最新 state
-      if (isSourceChange) {
-        pendingStateRef.current = state
-        if (isApplyingRef.current) return
-        // 成为 drain 启动者：获取抑制，drain 结束时统一释放
-        suppressEventsRef.current = true
-        void drain()
+      // 串行化：上一次 apply 未完成时只缓存最新 state，由 drain 接续
+      if (isApplyingRef.current) {
+        pendingStateRef.current = item
         return
       }
-
-      // 非 sourceUrl 变化：直接同步，各自 acquire/release 配对
-      suppressEventsRef.current = true
-      void processState(state, isForceSync).then(() => {
-        suppressEventsRef.current = false
-      })
+      void drain(item)
     }
 
     const handleControl = (payload: ControlPayload) => {
@@ -328,6 +360,7 @@ export function useViewerStateSync({
       if (payload.action === 'seek' && typeof payload.value === 'number') {
         const targetTime = payload.value
         const state = useRoomStore.getState().watchTogether
+        useRoomStore.getState().setWatchTogether({ currentTime: targetTime })
         void executeSeek({
           video,
           targetTime,
@@ -353,15 +386,20 @@ export function useViewerStateSync({
         case 'play':
           void safePlay(video)
           lastAppliedIsPlayingRef.current = true
+          useRoomStore.getState().setWatchTogether({ isPlaying: true })
           break
         case 'pause':
           video.pause()
           lastAppliedIsPlayingRef.current = false
+          useRoomStore.getState().setWatchTogether({ isPlaying: false })
           break
         case 'rate':
           if (typeof payload.value === 'number' && payload.value > 0) {
             video.playbackRate = payload.value
             lastAppliedPlaybackRateRef.current = payload.value
+            useRoomStore
+              .getState()
+              .setWatchTogether({ playbackRate: payload.value })
           }
           break
       }
@@ -388,5 +426,6 @@ export function useViewerStateSync({
     suppressEventsRef,
     isHostRef,
     lastAppliedSourceUrlRef,
+    applyTokenRef,
   ])
 }

@@ -49,6 +49,8 @@ export function useViewerSync({
   // 共享 ref：attach 开始前写入，useViewerStateSync 读取
   // 避免并发触发第二个 attach（两个 attach 互相 reset 会黑屏）
   const lastAppliedSourceUrlRef = useRef<string | null>(null)
+  // 观众应用代际：watch-together-state 与初始 request-state 共用，最新开始的流程胜出
+  const applyTokenRef = useRef(0)
 
   useViewerStateSync({
     roomId,
@@ -60,6 +62,7 @@ export function useViewerSync({
     seekTo,
     reloadVideo,
     lastAppliedSourceUrlRef,
+    applyTokenRef,
   })
 
   usePlaybackStateRequest({
@@ -70,6 +73,7 @@ export function useViewerSync({
     setWatchTogether,
     applySourceToVideo,
     lastAppliedSourceUrlRef,
+    applyTokenRef,
   })
 
   useServerHeartbeat({

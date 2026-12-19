@@ -14,7 +14,7 @@ export interface UseHostSyncOptions {
   isHostRef: MutableRefObject<boolean>
   videoRef: RefObject<HTMLVideoElement | null>
   suppressEventsRef: MutableRefObject<boolean>
-  setWatchTogether: (state: WatchTogetherState) => void
+  setWatchTogether: (state: Partial<WatchTogetherState>) => void
 }
 
 export interface UseHostSyncReturn {
@@ -43,7 +43,6 @@ export function useHostSync({
     videoRef,
     suppressEventsRef,
     setWatchTogether,
-    broadcastState,
     sendControl,
   })
 

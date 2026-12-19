@@ -34,6 +34,16 @@ func (s *Service) BroadcastMovieList(ctx context.Context, roomID string) error {
 	s.SetMovies(roomID, list.DTOs, list.IDs)
 	var playbackErr error
 
+	// 重启后运行时 currentMovieId 为空，但播放记忆（内存或 DB）里还留着上次影片：
+	// 影片仍在列表里就回填运行时状态，否则观众 request-current-movie 拿到 null、
+	// 后续 SetPlayback 还会用 nil 把 DB 里的绑定覆盖掉
+	if s.CurrentMovieID(roomID) == nil {
+		if pb, err := s.Playback.Raw(ctx, roomID); err == nil && pb != nil && pb.CurrentMovieID != nil {
+			// 先回填再走下面的列表校验：影片已不在列表里时由现有分支清空
+			s.SetCurrentMovie(roomID, *pb.CurrentMovieID)
+		}
+	}
+
 	if cur := s.CurrentMovieID(roomID); cur != nil {
 		if id, ok := asInt64(cur); ok && !containsID(list.IDs, id) {
 			s.SetCurrentMovie(roomID, nil)

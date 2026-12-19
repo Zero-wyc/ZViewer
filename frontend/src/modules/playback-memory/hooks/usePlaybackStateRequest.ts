@@ -39,6 +39,8 @@ export interface UsePlaybackStateRequestOptions {
    * attach 前写入，避免同源 state 再次触发 applySourceToVideo 覆盖 blob 源
    */
   lastAppliedSourceUrlRef: MutableRefObject<string | null>
+  /** 观众应用代际（与 useViewerStateSync 共用），被更新 state 取代的异步流程需静默退出 */
+  applyTokenRef: MutableRefObject<number>
 }
 
 export type UsePlaybackStateRequestReturn = void
@@ -51,13 +53,14 @@ export function usePlaybackStateRequest({
   setWatchTogether,
   applySourceToVideo,
   lastAppliedSourceUrlRef,
+  applyTokenRef,
 }: UsePlaybackStateRequestOptions): UsePlaybackStateRequestReturn {
   const { socket } = useSocket()
   const requestedRef = useRef(false)
   // 服务器暂无状态时的重试，房主可能刚开始播放
   const retryCountRef = useRef(0)
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // 缓冲下载取消控制器：卸载或换房时中断下载
+  // 缓冲下载取消控制器：卸载、换房或重连重请求时中断下载
   const downloadAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -66,6 +69,14 @@ export function usePlaybackStateRequest({
     requestedRef.current = true
 
     const requestState = () => {
+      // 清掉上一次尚未完成的重试计时器，避免重连后重复请求叠加
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = null
+      }
+      // 请求发出时的应用代际：等待 ack 期间若有 watch-together-state 到达并应用，
+      // 说明已有更新快照，旧 ack 不能再覆盖
+      const requestToken = applyTokenRef.current
       socket.emit(
         SOCKET_EVENT.REQUEST_STATE,
         { roomId },
@@ -74,6 +85,7 @@ export function usePlaybackStateRequest({
           data?: RequestStateAckData | null
           message?: string
         }) => {
+          if (applyTokenRef.current !== requestToken) return
           if (!response.success || !response.data?.state) {
             // 服务器暂无状态，短间隔重试
             if (retryCountRef.current < 10) {
@@ -98,17 +110,30 @@ export function usePlaybackStateRequest({
             useRoomStore.getState().setHostOffline(false)
           }
 
-          // 重试期间可能已由房主广播应用同源，跳过重复 attach
+          // 重试期间可能已由房主广播应用同一份完整状态，跳过重复 attach
+          const currentState = useRoomStore.getState().watchTogether
           if (
             lastAppliedSourceUrlRef.current === state.sourceUrl &&
-            useRoomStore.getState().watchTogether.noProxyFallback ===
-              state.noProxyFallback
+            currentState.noProxyFallback === state.noProxyFallback &&
+            currentState.audioUrl === state.audioUrl &&
+            currentState.format === state.format &&
+            currentState.videoCodec === state.videoCodec &&
+            currentState.audioCodec === state.audioCodec &&
+            (currentState.isLive === true) === (state.isLive === true) &&
+            (currentState.playsvideoEnabled !== false) ===
+              (state.playsvideoEnabled !== false)
           ) {
             return
           }
           const video = videoRef.current
           if (!video) return
 
+          // 进入统一应用代际：之后到达的 watch-together-state 会让本次尾部操作自动失效
+          const token = ++applyTokenRef.current
+          const isCurrent = () => applyTokenRef.current === token
+
+          // 中断上一次未完成的缓冲下载，避免旧请求与新请求争夺同一个 abort ref
+          downloadAbortRef.current?.abort()
           const downloadController = new AbortController()
           downloadAbortRef.current = downloadController
 
@@ -143,6 +168,8 @@ export function usePlaybackStateRequest({
                 audioBlob: result.audioBlob,
               }
             } catch (err) {
+              // 已被更新 state 接管：静默退出，不提示也不动已应用标记
+              if (!isCurrent()) return null
               if (err instanceof DownloadAbortedError) {
                 console.log('[usePlaybackStateRequest] 缓冲下载已取消')
               } else if (err instanceof UrlExpiredError) {
@@ -157,7 +184,9 @@ export function usePlaybackStateRequest({
               }
               return null // 区分 undefined（不需要缓冲）和 null（缓冲失败）
             } finally {
-              useRoomStore.getState().setBufferProgress(null)
+              if (isCurrent()) {
+                useRoomStore.getState().setBufferProgress(null)
+              }
             }
           }
 
@@ -166,6 +195,8 @@ export function usePlaybackStateRequest({
             // 服务器心跳被永久跳过，观众停在暂停态只能等房主按一次播放
             try {
               const blobs = await fetchBlobsIfNeeded()
+              // 代际已过期：交给更新的 state 流程，不再恢复旧源/旧进度
+              if (!isCurrent()) return
               if (blobs === null) {
                 lastAppliedSourceUrlRef.current = previousAppliedUrl
                 return
@@ -181,6 +212,8 @@ export function usePlaybackStateRequest({
                 startTime,
                 blobs ?? undefined
               )
+              // attach 等待期间已有更新 state 接管：不动新源的进度与播放意图
+              if (!isCurrent()) return
               const currentVideo = videoRef.current
               if (!currentVideo) return
 
@@ -192,6 +225,7 @@ export function usePlaybackStateRequest({
                     currentVideo,
                     state.currentTime
                   )
+                  if (!isCurrent()) return
                   if (!seeked) {
                     console.warn(
                       '[usePlaybackStateRequest] 恢复进度定位失败:',
@@ -220,6 +254,8 @@ export function usePlaybackStateRequest({
               suppressEventsRef.current = false
             }
           })().catch((err: unknown) => {
+            // 已过期的失败不提示、不回滚（新流程已接管 sourceUrl 标记）
+            if (!isCurrent()) return
             console.error('[usePlaybackStateRequest] 恢复状态失败:', err)
             lastAppliedSourceUrlRef.current = previousAppliedUrl
             message.error(
@@ -230,15 +266,34 @@ export function usePlaybackStateRequest({
       )
     }
 
+    // socket 重连后重新拉取一次最新状态：断线期间可能错过广播，requestedRef 不能永久锁死
+    let hasConnected = socket.connected
+    const handleConnect = () => {
+      if (isHostRef.current) return
+      if (!hasConnected) {
+        hasConnected = true
+        return
+      }
+      if (!requestedRef.current) return
+      requestedRef.current = false
+      retryCountRef.current = 0
+      requestState()
+    }
+
+    socket.on('connect', handleConnect)
     requestState()
 
     return () => {
+      socket.off('connect', handleConnect)
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current)
         retryTimerRef.current = null
       }
       downloadAbortRef.current?.abort()
       downloadAbortRef.current = null
+      // 房间/连接变化后重新挂载该 effect 时要能重新请求
+      requestedRef.current = false
+      retryCountRef.current = 0
     }
   }, [
     socket,
@@ -249,5 +304,6 @@ export function usePlaybackStateRequest({
     setWatchTogether,
     applySourceToVideo,
     lastAppliedSourceUrlRef,
+    applyTokenRef,
   ])
 }
