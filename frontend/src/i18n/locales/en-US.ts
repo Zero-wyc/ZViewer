@@ -2,7 +2,7 @@
  * 英文词条。
  *
  * key 是**中文原文**（与 `zh-CN.ts` 完全一致），value 是对应英文。
- * 当前 3058 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
+ * 当前 3072 条；没有条目的地方自动显示中文原文（i18next 找不到就返回 key）。
  *
  * 生成方式：`node scripts/i18n-translate.mjs --build`
  * 译文源文件在 `scripts/i18n-en/parts/*.en.json`（与中文清单等长、顺序一一对应），
@@ -2154,10 +2154,12 @@ const enUS: Record<string, string> = {
   '同账号在别处打开了同一个房间': 'The same account opened this room elsewhere',
   '无法获取信令凭证': 'Could not obtain signaling credentials',
 
-  // ===== modules/piik-voice（11 条） =====
+  // ===== modules/piik-voice（13 条） =====
   '房主还没有进入语音': 'The host has not joined voice yet',
   '加入语音聊天失败': 'Failed to join voice chat',
+  '麦克风未产生音轨': 'Microphone produced no audio track',
   '媒体通道未建立，请检查网络（可尝试关闭代理/VPN）': 'The media channel is not established; check your network (try disabling a proxy or VPN)',
+  '切换麦克风失败，继续使用原麦克风': 'Failed to switch microphone; continuing with the previous one',
   '我': 'Me',
   '无法获取语音凭证': 'Could not obtain voice credentials',
   '已在本地静音该成员': 'Muted this member locally',
@@ -3075,7 +3077,7 @@ const enUS: Record<string, string> = {
   'PGS RLE 图像不完整': 'Incomplete PGS RLE image',
   'PGS RLE 行长度无效': 'Invalid PGS RLE row length',
 
-  // ===== modules/sync-playback（23 条） =====
+  // ===== modules/sync-playback（26 条） =====
   '[safePlay] 拒绝播放已脱离文档树的媒体元素（防游离声源/双声回声）:': '[safePlay] Refusing to play a media element detached from the document (prevents orphan audio or doubled sound):',
   '[seek-service] forceReload 也失败:': '[seek-service] forceReload failed too:',
   '[seek-service] MSE seek 不可恢复失败，调用 forceReload 重新加载:': '[seek-service] MSE seek failed unrecoverably, calling forceReload:',
@@ -3084,6 +3086,9 @@ const enUS: Record<string, string> = {
   '[useVideoSource] 播放期媒体请求疑似 access token 过期，自动刷新并重载当前进度': '[useVideoSource] A media request during playback seems to have an expired access token; refreshing and reloading at the current position',
   '[useVideoSource] 观众本地解析失败:': '[useVideoSource] Viewer-side resolution failed:',
   '[useVideoSource] 恢复视频源失败:': '[useVideoSource] Failed to restore the video source:',
+  '[useVideoSource] 直链播放中断，刷新直链后重载一次': '[useVideoSource] Direct-link playback interrupted; refreshed the direct link and reloaded once',
+  '[useVideoSource] 直链影片实时解析失败，沿用当前地址:': '[useVideoSource] Live resolution of the direct-link video failed; keeping the current URL:',
+  '[useVideoSource] 直链重解析失败，沿用当前地址:': '[useVideoSource] Failed to re-resolve the direct link; keeping the current URL:',
   '[useVideoSource] 重载视频源失败:': '[useVideoSource] Failed to reload the video source:',
   '[useViewerStateSync] 缓冲下载失败:': '[useViewerStateSync] Buffered download failed:',
   '[useViewerStateSync] 缓冲下载已取消': '[useViewerStateSync] Buffered download cancelled',
@@ -3104,24 +3109,31 @@ const enUS: Record<string, string> = {
   '请求 Twitch 超时，请稍后重试': 'Twitch request timed out, please try again later',
   '搜索 Twitch 频道失败': 'Failed to search Twitch channels',
 
-  // ===== modules/voice-chat（28 条） =====
+  // ===== modules/voice-chat（37 条） =====
   '{{memberCount}} 人在线': '{{memberCount}} online',
   '成员': 'Members',
   '单独音量': 'Per-user volume',
   '点击加入即可与房间内其他观众语音交流': 'Join to talk with other viewers in the room',
   '断开': 'Disconnect',
   '关闭反送': 'Turn off monitoring',
+  '回声消除': 'Echo cancellation',
   '加入语音': 'Join voice',
+  '降噪': 'Noise reduction',
   '解除语音禁言': 'Unmute in voice',
   '开启反送': 'Turn on monitoring',
   '连接中…': 'Connecting…',
+  '麦克风设备': 'Microphone',
   '麦克风音量': 'Microphone volume',
   '媒体连接中…': 'Connecting media…',
   '您已被管理员语音禁言': 'An admin muted you in voice',
   '您已被移出语音聊天': 'You were removed from the voice chat',
   '全局音量': 'Master volume',
   '实时连接未就绪，请稍后重试': 'The realtime connection is not ready; try again shortly',
+  '刷新麦克风列表': 'Refresh microphone list',
   '未在房间中': 'Not in a room',
+  '无法打开麦克风，请检查浏览器权限': 'Cannot open the microphone. Please check the browser permissions.',
+  '无法获取麦克风列表': 'Unable to get the microphone list',
+  '系统默认麦克风': 'System default microphone',
   '移出语音': 'Remove from voice',
   '已被语音禁言': 'Muted in voice',
   '已将 {{value}} 移出语音': 'Removed {{value}} from voice',
@@ -3133,6 +3145,8 @@ const enUS: Record<string, string> = {
   '语音聊天': 'Voice chat',
   '语音媒体传输：TCP 直连（UDP 被拦截时的兜底线路）': 'Voice media: TCP direct (fallback when UDP is blocked)',
   '语音媒体传输：UDP 直连（低延迟）': 'Voice media: UDP direct (low latency)',
+  '语音设置': 'Voice settings',
+  '正在读取麦克风列表…': 'Loading microphones…',
 
   // ===== modules/webdav（3 条） =====
   '获取 {{label}} 直链失败': 'Failed to get the {{label}} direct link',

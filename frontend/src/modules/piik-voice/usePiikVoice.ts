@@ -22,6 +22,8 @@ import { t } from '@/i18n'
 import { VoiceEndpoint } from './endpoint'
 import { PiikSignal, type SignalStatus } from './signal'
 import { publishMicAnalyser } from '@/modules/voice-chat/lib/mic-level'
+import { openVoiceMicrophone } from '@/modules/voice-chat/native/voiceMic'
+import { useMicDeviceStore } from '@/modules/voice-chat/micDeviceStore'
 import {
   publicationOwner,
   type PiikServerMessage,
@@ -42,6 +44,26 @@ interface RemoteAudio {
   stream: MediaStream
   audio: HTMLAudioElement
   analyser: AnalyserNode | null
+}
+
+/** 当前可用的本机采集链：麦克风流 + 增益/反送/电平节点 */
+interface PiikMicCapture {
+  track: MediaStreamTrack
+  stream: MediaStream
+  context: AudioContext
+  micGain: GainNode
+  monitorGain: GainNode
+  analyser: AnalyserNode
+}
+
+function destroyPiikMicCapture(capture: PiikMicCapture): void {
+  capture.stream.getTracks().forEach((track) => track.stop())
+  void capture.context.close().catch(() => undefined)
+  try {
+    capture.track.stop()
+  } catch {
+    /* 已经停止 */
+  }
 }
 
 export function usePiikVoice({
@@ -76,6 +98,10 @@ export function usePiikVoice({
   const monitorGainRef = useRef<GainNode | null>(null)
   const levelsCtxRef = useRef<AudioContext | null>(null)
   const localAnalyserRef = useRef<AnalyserNode | null>(null)
+  /** 当前生效的采集链；设备切换时先建新链，替换成功才提交 */
+  const activeCaptureRef = useRef<PiikMicCapture | null>(null)
+  const micSwitchingRef = useRef(false)
+  const micSwitchPendingRef = useRef(false)
   const remoteRef = useRef<Map<string, RemoteAudio>>(new Map())
 
   const globalVolumeRef = useRef(1)
@@ -146,57 +172,74 @@ export function usePiikVoice({
 
   // ==================== 媒体采集 ====================
 
+  const applyMicCapture = useCallback((capture: PiikMicCapture) => {
+    activeCaptureRef.current = capture
+    micTrackRef.current = capture.track
+    captureCtxRef.current = capture.context
+    micGainRef.current = capture.micGain
+    monitorGainRef.current = capture.monitorGain
+    localStreamRef.current = capture.stream
+    localAnalyserRef.current = capture.analyser
+  }, [])
+
   const releaseCapture = useCallback(() => {
+    const capture = activeCaptureRef.current
+    activeCaptureRef.current = null
     micTrackRef.current = null
-    localStreamRef.current?.getTracks().forEach((track) => track.stop())
     localStreamRef.current = null
-    captureCtxRef.current?.close().catch(() => {})
     captureCtxRef.current = null
     micGainRef.current = null
     monitorGainRef.current = null
     localAnalyserRef.current = null
     // 采集没了就没有可用的电平：Live2D 语音口型据此停手（见 lib/mic-level）
     publishMicAnalyser(null)
+    if (capture) destroyPiikMicCapture(capture)
   }, [])
 
-  /** 采一条带增益与反送通路的麦克风流。 */
-  const startCapture = useCallback(async (): Promise<MediaStreamTrack> => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1,
-      } as MediaTrackConstraints,
+  /** 采一条带增益与反送通路的麦克风流；不改变当前生效的采集链。 */
+  const buildMicCapture = useCallback(async (): Promise<PiikMicCapture> => {
+    const micPrefs = useMicDeviceStore.getState()
+    const stream = await openVoiceMicrophone(micPrefs.selectedId, {
+      echoCancellation: micPrefs.echoCancellation,
+      noiseSuppression: micPrefs.noiseSuppression,
     })
-    localStreamRef.current = stream
-    // 不强制采样率：硬件是 44.1k（蓝牙 HFP 尤其常见）时，强制 48k 会造成
-    // 采集→上下文双重重采样，反送与上行都会周期性卡顿。
-    const ctx = new AudioContext()
-    const source = ctx.createMediaStreamSource(stream)
-    const micGain = ctx.createGain()
-    micGain.gain.value = micVolumeRef.current
-    source.connect(micGain)
-    const produceDest = ctx.createMediaStreamDestination()
-    micGain.connect(produceDest)
-    const monitorGain = ctx.createGain()
-    monitorGain.gain.value = 0
-    micGain.connect(monitorGain)
-    monitorGain.connect(ctx.destination)
-    const analyser = ctx.createAnalyser()
-    analyser.fftSize = 256
-    analyser.smoothingTimeConstant = 0.6
-    micGain.connect(analyser)
-    await ctx.resume()
-    captureCtxRef.current = ctx
-    micGainRef.current = micGain
-    monitorGainRef.current = monitorGain
-    localAnalyserRef.current = analyser
-    const track = produceDest.stream.getAudioTracks()[0]
-    track.enabled = micEnabledRef.current
-    // 默认静音：静音时不发布电平，否则角色会一边闭麦一边按嘴型说话
-    publishMicAnalyser(track.enabled ? analyser : null)
-    return track
+    // 授权后设备 label 才完整：刷新一次列表供面板显示设备名。
+    void useMicDeviceStore.getState().refresh()
+    let ctx: AudioContext | null = null
+    try {
+      // 不强制采样率：硬件是 44.1k（蓝牙 HFP 尤其常见）时，强制 48k 会造成
+      // 采集→上下文双重重采样，反送与上行都会周期性卡顿。
+      ctx = new AudioContext()
+      const source = ctx.createMediaStreamSource(stream)
+      const micGain = ctx.createGain()
+      micGain.gain.value = micVolumeRef.current
+      source.connect(micGain)
+      const produceDest = ctx.createMediaStreamDestination()
+      micGain.connect(produceDest)
+      const monitorGain = ctx.createGain()
+      monitorGain.gain.value = 0
+      micGain.connect(monitorGain)
+      monitorGain.connect(ctx.destination)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      analyser.smoothingTimeConstant = 0.6
+      micGain.connect(analyser)
+      await ctx.resume()
+      const track = produceDest.stream.getAudioTracks()[0]
+      if (!track) throw new Error(t('麦克风未产生音轨'))
+      return {
+        track,
+        stream,
+        context: ctx,
+        micGain,
+        monitorGain,
+        analyser,
+      }
+    } catch (error) {
+      stream.getTracks().forEach((item) => item.stop())
+      if (ctx) void ctx.close().catch(() => undefined)
+      throw error
+    }
   }, [])
 
   // ==================== 状态推进 ====================
@@ -232,6 +275,62 @@ export function usePiikVoice({
       setMediaConnected(endpoint.connected)
     })
   }, [sourceTrack])
+
+  /** 设备或处理开关变化：先建新采集，再让端点把发送轨替换为新轨 */
+  const restartMicForDeviceChange = useCallback(async (): Promise<void> => {
+    if (!activeCaptureRef.current) return
+    if (micSwitchingRef.current) {
+      micSwitchPendingRef.current = true
+      return
+    }
+    micSwitchingRef.current = true
+    try {
+      let rerun = true
+      while (rerun) {
+        rerun = false
+        micSwitchPendingRef.current = false
+        const oldCapture = activeCaptureRef.current
+        if (!oldCapture) return
+        let next: PiikMicCapture
+        try {
+          next = await buildMicCapture()
+        } catch (error) {
+          console.warn('[piik-voice] switch microphone failed:', error)
+          message.warning(t('切换麦克风失败，继续使用原麦克风'))
+          return
+        }
+        if (activeCaptureRef.current !== oldCapture) {
+          destroyPiikMicCapture(next)
+          return
+        }
+        next.track.enabled = oldCapture.track.enabled
+        next.monitorGain.gain.value = monitorEnabledRef.current
+          ? micVolumeRef.current
+          : 0
+        applyMicCapture(next)
+        publishMicAnalyser(next.track.enabled ? next.analyser : null)
+        destroyPiikMicCapture(oldCapture)
+        scheduleReconcile()
+        rerun = micSwitchPendingRef.current
+      }
+    } finally {
+      micSwitchingRef.current = false
+    }
+  }, [applyMicCapture, buildMicCapture, scheduleReconcile])
+
+  // 语音进行中切换设备或回声消除/降噪开关：自动重采并让端点替换发送轨
+  useEffect(() => {
+    return useMicDeviceStore.subscribe((state, previous) => {
+      if (
+        state.selectedId === previous.selectedId &&
+        state.echoCancellation === previous.echoCancellation &&
+        state.noiseSuppression === previous.noiseSuppression
+      ) {
+        return
+      }
+      void restartMicForDeviceChange()
+    })
+  }, [restartMicForDeviceChange])
 
   const applyState = useCallback(
     (state: PiikVoiceState) => {
@@ -341,8 +440,11 @@ export function usePiikVoice({
     setJoining(true)
     try {
       // 先在用户手势里拿麦克风：晚一步拿会被浏览器判成非手势请求。
-      const track = await startCapture()
-      micTrackRef.current = track
+      const capture = await buildMicCapture()
+      capture.track.enabled = micEnabledRef.current
+      applyMicCapture(capture)
+      publishMicAnalyser(capture.track.enabled ? capture.analyser : null)
+      const track = capture.track
 
       const endpoint = new VoiceEndpoint(
         { iceServers: [] },
@@ -423,10 +525,11 @@ export function usePiikVoice({
     joined,
     joining,
     leave,
+    applyMicCapture,
+    buildMicCapture,
     releaseCapture,
     roomId,
     scheduleReconcile,
-    startCapture,
     teardown,
   ])
 

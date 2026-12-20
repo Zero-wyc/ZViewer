@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Mic,
@@ -8,17 +8,22 @@ import {
   Users,
   Headphones,
   ChevronDown,
+  RefreshCw,
+  Settings,
   Volume2,
   VolumeX,
   UserX,
+  X,
 } from 'lucide-react'
 import type { Socket } from 'socket.io-client'
 import { useVoiceChat, type VoiceMember } from '../hooks/useVoiceChat'
 import { useVoiceStatus } from '../hooks/useVoiceStatus'
+import { useVoiceMicDevices } from '../hooks/useVoiceMicDevices'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { Slider } from '@/components/ui/Slider'
+import { Switch } from '@/components/ui/Switch'
 import { message } from '@/components/ui/message'
 import { t } from '@/i18n'
 
@@ -42,6 +47,23 @@ export function VoiceChatPanel({
 }: VoiceChatPanelProps) {
   const [expanded, setExpanded] = useState(false)
   const [editingPeer, setEditingPeer] = useState<string | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsPopoverRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!settingsOpen) return undefined
+    const onPointerDown = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (settingsPopoverRef.current?.contains(target)) return
+      if (target.closest('[data-voice-settings-trigger]')) return
+      setSettingsOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () =>
+      document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [settingsOpen])
+
   const {
     joined,
     joining,
@@ -67,6 +89,9 @@ export function VoiceChatPanel({
     kickVoiceMember,
   } = useVoiceChat({ roomId, username })
 
+  // 浏览器麦克风设备列表与选择（supported=false 时不显示设备选择器）
+  const micDevices = useVoiceMicDevices()
+
   // 媒体面未起时对端不发 offer，加入会一直转圈，入口先拦住
   const { available } = useVoiceStatus()
   const unavailable = available === false
@@ -87,7 +112,7 @@ export function VoiceChatPanel({
   const panel = (
     <div
       className={cn(
-        'glass-card flex flex-col overflow-hidden p-3',
+        'glass-card relative flex flex-col overflow-hidden p-3',
         embedded
           ? 'w-full max-h-[min(50vh,420px)]'
           : 'zen-modal-content-enter w-64'
@@ -140,16 +165,147 @@ export function VoiceChatPanel({
           </div>
         }
         extra={
-          !embedded && (
+          <div className="flex items-center gap-0.5">
             <button
-              onClick={() => setExpanded(false)}
-              className="rounded-full p-1 text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
+              type="button"
+              data-voice-settings-trigger
+              onClick={() => setSettingsOpen((open) => !open)}
+              aria-label={t('语音设置')}
+              aria-expanded={settingsOpen}
+              title={t('语音设置')}
+              className={cn(
+                'rounded-full p-1 transition-colors',
+                settingsOpen
+                  ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                  : 'text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container-highest)]'
+              )}
             >
-              <ChevronDown className="h-4 w-4" />
+              <Settings className="h-4 w-4" />
             </button>
-          )
+            {!embedded && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false)
+                  setExpanded(false)
+                }}
+                className="rounded-full p-1 text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         }
       />
+
+      {settingsOpen && (
+        <div
+          ref={settingsPopoverRef}
+          className="absolute right-2 top-11 z-30 w-[224px] rounded-[var(--md-sys-radius-medium)] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-2.5 shadow-xl"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
+              {t('语音设置')}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              aria-label={t('关闭')}
+              title={t('关闭')}
+              className="rounded-full p-0.5 text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="space-y-2">
+            <div
+              className={cn(
+                'flex items-center gap-2',
+                !micDevices.supported && 'opacity-50'
+              )}
+            >
+              <span className="text-xs font-medium text-[var(--md-sys-color-on-surface)]">
+                {t('回声消除')}
+              </span>
+              <Switch
+                className="ml-auto"
+                checked={micDevices.echoCancellation}
+                disabled={!micDevices.supported}
+                aria-label={t('回声消除')}
+                onChange={(event) =>
+                  micDevices.setEchoCancellation(event.target.checked)
+                }
+              />
+            </div>
+            <div
+              className={cn(
+                'flex items-center gap-2',
+                !micDevices.supported && 'opacity-50'
+              )}
+            >
+              <span className="text-xs font-medium text-[var(--md-sys-color-on-surface)]">
+                {t('降噪')}
+              </span>
+              <Switch
+                className="ml-auto"
+                checked={micDevices.noiseSuppression}
+                disabled={!micDevices.supported}
+                aria-label={t('降噪')}
+                onChange={(event) =>
+                  micDevices.setNoiseSuppression(event.target.checked)
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 麦克风设备 */}
+      {micDevices.supported && (
+        <div className="mb-1.5 rounded-[var(--md-sys-radius-small)] bg-[var(--glass-bg)] px-2 py-1.5">
+          <div className="mb-0.5 flex items-center gap-1.5">
+            <span className="text-xs font-medium text-[var(--md-sys-color-on-surface)]">
+              {t('麦克风设备')}
+            </span>
+            <button
+              type="button"
+              onClick={() => void micDevices.refresh()}
+              disabled={micDevices.loading}
+              title={t('刷新麦克风列表')}
+              aria-label={t('刷新麦克风列表')}
+              className="ml-auto rounded-full p-0.5 text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container-highest)] disabled:opacity-50"
+            >
+              <RefreshCw
+                className={cn('h-3 w-3', micDevices.loading && 'animate-spin')}
+              />
+            </button>
+          </div>
+          <select
+            value={micDevices.selectedId}
+            onChange={(event) => micDevices.select(event.target.value)}
+            disabled={micDevices.loading && micDevices.devices.length === 0}
+            aria-label={t('麦克风设备')}
+            className="zen-input-glow w-full rounded-[var(--md-sys-shape-corner)] border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-high)] px-2 py-1 text-xs text-[var(--md-sys-color-on-surface)] focus:border-[var(--md-sys-color-primary)] focus:outline-none disabled:opacity-60"
+          >
+            <option value="">{t('系统默认麦克风')}</option>
+            {micDevices.devices.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+              </option>
+            ))}
+          </select>
+          {micDevices.loading && micDevices.devices.length === 0 && (
+            <p className="mt-1 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+              {t('正在读取麦克风列表…')}
+            </p>
+          )}
+          {micDevices.error && (
+            <p className="mt-1 text-[11px] text-[var(--md-sys-color-error)]">
+              {micDevices.error}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* 全局音量 */}
       {joined && (
