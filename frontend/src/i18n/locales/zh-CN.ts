@@ -7,7 +7,7 @@
  * 它的作用是「一眼看全所有界面文字」——交给翻译、审文案、查重复都只看这一份；
  * 运行时也加载它（key 与 value 相同，等于把中文原文显式登记一遍）。
  *
- * 当前共 3146 条。
+ * 当前共 3162 条。
  */
 const zhCN: Record<string, string> = {
   // ===== components/ui（31 条） =====
@@ -1265,7 +1265,7 @@ const zhCN: Record<string, string> = {
   'Live2D 引擎加载失败': 'Live2D 引擎加载失败',
   'Live2D 引擎加载失败：{{reason}}': 'Live2D 引擎加载失败：{{reason}}',
 
-  // ===== modules/mounts（60 条） =====
+  // ===== modules/mounts（62 条） =====
   '，用户：{{userName}}': '，用户：{{userName}}',
   '{{label}} 挂载更新成功': '{{label}} 挂载更新成功',
   '{{label}} 挂载添加成功': '{{label}} 挂载添加成功',
@@ -2232,10 +2232,12 @@ const zhCN: Record<string, string> = {
   '同账号在别处打开了同一个房间': '同账号在别处打开了同一个房间',
   '无法获取信令凭证': '无法获取信令凭证',
 
-  // ===== modules/piik-voice（11 条） =====
+  // ===== modules/piik-voice（13 条） =====
   '房主还没有进入语音': '房主还没有进入语音',
   '加入语音聊天失败': '加入语音聊天失败',
+  '麦克风未产生音轨': '麦克风未产生音轨',
   '媒体通道未建立，请检查网络（可尝试关闭代理/VPN）': '媒体通道未建立，请检查网络（可尝试关闭代理/VPN）',
+  '切换麦克风失败，继续使用原麦克风': '切换麦克风失败，继续使用原麦克风',
   '我': '我',
   '无法获取语音凭证': '无法获取语音凭证',
   '已在本地静音该成员': '已在本地静音该成员',
@@ -3167,7 +3169,7 @@ const zhCN: Record<string, string> = {
   'PGS RLE 图像不完整': 'PGS RLE 图像不完整',
   'PGS RLE 行长度无效': 'PGS RLE 行长度无效',
 
-  // ===== modules/sync-playback（24 条） =====
+  // ===== modules/sync-playback（27 条） =====
   '[safePlay] 拒绝播放已脱离文档树的媒体元素（防游离声源/双声回声）:': '[safePlay] 拒绝播放已脱离文档树的媒体元素（防游离声源/双声回声）:',
   '[seek-service] forceReload 也失败:': '[seek-service] forceReload 也失败:',
   '[seek-service] MSE seek 不可恢复失败，调用 forceReload 重新加载:': '[seek-service] MSE seek 不可恢复失败，调用 forceReload 重新加载:',
@@ -3177,6 +3179,9 @@ const zhCN: Record<string, string> = {
   '[useVideoSource] 观众本地解析失败:': '[useVideoSource] 观众本地解析失败:',
   '[useVideoSource] 恢复视频源失败:': '[useVideoSource] 恢复视频源失败:',
   '[useVideoSource] 直播线路=CLI 但本地 CLI 不可用（或该 HLS 源不支持 CLI），改走服务器中转': '[useVideoSource] 直播线路=CLI 但本地 CLI 不可用（或该 HLS 源不支持 CLI），改走服务器中转',
+  '[useVideoSource] 直链播放中断，刷新直链后重载一次': '[useVideoSource] 直链播放中断，刷新直链后重载一次',
+  '[useVideoSource] 直链影片实时解析失败，沿用当前地址:': '[useVideoSource] 直链影片实时解析失败，沿用当前地址:',
+  '[useVideoSource] 直链重解析失败，沿用当前地址:': '[useVideoSource] 直链重解析失败，沿用当前地址:',
   '[useVideoSource] 重载视频源失败:': '[useVideoSource] 重载视频源失败:',
   '[useViewerStateSync] 缓冲下载失败:': '[useViewerStateSync] 缓冲下载失败:',
   '[useViewerStateSync] 缓冲下载已取消': '[useViewerStateSync] 缓冲下载已取消',
@@ -3199,24 +3204,31 @@ const zhCN: Record<string, string> = {
   '请求 Twitch 超时，请稍后重试': '请求 Twitch 超时，请稍后重试',
   '搜索 Twitch 频道失败': '搜索 Twitch 频道失败',
 
-  // ===== modules/voice-chat（28 条） =====
+  // ===== modules/voice-chat（37 条） =====
   '{{memberCount}} 人在线': '{{memberCount}} 人在线',
   '成员': '成员',
   '单独音量': '单独音量',
   '点击加入即可与房间内其他观众语音交流': '点击加入即可与房间内其他观众语音交流',
   '断开': '断开',
   '关闭反送': '关闭反送',
+  '回声消除': '回声消除',
   '加入语音': '加入语音',
+  '降噪': '降噪',
   '解除语音禁言': '解除语音禁言',
   '开启反送': '开启反送',
   '连接中…': '连接中…',
+  '麦克风设备': '麦克风设备',
   '麦克风音量': '麦克风音量',
   '媒体连接中…': '媒体连接中…',
   '您已被管理员语音禁言': '您已被管理员语音禁言',
   '您已被移出语音聊天': '您已被移出语音聊天',
   '全局音量': '全局音量',
   '实时连接未就绪，请稍后重试': '实时连接未就绪，请稍后重试',
+  '刷新麦克风列表': '刷新麦克风列表',
   '未在房间中': '未在房间中',
+  '无法打开麦克风，请检查浏览器权限': '无法打开麦克风，请检查浏览器权限',
+  '无法获取麦克风列表': '无法获取麦克风列表',
+  '系统默认麦克风': '系统默认麦克风',
   '移出语音': '移出语音',
   '已被语音禁言': '已被语音禁言',
   '已将 {{value}} 移出语音': '已将 {{value}} 移出语音',
@@ -3228,6 +3240,8 @@ const zhCN: Record<string, string> = {
   '语音聊天': '语音聊天',
   '语音媒体传输：TCP 直连（UDP 被拦截时的兜底线路）': '语音媒体传输：TCP 直连（UDP 被拦截时的兜底线路）',
   '语音媒体传输：UDP 直连（低延迟）': '语音媒体传输：UDP 直连（低延迟）',
+  '语音设置': '语音设置',
+  '正在读取麦克风列表…': '正在读取麦克风列表…',
 
   // ===== modules/webdav（3 条） =====
   '获取 {{label}} 直链失败': '获取 {{label}} 直链失败',
