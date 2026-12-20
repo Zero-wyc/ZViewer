@@ -33,6 +33,8 @@ export function JoinRoomForm(props: JoinRoomFormProps): JSX.Element {
     passwordRequired = false,
   } = props
 
+  const isJoining = joinStatus === 'joining'
+
   return (
     <div className="flex-1 flex items-center justify-center p-6">
       <Card className="relative w-full max-w-xl text-center">
@@ -78,7 +80,11 @@ export function JoinRoomForm(props: JoinRoomFormProps): JSX.Element {
           </div>
         )}
         <Form<JoinFormValues>
-          onFinish={onSubmit}
+          onFinish={(values) => {
+            // 等待响应期间不允许重复提交，避免并发创建多次加入请求
+            if (isJoining) return
+            onSubmit(values)
+          }}
           initialValues={{ roomId: initialRoomId, password: '' }}
           className="mt-4 text-left"
         >
@@ -116,6 +122,7 @@ export function JoinRoomForm(props: JoinRoomFormProps): JSX.Element {
               type="submit"
               size="lg"
               block
+              disabled={isJoining}
               icon={<Eye className="h-5 w-5" />}
             >
               {joinStatus === 'password-required'

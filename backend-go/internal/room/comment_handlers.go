@@ -38,6 +38,7 @@ type danmakuEntry struct {
 
 // danmakuBroadcast 是 send-danmaku 上屏用的载荷
 type danmakuBroadcast struct {
+	RoomID string `json:"roomId"`
 	ID     string `json:"id"`
 	Text   string `json:"text"`
 	Sender string `json:"sender"`
@@ -60,6 +61,7 @@ type danmakuDTO struct {
 // annotationBroadcast 是批注笔画的转发载荷
 // Stroke 用 RawMessage：画布数据结构在客户端演进，服务端只转发；缺失时整个键消失
 type annotationBroadcast struct {
+	RoomID   string          `json:"roomId"`
 	Stroke   json.RawMessage `json:"stroke,omitempty"`
 	SenderID string          `json:"senderId"`
 }
@@ -215,8 +217,16 @@ func (s *Service) handleJoinRoomPanel(sc *sio.Socket, args []json.RawMessage, ac
 		return
 	}
 
-	panelRooms, _ := sc.GetData("panelRoomIds")
-	sc.SetData("panelRoomIds", appendPanelRoom(panelRooms, payload.RoomID))
+	// 面板连接同一时间只绑定一个房间：替换而不是追加，避免切换房间后仍收到旧房间广播
+	previous := panelRoomList(sc.DataSnapshot())
+	sc.SetData("panelRoomIds", []string{payload.RoomID})
+	for _, oldRoom := range previous {
+		if oldRoom == payload.RoomID {
+			continue
+		}
+		sc.Leave(oldRoom)
+		s.perm.invalidate(sc.ID, oldRoom)
+	}
 	sc.Join(payload.RoomID)
 
 	// panel 标记会改变在房判定，缓存必须立刻失效，否则同一 socket 5s 内的评论都会被拒
@@ -224,30 +234,26 @@ func (s *Service) handleJoinRoomPanel(sc *sio.Socket, args []json.RawMessage, ac
 	ackOK(ack, nil)
 }
 
-// appendPanelRoom 在保持原有顺序的前提下追加房间 ID（去重）
-func appendPanelRoom(existing any, roomID string) []string {
-	out := make([]string, 0, 4)
-	seen := make(map[string]bool, 4)
-	add := func(id string) {
-		if id == "" || seen[id] {
-			return
-		}
-		seen[id] = true
-		out = append(out, id)
+// panelRoomList 解析连接上的面板房间标记（只保留字符串 ID）
+func panelRoomList(data map[string]any) []string {
+	if data == nil {
+		return nil
 	}
-	switch list := existing.(type) {
+	var out []string
+	switch list := data["panelRoomIds"].(type) {
 	case []string:
 		for _, id := range list {
-			add(id)
+			if id != "" {
+				out = append(out, id)
+			}
 		}
 	case []any:
 		for _, item := range list {
-			if id, ok := item.(string); ok {
-				add(id)
+			if id, ok := item.(string); ok && id != "" {
+				out = append(out, id)
 			}
 		}
 	}
-	add(roomID)
 	return out
 }
 
@@ -299,6 +305,7 @@ func (s *Service) handleSendDanmaku(sc *sio.Socket, args []json.RawMessage, ack 
 	}
 
 	s.broadcastRoom(payload.RoomID, "danmaku", danmakuBroadcast{
+		RoomID: payload.RoomID,
 		ID:     danmakuID,
 		Text:   content,
 		Sender: username,
@@ -341,6 +348,7 @@ func (s *Service) handleAnnotationStroke(sc *sio.Socket, args []json.RawMessage,
 		return
 	}
 	s.broadcastRoom(payload.RoomID, "annotation-stroke", annotationBroadcast{
+		RoomID:   payload.RoomID,
 		Stroke:   payload.Stroke,
 		SenderID: sc.ID,
 	})

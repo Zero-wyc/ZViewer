@@ -331,6 +331,19 @@ func (r *Rooms) SetOwner(ctx context.Context, roomID string, userID *int64) erro
 	return nil
 }
 
+// ClaimOwner 仅在房间当前无归属时写入 ownerUserId；返回是否由本次调用写入成功。
+func (r *Rooms) ClaimOwner(ctx context.Context, roomID string, userID int64) (bool, error) {
+	res, err := r.conn.ExecContext(ctx, `
+		UPDATE "room" SET "ownerUserId" = ?, "updatedAt" = ?
+		WHERE "roomId" = ? AND "ownerUserId" IS NULL
+	`, userID, FormatSQLiteTime(time.Now()), roomID)
+	if err != nil {
+		return false, fmt.Errorf("接管房间归属失败: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
 // TouchLastAccess 刷新最后访问时间
 func (r *Rooms) TouchLastAccess(ctx context.Context, roomID string) error {
 	_, err := r.conn.ExecContext(ctx, `

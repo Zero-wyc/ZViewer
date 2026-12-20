@@ -24,6 +24,8 @@ CREATE TABLE "room_danmaku_meta" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NUL
 CREATE TABLE "music_queue_item" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "roomId" varchar NOT NULL, "source" text NOT NULL DEFAULT ('ncm'), "songId" integer NOT NULL, "sourceId" text, "name" text NOT NULL, "artist" text NOT NULL, "album" text NOT NULL, "cover" text, "durationMs" integer NOT NULL, "vip" boolean NOT NULL DEFAULT (0), "order" integer NOT NULL, "addedBy" integer NOT NULL DEFAULT (0), "recommended" boolean NOT NULL DEFAULT (0), "createdAt" datetime NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE "movie" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "roomId" varchar NOT NULL, "url" text NOT NULL DEFAULT (''), "title" varchar NOT NULL DEFAULT (''), "order" integer NOT NULL DEFAULT (0));
 CREATE TABLE "danmaku_track" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "trackId" varchar NOT NULL DEFAULT (''), "roomId" varchar NOT NULL, "label" varchar NOT NULL DEFAULT (''), "source" varchar NOT NULL DEFAULT ('file'), "items" text NOT NULL DEFAULT ('[]'), "offset" double NOT NULL DEFAULT (0), "hidden" boolean NOT NULL DEFAULT (0), "createdAt" datetime NOT NULL DEFAULT (datetime('now')), "updatedAt" datetime NOT NULL DEFAULT (datetime('now')));
+CREATE UNIQUE INDEX "idx_session_single_active_socket" ON "session" ("socketId") WHERE "endedAt" IS NULL;
+CREATE UNIQUE INDEX "idx_session_single_active_sharer" ON "session" ("roomId") WHERE "endedAt" IS NULL AND "role" = 'sharer';
 `
 
 // fakeHub 记录所有广播，用于断言「发没发、发给谁」

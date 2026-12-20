@@ -31,6 +31,7 @@ type serverHeartbeatPayload struct {
 // syncHeartbeatPayload 是 sync-heartbeat 的载荷
 // Source 恒为 "server"，客户端据此区分房主心跳与服务器心跳
 type syncHeartbeatPayload struct {
+	RoomID     string    `json:"roomId"`
 	Source     string    `json:"source"`
 	State      *Playback `json:"state"`
 	HostOnline bool      `json:"hostOnline"`
@@ -140,6 +141,7 @@ func (b *Broadcaster) broadcastAll() {
 			Hostless:   hostless,
 		})
 		hub.EmitRoom(roomID, "sync-heartbeat", syncHeartbeatPayload{
+			RoomID:     roomID,
 			Source:     "server",
 			State:      state,
 			HostOnline: hostOnline,

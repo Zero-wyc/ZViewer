@@ -114,9 +114,10 @@ func (s *Service) canReadRoom(ctx context.Context, roomID string, data map[strin
 		}
 		return false, err
 	}
-	role, _ := data["role"].(string)
-	userID := dataUserID(data)
-	guestID, _ := data["guestId"].(string)
+	principal := DataPrincipal(data)
+	role := principal.Role
+	userID := principal.UserID
+	guestID := principal.GuestID
 
 	if role == RoleRoot {
 		return true, nil
@@ -135,19 +136,7 @@ func (s *Service) canReadRoom(ctx context.Context, roomID string, data map[strin
 
 // dataUserID 从 socket.data 里取 userId（缺失或类型不对时为 0）
 func dataUserID(data map[string]any) int64 {
-	switch v := data["userId"].(type) {
-	case int64:
-		return v
-	case float64:
-		return int64(v)
-	case int:
-		return int64(v)
-	case json.Number:
-		if i, err := v.Int64(); err == nil {
-			return i
-		}
-	}
-	return 0
+	return DataPrincipal(data).UserID
 }
 
 // IsRoomModerator 判断 socket 是否为该房间房管（带 5s 缓存）
@@ -304,6 +293,9 @@ func (s *Service) IsMuted(ctx context.Context, roomID string, userID int64) (boo
 // 重连后先到的 update-room-mode 可能仍带旧 socketId 而查不到会话
 // 调用者是 owner 或 root 时，把最新一条 sharer 会话改挂到当前 socket
 func (s *Service) GetOrReactivateSharer(ctx context.Context, socketID, roomID string, userID int64, role string) (*store.Session, error) {
+	s.memberMu.Lock()
+	defer s.memberMu.Unlock()
+
 	sess, err := s.Sessions.FindActiveByRoomSocket(ctx, roomID, socketID)
 	if err != nil {
 		return nil, err
@@ -322,7 +314,29 @@ func (s *Service) GetOrReactivateSharer(ctx context.Context, socketID, roomID st
 	if room.Status != "active" {
 		return nil, nil
 	}
-	isOwner := role == RoleRoot || room.OwnerUserID == nil || *room.OwnerUserID == userID
+	// 无主房间只允许正数登录用户接管；游客与 CLI 主体没有接管资格
+	if room.OwnerUserID == nil {
+		if role == RoleRoot {
+			// root 不必取得归属，仅恢复主持
+		} else if userID > 0 {
+			claimed, claimErr := s.Rooms.ClaimOwner(ctx, roomID, userID)
+			if claimErr != nil {
+				return nil, claimErr
+			}
+			if !claimed {
+				room, err = s.Rooms.FindByRoomID(ctx, roomID)
+				if err != nil || room == nil {
+					return nil, err
+				}
+			} else {
+				owner := userID
+				room.OwnerUserID = &owner
+			}
+		} else {
+			return nil, nil
+		}
+	}
+	isOwner := role == RoleRoot || (userID > 0 && room.OwnerUserID != nil && *room.OwnerUserID == userID)
 	if !isOwner {
 		return nil, nil
 	}
@@ -330,31 +344,26 @@ func (s *Service) GetOrReactivateSharer(ctx context.Context, socketID, roomID st
 	if err != nil || latest == nil {
 		return nil, err
 	}
+	// 当前 socket 如果在本房间以观众身份在场，先结束旧会话再复用 sharer 会话
+	if sess != nil {
+		if _, err := s.endSessionsForSocketLocked(ctx, socketID, "switch"); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.Sessions.UpdateReuse(ctx, latest.ID, userID, socketID); err != nil {
 		return nil, err
+	}
+	if latest.SocketID != socketID && s.Hub != nil {
+		s.Hub.Leave(latest.SocketID, roomID)
+	}
+	if s.Hub != nil {
+		s.Hub.Join(socketID, roomID)
 	}
 	latest.SocketID = socketID
 	latest.UserID = &userID
 	latest.EndedAt = nil
 	s.perm.invalidate(socketID, roomID)
 	return latest, nil
-}
-
-// idListContains 判断 JSON 数组列里是否含该 ID（解析失败按「不含」）
-func idListContains(raw string, userID int64) bool {
-	if raw == "" {
-		return false
-	}
-	var ids []int64
-	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return false
-	}
-	for _, id := range ids {
-		if id == userID {
-			return true
-		}
-	}
-	return false
 }
 
 // socketUserID 读取连接上的 userId（缺失视为游客）

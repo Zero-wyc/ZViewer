@@ -44,7 +44,7 @@ func (s *Service) memberSnapshot(ctx context.Context, roomID string) (*roomMembe
 			continue
 		}
 		data := s.Hub.SocketData(viewer.SocketID)
-		role, _ := data["role"].(string)
+		role := DataPrincipal(data).Role
 		if role == "" {
 			role = RoleGuest
 		}

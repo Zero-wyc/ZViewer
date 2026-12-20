@@ -53,13 +53,13 @@ func (s *Service) BroadcastMovieList(ctx context.Context, roomID string) error {
 			// heartbeat or reconnect could restore the deleted source from memory.
 			playbackErr = s.Playback.Clear(ctx, roomID)
 			if s.Hub != nil {
-				s.Hub.EmitRoom(roomID, "current-movie", map[string]any{"movieId": nil})
+				s.Hub.EmitRoom(roomID, "current-movie", map[string]any{"roomId": roomID, "movieId": nil})
 			}
 		}
 	}
 
 	if s.Hub != nil {
-		s.Hub.EmitRoom(roomID, "movie-list", map[string]any{"movies": list.DTOs})
+		s.Hub.EmitRoom(roomID, "movie-list", map[string]any{"roomId": roomID, "movies": list.DTOs})
 	}
 	return playbackErr
 }

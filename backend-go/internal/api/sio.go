@@ -33,6 +33,14 @@ func (s *Server) registerSocketRoutes(mux *http.ServeMux) {
 	s.Socket.UseAuth(s.socketAuth)
 	s.Socket.UsePacketAuth(s.socketPacketAuth)
 	s.Socket.OnConnect(func(sc *sio.Socket) {
+		principal := room.SocketPrincipal(sc)
+		if principal.IsCLI() {
+			// CLI 代理不需要令牌续期，只能注册/查询代理信息，不能进房或接收房间事件
+			if s.RoomSvc != nil {
+				s.RoomSvc.AttachCliAgent(sc)
+			}
+			return
+		}
 		s.armTokenExpiry(sc)
 		if s.RoomSvc != nil {
 			s.RoomSvc.AttachSocket(sc)
@@ -50,7 +58,7 @@ func (s *Server) socketAuth(h *sio.Handshake) error {
 	if raw, ok := h.Auth["agent"]; ok {
 		var agent string
 		if json.Unmarshal(raw, &agent) == nil && agent == "zcontrol-cli" {
-			h.Data["isCliAgent"] = true
+			h.Data[room.PrincipalDataKey] = room.CLIPrincipal()
 			return nil
 		}
 	}
@@ -80,15 +88,8 @@ func (s *Server) socketAuth(h *sio.Handshake) error {
 		return errors.New("认证令牌无效或已过期")
 	}
 
-	// 后续所有 handler 都从 socket.data 读身份，包括房间归属与角色判定
-	h.Data["userId"] = claims.UserID
-	h.Data["role"] = claims.Role
-	if claims.Username != "" {
-		h.Data["username"] = claims.Username
-	}
-	if claims.GuestID != "" {
-		h.Data["guestId"] = claims.GuestID
-	}
+	// 后续所有 handler 都从强类型主体读身份，包括房间归属与角色判定
+	h.Data[room.PrincipalDataKey] = room.UserPrincipal(claims.UserID, claims.Role, claims.Username, claims.GuestID)
 	h.Data["issuedAtMs"] = claims.IssuedAtMs
 	if claims.ExpiresAt != nil {
 		h.Data["exp"] = claims.ExpiresAt.Unix()
@@ -106,8 +107,7 @@ func (s *Server) socketAuth(h *sio.Handshake) error {
 //
 // 令牌可能在连接存活期间被撤销（改密码、封禁、角色变更），只校验握手等于给旧连接永久通行证
 func (s *Server) socketPacketAuth(sc *sio.Socket) error {
-	value, _ := sc.GetData("isCliAgent")
-	if v, ok := value.(bool); ok && v {
+	if room.SocketPrincipal(sc).IsCLI() {
 		return nil
 	}
 	var err error

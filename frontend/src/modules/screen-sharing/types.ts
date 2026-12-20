@@ -34,6 +34,8 @@ export interface JoinApprovedPayload {
 /** join-rejected 事件 payload */
 export interface JoinRejectedPayload {
   roomId: string
+  /** 拒绝/准入失败的具体原因，缺省显示通用拒绝文案 */
+  message?: string
 }
 
 /** room-closed 事件 payload */
@@ -43,6 +45,7 @@ export interface RoomClosedPayload {
 
 /** room-mode-changed 事件 payload */
 export interface RoomModeChangedPayload {
+  roomId: string
   mode: RoomMode
 }
 

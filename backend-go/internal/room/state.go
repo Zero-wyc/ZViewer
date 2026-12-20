@@ -126,9 +126,10 @@ type Service struct {
 	// 独立锁与生命周期，不参与 RuntimeState 序列化，也不进 DB
 	live2d *live2dStore
 
-	// admitMu 串行化「人数校验 + 插入会话」，避免并发进房时超员
-	admitMu sync.Mutex
-	perm    *permCache
+	// memberMu 串行化全部成员迁移（进房、切房、离开、房主归属与主持恢复），
+	// 保证单 socket 单活跃会话与广播顺序一致。
+	memberMu sync.Mutex
+	perm     *permCache
 
 	// guestMods 记录游客房管（roomID 到 socketId 集合）：游客 userId 恒为 0，只能按连接记账
 	guestModsMu sync.RWMutex

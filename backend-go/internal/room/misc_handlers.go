@@ -30,22 +30,19 @@ type cliAgentInfo struct {
 	ResolveSource *string `json:"resolveSource,omitempty"`
 }
 
-// bindMisc 注册 CLI 代理、预览源、子模式切换与推流可用性查询
-func (s *Service) bindMisc(sc *sio.Socket) {
+// AttachCliAgent 只给 CLI 代理连接挂载它需要的事件。
+//
+// CLI 走独立握手通道，不建用户会话、不能进房；把能力在连接建立时按种类收窄，
+// 比在每个房间事件里重复判断 isCliAgent 更可靠，也不会破坏现有 CLI 协议。
+func (s *Service) AttachCliAgent(sc *sio.Socket) {
+	if !SocketPrincipal(sc).IsCLI() {
+		return
+	}
 	sc.On("cli-register", func(args []json.RawMessage, ack func(...any)) {
 		s.handleCliRegister(sc, args)
 	})
 	sc.On("cli-list-agents", func(args []json.RawMessage, ack func(...any)) {
 		s.handleCliListAgents(sc, args)
-	})
-	sc.On("play-preview-source", func(args []json.RawMessage, ack func(...any)) {
-		s.handlePlayPreviewSource(sc, args, ack)
-	})
-	sc.On("update-share-method", func(args []json.RawMessage, ack func(...any)) {
-		s.handleUpdateShareMethod(sc, args, ack)
-	})
-	sc.On("query-stream-push-availability", func(_ []json.RawMessage, ack func(...any)) {
-		ackOK(ack, map[string]any{"available": s.NMS.Available()})
 	})
 	// CLI 代理断开时全局广播下线，必须挂在断线回调里
 	// 此时连接已被服务端索引移除，只能走 socket 自己的 GetData，不走 Hub.SocketData
@@ -60,6 +57,19 @@ func (s *Service) bindMisc(sc *sio.Socket) {
 		}
 		s.Hub.EmitGlobal("cli-agent-unavailable", map[string]any{"socketId": info.SocketID})
 		s.Logger.Printf("[CLI] 代理下线: socketId=%s", info.SocketID)
+	})
+}
+
+// bindMisc 注册预览源、子模式切换与推流可用性查询
+func (s *Service) bindMisc(sc *sio.Socket) {
+	sc.On("play-preview-source", func(args []json.RawMessage, ack func(...any)) {
+		s.handlePlayPreviewSource(sc, args, ack)
+	})
+	sc.On("update-share-method", func(args []json.RawMessage, ack func(...any)) {
+		s.handleUpdateShareMethod(sc, args, ack)
+	})
+	sc.On("query-stream-push-availability", func(_ []json.RawMessage, ack func(...any)) {
+		ackOK(ack, map[string]any{"available": s.NMS.Available()})
 	})
 }
 
@@ -81,8 +91,7 @@ func normalizeLocalCliProxyURL(raw string) string {
 // handleCliRegister 处理 CLI 代理注册（全局注册，不绑定房间）
 // 这条事件没有 ack，失败信息走 cli-error 事件
 func (s *Service) handleCliRegister(sc *sio.Socket, args []json.RawMessage) {
-	// 由握手鉴权写入 socket.data.isCliAgent
-	if v, ok := sc.GetData("isCliAgent"); !ok || v != true {
+	if !SocketPrincipal(sc).IsCLI() {
 		s.Hub.EmitTo(sc.ID, "cli-error", map[string]any{"message": "未授权的 CLI 代理连接"})
 		return
 	}
@@ -189,7 +198,7 @@ func (s *Service) handlePlayPreviewSource(sc *sio.Socket, args []json.RawMessage
 
 	s.SetCurrentMovie(roomID, nil)
 
-	payload := map[string]any{}
+	payload := map[string]any{"roomId": roomID}
 	if v, ok := raw["source"]; ok && !isJSONNull(v) {
 		var src any
 		if err := json.Unmarshal(v, &src); err == nil {

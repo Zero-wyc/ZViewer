@@ -326,7 +326,11 @@ export function useWatchTogether({
   useEffect(() => {
     if (!socket) return
 
-    const handleMovieList = (payload: { movies: MovieDto[] }) => {
+    const handleMovieList = (payload: {
+      roomId?: string
+      movies: MovieDto[]
+    }) => {
+      if (payload.roomId && payload.roomId !== roomId) return
       // movie-list 事件只刷新当前房间影片，避免跨房间残留
       const currentRoomId = useRoomStore.getState().roomId
       const filtered = payload.movies.filter(
@@ -343,7 +347,11 @@ export function useWatchTogether({
       }
     }
 
-    const handleCurrentMovie = (payload: { movieId: number | null }) => {
+    const handleCurrentMovie = (payload: {
+      roomId?: string
+      movieId: number | null
+    }) => {
+      if (payload.roomId && payload.roomId !== roomId) return
       // 保留恢复时的旧影片，但接受有权限成员的非空切片
       if (
         isHostRef.current &&
@@ -355,7 +363,11 @@ export function useWatchTogether({
     }
 
     // 观众端接收预览源直接播放，不经过影片列表
-    const handlePreviewSource = (payload: { source: PreviewPlayRequest }) => {
+    const handlePreviewSource = (payload: {
+      roomId?: string
+      source: PreviewPlayRequest
+    }) => {
+      if (payload.roomId && payload.roomId !== roomId) return
       if (isHostRef.current) return
       const video = videoRef.current
       if (!video) return
