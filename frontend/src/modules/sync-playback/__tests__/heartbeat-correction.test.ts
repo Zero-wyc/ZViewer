@@ -13,11 +13,20 @@ test('单人房的房主连续收到心跳，进度偏差不会逐次抬高房�
         state,
         true
       )
-      assert.equal(correction.playbackRate, playbackRate)
+      assert.equal(correction.playbackRate, null)
       assert.equal(correction.seek, lag !== 0)
-      // 房主的实际倍速会经 ratechange 或心跳写回，成为下一次的基准
-      state.playbackRate = correction.playbackRate
     }
+  }
+})
+
+test('延迟的高倍速心跳不会覆盖房主已调回的 1 倍速，观众仍跟随房间', () => {
+  const stale = { ...playing, playbackRate: 1.5 }
+  for (const localTime of [30, 32.5, 34]) {
+    const host = getHeartbeatCorrection(localTime, stale, true)
+    assert.equal(host.playbackRate, null)
+    assert.equal(host.seek, localTime === 34)
+    const viewer = getHeartbeatCorrection(localTime, stale, false)
+    assert.equal(viewer.playbackRate, 1.5)
   }
 })
 
@@ -53,7 +62,7 @@ test('观众领先、严重落后、暂停或达到追赶上限时以房间倍�
 
 test('直播和容差内的进度差不触发追赶或跳转', () => {
   for (const isHost of [true, false]) {
-    const unchanged = { playbackRate: 1, seek: false }
+    const unchanged = { playbackRate: isHost ? null : 1, seek: false }
     const live = { ...playing, isLive: true }
     assert.deepEqual(getHeartbeatCorrection(26, live, isHost), unchanged)
     assert.deepEqual(getHeartbeatCorrection(1, live, isHost), unchanged)

@@ -117,14 +117,16 @@ export function useServerHeartbeat({
       // 房主离线也继续应用：服务端才是唯一时间轴，所有端都必须收敛到它。
       // 旧行为是「离线后各自自主控制」，几个人各拖一次进度，房间就再也回不到同一位置。
       // URL 过期由 video error 检测，不依赖这个早退。
-      const state = restoreStateSnapshot(
-        useRoomStore.getState().watchTogether,
-        payload.state
-      )
+      const current = useRoomStore.getState().watchTogether
+      // 房主已切片时，旧片的心跳不能控制新片的进度和播放状态。
+      if (isHostRef.current && payload.state.sourceUrl !== current.sourceUrl) {
+        return
+      }
+      const state = restoreStateSnapshot(current, payload.state)
       const video = videoRef.current
 
       // 重连过渡：进度差大于 10s 时提示并延迟 seek
-      if (reconnectTransitionRef.current) {
+      if (reconnectTransitionRef.current && !isHostRef.current) {
         reconnectTransitionRef.current = false
         if (video && !Number.isNaN(video.currentTime) && video.currentSrc) {
           const diff = Math.abs(video.currentTime - state.currentTime)
@@ -193,7 +195,10 @@ export function useServerHeartbeat({
         state,
         isHostRef.current
       )
-      if (video.playbackRate !== correction.playbackRate) {
+      if (
+        correction.playbackRate !== null &&
+        video.playbackRate !== correction.playbackRate
+      ) {
         video.playbackRate = correction.playbackRate
       }
 
@@ -284,7 +289,7 @@ export function useServerHeartbeat({
           hostOfflineRef.current = false
           hostLeftNotifiedRef.current = false
           urlExpiredRef.current = false
-          reconnectTransitionRef.current = true
+          reconnectTransitionRef.current = !isHostRef.current
           useRoomStore.getState().setHostOffline(false)
         }
         handleServerHeartbeat({ roomId: '', state: payload.state })

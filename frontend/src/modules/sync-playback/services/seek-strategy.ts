@@ -14,7 +14,8 @@ export const CATCH_UP_RATE_DELTA = 0.1
 export const CATCH_UP_MAX_RATE = 2.0
 
 /**
- * 房主的 ratechange 和周期采样都会回写房间倍速，不能用临时倍速纠偏。
+ * 房主的 ratechange 和周期采样都会回写房间倍速。返回 null 表示不改本地倍速，
+ * 防止延迟心跳覆盖房主刚刚选择的倍速。
  * 只有落后的观众可以加速，每帧心跳都以房间倍速为基准，退出追赶即恢复。
  */
 export function getHeartbeatCorrection(
@@ -24,14 +25,13 @@ export function getHeartbeatCorrection(
     'currentTime' | 'playbackRate' | 'isPlaying' | 'isLive'
   >,
   isHost: boolean
-): { playbackRate: number; seek: boolean } {
+): { playbackRate: number | null; seek: boolean } {
   const rate = state.playbackRate > 0 ? state.playbackRate : 1
   const lag = state.currentTime - localTime
-  if (state.isLive || Math.abs(lag) <= getAdaptiveSeekThreshold(rate)) {
-    return { playbackRate: rate, seek: false }
-  }
+  const seek = !state.isLive && Math.abs(lag) > getAdaptiveSeekThreshold(rate)
+  if (isHost) return { playbackRate: null, seek }
+  if (!seek) return { playbackRate: rate, seek: false }
   if (
-    !isHost &&
     state.isPlaying &&
     lag > 0 &&
     lag <= HARD_SEEK_THRESHOLD_SEC &&
