@@ -1,7 +1,7 @@
 /**
  * 订阅 sync-heartbeat（source='server'），服务器每 2s 恒定广播，房主在线/离线同一路径
- * 进度差小则忽略、中则倍速追赶、大则硬 seek；直播源跳过校正
- * 本地进度 15s 零推进时重载（30s 冷却）；房主离线后观众自主控制，不再应用心跳
+ * 仅落后的观众可临时加速，房主超差时直接 seek，直播源跳过进度校正
+ * 本地进度 15s 零推进时重载（30s 冷却）
  */
 import { useEffect, useRef, useCallback } from 'react'
 import { restoreStateSnapshot } from '@/modules/sync-playback/services/state-merge'
@@ -19,9 +19,7 @@ import { safePlay } from '@/modules/sync-playback/safePlay'
 import { ensureLivePlaying } from '@/modules/sync-playback/live-start'
 import {
   executeSeek,
-  shouldSoftSync,
-  getCatchUpRate,
-  getAdaptiveSeekThreshold,
+  getHeartbeatCorrection,
 } from '@/modules/sync-playback/services'
 import type { SeekToResult } from '@/modules/sync-playback/services'
 import type { ServerHeartbeatPayload, CheckStatusAckData } from '../types'
@@ -44,12 +42,6 @@ export interface UseServerHeartbeatOptions {
 }
 
 export type UseServerHeartbeatReturn = void
-
-/**
- * 房主端偏离服务器超过这个值才硬校正（秒）
- * 房主只是采样者，不做高精度跟随：缓冲、掉帧都会带来秒级噪声，硬纠会一直打断播放
- */
-const HOST_DRIFT_CORRECTION_THRESHOLD = 2
 
 /** 除 currentTime 外状态是否等价：心跳每 2s 到达，只在不进度字段变化时写 store */
 function isSameExceptProgress(
@@ -93,8 +85,6 @@ export function useServerHeartbeat({
   useEffect(() => {
     watchTogetherRef.current = watchTogether
   }, [watchTogether])
-  // 软同步追赶进行中标记
-  const catchUpActiveRef = useRef(false)
   // 硬 seek 并发锁（executeSeek 要求）
   const isReloadingRef = useRef(false)
   // 卡死看门狗：记录上次进度、推进时刻与重载时刻
@@ -198,13 +188,13 @@ export function useServerHeartbeat({
         video.pause()
       }
 
-      // 追赶期间不覆盖倍速，避免打断收敛
-      if (
-        !catchUpActiveRef.current &&
-        state.playbackRate > 0 &&
-        video.playbackRate !== state.playbackRate
-      ) {
-        video.playbackRate = state.playbackRate
+      const correction = getHeartbeatCorrection(
+        video.currentTime,
+        state,
+        isHostRef.current
+      )
+      if (video.playbackRate !== correction.playbackRate) {
+        video.playbackRate = correction.playbackRate
       }
 
       // 卡死自愈：房主在播而本地进度 15s 零推进时重载，30s 冷却防频繁重建
@@ -235,67 +225,29 @@ export function useServerHeartbeat({
         stallWatchRef.current.lastAdvancedAt = Date.now()
       }
 
-      // 进度校正：差异 ≤ 阈值忽略，中差异倍速追赶，大差异硬 seek（executeSeek 统一处理）
-      // 直播源跳过：心跳 currentTime 是房主 MSE 时间轴位置，各端拉流起点不同；
-      // 直播延迟由 flv.js 的 liveBufferLatencyChasing 收敛
-      if (state.isLive === true) {
-        return
-      }
-      const rate = state.playbackRate > 0 ? state.playbackRate : 1
-      const diff = Math.abs(video.currentTime - state.currentTime)
-      // 房主端：服务器是权威，但房主正在缓冲或拖动时不校准，避免打断正常播放。
-      // 阈值放宽到 2s，只纠正真正跑偏的情况，日常噪声由后端采样逻辑吸收
-      if (isHostRef.current) {
-        if (video.seeking || video.readyState < 3) return
-        if (diff <= HOST_DRIFT_CORRECTION_THRESHOLD) return
-      }
-      const threshold = getAdaptiveSeekThreshold(rate)
-
-      if (diff <= threshold) {
-        // 差异收敛：结束追赶，恢复服务器倍速
-        if (catchUpActiveRef.current) {
-          catchUpActiveRef.current = false
-          if (state.playbackRate > 0) {
-            video.playbackRate = state.playbackRate
+      if (!correction.seek) return
+      // 房主正在缓冲或拖动时不校准，避免打断正常播放
+      if (isHostRef.current && (video.seeking || video.readyState < 3)) return
+      void executeSeek({
+        video,
+        targetTime: state.currentTime,
+        state,
+        seekTo,
+        suppressEventsRef,
+        isReloadingRef,
+        onSeekFailed: reloadVideo,
+      }).then((didSeek) => {
+        // 未触发 MSE seek 时执行普通 seek
+        if (!didSeek) {
+          suppressEventsRef.current = true
+          try {
+            video.currentTime = state.currentTime
+          } catch {
+            // ignore
           }
+          suppressEventsRef.current = false
         }
-      } else if (
-        state.isPlaying &&
-        shouldSoftSync(video.currentTime, state.currentTime, rate)
-      ) {
-        // 软同步：小幅差异微调倍速，暂停态不适用
-        if (!catchUpActiveRef.current) {
-          catchUpActiveRef.current = true
-        }
-        const catchUpRate = getCatchUpRate(rate)
-        if (video.playbackRate !== catchUpRate) {
-          video.playbackRate = catchUpRate
-        }
-      } else {
-        if (catchUpActiveRef.current) {
-          catchUpActiveRef.current = false
-        }
-        void executeSeek({
-          video,
-          targetTime: state.currentTime,
-          state,
-          seekTo,
-          suppressEventsRef,
-          isReloadingRef,
-          onSeekFailed: reloadVideo,
-        }).then((didSeek) => {
-          // 未触发 MSE seek 时执行普通 seek
-          if (!didSeek) {
-            suppressEventsRef.current = true
-            try {
-              video.currentTime = state.currentTime
-            } catch {
-              // ignore
-            }
-            suppressEventsRef.current = false
-          }
-        })
-      }
+      })
     },
     [
       videoRef,
