@@ -17,8 +17,7 @@ export {
   getGapFromLiveEdge,
   FORWARD_BUFFER_TOLERANCE_SEC,
   HARD_SEEK_THRESHOLD_SEC,
-  getCatchUpRate,
-  shouldSoftSync,
+  getHeartbeatCorrection,
 } from './seek-strategy'
 
 export { executeSeek } from './seek-service'
