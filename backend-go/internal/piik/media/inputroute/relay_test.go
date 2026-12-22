@@ -1,12 +1,15 @@
 package inputroute
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/pion/sctp"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -105,52 +108,34 @@ func TestBranchLossRetiresEveryUnclosedEpoch(t *testing.T) {
 	}
 }
 
-func TestEpochTrackingLimitRetiresInputWithoutClosingTransport(t *testing.T) {
-	received := make(chan Packet, maxTrackedEpochs+2)
+func TestBranchLossRetiresOverlappingEpochsWithoutInterruptingInput(t *testing.T) {
+	// One more than the old per-branch cutoff.
+	const epochCount = 129
+	received := make(chan Packet, epochCount+1)
 	relay := New(func(_ string, p Packet, _ func() bool) { received <- p })
 	defer relay.Close()
 	viewer, branch := inputChannelPair(t)
-	relay.AttachDown("branch", branch)
-	tracked := map[string]Packet{}
-	for i := range maxTrackedEpochs {
+	loseBranch := relay.AttachDown("branch", branch)
+	tracked := make(map[string]Packet)
+	for i := range epochCount {
 		p := Packet{ID: fmt.Sprintf("%032x", i%20), Epoch: fmt.Sprintf("%032x", i), Data: "input"}
 		send(viewer, p)
 		if got := receiveInputPacket(t, received); got != p {
-			t.Fatalf("packet = %+v, want %+v", got, p)
+			t.Fatalf("epoch %d: got %+v, want %+v", i, got, p)
 		}
 		tracked[p.Epoch] = p
 	}
-	// At capacity, an existing epoch still carries input. A Closed packet frees
-	// its exact record, without retiring another epoch of the same endpoint.
-	p := tracked[fmt.Sprintf("%032x", 0)]
-	send(viewer, p)
-	if got := receiveInputPacket(t, received); got != p {
-		t.Fatalf("existing epoch at capacity = %+v", got)
-	}
-	send(viewer, Packet{ID: p.ID, Epoch: p.Epoch, Closed: true})
-	if got := receiveInputPacket(t, received); got.Epoch != p.Epoch || !got.Closed {
-		t.Fatalf("closure at capacity = %+v", got)
-	}
-	delete(tracked, p.Epoch)
-	p.Epoch = fmt.Sprintf("%032x", maxTrackedEpochs)
-	send(viewer, p)
-	if got := receiveInputPacket(t, received); got != p {
-		t.Fatalf("replacement at capacity = %+v", got)
-	}
-	tracked[p.Epoch] = p
-	p.Epoch = fmt.Sprintf("%032x", maxTrackedEpochs+1)
-	send(viewer, p)
-	for range maxTrackedEpochs {
+	loseBranch()
+	for range epochCount {
 		closed := receiveInputPacket(t, received)
-		known, ok := tracked[closed.Epoch]
-		if !ok || !closed.Closed || closed.ID != known.ID {
-			t.Fatalf("overflow forwarded new input or lost known retirement: %+v", closed)
+		p, ok := tracked[closed.Epoch]
+		if !ok || !closed.Closed || closed.ID != p.ID {
+			t.Fatalf("unexpected branch retirement: %+v", closed)
 		}
 		delete(tracked, closed.Epoch)
 	}
-	waitInputChannel(t, "overflow closes input channel", func() bool { return branch.ReadyState() == webrtc.DataChannelStateClosed })
-	if branch.Transport().State() != webrtc.SCTPTransportStateConnected {
-		t.Fatal("input metadata limit closed the shared transport")
+	if branch.ReadyState() != webrtc.DataChannelStateOpen {
+		t.Fatal("input channel did not survive transient branch loss")
 	}
 }
 
@@ -185,6 +170,113 @@ func TestResetDownInvalidatesReadBindingAcrossSameEpoch(t *testing.T) {
 	}
 }
 
+func TestRelayRetiresChildEpochWhileUpstreamUnavailable(t *testing.T) {
+	received := make(chan Packet, 8)
+	root := New(func(_ string, p Packet, _ func() bool) { received <- p })
+	defer root.Close()
+	relay := New(nil)
+	defer relay.Close()
+	up, rootLeg := inputChannelPair(t)
+	relay.AttachUp(up)
+	root.AttachDown("relay", rootLeg)
+	leaf, child := inputChannelPair(t)
+	states := make(chan Packet, 8)
+	leaf.OnMessage(func(message webrtc.DataChannelMessage) {
+		if p, ok := decode(message); ok && p.Ready != nil {
+			states <- p
+		}
+	})
+	relay.AttachDown("leaf", child)
+	waitReady := func(ready bool) {
+		t.Helper()
+		for *receiveInputPacket(t, states).Ready != ready {
+		}
+	}
+	waitReady(true)
+	old := Packet{ID: strings.Repeat("a", 32), Epoch: strings.Repeat("b", 32), Data: "old"}
+	send(leaf, old)
+	if got := receiveInputPacket(t, received); got != old {
+		t.Fatalf("initial input = %+v", got)
+	}
+	root.Reply(Packet{Ready: boolPointer(false)})
+	waitReady(false)
+	fresh := Packet{ID: old.ID, Epoch: strings.Repeat("c", 32), Data: "fresh"}
+	closed := Packet{ID: old.ID, Epoch: old.Epoch, Closed: true}
+	send(leaf, fresh)
+	send(leaf, closed)
+	if got := receiveInputPacket(t, received); got != closed {
+		t.Fatalf("while unavailable, wanted retirement, got %+v", got)
+	}
+	root.Reply(Packet{Ready: boolPointer(true)})
+	waitReady(true)
+	send(leaf, fresh)
+	if got := receiveInputPacket(t, received); got != fresh {
+		t.Fatalf("recovered relay input = %+v", got)
+	}
+}
+
+func TestInputReplyWriteFailureRetiresOnlyFailedLeg(t *testing.T) {
+	root := New(func(string, Packet, func() bool) {})
+	defer root.Close()
+	relay := New(nil)
+	defer relay.Close()
+	upstream, rootLeg := inputChannelPairWithLocalMessageLimit(t, 256)
+	relay.AttachUp(upstream)
+	root.AttachDown("relay", rootLeg)
+
+	leaf, childLeg := inputChannelPair(t)
+	leafMessages := make(chan Packet, 8)
+	leaf.OnMessage(func(message webrtc.DataChannelMessage) {
+		if packet, ok := decode(message); ok {
+			leafMessages <- packet
+		}
+	})
+	relay.AttachDown("leaf", childLeg)
+	for {
+		packet := receiveInputPacket(t, leafMessages)
+		if packet.Ready != nil && *packet.Ready {
+			break
+		}
+	}
+
+	healthy, healthyLeg := inputChannelPair(t)
+	replies := make(chan Packet, 8)
+	healthy.OnMessage(func(message webrtc.DataChannelMessage) {
+		if packet, ok := decode(message); ok && packet.Ready == nil {
+			replies <- packet
+		}
+	})
+	root.AttachDown("healthy", healthyLeg)
+
+	// A real Pion write rejects this small relay packet against the injected
+	// receive limit advertised by upstream. Production uses a larger limit.
+	reply := Packet{ID: strings.Repeat("a", 32), Epoch: strings.Repeat("b", 32), Data: strings.Repeat("x", 256)}
+	data, err := json.Marshal(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitInputChannel(t, "initial readiness did not drain", func() bool {
+		return rootLeg.BufferedAmount() == 0
+	})
+	if err := rootLeg.SendText(string(data)); !errors.Is(err, sctp.ErrOutboundPacketTooLarge) {
+		t.Fatalf("expected Pion to reject the reply before enqueue, got %v", err)
+	}
+	if rootLeg.ReadyState() != webrtc.DataChannelStateOpen || rootLeg.BufferedAmount() != 0 {
+		t.Fatal("injected write failure closed the input leg or enqueued the rejected reply")
+	}
+	root.Reply(reply)
+	if got := receiveInputPacket(t, replies); got != reply {
+		t.Fatalf("healthy input leg got %+v", got)
+	}
+	packet := receiveInputPacket(t, leafMessages)
+	if packet.Ready == nil || *packet.Ready {
+		t.Fatalf("leaf did not lose readiness: %+v", packet)
+	}
+	if rootLeg.Transport().State() != webrtc.SCTPTransportStateConnected || leaf.ReadyState() != webrtc.DataChannelStateOpen {
+		t.Fatal("input write failure retired the shared transport or the leaf's own channel")
+	}
+}
+
 func receiveInputPacket(t *testing.T, packets <-chan Packet) Packet {
 	t.Helper()
 	select {
@@ -210,16 +302,24 @@ func waitInputChannel(t *testing.T, label string, ready func() bool) {
 
 func inputChannelPair(t *testing.T) (*webrtc.DataChannel, *webrtc.DataChannel) {
 	t.Helper()
+	return inputChannelPairWithLocalMessageLimit(t, 0)
+}
+
+func inputChannelPairWithLocalMessageLimit(t *testing.T, maxMessageSize uint32) (*webrtc.DataChannel, *webrtc.DataChannel) {
+	t.Helper()
 	settings := webrtc.SettingEngine{}
 	settings.SetIncludeLoopbackCandidate(true)
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
-	api := webrtc.NewAPI(webrtc.WithSettingEngine(settings))
+	localSettings := settings
+	localSettings.SetSCTPMaxMessageSize(maxMessageSize)
+	api := webrtc.NewAPI(webrtc.WithSettingEngine(localSettings))
 	a, err := api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	b, err := api.NewPeerConnection(webrtc.Configuration{})
+	receiverAPI := webrtc.NewAPI(webrtc.WithSettingEngine(settings))
+	b, err := receiverAPI.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
 	}

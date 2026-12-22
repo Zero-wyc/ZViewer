@@ -208,7 +208,10 @@ func TestVoiceJunctionDuplexAuthorizationAndExactRetirement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux := forwarding.NewUDPMux(ice.UDPMuxParams{UDPConn: socket})
+	mux, err := forwarding.NewUDPMux(ice.UDPMuxParams{UDPConn: socket}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer mux.Close()
 	serverSettings := settings
 	serverSettings.SetICEUDPMux(mux)
