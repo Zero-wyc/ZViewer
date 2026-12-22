@@ -1,6 +1,6 @@
 # ZViewer
 
-> Watch movies, listen to music and talk over voice — together, in one room.
+> A self-hosted room platform for watching shows, listening to music, voice chatting and sharing screens with friends, wherever you are.
 
 English | **[中文](README.md)**
 
@@ -21,255 +21,169 @@ English | **[中文](README.md)**
   </a>
 </p>
 
+[Documentation](https://docx.zviewer.zero251.xyz) · [Telegram](https://t.me/Zero_251) · [QQ Group](https://qm.qq.com/q/MuKPRVz8wc) · [High-Quality Proxy ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) · [Mobile App ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP)
+
 | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200919255.webp) | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200942428.webp) |
 | ------------------------------------------------------------ | ------------------------------------------------------------ |
 | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200643035.webp) | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200707122.webp) |
 | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20260930211758831.webp) | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003201053941.webp) |
 | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003200715093.webp) | ![](https://raw.githubusercontent.com/Zero-wyc/Image/main/All/20261003201139524.webp) |
 
-## Features
-
-- **Watch together**: synchronized group viewing; the host controls playback, viewers can request pause / seek
-- **Video sources**: Bilibili (premium quality), MP4 direct links, WebDAV / FTP / OpenList, Emby / Jellyfin, server local folders
-- **Format compatibility**: MKV / AVI / TS / WMV, DTS / AC3 / EAC3 audio
-- **Danmaku & subtitles**: Bilibili, DandanPlay, local files; multiple subtitle tracks with independent font sizes
-- **Voice & sharing**: voice chat, WebRTC screen sharing
-- **OBS streaming**: RTMP push and low-latency delivery inside the room
-- **Listen together**: NetEase Cloud Music × Bilibili; playlists auto-filled, one-click favorites into both folders
-- **High quality, low bandwidth**: pair with [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) for a local proxy
-- **Interface**: Material You themes, custom backgrounds, glassmorphism, Chinese / English UI
-- **Mobile apps**: Android / HarmonyOS / iOS and tablet clients for watching, listening, receiving casts and room voice
-- **Deployment**: Docker / single-file builds work out of the box, one-click auto update
-
-> Chrome / Edge 130+ is recommended. Safari and Firefox have incomplete MSE / MKV support — you may see stuttering or subtitle glitches.
-
-## ZViewerCLI
-
-[ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) (Go) is a local resolver/proxy: it streams with your own Bilibili cookie so everyone in the room gets premium quality while barely using server bandwidth.
-
-## Quick Start
-
-On first startup a ROOT administrator is created automatically: `root` / `root`. **Change the password immediately.**
-
-### Windows Desktop (recommended)
-
-Download [`zviewer-windows-x64-GUI.zip`](https://github.com/Zero-wyc/ZViewer/releases/download/latest/zviewer-windows-x64-GUI.zip), unzip it and run `ZViewerDesktop.exe`, then follow the prompts.
-
-### Single-file build
-
-| Platform | File | After unzipping |
-| --- | --- | --- |
-| Windows | [zviewer-windows-x64.zip](https://github.com/Zero-wyc/ZViewer/releases/download/latest/zviewer-windows-x64.zip) | run `start.bat` |
-| Linux | [zviewer-linux-x64.tar.gz](https://github.com/Zero-wyc/ZViewer/releases/download/latest/zviewer-linux-x64.tar.gz) | run `./start.sh` |
-
-Then open `http://localhost:3333`. For stable versions, pick one from [Releases](https://github.com/Zero-wyc/ZViewer/releases).
-
-The single-file builds also ship `zviewer-webgui`, a separate control console on `3332` (start/stop the
-backend, read logs, set up remote access). It does not depend on the backend, so the page opens even when
-the backend is down. Sign in with the ZViewer super admin account (`root` / `root` until the database is initialized).
-
-The console discovers the backend through `.runtime.json` in the runtime directory, no matter who started
-it (the console itself, `start.sh`, `start.ps1`, or the container entrypoint), and shows its PID and origin.
-Stop behaves differently per form: a console-managed backend is really stopped; a script-started one is
-stopped and the console takes over on the next start; inside Docker the button reads **Restart**, because
-stopping the backend also ends the container.
-
-### Docker
-
-```bash
-docker run -d --name zviewer --restart unless-stopped \
-  -p 3333:3333 -p 3333:3333/udp -p 3334:3334 -p 3337:3337 -p 3332:3332 \
-  -v zviewer-data:/app/config \
-  zerowyc0721/zviewer:latest
-```
-
-Tags: `:latest` always tracks the highest stable release; stable releases also get a full
-version tag (e.g. `:5.3.8`) and dev builds get `:dev`. Short aliases such as `:5.3` are no
-longer published.
-
-`3332` is the control console; drop that mapping if you do not need it.
-
-### From source
-
-```bash
-npm install
-npm run db:init
-npm run build
-npm start
-```
-
-Requires Go 1.26+ and Node.js 22+; see [Development](#development).
-
-## Windows Desktop App
-
-`ZViewerDesktop.exe` is a Go + WebView2 native shell (Wails v2 — no Electron, no runtime to install). The app itself stays in the browser; the shell hosts the backend and the network entry points.
-
-| Capability | Notes |
-| --- | --- |
-| Tray & single instance | Closing the window keeps it in the tray; launching again only restores the open window |
-| Process hosting | Starts / stops the backend and ZViewerCLI; first launch with no database runs `--init-db` (`root` / `root`, change it after login) |
-| Ports & HTTPS | Port is configurable and persisted; can issue a certificate for localhost |
-| Remote access | IPv6 direct, provider FRP, self-hosted FRP (exports `frpc.toml`), EasyTier mesh, one-click Cloudflare Tunnel |
-| Premium proxy | Bundled ZViewerCLI on `9333`, bound to `127.0.0.1`, QR login, can start with the service |
-| On-demand components | cloudflared / frpc / EasyTier download on first use — not shipped in the installer |
-| Auto update | Checks once 6 s after start, then every 6 hours; streaming download + structure check + restart |
-| Logs | Filtered by voice / tunnel / cli / update, level and keyword; last 500 entries kept |
-
-Tunnel and IPv6 conventions: [IMPLEMENTATION-CLOUDFLARE-TUNNEL.md](desktop/IMPLEMENTATION-CLOUDFLARE-TUNNEL.md) (Chinese).
-
-### Layout
-
-| Path | Contents |
-| --- | --- |
-| `ZViewerDesktop.exe` | GUI entry point |
-| `assets/ZViewer.ProcessHost.exe` | Process supervisor host |
-| `runtime/` | Backend, CLI, web UI; components land here too |
-| `runtime/.env`, `runtime/config` | Backend environment and business data |
-| `%APPDATA%/ZViewerDesktop` | GUI settings, certificates, FRP credentials, logs |
-| `%USERPROFILE%/.zviewer/config.json` | ZViewerCLI login config |
-
-The whole folder can be copied elsewhere — nothing to install. Before updating, quit the console and back up `.env`, `config` and the user config folder.
-
-### Build
-
-Requires Go 1.26+, Node.js 22+, Python 3.11+ (packaging) and the built-in C# compiler (for the supervisor host).
-
-```powershell
-node build-all.js --win               # build the Windows runtime first
-npm --prefix desktop run shell:build  # build/bin/ZViewerDesktop.exe (--console for logs)
-npm --prefix desktop run shell:dist   # dist-gui/
-npm --prefix desktop run package      # ZIP + SHA256
-```
-
-UI files are embedded into the EXE via `go:embed`, so editing `desktop/ui/` needs a rebuild (use `npm --prefix desktop run preview` while iterating). Checks: `cd desktop && go vet ./... && go test ./...`.
-
-```text
-zviewer-windows-x64-GUI/
-  ZViewerDesktop.exe                # single entry point
-  assets/ZViewer.ProcessHost.exe    # process supervisor host
-  runtime/                          # backend, CLI, web UI
-  licenses, BUILD-MANIFEST.json
-```
-
-Do not run `cd desktop && go build -tags production .` — it overwrites the committed `desktop/desktop.exe`.
-
-### Third-party components
-
-| Component | Version | License | Location |
-| --- | --- | --- | --- |
-| [frp](https://github.com/fatedier/frp) client | 0.71.1 | Apache-2.0 | downloaded to `runtime/frpc.exe` |
-| [EasyTier](https://github.com/EasyTier/EasyTier) | 2.6.4 | LGPL-3.0 | downloaded to `runtime/mesh/` |
-| [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) | 0.3.0 | MIT | shipped as `runtime/zviewer-cli-windows-amd64.exe` |
-
-All are unmodified binaries redistributed as-is, each keeping its license: frp / EasyTier under `assets/LICENSE-*.txt`, the CLI inside `runtime/`.
-
-## Mobile Apps
-
-Phone and tablet clients live in [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP). The UI and player ship inside the app; you only enter the address of a ZViewer server.
-
-| Platform | Current version | Package and requirements |
-| --- | --- | --- |
-| Android | 2.3.5 | `ZViewer-Client-2.3.5-android.apk`; Android 7.0 / API 24+, 64-bit devices only |
-| HarmonyOS | 2.3.5 | `ZViewer-Client-2.3.5-harmonyos.hap`; HarmonyOS 6.1 / API 23+, installed through DevEco Studio / HDC (not an app-store package) |
-| iOS / iPadOS | 2.1.10 (build 31) | unsigned IPA; iOS 16.4+, re-sign with your own certificate before sideloading |
-
-Downloads: [Android / HarmonyOS 2.3.5](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.3.5) · [iOS 2.1.10](https://github.com/Zero-wyc/ZViewerAPP/releases/tag/client-v2.1.10) · versions follow [Releases](https://github.com/Zero-wyc/ZViewerAPP/releases)
-
-- First launch asks for the server address: Android / HarmonyOS accept `host:port`, iOS needs the full HTTP / HTTPS URL
-- For self-signed HTTPS you can allow the certificate for that one server on the connection screen (Android / HarmonyOS only)
-- Room features: watch together, listen together, receiving casts, room voice, danmaku and subtitles; Android / HarmonyOS can also share their own screen once the system grants it, iOS receives only
-- Your reverse proxy must pass both API and Socket.IO traffic; uninstalling clears the saved address and settings
-
-## Development
-
-For people changing this repository. Deployment options are in the Chinese [README](README.md).
-
-- **Two independent Go modules, no module at the root**: `backend-go/` (`zviewer/backend`) and `desktop/` (`zviewer/desktop`) build separately and share no internal packages.
-- In production the Go server serves the SPA; during development Vite runs on 5174 and proxies `/api`, `/socket.io` and `/live` to 3333.
-- Voice and screen sharing are peer-to-peer (the host is the root of the tree); the backend carries signaling, permissions and the optional relay only.
-- OBS streaming and listen-together run inside the backend process — no external service to deploy.
-- `config/` is not committed (database, certificates, uploads, HLS segments) — a fresh clone must run `npm run db:init`.
-
-| Dependency | Version |
-| --- | --- |
-| Go | 1.26+ (desktop shell 1.25+) |
-| Node.js | 22+ |
-| npm | 10+ |
-| Git Bash | Windows only, for `backend-go/scripts/*.sh` |
-
-Optional: OBS (streaming), `sqlite3`, WebView2 (desktop shell development).
-
-| Path | Contents |
-| --- | --- |
-| `frontend/` | React 18 + Vite SPA, alias `@/` → `src/` |
-| `backend-go/internal/api` | HTTP layer; business logic in sibling `<domain>` packages; SQL in `internal/store` |
-| `backend-go/internal/db` | Open, schema verification, indexes, DDL, backup |
-| `backend-go/scripts` | Smoke / regression scripts |
-| `backend-go/testdata/contract` | Endpoint and event contract snapshots (189 endpoints / 65 events) |
-| `desktop/` | Wails desktop shell, `controller/` manages processes and certificates |
-| `scripts/` | Hot reload, artifact build, launchers |
-
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Both ends (backend restarts on save) |
-| `npm run dev:backend` / `dev:backend:once` / `dev:frontend` | One end only |
-| `npm run build` / `build:backend` / `build:frontend` | Artifacts into `dist/` |
-| `npm run build:all` | Pick a platform interactively, outputs `dist/win` or `dist/linux` |
-| `npm run db:init` / `db:backup` | Create the database / hot backup (`VACUUM INTO`) |
-| `npm run lint:go` / `test:go` | `gofmt -l` + `go vet` / `go test ./...` |
-| `npm run lint` / `npm test -w frontend` | eslint (0 error 0 warning) / frontend unit tests |
-| `npm run test:regression` | Full regression, about 1 min 45 s |
-
-Change the backend port with `PORT`, point the frontend at it with `VITE_API_TARGET`, and move the console with `WEBGUI_PORT` (`ZVIEWER_WEB_PORT` wins). Port map: 3333 backend + web + media UDP, 3337 media TCP, 5174 Vite, 3334 RTMP (HTTP-FLV streaming is served in-process under `/live`, no extra port), 3332 control console.
-
-Regression scripts each cover one area (`route-parity`, `events-parity`, `bilibili-smoke`, `frontend-smoke`, `soak`, …) and always work on a database copy, never `config/dev.sqlite`. Run one alone: `bash backend-go/scripts/profile-smoke.sh`.
-
-### Database
-
-1. **Never create tables or add columns at startup**. `VerifySchema` exits when a table or key column is missing.
-2. **`internal/db/schema.sql` is the single source of truth** and is only used by `--init-db`; indexes live in `internal/db/indexes.go` and are created idempotently at startup.
-3. **Adding a column touches four places**: `schema.sql` → store `columns` + `scanXxx` + `INSERT/UPDATE` → legacy-database migration statement (no migration framework) → run the regression suite.
-4. **Never back up with `cp`**: under WAL the latest transaction sits in `-wal`, copying only the main file silently loses data.
-
-### Conventions
-
-- **Backend**: `internal/api` → `internal/<domain>` → `internal/store`, one-way dependencies; responses go through `httpx.OK / Fail`; column names are quoted camelCase; time comparisons use `datetime('now')`.
-- **Frontend**: always the `@/` alias; UI from `@/components/ui`, dialogs from `ui/Modal`, durations via `formatDuration(Ms)`; `components/` must not depend on `modules/room`.
-- **Not used**: ORM / query builders, automatic DDL on the startup path.
-
-### Release
-
-`.github/workflows/build.yml` does not build on every push to main: trigger it manually and enter `vX.Y.Z` for a stable release (tag + Release + artifact repo + GitCode sync); leave it empty for a `latest` pre-release.
-
-| Secret | Purpose |
-| --- | --- |
-| `RELEASE_REPO_TOKEN` | PAT with `contents:write` on `ZviewerRelease` |
-| `GITCODE_TOKEN` | Write access to `ZViewer` and `ZviewerRelease` |
-
-Optional components (cloudflared, frpc, EasyTier) live on the **`components` branch** of `ZviewerRelease`: `main` there is replaced wholesale by an orphan commit on every release, which would wipe them.
-
-Update source: both the web UI and the desktop app have a "use mirror update source" switch (on by default). Manifests and installers come from GitCode raw, the preference is stored in `config/update-source.json` / the GUI `settings.json`, and operators can override with `ZVIEWER_UPDATE_SOURCE=github|gitcode|mirror`. There is **no automatic fallback** — pick the mirror and only the mirror is used; failures are reported so the switch can be turned off.
-
-## Documentation
-
-| Topic | Where |
-| --- | --- |
-| Deployment (ports, Docker, environment variables, streaming, voice) | [README.md](README.md) (Chinese) |
-| Full user guide | [docx.zviewer.zero251.xyz](https://docx.zviewer.zero251.xyz) (Chinese) |
-| Cloud tunnel internals | [desktop/IMPLEMENTATION-CLOUDFLARE-TUNNEL.md](desktop/IMPLEMENTATION-CLOUDFLARE-TUNNEL.md) (Chinese) |
-| High-quality proxy CLI | [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) |
-| Mobile app (in development) | [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP) |
-
-## Community
-
-[Telegram](https://t.me/Zero_251)　|　[QQ group](https://qm.qq.com/q/MuKPRVz8wc)
+---
 
 ## Star History
 
 <a href="https://star-history.com/#Zero-wyc/ZViewer&Zero-wyc/ZViewerCLI&Zero-wyc/ZViewerAPP&Date">
+
  <picture>
    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Zero-wyc/ZViewer,Zero-wyc/ZViewerCLI,Zero-wyc/ZViewerAPP&type=Date&theme=dark&v=2" />
    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Zero-wyc/ZViewer,Zero-wyc/ZViewerCLI,Zero-wyc/ZViewerAPP&type=Date&v=2" />
    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Zero-wyc/ZViewer,Zero-wyc/ZViewerCLI,Zero-wyc/ZViewerAPP&type=Date&v=2" />
  </picture>
 </a>
+
+## Features
+
+### 1. Watch Together
+
+- **Synchronized viewing**: multi-user synchronized playback; the host controls playback, while viewers can request pause / seek; supports multiple danmaku and subtitle tracks
+- **Video sources**: Bilibili (supports Premium membership quality), direct MP4 links, WebDAV / FTP / OpenList, Emby / Jellyfin, ANI, Kazumi, TVBOX, server local directories; supports MKV / AVI / TS / WMV and DTS / AC3 / EAC3 audio tracks, etc.
+- **Listen Together**: NetEase Cloud Music × Bilibili, with Bilibili PV backgrounds, blocked-word settings and many other features
+- **Voice**: in-room voice chat; P2P connections between members by default, with SFU server relay when P2P is not supported
+- **Screen sharing & streaming**: WebRTC screen sharing (viewer-assisted relay, automatic quality-based stream switching) and OBS streaming via the built-in RTMP service
+- **High-quality proxy**: use [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) as a standalone local CLI to fetch Bilibili video URLs locally and support high quality, greatly reducing server media traffic
+- **Windows desktop**: Windows Go launcher that hosts the backend and network entry points, supporting IPv6 / FRP / EasyTier / Cloudflare Tunnel remote access
+- **Mobile**: Android / HarmonyOS / iOS and tablet clients supporting watch together, listen together, cast receiving and room voice, with a built-in CLI so mobile browsers can play Bilibili at high quality
+- **Interface**: Material You style, custom backgrounds and glassmorphism, Chinese and English UI
+
+> We recommend using **Chrome / Edge 130+**. Safari and Firefox have incomplete support for MSE and MKV containers, and may show corrupted video, no audio or subtitle glitches.
+
+### 2. Multi-Source Library and Web-Wide Search
+
+Room playlists are not tied to a single video source — you can mix videos from different sources in the playlist:
+
+- **Bilibili and high-quality proxy**: automatically resolves BV/AV IDs, `b23.tv` short links, anime series and live rooms; supports multi-part videos, full-season episode selection and Premium quality / HDR. Together with [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) (built into the mobile apps), each viewer streams directly on their own device with their own account cookie — the whole room gets high quality without using server bandwidth.
+- **Private media libraries and storage mounts**: supports **Emby / Jellyfin**, **WebDAV / FTP / OpenList**, **MP4 / m3u8 direct links** and **local files**
+- **Anime libraries and web-wide search**: built-in management for four source libraries — `ani-subs`, `Kazumi`, `TVBox (CMS)` and `HGhub (HPP)`; also integrates a Go-native **video search engine** inside the backend process, supporting HTML/JSON/JS (goja sandbox) rules, offscreen browser sniffing, and LLM agents that automatically generate and repair rules
+
+### 3. Listen Together
+
+Supports NetEase Cloud Music and Bilibili — switch to "Listen Together" to start synchronized listening:
+
+- **Dual sources and shared VIP**: after the host logs in to NetEase Cloud by scanning a QR code or pasting a cookie, VIP song credentials are shared within the current room; supports NetEase playlists / daily recommendations / personal radio, and Bilibili search / favorites
+- **Playback page experience**: the lyrics page integrates spectrum visualization, translated / romanized lyrics, audio quality, song comments, room chat and danmaku; you can also set a Bilibili PV as the playback background.
+
+### 4. Room Voice, Screen Sharing and Streaming
+
+All audio and video interaction paths are handled by Piik.
+
+- **Room voice**: uses `3333/udp` by default, falling back to `3337/tcp` when UDP is unavailable
+- **Screen sharing (HTTPS required)**: share a screen, window or camera; by default traffic is relayed P2P between viewers and automatically steps down / switches streams based on codec and receiving quality; when hole punching fails (e.g. symmetric NAT), it automatically switches to server relay by default.
+- **OBS streaming**: the backend process listens on `3334/tcp` for RTMP ingest and serves HTTP-FLV to room viewers directly from the unified port's `/live` path
+
+### 5. Live2D and Appearance
+
+- **Live2D characters (BETA)**: upload and manage a shared room Live2D model library; members can interact on the player screen; characters can be detached into a transparent, always-on-top standalone window with face tracking
+- **Themes and appearance**: Material You dynamic color extraction (palette automatically extracted from the wallpaper), glassmorphism opacity and blur controls, custom background images, automatic light / dark mode, and Chinese / English switching
+
+---
+
+## Multi-Platform Support
+
+| Platform | Positioning & features | Notes |
+| --- | --- | --- |
+| **Web** | Full experience (watch together, listen together, screen sharing, admin console) | The backend serves static assets directly, single-port access |
+| **Windows desktop** | Go + WebView2 launcher (`ZViewerDesktop.exe`), not Electron | One-click start / stop of the backend and ZViewerCLI, tray residency, local HTTPS certificate issuance, on-demand component downloads for IPv6 / FRP / EasyTier / Cloudflare Tunnel remote access, online update checks and crawler Agent management |
+| **Mobile / tablet** | [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP) | Supports **Android 7.0+ (64-bit)**, **HarmonyOS 6.1+**, **iOS 16.4+ (unsigned IPA requires self-signing and sideloading)**; built-in Bilibili QR login and local proxy, so phones can play high quality without installing the CLI separately; integrates system media controls and background playback; Android / HarmonyOS support initiating screen sharing from the phone |
+| **Web console** | Standalone mini console `zviewer-webgui` (default port `3332`) | Bundled by default in packages and Docker; separated from the main backend, so it can still open to start / stop services, view logs or restart even when the backend is not running. Omit the `3332` port mapping if not needed |
+
+---
+
+## Quick Installation and Deployment
+
+> A super admin account is created automatically on first launch: **`root` / `root`**. Change the password as soon as you log in.
+
+### Option 1: Run the Package Directly
+
+Download the package for your platform from [GitHub Releases](https://github.com/Zero-wyc/ZViewer/releases):
+
+| Platform | Package | How to start |
+| --- | --- | --- |
+| **Windows desktop (recommended)** | `zviewer-windows-x64-GUI.zip` | Unzip and run `ZViewerDesktop.exe` |
+| **Windows single-file** | `zviewer-windows-x64.zip` | Unzip and run `start.bat` |
+| **Linux single-file** | `zviewer-linux-x64.tar.gz` | Unzip and run `./start.sh` |
+
+After startup, open `http://localhost:3333` in your browser (the desktop app enables HTTPS by default; the console is on port `3332`).
+
+### Option 2: Docker Deployment
+
+```bash
+docker run -d --name zviewer --restart unless-stopped \
+  -p 3333:3333 -p 3333:3333/udp -p 3334:3334 -p 3334:3334/udp -p 3337:3337 -p 3332:3332 \
+  -v zviewer-data:/app/config \
+  zerowyc0721/zviewer:latest
+```
+
+- **Data directory**: the database, SSL certificates, uploaded files and rules are stored in `/app/config`; when upgrading across major versions from 4.x to 5.x, redeploying is recommended.
+- **HTTPS**: for screen sharing and voice in public deployments, HTTPS is recommended — use a reverse proxy (Cloudflare / Nginx / Baota / 1Panel) or the built-in ACME issuer; if you do not need the standalone web console, just remove `-p 3332:3332`.
+
+---
+
+## Ports and Key Environment Variables
+
+### Ports
+
+| Port | Protocol | Purpose |
+| --- | --- | --- |
+| `3333` | TCP | Web access, REST API, WebSocket and `/live` HTTP-FLV streaming |
+| `3333` | UDP | Voice chat and screen-sharing SFU relay media port |
+| `3337` | TCP | Media TCP fallback port (switches automatically when UDP is blocked by a firewall) |
+| `3334` | UDP | Built-in STUN service, assists voice and screen-sharing hole punching (`STUN_PORT=0` disables it) |
+| `3334` | TCP | OBS RTMP ingest |
+| `3332` | TCP | Standalone web console `zviewer-webgui` (optional) |
+
+### Common Environment Variables
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `PORT` | Main service HTTP/HTTPS port | `3333` |
+| `HOST` | Listen address | Dual-stack (`::`) |
+| `CONFIG_DIR` | Data root directory (database, certificates, uploads, etc.) | `<project root>/config` |
+| `CORS_ORIGIN` | Allowed cross-origin origins, comma-separated | `*` |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Login authentication secrets (set explicitly in public deployments) | Auto-generated |
+| `SHARE_MEDIA_PORT` | Media UDP port | `3333` |
+| `SHARE_MEDIA_TCP_PORT` | Media TCP fallback port (**must differ from `PORT`**) | `3337` |
+| `SHARE_MEDIA_PUBLIC_IP` | Public IP or domain for media (set for cloud hosts / FRP or when probing fails) | Auto-detected at startup |
+| `SHARE_SFU_MODE` | Screen-sharing path: `off` direct only, `fallback` relay on failure, `only` force relay | `fallback` |
+| `STUN_PORT` | Built-in STUN UDP port (`0` disables it) | `3334` |
+| `WEBGUI_PORT` | Web console port (`ZVIEWER_WEB_PORT` takes precedence) | `3332` |
+
+For other settings such as streaming and Emby clients, see [backend-go/internal/config](backend-go/internal/config/config.go) and [.env.example](.env.example).
+
+---
+
+## Local Development
+
+Tech stack: **React 18 + Vite** (frontend), **Go + SQLite** (backend), **Wails v2** (Windows desktop UI framework). Requires **Go 1.26+** and **Node.js 22+**.
+
+```bash
+npm install && npm run db:init   # install dependencies and initialize the database
+npm run db:upgrade               # migrate a 4.x database
+npm run db:backup                # safe hot backup under WAL (VACUUM INTO)
+npm run dev                      # start frontend and backend in dev mode together
+npm run build && npm start       # build artifacts and run
+npm run lint:go && npm run test:go && npm test -w frontend
+```
+
+Release builds are triggered via [.github/workflows/build.yml](.github/workflows/build.yml); for more development and build details, see the [Chinese README](README.md) or the [documentation site](https://docx.zviewer.zero251.xyz).
+
+---
+
+## Documentation and Community
+
+| Resource | Link |
+| --- | --- |
+| Full usage and deployment guide | [docx.zviewer.zero251.xyz](https://docx.zviewer.zero251.xyz) |
+| High-quality local proxy | [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) |
+| Mobile and tablet clients | [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP) |
+| Discussion and feedback | [Telegram](https://t.me/Zero_251) · [QQ Group](https://qm.qq.com/q/MuKPRVz8wc) · [GitHub Issues](https://github.com/Zero-wyc/ZViewer/issues) |
