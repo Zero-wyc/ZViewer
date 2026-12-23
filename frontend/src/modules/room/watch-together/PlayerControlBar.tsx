@@ -29,6 +29,7 @@ import {
 import { DanmakuInput } from '@/components/VideoPlayer/parts/DanmakuInput'
 import { IconButton } from '@/components/VideoControls/IconButton'
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
+import { formatPlaybackRate } from '@/modules/sync-playback/services/playback-rate'
 import { t as translate } from '@/i18n'
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
@@ -227,6 +228,8 @@ interface PlayerControlBarProps {
   controlBarVisible?: boolean
   controlBarHideMode?: boolean
   onToggleHideMode?: () => void
+  /** 房主在菜单中主动选择倍速：由上层显式广播，不依赖 ratechange 推断用户意图 */
+  onSelectPlaybackRate?: (rate: number) => void
 }
 
 export function PlayerControlBar({
@@ -254,6 +257,7 @@ export function PlayerControlBar({
   controlBarVisible = true,
   controlBarHideMode = false,
   onToggleHideMode,
+  onSelectPlaybackRate,
 }: PlayerControlBarProps) {
   const currentTime = useVideoCurrentTime(videoRef)
   const duration = useVideoDuration(videoRef, watchTogether.duration)
@@ -513,9 +517,10 @@ export function PlayerControlBar({
       if (video) {
         video.playbackRate = rate
       }
+      onSelectPlaybackRate?.(rate)
       setRateOpen(false)
     },
-    [canControl, videoRef]
+    [canControl, videoRef, onSelectPlaybackRate]
   )
   /* eslint-enable react-hooks/preserve-manual-memoization */
 
@@ -695,8 +700,8 @@ export function PlayerControlBar({
                 active={rateOpen}
                 onClick={() => canControl && setRateOpen((v) => !v)}
                 icon={
-                  <span className="min-w-[2ch] text-xs font-semibold">
-                    {playbackRate}x
+                  <span className="inline-block min-w-[3ch] whitespace-nowrap text-center text-xs font-semibold">
+                    {formatPlaybackRate(playbackRate)}x
                   </span>
                 }
               />

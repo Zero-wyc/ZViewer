@@ -32,6 +32,8 @@ export function useHostHeartbeat({
     if (!socket || !isHostRef.current) return
 
     const intervalId = setInterval(() => {
+      // 回调内动态校验：身份变化后旧 interval 不再上报房主心跳
+      if (!isHostRef.current) return
       const video = videoRef.current
       const storeState = useRoomStore.getState().watchTogether
       // 心跳只发轻量字段，完整 state 走离散事件与 watch-together-state

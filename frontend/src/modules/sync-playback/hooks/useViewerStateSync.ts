@@ -307,6 +307,7 @@ export function useViewerStateSync({
     }
 
     const handleState = (payload: StatePayload) => {
+      if (isHostRef.current) return
       // 跳号说明丢了中间广播（socket 重连），按完整 state 应用并请求最新状态
       if (typeof payload.seq === 'number' && payload.seq > 0) {
         const lastSeq = lastSeqRef.current
@@ -353,6 +354,7 @@ export function useViewerStateSync({
     }
 
     const handleControl = (payload: ControlPayload) => {
+      if (isHostRef.current) return
       const video = videoRef.current
       if (!video) return
 

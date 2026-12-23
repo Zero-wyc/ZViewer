@@ -294,7 +294,7 @@ func (s *Service) applyControlToPlayback(
 		if !validNumber(value) || *value <= 0 {
 			return nil
 		}
-		next.PlaybackRate = *value
+		next.PlaybackRate = normalizePlaybackRate(*value)
 	default:
 		// 未知动作不写库：否则会把 UpdatedAt 刷新成当前时间而 CurrentTime 仍是旧值，进度凭空倒退
 		return nil

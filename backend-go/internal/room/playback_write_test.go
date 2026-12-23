@@ -219,12 +219,66 @@ func TestApplyHostHeartbeatUpdatesMemory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读原始状态失败: %v", err)
 	}
-	if raw.CurrentTime != 500 || !raw.IsPlaying || raw.PlaybackRate != 1.5 {
-		t.Fatalf("心跳未合并进内存: %+v", raw)
+	if raw.CurrentTime != 500 || !raw.IsPlaying {
+		t.Fatalf("心跳未合并进度与播放状态: %+v", raw)
+	}
+	// 心跳不回写房间基准倍速：瞬时倍速（如软同步追赶值）不得污染基准
+	if raw.PlaybackRate != 1 {
+		t.Fatalf("心跳不应覆盖基准倍速，期望 1，实际 %v", raw.PlaybackRate)
 	}
 	// 心跳只带进度字段，不能覆盖源信息
 	if raw.SourceURL != "u" || raw.SourceType != "url" {
 		t.Fatalf("心跳把源信息覆盖了: %+v", raw)
+	}
+}
+
+func TestPlaybackRateNormalizedAgainstFloatDrift(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	owner := int64(1)
+	env.insertRoom(t, "ROOMPB-DRIFT", &owner, 10, false)
+
+	mem := env.svc.Playback
+	if err := mem.SetPlayback(ctx, "ROOMPB-DRIFT", Playback{
+		SourceURL: "u", SourceType: "url", CurrentTime: 10, PlaybackRate: 1, IsPlaying: true,
+	}, "sock-host", 0, nil); err != nil {
+		t.Fatalf("写入失败: %v", err)
+	}
+	// 模拟历史 bug 中经心跳累加产生的浮点长尾值：房间基准仍保持 1 倍速
+	drifted := 1.0
+	for i := 0; i < 6; i++ {
+		drifted += 0.1
+	}
+	if drifted != 1.6000000000000005 {
+		t.Fatalf("测试前提变化，drifted=%v", drifted)
+	}
+	for i := 0; i < 10; i++ {
+		if err := mem.ApplyHostHeartbeat(ctx, "ROOMPB-DRIFT", HostHeartbeat{
+			CurrentTime: 10, IsPlaying: true, PlaybackRate: drifted,
+		}, 0); err != nil {
+			t.Fatalf("合并心跳失败: %v", err)
+		}
+	}
+	raw, err := mem.Raw(ctx, "ROOMPB-DRIFT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw.PlaybackRate != 1 {
+		t.Fatalf("心跳导致基准倍速被污染: %v", raw.PlaybackRate)
+	}
+
+	// 房主完整状态广播携带长尾倍速时归一为 1.6
+	dirty := *raw
+	dirty.PlaybackRate = drifted
+	if err := mem.SetPlayback(ctx, "ROOMPB-DRIFT", dirty, "sock-host", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = mem.Raw(ctx, "ROOMPB-DRIFT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw.PlaybackRate != 1.6 {
+		t.Fatalf("倍速未归一，期望 1.6，实际 %v", raw.PlaybackRate)
 	}
 }
 

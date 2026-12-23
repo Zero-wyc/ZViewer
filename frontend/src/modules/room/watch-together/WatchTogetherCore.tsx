@@ -148,6 +148,7 @@ export function WatchTogetherCore({
     reloadBilibili,
     loadMovieError,
     retryLoadMovie,
+    sendControl,
   } = useWatchTogether({
     roomId,
     isHost,
@@ -858,6 +859,17 @@ export function WatchTogetherCore({
 
   const isPlaying = useVideoPlayingState(video)
 
+  // 用户菜单显式选择倍速：本地已设 playbackRate，这里同步 store 并作为房间基准倍速广播落库
+  const handleSelectPlaybackRate = useCallback(
+    (rate: number) => {
+      if (!isHost || !(rate > 0)) return
+      const normalized = Math.round(rate * 1000) / 1000
+      setWatchTogether({ playbackRate: normalized })
+      sendControl('rate', normalized)
+    },
+    [isHost, setWatchTogether, sendControl]
+  )
+
   // 移动端播放时保持屏幕常亮（暂停/桌面/页面不可见时自动失效）
   useWakeLock(isPlaying)
 
@@ -1267,6 +1279,7 @@ export function WatchTogetherCore({
           controlBarVisible={controlBarVisible}
           controlBarHideMode={controlBarHideMode}
           onToggleHideMode={handleToggleHideMode}
+          onSelectPlaybackRate={handleSelectPlaybackRate}
         />
       )}
 

@@ -196,6 +196,7 @@ export function useServerHeartbeat({
         isHostRef.current
       )
       if (
+        !isHostRef.current &&
         correction.playbackRate !== null &&
         video.playbackRate !== correction.playbackRate
       ) {
@@ -321,6 +322,7 @@ export function useServerHeartbeat({
       const video = videoRef.current
       // 守卫：源未就绪 / 抑制期 / 过期 / seek 中 / 上一查在途
       // 房主离线不再跳过：服务器是唯一时间轴，观众也要持续自检收敛
+      if (isHostRef.current) return
       if (!video || !video.currentSrc) return
       if (suppressEventsRef.current) return
       if (urlExpiredRef.current) return

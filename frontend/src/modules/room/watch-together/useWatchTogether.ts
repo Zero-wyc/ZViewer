@@ -57,9 +57,16 @@ export type { QualityOption }
 
 // 换源可能把元素重置为 1 倍速，房主不能依赖下一次心跳恢复倍速。
 function restorePlaybackRate(video: HTMLVideoElement, rate: number) {
-  if (rate > 0 && video.playbackRate !== rate) {
-    video.playbackRate = rate
+  const target = rate > 0 ? Math.round(rate * 1000) / 1000 : rate
+  if (target > 0 && video.playbackRate !== target) {
+    video.playbackRate = target
   }
+}
+
+// attach 期间用户可能已手动改倍速（store 实时更新），恢复倍速优先读最新 store，避免旧闭包把新倍速跳回去
+function latestPlaybackRate(fallback: number): number {
+  const storeRate = useRoomStore.getState().watchTogether.playbackRate
+  return storeRate > 0 ? storeRate : fallback
 }
 
 interface UseWatchTogetherOptions {
@@ -389,7 +396,7 @@ export function useWatchTogether({
         audioCodec: source.audioCodec,
         isPlaying: true,
         currentTime: 0,
-        playbackRate: watchTogether.playbackRate,
+        playbackRate: useRoomStore.getState().watchTogether.playbackRate,
         duration: source.duration ?? 0,
         headers: source.headers,
         playsvideoEnabled: source.playsvideoEnabled !== false,
@@ -455,7 +462,6 @@ export function useWatchTogether({
     sendControl,
     suppressEventsRef,
     videoRef,
-    watchTogether.playbackRate,
     setWatchTogether,
   ])
 
@@ -608,7 +614,9 @@ export function useWatchTogether({
         await applySourceToVideo(video, newState, preserveTime, blobs)
         if (!mountedRef.current || loadSeqRef.current !== seq) return
         video.currentTime = preserveTime
-        restorePlaybackRate(video, playbackRate)
+        const restoredRate = latestPlaybackRate(playbackRate)
+        restorePlaybackRate(video, restoredRate)
+        newState.playbackRate = restoredRate
         if (shouldPlay && !wasUserPaused(video)) {
           void safePlay(video)
         }
@@ -828,7 +836,7 @@ export function useWatchTogether({
         setWatchTogether(nextState)
         await applySourceToVideo(video, nextState, preserveTime || undefined)
         if (!mountedRef.current || loadSeqRef.current !== seq) return
-        restorePlaybackRate(video, nextState.playbackRate)
+        restorePlaybackRate(video, latestPlaybackRate(nextState.playbackRate))
         if (preserveTime > 0) {
           try {
             video.currentTime = preserveTime
@@ -1107,7 +1115,7 @@ export function useWatchTogether({
             suppressEventsRef.current = false
             return
           }
-          restorePlaybackRate(video, state.playbackRate)
+          restorePlaybackRate(video, latestPlaybackRate(state.playbackRate))
           const wantPlay = recovery!.isPlaying !== false
           if (!wantPlay) video.pause()
           suppressEventsRef.current = false
@@ -1139,7 +1147,7 @@ export function useWatchTogether({
         }
 
         video.currentTime = 0
-        restorePlaybackRate(video, state.playbackRate)
+        restorePlaybackRate(video, latestPlaybackRate(state.playbackRate))
         // MKV attach 可达 5-10s；用户按了暂停就不补播，避免「已暂停仍有声音」
         const userPaused = wasUserPaused(video)
         if (!video.paused && !userPaused) {
@@ -1507,7 +1515,7 @@ export function useWatchTogether({
         .then(() => {
           if (!mountedRef.current || loadSeqRef.current !== seq) return
           video.currentTime = 0
-          restorePlaybackRate(video, newState.playbackRate)
+          restorePlaybackRate(video, latestPlaybackRate(newState.playbackRate))
           if (video.paused) {
             void safePlay(video)
           }

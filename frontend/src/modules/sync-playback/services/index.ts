@@ -20,6 +20,8 @@ export {
   getHeartbeatCorrection,
 } from './seek-strategy'
 
+export { normalizePlaybackRate, formatPlaybackRate } from './playback-rate'
+
 export { executeSeek } from './seek-service'
 export type { ExecuteSeekParams, SeekToResult } from './seek-service'
 

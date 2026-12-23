@@ -3,6 +3,7 @@
  */
 import type { WatchTogetherState } from '../types'
 import { SEEK_FOLLOW_THRESHOLD } from '../constants.ts'
+import { normalizePlaybackRate } from './playback-rate.ts'
 
 /** 硬 seek 阈值（秒）：差异超过此值直接跳转，小幅差异走软同步追赶 */
 export const HARD_SEEK_THRESHOLD_SEC = 6
@@ -38,7 +39,9 @@ export function getHeartbeatCorrection(
     rate < CATCH_UP_MAX_RATE
   ) {
     return {
-      playbackRate: Math.min(rate + CATCH_UP_RATE_DELTA, CATCH_UP_MAX_RATE),
+      playbackRate: normalizePlaybackRate(
+        Math.min(rate + CATCH_UP_RATE_DELTA, CATCH_UP_MAX_RATE)
+      ),
       seek: false,
     }
   }
