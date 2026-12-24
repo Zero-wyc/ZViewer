@@ -20,6 +20,8 @@ export type VideoFormat = MediaFormat
  * 这是前端的唯一权威定义，store、hooks、components 都从这里导入
  */
 export interface WatchTogetherState {
+  /** 服务端播放记忆的进度锚点，单位为 Unix 毫秒。 */
+  updatedAt?: number
   sourceUrl: string
   sourceType: SourceType
   audioUrl?: string
@@ -81,6 +83,7 @@ export type ControlAction = 'play' | 'pause' | 'seek' | 'rate'
 export interface ControlPayload {
   action: ControlAction
   value?: number
+  serverTs?: number
 }
 
 /** `watch-together-state` 事件 payload */
