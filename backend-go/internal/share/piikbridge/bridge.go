@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -126,6 +127,11 @@ type Bridge struct {
 
 	// persist 为空表示不落盘，非空时每次映射变化都整份重写
 	persist *bindingFile
+
+	// loopback 是进程内信令客户端（WHIP 虚拟房主/引导订阅）专用的回环 HTTP 服务，
+	// 只监听 127.0.0.1 的随机端口，复用同一套 Origin 与站点通行证校验
+	loopback       *http.Server
+	loopbackOrigin string
 
 	mu     sync.Mutex
 	rooms  map[string]binding
@@ -291,7 +297,45 @@ func New(options Options) (*Bridge, error) {
 	if stateDir != "" {
 		b.restoreBindings(stateDir)
 	}
+	if err := b.startLoopback(); err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	return b, nil
+}
+
+// startLoopback 在 127.0.0.1 起一个仅供进程内客户端使用的 /signal 入口
+//
+// 进程内客户端（WHIP 虚拟房主与引导订阅）走完整的 WebSocket 协议，与浏览器完全同路径，
+// 因此需要真实的 Socket 与 Origin；回环端口随机且不对外暴露，不增加部署端口
+func (b *Bridge) startLoopback() error {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("piik 进程内信令入口监听失败: %w", err)
+	}
+	server := &http.Server{Handler: b.Handler()}
+	b.loopback = server
+	b.loopbackOrigin = "http://" + listener.Addr().String()
+	go func() { _ = server.Serve(listener) }()
+	return nil
+}
+
+// LoopbackOrigin 返回进程内信令连接的 Origin（如 http://127.0.0.1:45678）
+func (b *Bridge) LoopbackOrigin() string {
+	return b.loopbackOrigin
+}
+
+// SetRoomSfuOnly 按 ZViewer 房间强制 SFU 路由；WHIP 虚拟房主没有 P2P 端，
+// 观众必须直接走服务器中转，否则会先白等一轮直连超时
+func (b *Bridge) SetRoomSfuOnly(zviewerRoomID string, only bool) error {
+	b.mu.Lock()
+	current, ok := b.rooms[zviewerRoomID]
+	b.mu.Unlock()
+	if !ok {
+		return ErrNoRoom
+	}
+	b.signal.SetRoomForcedSfu(current.roomID, only)
+	return nil
 }
 
 // logRelayEvent 把内嵌 SFU 的建连过程写进普通日志
@@ -460,6 +504,7 @@ func (b *Bridge) Release(zviewerRoomID string) error {
 		return nil
 	}
 	delete(b.rooms, zviewerRoomID)
+	b.signal.SetRoomForcedSfu(current.roomID, false)
 	b.saveBindings()
 	if err := b.signal.EndRoom(current.roomID, current.token); err != nil &&
 		!errors.Is(err, signal.ErrHostToken) {
@@ -482,6 +527,11 @@ func (b *Bridge) Close(ctx context.Context) error {
 	// 只清内存不落盘，磁盘上那份正是下次启动要用的
 	b.rooms = map[string]binding{}
 	b.mu.Unlock()
+	if b.loopback != nil {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = b.loopback.Shutdown(shutdownCtx)
+		cancel()
+	}
 	err := b.signal.Close(ctx)
 	if storageErr := b.signal.CloseStorage(); storageErr != nil && err == nil {
 		err = storageErr

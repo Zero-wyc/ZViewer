@@ -22,10 +22,8 @@ import { MusicAppShell, MusicPlayerProvider } from '@/modules/music'
 import { useRoomMoviePermission } from '@/modules/room/hooks/useRoomMoviePermission'
 import { canRequestMovie } from '@/store/moviePermission'
 import { useJoinRoom } from '../hooks/useJoinRoom'
-import { useStreamStatus } from '../hooks/useStreamStatus'
 import { useShareMethod } from '../hooks/useShareMethod'
 import { JoinRoomForm } from './JoinRoomForm'
-import StreamPushViewer from './StreamPushViewer'
 import WebrtcWatchPage from './WebrtcWatchPage'
 import type { JoinFormValues } from '../types'
 import { t } from '@/i18n'
@@ -58,9 +56,7 @@ function WatchPage() {
     autoJoin: !(fromList && listHasPassword),
   })
 
-  const streamStatus = useStreamStatus(socket, roomId ?? '')
   const { shareMethod } = useShareMethod(socket, roomId ?? '', false)
-  const streamKey = useRoomStore((state) => state.streamKey)
   const exitRoom = useRoomStore((state) => state.exitRoom)
   const moderators = useRoomStore((state) => state.moderators)
   const guestModerators = useRoomStore((state) => state.guestModerators)
@@ -160,24 +156,12 @@ function WatchPage() {
     )
   }
 
+  // OBS WHIP 推流与浏览器共享共用同一条 Piik WebRTC 观看链路：房主的 OBS
+  // 以 SFU 发布端接入，观众侧按同样的订阅方式取流
   if (
     joinStatus === 'approved' &&
     roomMode === 'screen-share' &&
-    shareMethod === 'stream-push'
-  ) {
-    return (
-      <StreamPushViewer
-        roomId={roomId ?? ''}
-        streamKey={streamKey ?? roomId ?? ''}
-        streamStatus={streamStatus}
-      />
-    )
-  }
-
-  if (
-    joinStatus === 'approved' &&
-    roomMode === 'screen-share' &&
-    shareMethod === 'webrtc'
+    (shareMethod === 'webrtc' || shareMethod === 'stream-push')
   ) {
     return <WebrtcWatchPage roomId={roomId ?? ''} />
   }

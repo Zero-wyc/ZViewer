@@ -24,7 +24,6 @@ import (
 	"zviewer/backend/internal/httpx"
 	"zviewer/backend/internal/kazumi"
 	"zviewer/backend/internal/ncm"
-	"zviewer/backend/internal/nms"
 	"zviewer/backend/internal/openlist"
 	"zviewer/backend/internal/proxy"
 	"zviewer/backend/internal/ratelimit"
@@ -40,6 +39,7 @@ import (
 	"zviewer/backend/internal/updater"
 	"zviewer/backend/internal/voicertc"
 	"zviewer/backend/internal/webdav"
+	"zviewer/backend/internal/whip"
 )
 
 // Deps 是 Server 的依赖集合，由 main 注入，便于测试替换
@@ -94,8 +94,8 @@ type Deps struct {
 	Updater *updater.Service
 	// VoiceRTC 是语音控制面（自建 SFU），为 nil 时 /api/voice/status 报不可用
 	VoiceRTC *voicertc.Service
-	// NMS 是 OBS 推流的媒体服务，默认进程内托管，负责可用性与推流地址
-	NMS *nms.Service
+	// Whip 是 OBS WHIP 推流管理器，负责下发推流地址与令牌，并挂载 /whip 端点
+	Whip *whip.Manager
 	// Socket 是 Socket.IO 服务端，为 nil 时不挂载实时层，REST 仍可用
 	Socket *sio.Server
 	// PiikShare 是 Piik 信令桥接层，为 nil 时 /signal 与凭证端点报不可用
@@ -137,10 +137,6 @@ func New(deps Deps) *Server {
 	if deps.Updater == nil {
 		deps.Updater = updater.New(deps.Cfg.ProjectRoot, deps.Settings)
 	}
-	if deps.NMS == nil {
-		// 默认按环境变量解析，未启动或外部服务不可达时只报告不可用，不影响其它路由
-		deps.NMS = nms.New(nms.ConfigFromEnv())
-	}
 	if deps.OpenList == nil {
 		// 客户端自带 token 与 raw_url 缓存，全进程共用一个实例，单测不必显式注入
 		deps.OpenList = openlist.NewClient()
@@ -160,7 +156,6 @@ func New(deps Deps) *Server {
 			directInflight: make(map[string]*directResolveCall, 4),
 		},
 	}
-	s.NMS.SetAuthorizers(s.authorizePublish, s.authorizeFLV)
 	// 房间层要按房间读影片 DTO，DTO 定义在 api 包，只能反向注入
 	if deps.RoomSvc != nil {
 		deps.RoomSvc.SetMovieLister(s.movieList)
@@ -216,10 +211,11 @@ func (s *Server) Handler() http.Handler {
 	s.registerCrawlerRoutes(mux)
 	s.registerPiikShareRoutes(mux)
 	s.registerPiikVoiceRoutes(mux)
-	// 推流（OBS）：REST 下发配置，/live 反代到媒体服务，默认是进程内那个
-	// /live 必须注册在 SPA 回退之前，否则会被回成 index.html
+	// 推流（OBS WHIP）：REST 下发配置，/whip 端点必须注册在 SPA 回退之前
 	s.registerStreamPushRoutes(mux)
-	s.registerLiveRoutes(mux)
+	if s.Whip != nil {
+		s.Whip.Register(mux)
+	}
 	s.registerSocketRoutes(mux)
 	mux.HandleFunc("GET /health", s.handleHealth)
 

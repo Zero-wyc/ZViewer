@@ -55,6 +55,13 @@
   `server/signal/router.go`：直连收敛失败后恢复中继
   （`RelayRestoreAfterDirectFailure`），避免观众永久黑屏。
 - `server/sfu/media.go`：内嵌 SFU 不再用协议上限拒绝浏览器订阅。
+- `server/signal/{server,router,zbridge_api}.go`：按房间强制走 SFU
+  （`forcedSfuRooms` / `SetRoomForcedSfu`），WHIP 推流房的房主是服务端虚拟会话，
+  没有 P2P 端，观众必须直接分配服务器中转候选。
+- `server/signal/router_pump.go`：`sfu-config` 的 `revision` 以候选真正开始时的
+  revision（`operation.Current.Revision`）为准，不再使用 `prepareCandidate`
+  提前估算的 `BaseRevision+1`；同一房间再次开播时两者会不一致，客户端沿用
+  `sfu-config` 的 revision 回 `sfu-signal` 会被授权检查静默丢弃。
 - 对应回归测试：`media/forwarding/audio_default_test.go`、
   `server/protocol/sfu_media_test.go`、`server/room/store_test.go`、
   `server/route/relay_restore_test.go`、`server/route/single_viewer_bootstrap_test.go`、

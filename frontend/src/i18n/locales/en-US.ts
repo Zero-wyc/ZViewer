@@ -3162,6 +3162,20 @@ const enUS: Record<string, string> = {
   '本地规则与三个内置库的配置入口；点片时按库搜索': 'Local rules plus three built-in libraries; search by library when adding a movie',
   '等 {{count}} 个': 'and {{count}} more',
   '三个内置库暂无来源，先在「来源库」里配置地址': 'No sources yet — configure addresses under Libraries first',
+  'WHIP 服务器地址': 'WHIP server URL',
+  '服务器地址已复制': 'Server URL copied',
+  'Bearer Token': 'Bearer Token',
+  '复制令牌': 'Copy token',
+  '令牌已复制': 'Token copied',
+  '需要 OBS Studio 30 或更高版本（支持 WHIP 输出）': 'Requires OBS Studio 30 or newer with WHIP output support',
+  '打开 OBS「设置 → 直播」，服务选择「WHIP」': 'In OBS open Settings → Stream and choose WHIP as the service',
+  '服务器填写上方 WHIP 服务器地址，Bearer Token 填写上方令牌': 'Use the WHIP server URL and bearer token shown above',
+  '打开「设置 → 输出 → 直播」：视频编码选择 H.264（x264 或硬件编码器），音频编码选择 Opus': 'In Settings → Output → Streaming, choose H.264 (x264 or a hardware encoder) for video and Opus for audio',
+  '关闭分层编码（Simulcast / 多路输出），关键帧间隔设为 1～2 秒': 'Disable simulcast / multi-track output and set the keyframe interval to 1–2 seconds',
+  '观众通过观看链接进入房间后会自动播放画面': 'Viewers who open the room link will play the stream automatically',
+
+  '），其余一项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：': '), leave the other field empty to follow automatically. Make sure your server has a reverse proxy (Nginx / Caddy) forwarding these paths to the backend:',
+
 }
 
 export default enUS

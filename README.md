@@ -50,7 +50,7 @@
 - **片源**：Bilibili（支持大会员画质）、MP4 直链、WebDAV / FTP / OpenList、Emby / Jellyfin、ANI、Kazumi、TVBOX、服务器本地目录；支持 MKV / AVI / TS / WMV 与 DTS / AC3 / EAC3 音轨等
 - **一起听**：网易云音乐 × 哔哩哔哩，支持哔哩哔哩PV背景和屏蔽词设置等等众多功能
 - **语音**：房间语音，默认成员之间P2P连接，不支持时候使用SFU服务端中转
-- **屏幕共享与推流**：WebRTC 屏幕共享（观众互助转发、按质量自动换路）与内置 RTMP 服务的 OBS 推流
+- **屏幕共享与推流**：WebRTC 屏幕共享（观众互助转发、按质量自动换路）与 OBS WHIP 推流（共用同一条 WebRTC 分发链路）
 - **高画质代理**：使用 [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) 使用独立本地CLI本地获取哔站视频链接并支持高画质，极大减少服务器媒体流量
 - **Windows桌面端**：采用Windows GO启动台，托管后端与网络入口，支持 IPv6 / FRP / EasyTier / Cloudflare Tunnel 外网接入
 - **手机端**：Android / HarmonyOS / iOS 与平板客户端，支持一起看、一起听、投屏接收与房间语音并内嵌CLI解决手机浏览器哔哩哔哩无法高画质的问题
@@ -79,7 +79,7 @@
 
 - **房间语音**：默认使用` 3333/udp` 进行语音，udp不可用时候使用` 3337/tcp` 
 - **屏幕共享（需 HTTPS）**：可共享屏幕、窗口或摄像头，默认由观众之间p2p转发，并按编码和接收质量自动降档换路；遇对称 NAT 等打洞失败情况时，默认会自动切换由服务端转发。
-- **OBS 推流**：后端进程内监听 `3334/tcp` 接收 RTMP 推流，并直接从统一端口的 `/live` 路径输出 HTTP-FLV 给房间观众
+- **OBS 推流（需 HTTPS）**：OBS Studio 30+ 使用 WHIP 推流，信令走统一端口的 `/whip/<permit>`，媒体由内嵌 SFU 接收并转发给房间观众；在房间页面切到「OBS 推流」后按页面展示的服务器地址与 Bearer Token 填写 OBS 即可
 
 ### 5. Live2D 与界面外观
 
@@ -119,7 +119,7 @@
 
 ```bash
 docker run -d --name zviewer --restart unless-stopped \
-  -p 3333:3333 -p 3333:3333/udp -p 3334:3334 -p 3334:3334/udp -p 3337:3337 -p 3332:3332 \
+  -p 3333:3333 -p 3333:3333/udp -p 3334:3334/udp -p 3337:3337 -p 3332:3332 \
   -v zviewer-data:/app/config \
   zerowyc0721/zviewer:latest
 ```
@@ -135,11 +135,10 @@ docker run -d --name zviewer --restart unless-stopped \
 
 | 端口 | 协议 | 用途 |
 | --- | --- | --- |
-| `3333` | TCP | 网页访问、REST API、WebSocket 与 `/live` HTTP-FLV 拉流 |
+| `3333` | TCP | 网页访问、REST API、WebSocket 与 `/whip` WHIP 推流信令 |
 | `3333` | UDP | 语音聊天及屏幕共享 SFU 中继媒体端口 |
 | `3337` | TCP | 媒体 TCP 回退端口（UDP 被防火墙拦截时自动切换） |
 | `3334` | UDP | 内置 STUN 服务，辅助语音与屏幕共享打洞（`STUN_PORT=0` 可关闭） |
-| `3334` | TCP | OBS RTMP 推流入口 |
 | `3332` | TCP | 独立网页控制台 `zviewer-webgui`（可选） |
 
 ### 常用环境变量

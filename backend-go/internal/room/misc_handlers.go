@@ -6,9 +6,9 @@ import (
 	"net/url"
 	"strings"
 
-	"zviewer/backend/internal/nms"
 	"zviewer/backend/internal/sio"
 	"zviewer/backend/internal/store"
+	"zviewer/backend/internal/whip"
 )
 
 // 本地 CLI 代理、播放预览源与投屏子模式切换，都是挂在房间上的零散能力
@@ -210,7 +210,7 @@ func (s *Service) handlePlayPreviewSource(sc *sio.Socket, args []json.RawMessage
 }
 
 // handleUpdateShareMethod 处理房主切换投屏子模式（webrtc 或 stream-push）
-// 推流码生成与 NMS 可用性都取 internal/nms，REST 的 OBS 配置端点与这里必须给出同一个答案
+// 许可生成与可用性都取 internal/whip，REST 的 OBS 配置端点与这里必须给出同一个答案
 func (s *Service) handleUpdateShareMethod(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -259,16 +259,16 @@ func (s *Service) handleUpdateShareMethod(sc *sio.Socket, args []json.RawMessage
 		return
 	}
 
-	// 切到 stream-push 前校验 NMS 是否可用，不可用时提示管理员
+	// 切到 stream-push 前校验 WHIP 推流是否可用，不可用时提示管理员
 	if shareMethod == "stream-push" && !s.NMS.Available() {
-		ackFail(ack, "推流服务不可用，请联系管理员检查 NMS 配置")
+		ackFail(ack, "推流服务不可用，请联系管理员检查共享信令配置")
 		return
 	}
 
 	// 切到 stream-push 时补一个推流码，已有则复用，不覆盖 OBS 里填好的值
 	var newKey *string
 	if shareMethod == "stream-push" && (room.StreamKey == nil || *room.StreamKey == "") {
-		k := nms.GenerateStreamKey()
+		k := whip.GenerateStreamKey()
 		newKey = &k
 	}
 	if err := s.Rooms.SetShareMethod(ctx, roomID, shareMethod, newKey); err != nil {

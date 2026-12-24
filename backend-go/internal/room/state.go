@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"zviewer/backend/internal/nms"
 	"zviewer/backend/internal/store"
 	"zviewer/backend/internal/voicertc"
+	"zviewer/backend/internal/whip"
 )
 
 // HostReconnectGrace 是房主断线后的重连宽限期，超时后房间转入「无主持」而不是关闭
@@ -101,7 +101,7 @@ type Service struct {
 	MusicQueue *store.MusicQueue
 	Music      *MusicMemory
 
-	// NMS reports media availability and per-stream publishing activity.
+	// NMS 报告 OBS WHIP 推流可用性与各许可的发布状态（字段名沿用旧接口，实现是 whip.Manager）
 	NMS StreamPushService
 
 	voiceRTC *voicertc.Service
@@ -151,7 +151,7 @@ type Deps struct {
 	Logger   *log.Logger
 	// Music 是一起听的播放基线（内存与 DB），装配时必须提供，否则一起听事件会空指针
 	Music *MusicMemory
-	// NMS 是 OBS 推流服务的可用性探测器，不传时按环境变量构造
+	// NMS 是 OBS WHIP 推流服务，不传时构造一个不可用的空实现
 	NMS StreamPushService
 	// VoiceRTC 是语音控制面（自建 SFU）。不传时语音不可用（媒体端口没起来）
 	VoiceRTC *voicertc.Service
@@ -164,7 +164,7 @@ func NewService(deps Deps) *Service {
 		logger = log.Default()
 	}
 	if deps.NMS == nil {
-		deps.NMS = nms.New(nms.ConfigFromEnv())
+		deps.NMS = whip.New(whip.Options{})
 	}
 	svc := &Service{
 		DB:        deps.DB,

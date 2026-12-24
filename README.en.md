@@ -50,7 +50,7 @@ English | **[中文](README.md)**
 - **Video sources**: Bilibili (supports Premium membership quality), direct MP4 links, WebDAV / FTP / OpenList, Emby / Jellyfin, ANI, Kazumi, TVBOX, server local directories; supports MKV / AVI / TS / WMV and DTS / AC3 / EAC3 audio tracks, etc.
 - **Listen Together**: NetEase Cloud Music × Bilibili, with Bilibili PV backgrounds, blocked-word settings and many other features
 - **Voice**: in-room voice chat; P2P connections between members by default, with SFU server relay when P2P is not supported
-- **Screen sharing & streaming**: WebRTC screen sharing (viewer-assisted relay, automatic quality-based stream switching) and OBS streaming via the built-in RTMP service
+- **Screen sharing & streaming**: WebRTC screen sharing (viewer-assisted relay, automatic quality-based stream switching) and OBS WHIP streaming over the same WebRTC distribution path
 - **High-quality proxy**: use [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) as a standalone local CLI to fetch Bilibili video URLs locally and support high quality, greatly reducing server media traffic
 - **Windows desktop**: Windows Go launcher that hosts the backend and network entry points, supporting IPv6 / FRP / EasyTier / Cloudflare Tunnel remote access
 - **Mobile**: Android / HarmonyOS / iOS and tablet clients supporting watch together, listen together, cast receiving and room voice, with a built-in CLI so mobile browsers can play Bilibili at high quality
@@ -79,7 +79,7 @@ All audio and video interaction paths are handled by Piik.
 
 - **Room voice**: uses `3333/udp` by default, falling back to `3337/tcp` when UDP is unavailable
 - **Screen sharing (HTTPS required)**: share a screen, window or camera; by default traffic is relayed P2P between viewers and automatically steps down / switches streams based on codec and receiving quality; when hole punching fails (e.g. symmetric NAT), it automatically switches to server relay by default.
-- **OBS streaming**: the backend process listens on `3334/tcp` for RTMP ingest and serves HTTP-FLV to room viewers directly from the unified port's `/live` path
+- **OBS streaming (HTTPS required)**: OBS Studio 30+ streams via WHIP; signaling uses `/whip/<permit>` on the unified port and media is received by the embedded SFU and forwarded to room viewers. Switch the room to OBS streaming and fill in the server URL and Bearer Token shown on the page
 
 ### 5. Live2D and Appearance
 
@@ -119,7 +119,7 @@ After startup, open `http://localhost:3333` in your browser (the desktop app ena
 
 ```bash
 docker run -d --name zviewer --restart unless-stopped \
-  -p 3333:3333 -p 3333:3333/udp -p 3334:3334 -p 3334:3334/udp -p 3337:3337 -p 3332:3332 \
+  -p 3333:3333 -p 3333:3333/udp -p 3334:3334/udp -p 3337:3337 -p 3332:3332 \
   -v zviewer-data:/app/config \
   zerowyc0721/zviewer:latest
 ```
@@ -135,11 +135,10 @@ docker run -d --name zviewer --restart unless-stopped \
 
 | Port | Protocol | Purpose |
 | --- | --- | --- |
-| `3333` | TCP | Web access, REST API, WebSocket and `/live` HTTP-FLV streaming |
+| `3333` | TCP | Web access, REST API, WebSocket and `/whip` WHIP streaming signaling |
 | `3333` | UDP | Voice chat and screen-sharing SFU relay media port |
 | `3337` | TCP | Media TCP fallback port (switches automatically when UDP is blocked by a firewall) |
 | `3334` | UDP | Built-in STUN service, assists voice and screen-sharing hole punching (`STUN_PORT=0` disables it) |
-| `3334` | TCP | OBS RTMP ingest |
 | `3332` | TCP | Standalone web console `zviewer-webgui` (optional) |
 
 ### Common Environment Variables

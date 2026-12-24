@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"time"
 
-	"zviewer/backend/internal/nms"
 	"zviewer/backend/internal/sio"
 	"zviewer/backend/internal/store"
+	"zviewer/backend/internal/whip"
 )
 
 // MaxModerators 是单房间房管人数上限
@@ -540,7 +540,7 @@ func (s *Service) transferHost(ctx context.Context, roomID, newSocketID, oldSock
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE "room" SET "ownerUserId" = ?, "moderators" = ?, "streamKey" = CASE WHEN "streamKey" IS NULL THEN NULL ELSE ? END, "updatedAt" = ?
 			WHERE "roomId" = ?
-		`, newOwnerUID, encodedMods, nms.GenerateStreamKey(), store.FormatSQLiteTime(time.Now()), roomID); err != nil {
+		`, newOwnerUID, encodedMods, whip.GenerateStreamKey(), store.FormatSQLiteTime(time.Now()), roomID); err != nil {
 			return nil, fmt.Errorf("更新房间归属失败: %w", err)
 		}
 	}

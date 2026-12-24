@@ -29,12 +29,12 @@ import (
 	"zviewer/backend/internal/danmaku"
 	"zviewer/backend/internal/kazumi"
 	"zviewer/backend/internal/ncm"
-	"zviewer/backend/internal/nms"
 	"zviewer/backend/internal/proxy"
 	"zviewer/backend/internal/serverfiles"
 	"zviewer/backend/internal/share/piikbridge"
 	"zviewer/backend/internal/store"
 	"zviewer/backend/internal/subtitle"
+	"zviewer/backend/internal/whip"
 )
 
 // userDDL 与 auditDDL 跟线上库（TypeORM 生成）逐字一致。测试自建表而不读
@@ -169,8 +169,8 @@ func newTestEnvWith(t *testing.T, piik *piikbridge.Bridge) *testEnv {
 	return newTestEnvFull(t, piik, nil)
 }
 
-// newTestEnvFull 再允许注入进程内媒体服务，用于验证 /live 的进程内直出
-func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, media *nms.Service) *testEnv {
+// newTestEnvFull 再允许注入 WHIP 推流管理器，用于验证推流配置与 /whip 端点
+func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, whipManager *whip.Manager) *testEnv {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -251,8 +251,7 @@ func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, media *nms.Service) *
 		Rooms:     rooms,
 		Sessions:  store.NewSessions(conn),
 		PiikShare: piik,
-		// 为 nil 时 api.New 按环境变量自建，默认内嵌但未 Start，等价于不可用
-		NMS: media,
+		Whip:      whipManager,
 	})
 
 	return &testEnv{

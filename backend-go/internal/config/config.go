@@ -82,8 +82,8 @@ type Config struct {
 	// 由本机 SFU 中转（默认）；only 全部经本机转发。中转与语音共用
 	// ShareMediaPort/TCPPort。
 	ShareSfuMode string
-	// StunPort 是自带 STUN 的 UDP 端口，默认 3334，0 表示关闭。与 RTMP 的
-	// 3334/tcp 同号不同协议，部署时只需记住 3333/3334 这一组
+	// StunPort 是自带 STUN 的 UDP 端口，默认 3334，0 表示关闭；
+	// 部署时只需记住 3333 与 3334/udp 这一组
 	StunPort int
 	// StunHost 是 STUN 监听地址，空 = 0.0.0.0
 	StunHost string
@@ -213,7 +213,6 @@ func Load() (*Config, error) {
 		ShareMediaTCPPort:  mediaTCPFallbackPort,
 		ShareMediaPublicIP: strings.TrimSpace(os.Getenv("SHARE_MEDIA_PUBLIC_IP")),
 		ShareSfuMode:       shareSfuFallback,
-		// 与 RTMP 的 3334/tcp 同号、协议不同，不冲突
 		StunPort:       3334,
 		StunHost:       strings.TrimSpace(os.Getenv("STUN_HOST")),
 		StunPublicHost: strings.TrimSpace(os.Getenv("STUN_PUBLIC_HOST")),

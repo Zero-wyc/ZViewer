@@ -1,39 +1,43 @@
 package api
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
-	"time"
-	"zviewer/backend/internal/auth"
 
+	"zviewer/backend/internal/auth"
 	"zviewer/backend/internal/httpx"
-	"zviewer/backend/internal/nms"
 	"zviewer/backend/internal/store"
+	"zviewer/backend/internal/whip"
 )
 
-// 媒体服务默认由 Go 进程内托管（见 internal/nms），也可以指向外部服务
+// OBS 30+ 的 WHIP 推流只在本包下发接入配置（服务器地址 + Bearer 令牌）
 //
-// 内嵌模式下 /live 由 nms.ServeFLV 在进程内写出 FLV，不占额外端口；
-// 外部模式（设了 NMS_HTTP_FLV_URL）才反代；/api/stream-push/* 只负责下发 OBS 配置
+// 推流媒体不经过 HTTP 端口中转：/whip 端点把 OBS 的 SDP offer 交给内嵌 Piik SFU，
+// 观众沿用屏幕共享的 WebRTC 观看链路，因此没有 RTMP 端口与 /live 拉流路径
 
 func (s *Server) registerStreamPushRoutes(mux *http.ServeMux) {
-	// 下载 OBS 场景集合配置，含推流地址与推流码，必须登录
+	// WHIP 接入配置，含服务器地址与 Bearer 令牌，必须登录
 	mux.HandleFunc("GET /api/stream-push/obs-config/{roomId}", s.Auth.Require(s.handleObsConfig))
-	mux.HandleFunc("GET /api/stream-push/watch/{roomId}", s.Auth.Require(s.handleWatchTicket))
 }
 
-// handleObsConfig 生成 OBS 场景集合 JSON
+// whipConfigResponse 是 OBS WHIP 输出需要的字段
+type whipConfigResponse struct {
+	Success bool `json:"success"`
+	// Server 是 WHIP 资源地址：https://<主机>:<端口>/whip/<permit>
+	Server string `json:"server"`
+	// Token 是 OBS「Bearer Token」里填写的令牌
+	Token string `json:"token"`
+	// Key 是许可标识（URL 末段），供界面展示与问题排查
+	Key string `json:"key"`
+}
+
+// handleObsConfig 下发 OBS WHIP 配置
 //
-// 404 房间不存在、403 非活动房间或无权限、400 非投屏模式；缺 streamKey 时补一个再落库
+// 404 房间不存在、403 非活动房间或无权限、400 非投屏模式或未切到 OBS 推流；缺 streamKey 时补一个再落库
 func (s *Server) handleObsConfig(w http.ResponseWriter, r *http.Request) {
 	roomID := r.PathValue("roomId")
 
@@ -54,14 +58,22 @@ func (s *Server) handleObsConfig(w http.ResponseWriter, r *http.Request) {
 		httpx.BadRequest(w, "该房间不是投屏模式")
 		return
 	}
+	if room.ShareMethod != "stream-push" {
+		httpx.BadRequest(w, "该房间未启用 OBS 推流模式")
+		return
+	}
+	if s.Whip == nil || !s.Whip.Available() {
+		httpx.Fail(w, http.StatusServiceUnavailable, "WHIP 推流服务未启用")
+		return
+	}
 
 	// 缺码或旧 32 位码在这里原子迁移成八位，已有八位码保持稳定
 	streamKey := ""
 	if room.StreamKey != nil {
 		streamKey = *room.StreamKey
 	}
-	if len(streamKey) != nms.StreamKeyLength {
-		streamKey, err = s.Rooms.EnsureStreamKey(r.Context(), roomID, room.OwnerUserID, nms.GenerateStreamKey())
+	if len(streamKey) != whip.StreamKeyLength {
+		streamKey, err = s.Rooms.EnsureStreamKey(r.Context(), roomID, room.OwnerUserID, whip.GenerateStreamKey())
 		if errors.Is(err, store.ErrRoomNotFound) {
 			httpx.Forbidden(w, "房间已关闭或房主已变更，请重新获取配置")
 			return
@@ -72,363 +84,68 @@ func (s *Server) handleObsConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Host 头在 r.Host，不在 r.Header
-	serverURL := s.NMS.Config().RtmpServerURL(trustedRtmpHost(r))
-	payload := buildOBSConfig(serverURL, streamKey)
-
-	// 带 Content-Disposition 让浏览器直接存成文件
-	// Encoder 会补一个尾换行，这里裁掉；关掉 HTML 转义以保持字节形状
-	buf := &bytes.Buffer{}
-	enc := json.NewEncoder(buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(payload); err != nil {
-		httpx.InternalError(w, "GET /api/stream-push/obs-config", err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="zviewer-obs-config.json"`)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(bytes.TrimRight(buf.Bytes(), "\n"))
-}
-
-// OBS 场景集合的形状必须与既有文件逐字节贴近
-//
-// 导入后用户会拿到「ZViewer 推流」场景与一条配好的自定义推流，少一个键可能被版本迁移改写或丢弃
-type obsConfig struct {
-	CurrentScene        string          `json:"current_scene"`
-	CurrentProgramScene string          `json:"current_program_scene"`
-	Name                string          `json:"name"`
-	SceneOrder          []obsSceneOrder `json:"scene_order"`
-	Sources             []any           `json:"sources"`
-	Service             obsService      `json:"service"`
-}
-
-type obsSceneOrder struct {
-	Name string `json:"name"`
-}
-
-type obsPoint struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-}
-
-type obsSceneItem struct {
-	Name            string         `json:"name"`
-	SourceUUID      string         `json:"source_uuid"`
-	Visible         bool           `json:"visible"`
-	Locked          bool           `json:"locked"`
-	Rot             float64        `json:"rot"`
-	Pos             obsPoint       `json:"pos"`
-	Scale           obsPoint       `json:"scale"`
-	Alignment       int            `json:"alignment"`
-	BoundsType      int            `json:"bounds_type"`
-	BoundsAlignment int            `json:"bounds_alignment"`
-	Bounds          obsPoint       `json:"bounds"`
-	CropLeft        int            `json:"crop_left"`
-	CropTop         int            `json:"crop_top"`
-	CropRight       int            `json:"crop_right"`
-	CropBottom      int            `json:"crop_bottom"`
-	GroupItemBackup bool           `json:"group_item_backup"`
-	ScaleFilter     string         `json:"scale_filter"`
-	BlendMethod     string         `json:"blend_method"`
-	BlendType       string         `json:"blend_type"`
-	PrivateSettings map[string]any `json:"private_settings"`
-}
-
-type obsSceneSettings struct {
-	IDCounter int            `json:"id_counter"`
-	Items     []obsSceneItem `json:"items"`
-}
-
-// obsSceneSource 是场景本身（sources[0]），没有 private_settings，多写一个键同样算形状不一致
-type obsSceneSource struct {
-	Name        string           `json:"name"`
-	ID          string           `json:"id"`
-	VersionedID string           `json:"versioned_id"`
-	Settings    obsSceneSettings `json:"settings"`
-	Mixers      int              `json:"mixers"`
-	Sync        int              `json:"sync"`
-	Flags       int              `json:"flags"`
-}
-
-type obsOutputSettings struct {
-	Server  string `json:"server"`
-	Key     string `json:"key"`
-	UseAuth bool   `json:"use_auth"`
-}
-
-type obsOutputSource struct {
-	Name            string            `json:"name"`
-	ID              string            `json:"id"`
-	VersionedID     string            `json:"versioned_id"`
-	Settings        obsOutputSettings `json:"settings"`
-	PrivateSettings map[string]any    `json:"private_settings"`
-}
-
-type obsServiceSettings struct {
-	Server string `json:"server"`
-	Key    string `json:"key"`
-}
-
-type obsService struct {
-	Type     string             `json:"type"`
-	Settings obsServiceSettings `json:"settings"`
-}
-
-// buildOBSConfig 按既有字面量顺序拼装场景集合
-func buildOBSConfig(serverURL, streamKey string) obsConfig {
-	const sceneName = "ZViewer 推流"
-	empty := func() map[string]any { return map[string]any{} }
-
-	return obsConfig{
-		CurrentScene:        sceneName,
-		CurrentProgramScene: sceneName,
-		Name:                sceneName,
-		SceneOrder:          []obsSceneOrder{{Name: sceneName}},
-		Sources: []any{
-			obsSceneSource{
-				Name:        sceneName,
-				ID:          "scene",
-				VersionedID: "scene",
-				Settings: obsSceneSettings{
-					IDCounter: 1,
-					Items: []obsSceneItem{{
-						Name:            "ZViewer RTMP 推流",
-						SourceUUID:      "zviewer-rtmp-push",
-						Visible:         true,
-						Locked:          false,
-						Rot:             0,
-						Pos:             obsPoint{},
-						Scale:           obsPoint{X: 1, Y: 1},
-						Alignment:       5,
-						BoundsType:      0,
-						BoundsAlignment: 0,
-						Bounds:          obsPoint{},
-						CropLeft:        0,
-						CropTop:         0,
-						CropRight:       0,
-						CropBottom:      0,
-						GroupItemBackup: false,
-						ScaleFilter:     "disable",
-						BlendMethod:     "default",
-						BlendType:       "normal",
-						PrivateSettings: empty(),
-					}},
-				},
-				Mixers: 0,
-				Sync:   0,
-				Flags:  0,
-			},
-			obsOutputSource{
-				Name:        "ZViewer RTMP 推流",
-				ID:          "rtmp_output",
-				VersionedID: "rtmp_output",
-				Settings: obsOutputSettings{
-					Server:  serverURL,
-					Key:     streamKey,
-					UseAuth: false,
-				},
-				PrivateSettings: empty(),
-			},
-		},
-		Service: obsService{
-			Type: "rtmp_custom",
-			Settings: obsServiceSettings{
-				Server: serverURL,
-				Key:    streamKey,
-			},
-		},
-	}
-}
-
-// registerLiveRoutes 挂载 /live，内嵌模式进程内直出，外部模式反代
-//
-// 必须注册在 "/"（SPA 回退）之前，否则 /live 会被回成 index.html
-// 精确路径与子树都要注册
-func (s *Server) registerLiveRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/live", s.handleLiveProxy)
-	mux.HandleFunc("/live/", s.handleLiveProxy)
-}
-
-// livePassthroughHeaders 是需要回传给客户端的上游响应头白名单
-var livePassthroughHeaders = []string{
-	"Content-Length",
-	"Accept-Ranges",
-	"Content-Range",
-	"Etag",
-	"Last-Modified",
-}
-
-// handleLiveProxy 提供 HTTP-FLV 拉流，内嵌模式进程内直出，外部模式反代
-//
-// NMS 不可用时不报错，交回 SPA 回退：路径不以 /api/ 开头，最终返回 index.html
-func (s *Server) handleLiveProxy(w http.ResponseWriter, r *http.Request) {
-	key, valid := s.watchKey(r.Context(), r.URL.Query().Get("ticket"), strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/live/"), ".flv"))
-	if !valid {
-		httpx.Forbidden(w, "请重新获取房间观看权限")
-		return
-	}
-
-	// 内嵌模式：同进程直接写出 FLV，不绕 127.0.0.1:3335 回环代理
-	// 路径要从房间号换成推流码，媒体服务二次复核（key 必须等于该房间的 streamKey）才能通过
-	direct := r.Clone(r.Context())
-	direct.URL.Path = "/live/" + url.PathEscape(key) + ".flv"
-	if s.NMS.ServeFLV(w, direct) {
-		return
-	}
-	if !s.NMS.Available() {
-		// 交回后续中间件，最终落到 SPA 回退，不是 502
-		s.spaHandler().ServeHTTP(w, r)
-		return
-	}
-
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if _, valid := s.watchKey(ctx, r.URL.Query().Get("ticket"), strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/live/"), ".flv")); !valid {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-	target := s.NMS.Config().LiveUpstream("/live/" + url.PathEscape(key) + ".flv?ticket=" + url.QueryEscape(r.URL.Query().Get("ticket")))
-	upstream, err := http.NewRequestWithContext(ctx, r.Method, target, nil)
+	permit, err := s.Whip.EnsurePermit(roomID, streamKey)
 	if err != nil {
-		httpx.Fail(w, http.StatusBadGateway, "HTTP-FLV 拉流代理失败")
+		httpx.Fail(w, http.StatusServiceUnavailable, "WHIP 推流服务未启用")
 		return
 	}
-	// 默认桌面 Chrome UA、Accept 全收，Range 与条件请求头原样透传
-	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
-	if ua == "" {
-		ua = defaultProxyUA
-	}
-	upstream.Header.Set("User-Agent", ua)
-	upstream.Header.Set("Accept", "*/*")
-	for _, name := range []string{"Range", "If-None-Match", "If-Range"} {
-		if v := r.Header.Get(name); v != "" {
-			upstream.Header.Set(name, v)
-		}
-	}
-
-	resp, err := http.DefaultClient.Do(upstream)
-	if err != nil {
-		// 客户端主动断连（关页面、切台）不是错误，不刷日志也不回 502
-		if r.Context().Err() != nil {
-			return
-		}
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		log.Printf("[live] 拉流失败: %v", err)
-		var netErr net.Error
-		if errors.As(err, &netErr) && netErr.Timeout() {
-			httpx.Fail(w, http.StatusGatewayTimeout, "上游请求超时")
-			return
-		}
-		httpx.Fail(w, http.StatusBadGateway, "HTTP-FLV 拉流代理失败")
-		return
-	}
-	defer resp.Body.Close()
-
-	// video.src 跨源加载媒体要 ACAO:*，否则会被 ORB 拦
-	setWildcardCORS(w)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		for _, name := range livePassthroughHeaders {
-			if v := resp.Header.Get(name); v != "" {
-				w.Header().Set(name, v)
-			}
-		}
-		// 错误响应不转发正文；非 HEAD 请求必须把长度归零，否则客户端会一直等正文
-		if r.Method != http.MethodHead {
-			w.Header().Set("Content-Length", "0")
-		}
-		w.WriteHeader(resp.StatusCode)
-		return
-	}
-
-	contentType := resp.Header.Get("Content-Type")
-	// NMS 偶发把 FLV 回成 application/json，这里纠正成 video/x-flv，否则浏览器解析不了流
-	// 其余情况原样透传（含 charset 参数）：ParseMediaType 会裁掉这些参数
-	if contentType == "" || strings.Contains(strings.ToLower(contentType), "application/json") {
-		contentType = "video/x-flv"
-	}
-	w.Header().Set("Content-Type", contentType)
-
-	for _, name := range livePassthroughHeaders {
-		if v := resp.Header.Get(name); v != "" {
-			w.Header().Set(name, v)
-		}
-	}
-	if w.Header().Get("Accept-Ranges") == "" {
-		w.Header().Set("Accept-Ranges", "bytes")
-	}
-	// 直播流禁止中间代理缓冲整个响应体
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.Header().Set("X-Proxy-Buffering", "no")
-	w.Header().Set("Cache-Control", "no-transform")
-
-	w.WriteHeader(resp.StatusCode)
-	if r.Method == http.MethodHead {
-		return
-	}
-	streamCopy(w, resp.Body)
-}
-
-// streamCopy 逐块转写并及时 flush：FLV 是长连接推送，攒在缓冲里会推迟首帧与后续 GOP
-func streamCopy(w http.ResponseWriter, body io.Reader) {
-	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 32*1024)
-	for {
-		n, err := body.Read(buf)
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
-			}
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-		if err != nil {
+	if permit.ID != streamKey {
+		// 旧码冲突或不合规时管理器换了新许可，落库保持一致，下次仍拿到同一地址
+		if err := s.Rooms.SetShareMethod(r.Context(), roomID, "stream-push", &permit.ID); err != nil {
+			httpx.InternalError(w, "GET /api/stream-push/obs-config", err)
 			return
 		}
 	}
+
+	serverURL := s.publicScheme(r) + "://" + trustedPublicHost(r) + "/whip/" + url.PathEscape(permit.ID)
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.OK(w, whipConfigResponse{
+		Success: true,
+		Server:  serverURL,
+		Token:   permit.Token,
+		Key:     permit.ID,
+	})
 }
 
-// setWildcardCORS 给媒体响应加通配 CORS
-func setWildcardCORS(w http.ResponseWriter) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Range")
-	w.Header().Set("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+// publicScheme 决定下发给 OBS 的 WHIP 地址协议：直连 TLS 优先，其次受信反代的 X-Forwarded-Proto
+func (s *Server) publicScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+	if trustedProxy(r) {
+		proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+		if idx := strings.Index(proto, ","); idx >= 0 {
+			proto = strings.TrimSpace(proto[:idx])
+		}
+		if strings.EqualFold(proto, "https") {
+			return "https"
+		}
+	}
+	if s.Cfg != nil && s.Cfg.UseTLS {
+		return "https"
+	}
+	return "http"
 }
 
-// defaultProxyUA 是上游默认 UA
-const defaultProxyUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
-// Forwarded hosts are trusted only for an explicitly configured proxy network
-func trustedRtmpHost(r *http.Request) string {
+// trustedProxy 判断请求是否来自显式配置的代理网段（TRUSTED_PROXY_CIDRS）
+func trustedProxy(r *http.Request) bool {
 	remote, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.Host
+		return false
 	}
 	ip := net.ParseIP(remote)
-	trusted := false
 	for _, raw := range strings.Split(os.Getenv("TRUSTED_PROXY_CIDRS"), ",") {
 		_, cidr, err := net.ParseCIDR(strings.TrimSpace(raw))
 		if err == nil && cidr.Contains(ip) {
-			trusted = true
+			return true
 		}
 	}
-	if !trusted {
+	return false
+}
+
+// trustedPublicHost 返回对外主机名（含端口），仅受信反代才采信 X-Forwarded-Host
+func trustedPublicHost(r *http.Request) string {
+	if !trustedProxy(r) {
 		return r.Host
 	}
 	forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
@@ -440,73 +157,4 @@ func trustedRtmpHost(r *http.Request) string {
 		return r.Host
 	}
 	return forwarded
-}
-
-type watchGrant struct {
-	RoomID string      `json:"r"`
-	Claims auth.Claims `json:"c"`
-}
-
-func (s *Server) handleWatchTicket(w http.ResponseWriter, r *http.Request) {
-	roomID := r.PathValue("roomId")
-	if !s.requireRoomRead(w, r, roomID) {
-		return
-	}
-	room, err := s.Rooms.FindByRoomID(r.Context(), roomID)
-	if err != nil || room.Status != "active" || room.Mode != "screen-share" || room.ShareMethod != "stream-push" || room.StreamKey == nil {
-		httpx.Forbidden(w, "房间当前未启用推流观看")
-		return
-	}
-	body, _ := json.Marshal(watchGrant{roomID, *auth.ClaimsFrom(r.Context())})
-	ticket := s.Tokens.SignCapability("flv-watch", string(body), 12*time.Hour)
-	w.Header().Set("Cache-Control", "no-store")
-	httpx.OK(w, map[string]any{"success": true, "url": "/live/" + url.PathEscape(roomID) + ".flv?ticket=" + url.QueryEscape(ticket)})
-}
-func (s *Server) watchKey(ctx context.Context, ticket, roomID string) (string, bool) {
-	if s.Tokens == nil {
-		return "", false
-	}
-	raw, err := s.Tokens.VerifyCapability(ticket, "flv-watch")
-	if err != nil {
-		return "", false
-	}
-	var grant watchGrant
-	if json.Unmarshal([]byte(raw), &grant) != nil || grant.RoomID != roomID {
-		return "", false
-	}
-	if err := s.Auth.AssertActive(ctx, &grant.Claims); err != nil {
-		return "", false
-	}
-	allowed, err := s.canReadRoom(ctx, roomID, &grant.Claims)
-	if err != nil || !allowed {
-		return "", false
-	}
-	room, err := s.Rooms.FindByRoomID(ctx, roomID)
-	if err != nil || room.Status != "active" || room.Mode != "screen-share" || room.ShareMethod != "stream-push" || room.StreamKey == nil {
-		return "", false
-	}
-	return *room.StreamKey, true
-}
-func (s *Server) authorizePublish(ctx context.Context, key string) bool {
-	if s.DB == nil || len(key) != nms.StreamKeyLength {
-		return false
-	}
-	var count int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM room WHERE streamKey = ? AND status = 'active' AND mode = 'screen-share' AND shareMethod = 'stream-push'`, key).Scan(&count)
-	return err == nil && count == 1
-}
-func (s *Server) authorizeFLV(ctx context.Context, key, ticket string) bool {
-	if s.Tokens == nil {
-		return false
-	}
-	raw, err := s.Tokens.VerifyCapability(ticket, "flv-watch")
-	if err != nil {
-		return false
-	}
-	var grant watchGrant
-	if json.Unmarshal([]byte(raw), &grant) != nil {
-		return false
-	}
-	expected, ok := s.watchKey(ctx, ticket, grant.RoomID)
-	return ok && expected == key
 }

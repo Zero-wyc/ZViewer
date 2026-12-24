@@ -34,7 +34,6 @@ import (
 	"zviewer/backend/internal/kazumi"
 	"zviewer/backend/internal/ncm"
 	"zviewer/backend/internal/netproxy"
-	"zviewer/backend/internal/nms"
 	"zviewer/backend/internal/openlist"
 	"zviewer/backend/internal/proxy"
 	"zviewer/backend/internal/realtime"
@@ -50,6 +49,7 @@ import (
 	"zviewer/backend/internal/twitch"
 	"zviewer/backend/internal/updater"
 	"zviewer/backend/internal/voicertc"
+	"zviewer/backend/internal/whip"
 )
 
 func main() {
@@ -263,12 +263,6 @@ func main() {
 	// 实时层构造顺序固定：socket 服务端 → 广播适配器 → 房间业务，三者单向依赖
 	socketSrv := sio.NewServer(sio.Options{})
 	hub := realtime.NewSocketHub(socketSrv)
-	// 推流探测器只构造一次，房间 socket 事件与 /api/stream-push 必须得到同一答案
-	streamPush := nms.New(nms.ConfigFromEnv())
-	// 媒体服务（RTMP 收流 + HTTP-FLV 分发）由本进程托管，端口被外部 NMS 占用时降级为外部探测
-	if err := streamPush.Start(); err != nil {
-		log.Printf("[nms] 推流服务降级为外部探测模式: %v", err)
-	}
 	// 一起听的播放基线，内存 + DB；hub 构造完再注入，isHostOnline 需要核对连接
 	musicMemory := room.NewMusicMemory(conn)
 	musicMemory.SetLogger(log.Default())
@@ -325,24 +319,6 @@ func main() {
 		Logger: log.Default(),
 	})
 
-	roomSvc = room.NewService(room.Deps{
-		DB:       conn,
-		Rooms:    rooms,
-		Sessions: sessions,
-		Settings: settings,
-		Movies:   movies,
-		Comments: store.NewComments(conn),
-		Metas:    metas,
-		Users:    users,
-		Playback: room.NewPlaybackMemory(conn),
-		Hub:      hub,
-		Logger:   log.Default(),
-		Music:    musicMemory,
-		NMS:      streamPush,
-
-		VoiceRTC: voiceRTC,
-	})
-
 	// Piik 信令桥接承载屏幕共享，起不来不致命，前端通过 /api/share/capabilities 探测
 	// 自建 STUN 让候选不依赖公共 STUN，端口被占只降级
 	stunPublicHost := cfg.StunPublicHost
@@ -395,8 +371,50 @@ func main() {
 		piikShare = bridge
 		log.Printf("[piik] 信令已挂载 %s（房间映射：一个 ZViewer 房间一个 Piik 房间码，房间库 %s）",
 			piikbridge.SignalPath, filepath.Join(filepath.Dir(cfg.DatabasePath), "piik-rooms.sqlite"))
+	}
+
+	// WHIP 推流（OBS 30+）的信令走主端口，媒体不中转：把 OBS 的 offer 交给
+	// 内嵌 Piik SFU 的发布连接，观众复用同一条 WebRTC 观看链路
+	var whipSignal whip.HostSignaler
+	if piikShare != nil {
+		whipSignal = piikShare
+	}
+	whipManager := whip.New(whip.Options{
+		Signal: whipSignal,
+		Authorize: func(ctx context.Context, roomID string) bool {
+			current, findErr := rooms.FindByRoomID(ctx, roomID)
+			if findErr != nil {
+				return false
+			}
+			return current.Status == "active" && current.Mode == "screen-share" && current.ShareMethod == "stream-push"
+		},
+		Logger: log.Default(),
+	})
+
+	roomSvc = room.NewService(room.Deps{
+		DB:       conn,
+		Rooms:    rooms,
+		Sessions: sessions,
+		Settings: settings,
+		Movies:   movies,
+		Comments: store.NewComments(conn),
+		Metas:    metas,
+		Users:    users,
+		Playback: room.NewPlaybackMemory(conn),
+		Hub:      hub,
+		Logger:   log.Default(),
+		Music:    musicMemory,
+		NMS:      whipManager,
+
+		VoiceRTC: voiceRTC,
+	})
+
+	if piikShare != nil {
 		// 房间关闭时回收 Piik 房间并删掉磁盘映射，同 ID 房间重开不会撞上旧房间码
+		// 同时断开 WHIP 推流并清掉凭证，避免残留会话占着旧房间
+		bridge := piikShare
 		roomSvc.OnRoomClosed(func(roomID string) {
+			whipManager.RevokeRoom(roomID)
 			if err := bridge.Release(roomID); err != nil && !errors.Is(err, piikbridge.ErrNoRoom) {
 				log.Printf("[piik] 回收房间 %s 失败: %v", roomID, err)
 			}
@@ -466,7 +484,7 @@ func main() {
 		HGHub:         hghub.NewService(hghubRoot, api.LocalVersion(cfg.ProjectRoot)),
 		Danmaku:       danmaku.NewService(biliService),
 		NCM:           ncm.NewService(conn),
-		NMS:           streamPush,
+		Whip:          whipManager,
 		VoiceRTC:      voiceRTC,
 	})
 
@@ -592,13 +610,13 @@ func main() {
 	// 先停定时器再落盘，否则落盘期间广播器仍会改内存状态
 	stopCleanupScheduler()
 	stopCleanup()
-	// 媒体服务随进程退出，先断推流 / 拉流连接再关 HTTP
-	_ = streamPush.Close(ctx)
 	broadcaster.Stop()
 	musicBroadcaster.Stop()
 	roomSvc.Playback.FlushAllDirty(ctx)
 	musicMemory.FlushAllDirty(ctx)
 
+	// 先断开 WHIP 推流会话，再让 /signal 上的会话收到 1012，最后关 HTTP
+	whipManager.Close()
 	if piikShare != nil {
 		// 先让 /signal 上的会话收到 1012 再关 HTTP，反序客户端只会看到连接重置
 		_ = piikShare.Close(ctx)

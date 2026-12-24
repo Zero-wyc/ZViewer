@@ -1,6 +1,6 @@
 /**
  * 直播 / WebRTC 场景的 ArtPlayer 封装：父组件通过 onVideoReady 拿到 video 后自行绑定 srcObject
- * HTTP-FLV 直播由 FlvPlayer 单独封装；isLive 模式隐藏进度条与时间显示
+ * 直播播放由内部引擎封装；isLive 模式隐藏进度条与时间显示
  */
 import { useEffect, useRef } from 'react'
 import { useArtPlayer } from './useArtPlayer'

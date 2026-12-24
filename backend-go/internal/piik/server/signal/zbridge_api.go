@@ -37,3 +37,29 @@ func (s *Server) EndRoom(roomID, hostToken string) error {
 	}
 	return s.abandonRoom(roomID)
 }
+
+// SetRoomForcedSfu 按房间强制 SFU 路由，WHIP 推流房的虚拟房主没有 P2P 端，
+// 观众必须直接走服务器中转；房间空转/切回 WebRTC 后由调用方关闭。
+func (s *Server) SetRoomForcedSfu(roomID string, only bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if only {
+		s.forcedSfuRooms[roomID] = struct{}{}
+	} else {
+		delete(s.forcedSfuRooms, roomID)
+	}
+}
+
+// roomForcedSfu 在持有 s.mu 时读取房间级强制 SFU 标记。
+func (s *Server) roomForcedSfu(roomID string) bool {
+	_, ok := s.forcedSfuRooms[roomID]
+	return ok
+}
+
+// roomSfuOnly 合并全局 SfuOnly 与房间级强制 SFU 标记，调用方持有 s.mu。
+func (s *Server) roomSfuOnly(roomID string) bool {
+	if s.router != nil && s.router.sfuOnly {
+		return true
+	}
+	return s.roomForcedSfu(roomID)
+}
