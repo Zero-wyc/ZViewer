@@ -14,7 +14,7 @@ test('单人房的房主连续收到心跳，进度偏差不会逐次抬高房�
         true
       )
       assert.equal(correction.playbackRate, null)
-      assert.equal(correction.seek, lag !== 0)
+      assert.equal(correction.seek, false)
     }
   }
 })
@@ -24,10 +24,22 @@ test('延迟的高倍速心跳不会覆盖房主已调回的 1 倍速，观众�
   for (const localTime of [30, 32.5, 34]) {
     const host = getHeartbeatCorrection(localTime, stale, true)
     assert.equal(host.playbackRate, null)
-    assert.equal(host.seek, localTime === 34)
+    assert.equal(host.seek, false)
     const viewer = getHeartbeatCorrection(localTime, stale, false)
     assert.equal(viewer.playbackRate, 1.5)
   }
+})
+
+test('房主回拖后收到同源旧心跳，不能跳回旧进度并回发 seek', () => {
+  const stale = { ...playing, currentTime: 8.87, playbackRate: 1.5 }
+  assert.deepEqual(getHeartbeatCorrection(1.32, stale, true), {
+    playbackRate: null,
+    seek: false,
+  })
+  assert.deepEqual(getHeartbeatCorrection(1.32, stale, false), {
+    playbackRate: 1.5,
+    seek: true,
+  })
 })
 
 test('观众仅落后超过 3 秒且不超过 6 秒时临时加速，追上即恢复', () => {
