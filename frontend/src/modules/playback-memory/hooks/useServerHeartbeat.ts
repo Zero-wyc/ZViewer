@@ -10,12 +10,16 @@ import { useSocket } from '@/hooks/useSocket'
 import { message } from '@/components/ui/message'
 import { useRoomStore } from '@/store/roomStore'
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
-import type { ControlPayload, SyncHeartbeatPayload } from '@/modules/sync-playback/types'
+import type {
+  ControlPayload,
+  SyncHeartbeatPayload,
+} from '@/modules/sync-playback/types'
 import {
   SOCKET_EVENT,
   CHECK_STATUS_INTERVAL_MS,
 } from '@/modules/sync-playback/constants'
 import { safePlay } from '@/modules/sync-playback/safePlay'
+import { wasUserPaused } from '@/modules/player/services/pause-intent'
 import { ensureLivePlaying } from '@/modules/sync-playback/live-start'
 import {
   executeSeek,
@@ -71,6 +75,7 @@ export function useServerHeartbeat({
 }: UseServerHeartbeatOptions): UseServerHeartbeatReturn {
   const { socket } = useSocket()
   const latestAnchorRef = useRef(0)
+  const resumeHostRef = useRef<HTMLVideoElement | null>(null)
   const hostLeftNotifiedRef = useRef(false)
   // 房主离线后观众自主控制，不再应用服务器心跳
   const hostOfflineRef = useRef(false)
@@ -121,7 +126,8 @@ export function useServerHeartbeat({
       const current = useRoomStore.getState().watchTogether
       const anchor = payload.state.updatedAt
       if (!isHostRef.current && anchor !== undefined) {
-        if (anchor < Math.max(latestAnchorRef.current, current.updatedAt ?? 0)) return
+        if (anchor < Math.max(latestAnchorRef.current, current.updatedAt ?? 0))
+          return
         latestAnchorRef.current = anchor
       }
       // 房主已切片时，旧片的心跳不能控制新片的进度和播放状态。
@@ -186,14 +192,19 @@ export function useServerHeartbeat({
 
       // The online host renews Bilibili sources; keep playback going until the replacement arrives
 
-      if (state.isPlaying && video.paused) {
+      // 房主断线时会被动暂停。只在重新入房后恢复这一次，普通心跳不干预手动播放或暂停。
+      const host = isHostRef.current
+      const resumeHost =
+        host && resumeHostRef.current === video && !wasUserPaused(video)
+      resumeHostRef.current = null
+      if ((resumeHost || (!host && state.isPlaying)) && video.paused) {
         // 直播首帧未就绪时 play() 会被拒，交给兜底等 canplay 再起播
         if (state.isLive === true) {
           ensureLivePlaying(video)
         } else {
           void safePlay(video)
         }
-      } else if (!state.isPlaying && !video.paused) {
+      } else if (!host && !state.isPlaying && !video.paused) {
         video.pause()
       }
 
@@ -212,7 +223,7 @@ export function useServerHeartbeat({
 
       // 卡死自愈：房主在播而本地进度 15s 零推进时重载，30s 冷却防频繁重建
       // 暂停 / seeking / 重载中刷新计时，恢复后重新计数
-      if (state.isPlaying && !video.paused && !video.seeking) {
+      if ((host || state.isPlaying) && !video.paused && !video.seeking) {
         const watch = stallWatchRef.current
         const now = Date.now()
         if (Math.abs(video.currentTime - watch.lastTime) > 0.05) {
@@ -305,19 +316,32 @@ export function useServerHeartbeat({
     latestAnchorRef.current = 0
     const handleControl = ({ serverTs }: ControlPayload) => {
       if (isHostRef.current) return
-      if (reconnectSyncTimerRef.current) clearTimeout(reconnectSyncTimerRef.current)
+      if (reconnectSyncTimerRef.current)
+        clearTimeout(reconnectSyncTimerRef.current)
       if (serverTs !== undefined && Number.isFinite(serverTs)) {
         latestAnchorRef.current = Math.max(latestAnchorRef.current, serverTs)
       }
     }
+    const handleDisconnect = () => {
+      const video = videoRef.current
+      resumeHostRef.current =
+        isHostRef.current &&
+        video &&
+        watchTogetherRef.current.isPlaying &&
+        !wasUserPaused(video)
+          ? video
+          : null
+    }
+    socket.on('disconnect', handleDisconnect)
     socket.on(SOCKET_EVENT.CONTROL, handleControl)
     socket.on(SOCKET_EVENT.SYNC_HEARTBEAT, handleSyncHeartbeat)
 
     return () => {
+      socket.off('disconnect', handleDisconnect)
       socket.off(SOCKET_EVENT.CONTROL, handleControl)
       socket.off(SOCKET_EVENT.SYNC_HEARTBEAT, handleSyncHeartbeat)
     }
-  }, [socket, roomId, isHostRef, handleServerHeartbeat])
+  }, [socket, roomId, videoRef, isHostRef, handleServerHeartbeat])
 
   // 自检每 10s 上报本地状态，服务端比对（±10s 容差），超限由 ack 下发权威进度
   // 用于心跳在 socket 重连 / 抖动期间丢失时自愈，正常容差大于心跳阈值
