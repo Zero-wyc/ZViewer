@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"zviewer/backend/internal/easytier"
 	"zviewer/backend/internal/ratelimit"
 	"zviewer/backend/internal/store"
 	"zviewer/backend/internal/voicertc"
@@ -112,6 +113,9 @@ type Service struct {
 	// NMS 报告 OBS WHIP 推流可用性与各许可的发布状态（字段名沿用旧接口，实现是 whip.Manager）
 	NMS StreamPushService
 
+	// Easytier 是桌面端上报的 EasyTier 组网提示；CLI 注册或状态变化时下发
+	Easytier *easytier.Store
+
 	voiceRTC *voicertc.Service
 
 	// movieLister 由 api 层注入（DTO 定义在那边）
@@ -166,6 +170,8 @@ type Deps struct {
 	NMS StreamPushService
 	// VoiceRTC 是语音控制面（自建 SFU）。不传时语音不可用（媒体端口没起来）
 	VoiceRTC *voicertc.Service
+	// Easytier 是桌面端上报的 EasyTier 组网提示；不传时自动创建空存储
+	Easytier *easytier.Store
 }
 
 // NewService 构造房间服务
@@ -176,6 +182,9 @@ func NewService(deps Deps) *Service {
 	}
 	if deps.NMS == nil {
 		deps.NMS = whip.New(whip.Options{})
+	}
+	if deps.Easytier == nil {
+		deps.Easytier = easytier.NewStore()
 	}
 	svc := &Service{
 		DB:        deps.DB,
@@ -193,6 +202,7 @@ func NewService(deps Deps) *Service {
 		MusicQueue: store.NewMusicQueue(deps.DB),
 		Music:      deps.Music,
 		NMS:        deps.NMS,
+		Easytier:   deps.Easytier,
 
 		states:          make(map[string]*RuntimeState),
 		timers:          make(map[string]*time.Timer),
@@ -204,6 +214,14 @@ func NewService(deps Deps) *Service {
 	}
 	svc.voiceRTC = deps.VoiceRTC
 	return svc
+}
+
+// SetEasytier 绑定共享的 EasyTier 提示存储：API 层负责接收桌面端上报，
+// 房间层负责向 CLI 下发，两边必须指向同一个实例。
+func (s *Service) SetEasytier(store *easytier.Store) {
+	if store != nil {
+		s.Easytier = store
+	}
 }
 
 // OnRoomClosed 注册房间关闭回调。只在装配期调用，不加锁

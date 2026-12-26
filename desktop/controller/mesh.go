@@ -91,29 +91,40 @@ func (c *Controller) NewMeshCredentials() map[string]any {
 	return map[string]any{"networkName": RandomMeshName(), "networkSecret": RandomMeshSecret()}
 }
 
-// MeshInvite 生成可以整段发给朋友的入网说明。
-func (c *Controller) MeshInvite() (string, error) {
+// meshCredentials 返回当前生效的 EasyTier 网络名与密钥。
+// form 模式的密钥存在加密存储里；config 模式以用户那份 TOML 为准。
+func (c *Controller) meshCredentials() (name, secret string, err error) {
 	config := c.store.Value
-	name, secret := config.Mesh.NetworkName, ""
 	if config.Mesh.Mode == "config" {
-		// 配置模式下凭据写在用户那份 TOML 里，从这里读出来。
-		raw, err := os.ReadFile(c.MeshCustomPath())
-		if err != nil {
-			return "", errors.New("请先在配置文件模式下保存 EasyTier 配置")
+		raw, readErr := os.ReadFile(c.MeshCustomPath())
+		if readErr != nil {
+			return "", "", errors.New("请先在配置文件模式下保存 EasyTier 配置")
 		}
 		name, secret = meshIdentityFromTOML(string(raw))
 		if name == "" || secret == "" {
-			return "", errors.New("配置文件里缺少 network_name 或 network_secret")
+			return "", "", errors.New("配置文件里缺少 network_name 或 network_secret")
 		}
-	} else {
-		value, err := c.store.MeshSecret()
-		if err != nil {
-			return "", errors.New("组网密钥无法解密，请重新填写网络密钥")
-		}
-		if strings.TrimSpace(value) == "" {
-			return "", errors.New("请先填写网络密钥")
-		}
-		secret = value
+		return name, secret, nil
+	}
+	value, secretErr := c.store.MeshSecret()
+	if secretErr != nil {
+		return "", "", errors.New("组网密钥无法解密，请重新填写网络密钥")
+	}
+	if strings.TrimSpace(value) == "" {
+		return "", "", errors.New("请先填写网络密钥")
+	}
+	if strings.TrimSpace(config.Mesh.NetworkName) == "" {
+		return "", "", errors.New("请先填写网络名称")
+	}
+	return config.Mesh.NetworkName, value, nil
+}
+
+// MeshInvite 生成可以整段发给朋友的入网说明。
+func (c *Controller) MeshInvite() (string, error) {
+	config := c.store.Value
+	name, secret, err := c.meshCredentials()
+	if err != nil {
+		return "", err
 	}
 	meshConfig := config.Mesh
 	meshConfig.NetworkName = name
@@ -139,6 +150,8 @@ func (c *Controller) ProbePublicPeers(list []string) []MeshPeerProbe {
 
 // AutoStartMesh 在控制台启动后按配置入网；失败只记日志，不阻塞界面。
 func (c *Controller) AutoStartMesh() {
+	// 心跳与启动时的一次同步不依赖组网是否开启：后端重启后也能重新拿到状态
+	c.startEasytierHintLoop()
 	config := c.store.Value
 	if !config.Mesh.Enabled {
 		return

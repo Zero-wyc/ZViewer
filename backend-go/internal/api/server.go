@@ -19,6 +19,7 @@ import (
 	"zviewer/backend/internal/cms"
 	"zviewer/backend/internal/config"
 	"zviewer/backend/internal/danmaku"
+	"zviewer/backend/internal/easytier"
 	"zviewer/backend/internal/ftp"
 	"zviewer/backend/internal/hghub"
 	"zviewer/backend/internal/httpx"
@@ -100,6 +101,8 @@ type Deps struct {
 	Socket *sio.Server
 	// PiikShare 是 Piik 信令桥接层，为 nil 时 /signal 与凭证端点报不可用
 	PiikShare *piikbridge.Bridge
+	// Easytier 是桌面端上报的 EasyTier 组网提示，供 CLI 注册后自动直连
+	Easytier *easytier.Store
 }
 
 // Server 持有路由所需的全部依赖
@@ -141,6 +144,10 @@ func New(deps Deps) *Server {
 		// 客户端自带 token 与 raw_url 缓存，全进程共用一个实例，单测不必显式注入
 		deps.OpenList = openlist.NewClient()
 	}
+	if deps.Easytier == nil {
+		// 未显式注入时也要有可用实例：桌面端上报和 CLI 下发必须看到同一份状态
+		deps.Easytier = easytier.NewStore()
+	}
 	s := &Server{
 		Deps: deps,
 
@@ -158,6 +165,7 @@ func New(deps Deps) *Server {
 	}
 	// 房间层要按房间读影片 DTO，DTO 定义在 api 包，只能反向注入
 	if deps.RoomSvc != nil {
+		deps.RoomSvc.SetEasytier(deps.Easytier)
 		deps.RoomSvc.SetMovieLister(s.movieList)
 		// 模型库落在 uploads 目录，room 包不感知磁盘布局
 		deps.RoomSvc.SetLive2DModelChecker(s.live2DModelExists)
@@ -205,6 +213,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerMusicRoutes(mux)
 	// 桌面壳（Windows 控制台）：能力探测与评论独立窗拉起
 	s.registerDesktopWindowRoutes(mux)
+	// 桌面壳上报 EasyTier 组网状态，供 CLI 收到提示后自动入网直连
+	s.registerEasytierRoutes(mux)
 	s.registerUpdaterRoutes(mux)
 	s.registerVoiceRoutes(mux)
 	// 爬虫引擎代理：网页端经此转发本机桌面引擎，无引擎时返回 503

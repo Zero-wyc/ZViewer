@@ -131,11 +131,38 @@ func (s *Service) handleCliRegister(sc *sio.Socket, args []json.RawMessage) {
 	sc.Join(cliAgentsRoom)
 
 	s.Hub.EmitTo(sc.ID, "cli-registered", map[string]any{})
+	// 注册完成后立刻补一份 EasyTier 提示：CLI 可能是在服务端组网就绪之后
+	// 才连上的，只能靠这次主动下发知道可以走虚拟局域网直连。
+	s.emitEasytierHint(sc.ID)
 	// 全局广播，各房间前端按用户名过滤
 	s.Hub.EmitGlobal("cli-agent-available", info)
 
 	s.Logger.Printf("[CLI] 代理注册: socketId=%s user=%s source=%s proxyUrl=%s",
 		sc.ID, derefString(info.User), derefString(info.ResolveSource), normalized)
+}
+
+// emitEasytierHint 向单个 CLI 连接推送当前 EasyTier 提示。
+// 就绪时发完整入网参数（含网络密钥），否则明确发 ready=false 清掉旧提示。
+func (s *Service) emitEasytierHint(socketID string) {
+	if s.Hub == nil || socketID == "" {
+		return
+	}
+	hint, ok := s.Easytier.Snapshot()
+	if !ok {
+		s.Hub.EmitTo(socketID, "easytier-hint", map[string]any{"ready": false})
+		return
+	}
+	s.Hub.EmitTo(socketID, "easytier-hint", hint)
+}
+
+// PublishEasytierHint 在桌面端上报状态变化后广播给所有已注册 CLI。
+func (s *Service) PublishEasytierHint() {
+	if s.Hub == nil || s.Easytier == nil {
+		return
+	}
+	for _, id := range s.Hub.SocketIDs(cliAgentsRoom) {
+		s.emitEasytierHint(id)
+	}
 }
 
 // handleCliListAgents 返回服务器上所有已注册的 CLI 代理

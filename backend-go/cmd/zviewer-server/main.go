@@ -29,6 +29,7 @@ import (
 	"zviewer/backend/internal/crawler"
 	"zviewer/backend/internal/danmaku"
 	"zviewer/backend/internal/db"
+	"zviewer/backend/internal/easytier"
 	"zviewer/backend/internal/hghub"
 	"zviewer/backend/internal/instance"
 	"zviewer/backend/internal/kazumi"
@@ -391,6 +392,8 @@ func main() {
 		Logger: log.Default(),
 	})
 
+	// EasyTier 提示在房间层（下发给 CLI）与 API 层（接收桌面端上报）共用同一份
+	easytierStore := easytier.NewStore()
 	roomSvc = room.NewService(room.Deps{
 		DB:       conn,
 		Rooms:    rooms,
@@ -407,6 +410,7 @@ func main() {
 		NMS:      whipManager,
 
 		VoiceRTC: voiceRTC,
+		Easytier: easytierStore,
 	})
 
 	if piikShare != nil {
@@ -486,6 +490,7 @@ func main() {
 		NCM:           ncm.NewService(conn),
 		Whip:          whipManager,
 		VoiceRTC:      voiceRTC,
+		Easytier:      easytierStore,
 	})
 
 	// 心跳每 2s 推进进度、每 30s 清理陈旧缓存，必须在接客前启动

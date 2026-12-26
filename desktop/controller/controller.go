@@ -190,6 +190,13 @@ type Controller struct {
 	emitMu    sync.Mutex
 	emitTimer *time.Timer
 	emitAt    time.Time
+
+	// EasyTier 提示同步（见 easytier_sync.go）：去重、错误限流与心跳只起一次。
+	easytierSyncMu     sync.Mutex
+	easytierLastBody   string
+	easytierLastSentAt time.Time
+	easytierErrorAt    time.Time
+	easytierLoopOnce   sync.Once
 }
 
 func New(opts Options) (*Controller, error) {
@@ -231,7 +238,7 @@ func New(opts Options) (*Controller, error) {
 	c.desktopToken = hex.EncodeToString(desktopToken)
 	c.certs = NewCertificates(c.dir, c.log)
 	c.cli = NewCliProxy(c.root, opts.CliExecutable, c.hostExe, c.kill, c.verifyCli, c.log, c.emit)
-	c.mesh = NewMeshManager(c.root, filepath.Join(c.dir, "mesh"), c.hostExe, c.kill, c.log, c.emit)
+	c.mesh = NewMeshManager(c.root, filepath.Join(c.dir, "mesh"), c.hostExe, c.kill, c.log, c.meshChanged)
 	c.log("桌面控制台已就绪；配置将在下次启动自动读取", "console", "INFO")
 	return c, nil
 }
@@ -876,6 +883,8 @@ func (c *Controller) startBackend() (any, error) {
 				scheme = "https"
 			}
 			c.log(fmt.Sprintf("服务已就绪：%s://localhost:%d，PID %d", scheme, config.Port, proc.Pid()), "backend", "INFO")
+			// 后端刚起来时内存里还没有 EasyTier 提示，补报一次当前组网状态
+			go c.syncEasytierHint()
 			if config.Cli.AutoStart {
 				if _, err := c.cli.Start(config.Cli.Port); err != nil {
 					c.log("高画质代理启动失败："+err.Error(), "cli", "ERROR")
