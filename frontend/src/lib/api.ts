@@ -1,7 +1,7 @@
 /**
  * 统一 fetch 封装与后端地址配置中心。
  * apiFetch 自动带 credentials，401/403 时 refresh 一次并重试原请求，失败时把原响应交给调用方。
- * 自定义地址持久化在 localStorage：API_URL、SOCKET_URL、FLV_BASE_URL、RTMP_PORT。
+ * 自定义地址持久化在 localStorage：API_URL、SOCKET_URL。
  * 鉴权：HTTPS 用 httpOnly cookie，HTTP 用 Bearer 头（见 lib/authTransport.ts）
  */
 import {
@@ -20,8 +20,6 @@ export {
 
 const CUSTOM_API_URL_KEY = 'zviewer-custom-api-url'
 const CUSTOM_SOCKET_URL_KEY = 'zviewer-custom-socket-url'
-const CUSTOM_FLV_BASE_URL_KEY = 'zviewer-custom-flv-base-url'
-const CUSTOM_RTMP_PORT_KEY = 'zviewer-custom-rtmp-port'
 
 function readStored(key: string): string | null {
   try {
@@ -46,8 +44,6 @@ function ensureProtocol(url: string): string {
 
 const rawApiUrl = normalizeUrl(import.meta.env.VITE_API_URL || '')
 const rawSocketUrl = normalizeUrl(import.meta.env.VITE_SOCKET_URL || '')
-const rawFlvBaseUrl = normalizeUrl(import.meta.env.VITE_FLV_BASE_URL || '')
-const rawRtmpPort = (import.meta.env.VITE_RTMP_PORT || '3334').toString()
 
 /** 从 localStorage 实时读取自定义值 */
 function getStored(key: string): string | null {
@@ -70,28 +66,11 @@ function computeSocketUrl(): string {
   )
 }
 
-function computeFlvBaseUrl(): string {
-  // 默认走相对路径 /live，由后端反代到媒体端口；显式配置时才用绝对地址
-  return ensureProtocol(
-    getStored(CUSTOM_FLV_BASE_URL_KEY) || rawFlvBaseUrl || ''
-  )
-}
-
-function computeRtmpPort(): string {
-  return getStored(CUSTOM_RTMP_PORT_KEY) || rawRtmpPort
-}
-
 /** REST API 地址（自定义 > 环境变量 > 页面 origin），模块加载时算一次；最新值用 getApiUrl() */
 export let API_URL = computeApiUrl()
 
 /** socket.io 信令地址，未单独设置时跟随 API_URL */
 export let SOCKET_URL = computeSocketUrl()
-
-/** HTTP-FLV 拉流地址，默认 '' 走后端反代的 /live，可显式设置绝对地址 */
-export let FLV_BASE_URL = computeFlvBaseUrl()
-
-/** 当前 RTMP 推流端口 */
-export let RTMP_PORT = computeRtmpPort()
 
 /** 实时读取 REST API 地址 */
 export function getApiUrl(): string {
@@ -101,27 +80,6 @@ export function getApiUrl(): string {
 /** 实时读取 socket.io 地址 */
 export function getSocketUrl(): string {
   return computeSocketUrl()
-}
-
-/** 实时读取 FLV 拉流地址 */
-export function getFlvBaseUrl(): string {
-  return computeFlvBaseUrl()
-}
-
-/** 实时读取 RTMP 推流端口 */
-export function getRtmpPort(): string {
-  return computeRtmpPort()
-}
-
-/** RTMP 推流主机名：优先取自定义 API 地址的 hostname，否则用当前页面 hostname */
-export function getRtmpHost(): string {
-  const apiUrl = getApiUrl()
-  try {
-    const parsed = new URL(apiUrl)
-    return parsed.hostname
-  } catch {
-    return window.location.hostname
-  }
 }
 
 function setStored(key: string, value: string): void {
@@ -160,30 +118,6 @@ export function setCustomSocketUrl(url: string): void {
   const normalized = url ? ensureProtocol(normalizeUrl(url)) : ''
   setStored(CUSTOM_SOCKET_URL_KEY, normalized)
   SOCKET_URL = computeSocketUrl()
-}
-
-/** 自定义 FLV 拉流地址 */
-export function getCustomFlvBaseUrl(): string {
-  return getStored(CUSTOM_FLV_BASE_URL_KEY) || ''
-}
-
-/** 设置 FLV 拉流地址，空字符串恢复默认推断 */
-export function setCustomFlvBaseUrl(url: string): void {
-  const normalized = url ? ensureProtocol(normalizeUrl(url)) : ''
-  setStored(CUSTOM_FLV_BASE_URL_KEY, normalized)
-  FLV_BASE_URL = computeFlvBaseUrl()
-}
-
-/** 自定义 RTMP 推流端口 */
-export function getCustomRtmpPort(): string {
-  return getStored(CUSTOM_RTMP_PORT_KEY) || ''
-}
-
-/** 设置 RTMP 推流端口，空字符串恢复默认 */
-export function setCustomRtmpPort(port: string): void {
-  const normalized = port ? port.toString().trim() : ''
-  setStored(CUSTOM_RTMP_PORT_KEY, normalized)
-  RTMP_PORT = computeRtmpPort()
 }
 
 type RequestOptions = Omit<RequestInit, 'headers'> & {

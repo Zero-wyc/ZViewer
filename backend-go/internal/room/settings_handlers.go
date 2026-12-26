@@ -125,7 +125,10 @@ func (s *Service) handleUpdateRoomMode(sc *sio.Socket, args []json.RawMessage, a
 	}
 
 	if s.Hub != nil {
-		s.Hub.EmitRoom(payload.RoomID, "room-mode-changed", map[string]any{"mode": payload.Mode})
+		s.Hub.EmitRoom(payload.RoomID, "room-mode-changed", map[string]any{
+			"roomId": payload.RoomID,
+			"mode":   payload.Mode,
+		})
 	}
 	ackOK(ack, map[string]any{"mode": payload.Mode})
 }
@@ -176,7 +179,7 @@ func (s *Service) handleUpdateRoomSettings(sc *sio.Socket, args []json.RawMessag
 
 	// 密码只认字符串，trim 后为空表示清空，密文列写 NULL
 	if pw, ok := jsonString(payload.Password); ok {
-		trimmed := strings.TrimSpace(pw)
+		trimmed := normalizeRoomPassword(pw)
 		if trimmed == "" {
 			empty := ""
 			patch.Password = &empty
@@ -225,6 +228,7 @@ func (s *Service) handleUpdateRoomSettings(sc *sio.Socket, args []json.RawMessag
 			password = *effectivePassword
 		}
 		s.Hub.EmitRoom(payload.RoomID, "room-settings-updated", map[string]any{
+			"roomId":          payload.RoomID,
 			"password":        password,
 			"maxViewers":      effectiveMax,
 			"requireApproval": effectiveApproval,

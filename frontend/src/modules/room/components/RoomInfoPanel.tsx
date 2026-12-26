@@ -162,8 +162,13 @@ export function RoomInfoPanel({
   useEffect(() => {
     if (!socket) return
 
-    const handleViewerMuted = (payload: { userId: number; muted: boolean }) => {
+    const handleViewerMuted = (payload: {
+      roomId?: string
+      userId: number
+      muted: boolean
+    }) => {
       if (!payload || typeof payload.userId !== 'number') return
+      if (payload.roomId && payload.roomId !== roomId) return
       if (payload.muted) {
         addMutedViewer(payload.userId)
       } else {
@@ -182,11 +187,13 @@ export function RoomInfoPanel({
     }
 
     const handleHostTransferred = (payload: {
+      roomId?: string
       newHostSocketId: string
       oldHostSocketId: string
       newOwnerUserId: number | null
     }) => {
       if (!payload) return
+      if (payload.roomId && payload.roomId !== roomId) return
       // 按 socket.id 判断自己是否为新房主
       const mySocketId = socket?.id
       if (payload.newHostSocketId === mySocketId) {
@@ -201,11 +208,13 @@ export function RoomInfoPanel({
     }
 
     const handleRoomSettingsUpdated = (payload: {
+      roomId?: string
       password: string | null
       maxViewers: number
       requireApproval: boolean
     }) => {
       if (!payload) return
+      if (payload.roomId && payload.roomId !== roomId) return
       setRoomSettings({
         password: payload.password,
         maxViewers: payload.maxViewers,
@@ -213,7 +222,11 @@ export function RoomInfoPanel({
       })
     }
 
-    const handleViewerKicked = (payload: { reason?: string }) => {
+    const handleViewerKicked = (payload: {
+      roomId?: string
+      reason?: string
+    }) => {
+      if (payload?.roomId && payload.roomId !== roomId) return
       message.error(payload?.reason || t('您已被房主移出房间'))
       // 退出房间由全局导航处理
     }
@@ -231,6 +244,7 @@ export function RoomInfoPanel({
     }
   }, [
     socket,
+    roomId,
     addMutedViewer,
     removeMutedViewer,
     setRoomSettings,

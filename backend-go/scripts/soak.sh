@@ -67,7 +67,6 @@ echo "=== 启动 Go（端口 $PORT，soak ${SOAK_SECONDS}s）==="
   CONFIG_DIR="$CFG" \
   UPLOADS_DIR="$UPLOADS" \
   PROJECT_ROOT="$ROOT" \
-  NMS_HTTP_FLV_URL="http://127.0.0.1:1" \
   "$GOBIN" > "$WORK/go.log" 2>&1
 ) &
 GO_PID=$!

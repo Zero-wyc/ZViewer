@@ -1,22 +1,36 @@
 package api_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"net"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
-	"time"
-	"zviewer/backend/internal/auth"
-	"zviewer/backend/internal/nms"
+
+	"zviewer/backend/internal/share/piikbridge"
 	"zviewer/backend/internal/store"
+	"zviewer/backend/internal/whip"
 )
+
+// stubSignal 满足 whip.HostSignaler，配置接口与端点鉴权用例不会真的拨号
+type stubSignal struct{}
+
+func (stubSignal) Host(string) (piikbridge.Credentials, error) {
+	return piikbridge.Credentials{}, errors.New("not used")
+}
+func (stubSignal) Viewer(string) (piikbridge.Credentials, error) {
+	return piikbridge.Credentials{}, errors.New("not used")
+}
+func (stubSignal) SiteTicket(string) string          { return "ticket" }
+func (stubSignal) LoopbackOrigin() string            { return "http://127.0.0.1:1" }
+func (stubSignal) SetRoomSfuOnly(string, bool) error { return nil }
+
+func newStubWhip() *whip.Manager {
+	return whip.New(whip.Options{Signal: stubSignal{}})
+}
 
 // insertPushRoom 插一个投屏房间，streamKey 可为 nil
 func (e *testEnv) insertPushRoom(t *testing.T, roomID, mode string, streamKey *string) {
@@ -103,8 +117,47 @@ func TestObsConfigRejectsNonScreenShareRoom(t *testing.T) {
 	}
 }
 
-func TestObsConfigGeneratesStreamKey(t *testing.T) {
+func TestObsConfigRejectsWebrtcShareMethod(t *testing.T) {
+	env := newTestEnvFull(t, nil, newStubWhip())
+	defer env.teardown()
+	userID := env.seedUser(t, "alice", "pass1234", "user", "active")
+	token := env.token(t, userID, "user", "alice")
+	env.insertPushRoom(t, "PUSH0009", "screen-share", nil)
+	env.conn.Exec(`UPDATE room SET ownerUserId=?, shareMethod='webrtc' WHERE roomId=?`, userID, "PUSH0009")
+
+	resp, body := env.doObsConfig(t, "PUSH0009", token, "")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("WebRTC 子模式应 400，得到 %d（%s）", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "未启用 OBS 推流") {
+		t.Fatalf("400 文案不对: %s", body)
+	}
+}
+
+func TestObsConfigUnavailableWithoutWhip(t *testing.T) {
 	env := newTestEnv(t)
+	defer env.teardown()
+	userID := env.seedUser(t, "alice", "pass1234", "user", "active")
+	token := env.token(t, userID, "user", "alice")
+	env.insertPushRoom(t, "PUSH0008", "screen-share", nil)
+	env.conn.Exec(`UPDATE room SET ownerUserId=? WHERE roomId=?`, userID, "PUSH0008")
+
+	resp, body := env.doObsConfig(t, "PUSH0008", token, "")
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("WHIP 未启用应 503，得到 %d（%s）", resp.StatusCode, body)
+	}
+}
+
+type whipConfigBody struct {
+	Success bool   `json:"success"`
+	Server  string `json:"server"`
+	Token   string `json:"token"`
+	Key     string `json:"key"`
+	Message string `json:"message"`
+}
+
+func TestObsConfigGeneratesStreamKey(t *testing.T) {
+	env := newTestEnvFull(t, nil, newStubWhip())
 	defer env.teardown()
 	userID := env.seedUser(t, "alice", "pass1234", "user", "active")
 	token := env.token(t, userID, "user", "alice")
@@ -115,89 +168,49 @@ func TestObsConfigGeneratesStreamKey(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("应 200，得到 %d（%s）", resp.StatusCode, body)
 	}
-	if got := resp.Header.Get("Content-Disposition"); got != `attachment; filename="zviewer-obs-config.json"` {
-		t.Fatalf("Content-Disposition 不对: %q", got)
+	if got := resp.Header.Get("Content-Disposition"); got != "" {
+		t.Fatalf("WHIP 配置不应作为附件下载: %q", got)
 	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/json; charset=utf-8" {
-		t.Fatalf("Content-Type 不对: %q", ct)
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
 	}
-	if strings.HasSuffix(body, "\n") {
-		t.Fatal("响应体不应带尾换行（Node 的 res.json 不带）")
-	}
-
-	var cfg struct {
-		CurrentScene string `json:"current_scene"`
-		SceneOrder   []struct {
-			Name string `json:"name"`
-		} `json:"scene_order"`
-		Sources []struct {
-			Name     string `json:"name"`
-			ID       string `json:"id"`
-			Settings struct {
-				Server  string `json:"server"`
-				Key     string `json:"key"`
-				UseAuth *bool  `json:"use_auth"`
-			} `json:"settings"`
-			VersionedID string `json:"versioned_id"`
-		} `json:"sources"`
-		Service struct {
-			Type     string `json:"type"`
-			Settings struct {
-				Server string `json:"server"`
-				Key    string `json:"key"`
-			} `json:"settings"`
-		} `json:"service"`
-	}
+	var cfg whipConfigBody
 	if err := json.Unmarshal([]byte(body), &cfg); err != nil {
 		t.Fatalf("响应不是合法 JSON: %v（%s）", err, body)
 	}
-
-	if cfg.CurrentScene != "ZViewer 推流" {
-		t.Errorf("current_scene = %q", cfg.CurrentScene)
+	if !cfg.Success {
+		t.Fatalf("success 应为 true: %s", body)
 	}
-	if len(cfg.SceneOrder) != 1 || cfg.SceneOrder[0].Name != "ZViewer 推流" {
-		t.Errorf("scene_order 不对: %+v", cfg.SceneOrder)
+	if len(cfg.Key) != 8 {
+		t.Fatalf("许可长度 = %d, want 8（%q）", len(cfg.Key), cfg.Key)
 	}
-	if len(cfg.Sources) != 2 {
-		t.Fatalf("sources 应有 2 项，实际 %d", len(cfg.Sources))
+	const wantServer = "http://media.example.com:3333/whip/"
+	if cfg.Server != wantServer+cfg.Key {
+		t.Fatalf("WHIP 地址 = %q, want %q", cfg.Server, wantServer+cfg.Key)
 	}
-	if cfg.Sources[0].ID != "scene" || cfg.Sources[0].VersionedID != "scene" {
-		t.Errorf("sources[0] 应为场景，实际 %+v", cfg.Sources[0])
+	if len(cfg.Token) < 32 {
+		t.Fatalf("Bearer 令牌过短: %q", cfg.Token)
 	}
-	if cfg.Sources[1].ID != "rtmp_output" || cfg.Sources[1].VersionedID != "rtmp_output" {
-		t.Errorf("sources[1] 应为 rtmp_output，实际 %+v", cfg.Sources[1])
-	}
-
-	const wantServer = "rtmp://media.example.com:3334/live"
-	if cfg.Sources[1].Settings.Server != wantServer {
-		t.Errorf("推流地址 = %q, want %q", cfg.Sources[1].Settings.Server, wantServer)
-	}
-	if cfg.Sources[1].Settings.UseAuth == nil || *cfg.Sources[1].Settings.UseAuth {
-		t.Error("use_auth 应为 false 且键存在")
-	}
-	if cfg.Service.Type != "rtmp_custom" {
-		t.Errorf("service.type = %q", cfg.Service.Type)
-	}
-	if cfg.Service.Settings.Server != wantServer || cfg.Service.Settings.Key == "" {
-		t.Errorf("service.settings 不对: %+v", cfg.Service.Settings)
-	}
-
-	key := cfg.Sources[1].Settings.Key
-	if len(key) != 8 {
-		t.Fatalf("推流码长度 = %d, want 8（%q）", len(key), key)
-	}
-	if cfg.Service.Settings.Key != key {
-		t.Error("两个位置的推流码必须一致")
-	}
-	// 生成的码必须落库，下次下载配置要拿到同一个码
+	// 生成的许可必须落库，再次获取配置仍拿到同一地址与令牌
 	stored := env.roomStreamKey(t, "PUSH0003")
-	if stored == nil || *stored != key {
-		t.Fatalf("推流码未落库: stored=%v key=%q", stored, key)
+	if stored == nil || *stored != cfg.Key {
+		t.Fatalf("许可未落库: stored=%v key=%q", stored, cfg.Key)
+	}
+	resp2, body2 := env.doObsConfig(t, "PUSH0003", token, "media.example.com:3333")
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("再次获取应 200，得到 %d（%s）", resp2.StatusCode, body2)
+	}
+	var again whipConfigBody
+	if err := json.Unmarshal([]byte(body2), &again); err != nil {
+		t.Fatal(err)
+	}
+	if again.Server != cfg.Server || again.Token != cfg.Token {
+		t.Fatalf("再次获取配置发生变化: %+v -> %+v", cfg, again)
 	}
 }
 
 func TestObsConfigReusesExistingStreamKey(t *testing.T) {
-	env := newTestEnv(t)
+	env := newTestEnvFull(t, nil, newStubWhip())
 	defer env.teardown()
 	userID := env.seedUser(t, "alice", "pass1234", "user", "active")
 	token := env.token(t, userID, "user", "alice")
@@ -209,16 +222,20 @@ func TestObsConfigReusesExistingStreamKey(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("应 200，得到 %d（%s）", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, existing) {
-		t.Fatalf("应复用已有推流码 %q，实际响应 %s", existing, body)
+	var cfg whipConfigBody
+	if err := json.Unmarshal([]byte(body), &cfg); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v（%s）", err, body)
+	}
+	if cfg.Key != existing || cfg.Server != "http://media.example.com/whip/"+existing {
+		t.Fatalf("应复用已有许可 %q，实际 %+v", existing, cfg)
 	}
 	if stored := env.roomStreamKey(t, "PUSH0004"); stored == nil || *stored != existing {
-		t.Fatalf("已有推流码被覆盖: %v", stored)
+		t.Fatalf("已有许可被覆盖: %v", stored)
 	}
 }
 
 func TestObsConfigMigratesLegacyKeyOnceUnderConcurrentDownloads(t *testing.T) {
-	env := newTestEnv(t)
+	env := newTestEnvFull(t, nil, newStubWhip())
 	defer env.teardown()
 	userID := env.seedUser(t, "obs-owner", "pass1234", "user", "active")
 	token := env.token(t, userID, "user", "obs-owner")
@@ -243,15 +260,10 @@ func TestObsConfigMigratesLegacyKeyOnceUnderConcurrentDownloads(t *testing.T) {
 		t.Fatal("旧 32 位码未迁移为八位")
 	}
 	for rec := range responses {
-		var cfg struct {
-			Service struct {
-				Settings struct {
-					Key string `json:"key"`
-				} `json:"settings"`
-			} `json:"service"`
-		}
-		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &cfg) != nil || cfg.Service.Settings.Key != *stored {
-			t.Fatalf("并发配置未返回同一个已保存的八位码：%d %s", rec.Code, rec.Body.String())
+		var cfg whipConfigBody
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &cfg) != nil ||
+			cfg.Key != *stored || !strings.HasSuffix(cfg.Server, "/whip/"+*stored) {
+			t.Fatalf("并发配置未返回同一个已保存的许可：%d %s", rec.Code, rec.Body.String())
 		}
 	}
 	// 房主不匹配或房间已关闭时不能改写推流码
@@ -265,211 +277,155 @@ func TestObsConfigMigratesLegacyKeyOnceUnderConcurrentDownloads(t *testing.T) {
 	}
 }
 
-// TestObsConfigHonorsServerHostEnv 覆盖 SERVER_HOST 与 RTMP_PORT 显式配置
-func TestObsConfigHonorsServerHostEnv(t *testing.T) {
-	t.Setenv("SERVER_HOST", "push.example.com")
-	t.Setenv("RTMP_PORT", "1935")
-	t.Setenv("NMS_HTTP_FLV_URL", "http://127.0.0.1:1") // 探测必然失败，本用例不关心
-
-	env := newTestEnv(t)
+func TestObsConfigUsesForwardedHeadersOnlyFromTrustedProxy(t *testing.T) {
+	env := newTestEnvFull(t, nil, newStubWhip())
 	defer env.teardown()
 	userID := env.seedUser(t, "alice", "pass1234", "user", "active")
 	token := env.token(t, userID, "user", "alice")
 	env.insertPushRoom(t, "PUSH0005", "screen-share", nil)
 	env.conn.Exec(`UPDATE room SET ownerUserId=? WHERE roomId=?`, userID, "PUSH0005")
 
-	resp, body := env.doObsConfig(t, "PUSH0005", token, "192.168.1.10:3333")
+	request := func(remote string) whipConfigBody {
+		req := httptest.NewRequest(http.MethodGet, "/api/stream-push/obs-config/PUSH0005", nil)
+		req.Host = "internal.local:3333"
+		req.RemoteAddr = remote + ":50000"
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Forwarded-Host", "media.example.com")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("应 200，得到 %d（%s）", rec.Code, rec.Body.String())
+		}
+		var cfg whipConfigBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+
+	t.Setenv("TRUSTED_PROXY_CIDRS", "10.0.0.0/8")
+	if cfg := request("10.1.2.3"); !strings.HasPrefix(cfg.Server, "https://media.example.com/whip/") {
+		t.Fatalf("受信代理的转发头未生效: %+v", cfg)
+	}
+	if cfg := request("203.0.113.7"); !strings.HasPrefix(cfg.Server, "http://internal.local:3333/whip/") {
+		t.Fatalf("非受信来源不应采信转发头: %+v", cfg)
+	}
+}
+
+// whipRequest 向 /whip 路径发请求
+func (e *testEnv) whipRequest(t *testing.T, method, path, token, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func (e *testEnv) issueWhipPermit(t *testing.T, roomID, token string) whipConfigBody {
+	t.Helper()
+	resp, body := e.doObsConfig(t, roomID, token, "media.example.com:3333")
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("应 200，得到 %d（%s）", resp.StatusCode, body)
+		t.Fatalf("获取配置失败: %d %s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, "rtmp://push.example.com:1935/live") {
-		t.Fatalf("SERVER_HOST/RTMP_PORT 未生效: %s", body)
-	}
-}
-
-// upstreamCapture 记录假 NMS 收到的请求，顺序执行无需加锁
-type upstreamCapture struct {
-	path string
-	ua   string
-}
-
-// newPushUpstream 起一个假 NMS，/live/ABCD1234.flv 回固定 FLV 字节，其余 404
-func newPushUpstream(t *testing.T, payload []byte) (*httptest.Server, *upstreamCapture) {
-	t.Helper()
-	capture := &upstreamCapture{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		capture.path = r.URL.Path
-		if r.URL.RawQuery != "" {
-			capture.path += "?" + r.URL.RawQuery
-		}
-		capture.ua = r.Header.Get("User-Agent")
-		if r.URL.Path != "/live/ABCD1234.flv" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		w.Header().Set("Content-Type", "video/x-flv")
-		w.Header().Set("Accept-Ranges", "bytes")
-		_, _ = w.Write(payload)
-	}))
-	t.Cleanup(srv.Close)
-	return srv, capture
-}
-
-func TestLiveProxyForwardsFLV(t *testing.T) {
-	payload := []byte("FLV\x01\x05fake-stream-bytes")
-	upstream, capture := newPushUpstream(t, payload)
-	t.Setenv("NMS_HTTP_FLV_URL", upstream.URL)
-
-	env := newTestEnv(t)
-	defer env.teardown()
-
-	req := httptest.NewRequest(http.MethodGet, env.watchURL(t), nil)
-	req.Header.Set("User-Agent", "OBS-Test/1.0")
-	rec := httptest.NewRecorder()
-	env.handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("应 200，得到 %d（%s）", rec.Code, rec.Body.String())
-	}
-	if got := rec.Header().Get("Content-Type"); got != "video/x-flv" {
-		t.Errorf("Content-Type = %q", got)
-	}
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Errorf("ACAO = %q, want *", got)
-	}
-	if got := rec.Header().Get("X-Accel-Buffering"); got != "no" {
-		t.Errorf("X-Accel-Buffering = %q, want no", got)
-	}
-	if got := rec.Header().Get("Cache-Control"); got != "no-transform" {
-		t.Errorf("Cache-Control = %q", got)
-	}
-	if !bytes.Equal(rec.Body.Bytes(), payload) {
-		t.Errorf("转发的字节不一致: %q", rec.Body.Bytes())
-	}
-	// 上游必须收到完整原始 URI，含查询串
-	if !strings.HasPrefix(capture.path, "/live/ABCD1234.flv?ticket=") {
-		t.Errorf("上游路径 = %q", capture.path)
-	}
-	if capture.ua != "OBS-Test/1.0" {
-		t.Errorf("客户端 UA 未透传: %q", capture.ua)
-	}
-}
-
-// TestLiveProxyServesEmbeddedFLVInProcess 验证内嵌模式下 /live 由进程内媒体服务处理
-// 没有 OBS 推流时回 404「该推流未开始」，房间号到推流码的改写仍要通过权限复核
-func TestLiveProxyServesEmbeddedFLVInProcess(t *testing.T) {
-	media := nms.New(nms.Config{RtmpPort: freeTCPPort(t), Embedded: true, BindHost: "127.0.0.1"})
-	media.SetLogger(t.Logf)
-	if err := media.Start(); err != nil {
-		t.Fatalf("启动内嵌媒体服务失败: %v", err)
-	}
-	t.Cleanup(func() { _ = media.Close(context.Background()) })
-
-	env := newTestEnvFull(t, nil, media)
-	defer env.teardown()
-
-	req := httptest.NewRequest(http.MethodGet, env.watchURL(t), nil)
-	rec := httptest.NewRecorder()
-	env.handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("应 404（媒体服务：该推流未开始），得到 %d：%s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "该推流未开始") {
-		t.Fatalf("未走进程内直出: %s", rec.Body.String())
-	}
-}
-
-// freeTCPPort 取一个空闲的本机端口，给内嵌 RTMP 监听用
-func freeTCPPort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("取空闲端口失败: %v", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	return port
-}
-
-func TestLiveProxyFallsBackWhenNMSUnavailable(t *testing.T) {
-	// 占一个端口再释放，探测必然连不上，走 SPA 回退
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("监听失败: %v", err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	t.Setenv("NMS_HTTP_FLV_URL", "http://"+addr)
-
-	env := newTestEnv(t)
-	defer env.teardown()
-
-	req := httptest.NewRequest(http.MethodGet, env.watchURL(t), nil)
-	rec := httptest.NewRecorder()
-	env.handler.ServeHTTP(rec, req)
-
-	// 没有前端产物时 SPA 回退返回 404 文本，不能是代理的 502 JSON
-	if rec.Code == http.StatusBadGateway || strings.Contains(rec.Body.String(), "拉流代理失败") {
-		t.Fatalf("NMS 不可用时不应报代理错误: %d %s", rec.Code, rec.Body.String())
-	}
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("应落到 SPA 回退（无产物 → 404），得到 %d", rec.Code)
-	}
-	if !strings.Contains(rec.Body.String(), "前端构建产物不存在") {
-		t.Fatalf("未走 SPA 回退: %s", rec.Body.String())
-	}
-}
-
-// TestLiveProxyStreamsIdleConnection 模拟直播长连接：上游先发一段再挂住，
-// 客户端仍能立刻读到第一块，而不是等整条流结束
-func TestLiveProxyStreamsIdleConnection(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "video/x-flv")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("FIRST-CHUNK"))
-		if f, ok := w.(http.Flusher); ok {
-			f.Flush()
-		}
-		// 保持连接不关闭：真实 FLV 推流就是这样
-		<-r.Context().Done()
-	}))
-	defer upstream.Close()
-	t.Setenv("NMS_HTTP_FLV_URL", upstream.URL)
-
-	env := newTestEnv(t)
-	defer env.teardown()
-
-	srv := httptest.NewServer(env.handler)
-	defer srv.Close()
-
-	resp, err := http.Get(srv.URL + env.watchURL(t))
-	if err != nil {
-		t.Fatalf("请求失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	buf := make([]byte, len("FIRST-CHUNK"))
-	if _, err := io.ReadFull(resp.Body, buf); err != nil {
-		t.Fatalf("读取首块失败: %v", err)
-	}
-	if string(buf) != "FIRST-CHUNK" {
-		t.Fatalf("首块内容 = %q", buf)
-	}
-}
-
-func (e *testEnv) watchURL(t *testing.T) string {
-	t.Helper()
-	id := e.seedUser(t, "watch-owner", "fixture-password", auth.RoleUser, "active")
-	key := "ABCD1234"
-	e.insertPushRoom(t, "WATCH001", "screen-share", &key)
-	if _, err := e.conn.Exec(`UPDATE room SET ownerUserId=? WHERE roomId='WATCH001'`, id); err != nil {
+	var cfg whipConfigBody
+	if err := json.Unmarshal([]byte(body), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	claims, err := e.tokens.VerifyAccess(e.token(t, id, auth.RoleUser, "watch-owner"))
-	if err != nil {
-		t.Fatal(err)
+	return cfg
+}
+
+const sampleH264Offer = "v=0\r\n" +
+	"o=- 1 1 IN IP4 127.0.0.1\r\n" +
+	"s=-\r\n" +
+	"t=0 0\r\n" +
+	"m=video 9 UDP/TLS/RTP/SAVPF 102\r\n" +
+	"c=IN IP4 0.0.0.0\r\n" +
+	"a=rtpmap:102 H264/90000\r\n" +
+	"a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1\r\n"
+
+func TestWhipEndpointAuthorization(t *testing.T) {
+	env := newTestEnvFull(t, nil, newStubWhip())
+	defer env.teardown()
+	userID := env.seedUser(t, "alice", "pass1234", "user", "active")
+	token := env.token(t, userID, "user", "alice")
+	env.insertPushRoom(t, "WHIP0001", "screen-share", nil)
+	env.conn.Exec(`UPDATE room SET ownerUserId=? WHERE roomId=?`, userID, "WHIP0001")
+	cfg := env.issueWhipPermit(t, "WHIP0001", token)
+	path := "/whip/" + cfg.Key
+
+	if rec := env.whipRequest(t, http.MethodPost, path, "", "application/sdp", sampleH264Offer); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("缺少令牌应 401，得到 %d", rec.Code)
+	} else if got := rec.Header().Get("WWW-Authenticate"); !strings.Contains(got, "Bearer") {
+		t.Fatalf("401 缺少 WWW-Authenticate: %q", got)
 	}
-	raw, _ := json.Marshal(map[string]any{"r": "WATCH001", "c": claims})
-	return "/live/WATCH001.flv?ticket=" + url.QueryEscape(e.tokens.SignCapability("flv-watch", string(raw), time.Hour))
+	if rec := env.whipRequest(t, http.MethodPost, path, "wrong-token", "application/sdp", sampleH264Offer); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("错误令牌应 401，得到 %d", rec.Code)
+	}
+	if rec := env.whipRequest(t, http.MethodPost, "/whip/NOSUCHID", cfg.Token, "application/sdp", sampleH264Offer); rec.Code != http.StatusNotFound {
+		t.Fatalf("未知许可应 404，得到 %d", rec.Code)
+	}
+	if rec := env.whipRequest(t, http.MethodOptions, path, "", "", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS 应 204，得到 %d", rec.Code)
+	} else if rec.Header().Get("Accept-Post") != "application/sdp" {
+		t.Fatalf("OPTIONS Accept-Post 不对: %q", rec.Header().Get("Accept-Post"))
+	}
+	if rec := env.whipRequest(t, http.MethodGet, path, cfg.Token, "", ""); rec.Code != http.StatusOK {
+		t.Fatalf("GET 描述应 200，得到 %d", rec.Code)
+	} else if rec.Header().Get("Accept-Post") != "application/sdp" {
+		t.Fatalf("GET Accept-Post 不对: %q", rec.Header().Get("Accept-Post"))
+	}
+	if rec := env.whipRequest(t, http.MethodDelete, path+"/gen", cfg.Token, "", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("未知代际 DELETE 应 404，得到 %d", rec.Code)
+	}
+}
+
+func TestWhipOfferValidation(t *testing.T) {
+	allowed := true
+	env := newTestEnvFull(t, nil, whip.New(whip.Options{
+		Signal:    stubSignal{},
+		Authorize: func(context.Context, string) bool { return allowed },
+	}))
+	defer env.teardown()
+	userID := env.seedUser(t, "alice", "pass1234", "user", "active")
+	token := env.token(t, userID, "user", "alice")
+	env.insertPushRoom(t, "WHIP0002", "screen-share", nil)
+	env.conn.Exec(`UPDATE room SET ownerUserId=? WHERE roomId=?`, userID, "WHIP0002")
+	cfg := env.issueWhipPermit(t, "WHIP0002", token)
+	path := "/whip/" + cfg.Key
+
+	if rec := env.whipRequest(t, http.MethodPost, path, cfg.Token, "text/plain", sampleH264Offer); rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("Content-Type 错误应 415，得到 %d", rec.Code)
+	}
+	if rec := env.whipRequest(t, http.MethodPost, path, cfg.Token, "application/sdp", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("空 offer 应 400，得到 %d", rec.Code)
+	}
+	for name, offer := range map[string]string{
+		"无视频":       "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n",
+		"非 H264":    "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=rtpmap:96 VP8/90000\r\n",
+		"Opus 缺失":   "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 PCMU/8000\r\n",
+		"simulcast": "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\na=simulcast:send 0~1\r\n",
+		"两路视频":      "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := env.whipRequest(t, http.MethodPost, path, cfg.Token, "application/sdp", offer)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("应 400，得到 %d（%s）", rec.Code, rec.Body.String())
+			}
+		})
+	}
+
+	// 切离 stream-push 后同一许可不再允许发布，且 Authorize 在握手前复核
+	allowed = false
+	env.conn.Exec(`UPDATE room SET shareMethod='webrtc' WHERE roomId='WHIP0002'`)
+	rec := env.whipRequest(t, http.MethodPost, path, cfg.Token, "application/sdp", sampleH264Offer)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("房间已切离推流应 403，得到 %d（%s）", rec.Code, rec.Body.String())
+	}
 }

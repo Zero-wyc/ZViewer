@@ -5,8 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
+
+// ErrSessionConflict 表示插入或复用会话违反了活跃会话唯一约束。
+var ErrSessionConflict = errors.New("会话冲突")
+
+// ErrSessionRoomClosed 表示目标房间不存在或不是 active。
+var ErrSessionRoomClosed = errors.New("房间不可用")
+
+// ErrSessionRoomFull 表示房间活跃观众已达上限。
+var ErrSessionRoomFull = errors.New("房间观看人数已达上限")
 
 // Session 角色取值
 const (
@@ -54,6 +64,9 @@ func (s *Sessions) Create(ctx context.Context, sess *Session) error {
 	`, sess.RoomID, sess.SocketID, sess.Role, nullableInt64(sess.UserID), nullableStringPtr(sess.GuestID),
 		FormatSQLiteTime(sess.StartedAt))
 	if err != nil {
+		if isUniqueViolation(err) {
+			return fmt.Errorf("%w: %v", ErrSessionConflict, err)
+		}
 		return fmt.Errorf("创建会话失败: %w", err)
 	}
 	id, err := res.LastInsertId()
@@ -68,6 +81,7 @@ func (s *Sessions) FindActiveBySocket(ctx context.Context, socketID string) (*Se
 	return s.queryOne(ctx, `
 		SELECT `+sessionColumns+` FROM "session"
 		WHERE "socketId" = ? AND "endedAt" IS NULL
+		ORDER BY "id" DESC
 		LIMIT 1
 	`, socketID)
 }
@@ -197,19 +211,145 @@ func (s *Sessions) FindActiveRole(ctx context.Context, roomID string, userID int
 	return role, nil
 }
 
-// EndBySocket 结束该 socket 的所有活跃会话，返回受影响行数
+// EndActiveBySocket 在一个事务里结束该 socket 的全部活跃会话并返回被结束的行。
 //
-// 不带 roomId 条件：历史脏数据里同一 socket 可能有多条活跃记录
-func (s *Sessions) EndBySocket(ctx context.Context, socketID string) (int64, error) {
-	res, err := s.conn.ExecContext(ctx, `
+// 返回具体会话而不是只返回行数：调用方需要按房间逐个广播 viewer-left、
+// 清理房主状态与游客房管，只返回一个 LIMIT 1 的会话会让其他房间留下幽灵成员。
+func (s *Sessions) EndActiveBySocket(ctx context.Context, socketID string) ([]*Session, error) {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("开启结束会话事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, err := tx.QueryContext(ctx, `
+		SELECT `+sessionColumns+` FROM "session"
+		WHERE "socketId" = ? AND "endedAt" IS NULL
+		ORDER BY "id" ASC
+	`, socketID)
+	if err != nil {
+		return nil, fmt.Errorf("查询会话失败: %w", err)
+	}
+	var ended []*Session
+	for rows.Next() {
+		sess, scanErr := scanSession(rows)
+		if scanErr != nil {
+			rows.Close()
+			return nil, fmt.Errorf("读取会话行失败: %w", scanErr)
+		}
+		ended = append(ended, sess)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("遍历会话失败: %w", err)
+	}
+	rows.Close()
+	if len(ended) == 0 {
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("提交结束会话事务失败: %w", err)
+		}
+		return nil, nil
+	}
+
+	now := time.Now()
+	if _, err := tx.ExecContext(ctx, `
 		UPDATE "session" SET "endedAt" = ?
 		WHERE "socketId" = ? AND "endedAt" IS NULL
-	`, FormatSQLiteTime(time.Now()), socketID)
-	if err != nil {
-		return 0, fmt.Errorf("结束会话失败: %w", err)
+	`, FormatSQLiteTime(now), socketID); err != nil {
+		return nil, fmt.Errorf("结束会话失败: %w", err)
 	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("提交结束会话事务失败: %w", err)
+	}
+	for _, sess := range ended {
+		t := now
+		sess.EndedAt = &t
+	}
+	return ended, nil
+}
+
+// EndBySocket 结束该 socket 的所有活跃会话，返回受影响行数
+func (s *Sessions) EndBySocket(ctx context.Context, socketID string) (int64, error) {
+	ended, err := s.EndActiveBySocket(ctx, socketID)
+	if err != nil {
+		return 0, err
+	}
+	return int64(len(ended)), nil
+}
+
+// AdmitViewerParams 是一次观众准入所需的字段；房间状态与人数上限在事务内读取。
+type AdmitViewerParams struct {
+	RoomID   string
+	SocketID string
+	UserID   *int64
+	GuestID  *string
+}
+
+// AdmitViewer 在事务内完成“房间可进 + 人数未满 + 插入会话”。
+//
+// 进程内的成员迁移锁负责广播顺序，这里的事务与唯一索引负责跨进程与异常并发下的最终一致性。
+func (s *Sessions) AdmitViewer(ctx context.Context, p AdmitViewerParams) (*Session, error) {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("开启准入事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var status string
+	var maxViewers int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT "status", "maxViewers" FROM "room" WHERE "roomId" = ?
+	`, p.RoomID).Scan(&status, &maxViewers)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrSessionRoomClosed
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取房间失败: %w", err)
+	}
+	if status != "active" {
+		return nil, ErrSessionRoomClosed
+	}
+
+	var count int64
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM "session"
+		WHERE "roomId" = ? AND "role" = ? AND "endedAt" IS NULL
+	`, p.RoomID, SessionRoleViewer).Scan(&count); err != nil {
+		return nil, fmt.Errorf("统计在线观众失败: %w", err)
+	}
+	if count >= maxViewers {
+		return nil, ErrSessionRoomFull
+	}
+
+	now := time.Now()
+	guestID := p.GuestID
+	if p.UserID != nil && *p.UserID != 0 {
+		guestID = nil
+	}
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO "session" ("roomId", "socketId", "role", "userId", "guestId", "startedAt", "endedAt")
+		VALUES (?, ?, ?, ?, ?, ?, NULL)
+	`, p.RoomID, p.SocketID, SessionRoleViewer, nullableInt64(p.UserID), nullableStringPtr(guestID),
+		FormatSQLiteTime(now))
+	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, fmt.Errorf("%w: %v", ErrSessionConflict, err)
+		}
+		return nil, fmt.Errorf("创建会话失败: %w", err)
+	}
+	id, _ := res.LastInsertId()
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("提交准入事务失败: %w", err)
+	}
+	sess := &Session{
+		ID: id, RoomID: p.RoomID, SocketID: p.SocketID, Role: SessionRoleViewer,
+		UserID: p.UserID, StartedAt: now,
+	}
+	if guestID != nil {
+		g := *guestID
+		sess.GuestID = &g
+	}
+	return sess, nil
 }
 
 // EndByID 结束指定会话（房主新建房间时收尾旧房间的 sharer 会话）
@@ -263,6 +403,9 @@ func (s *Sessions) UpdateReuse(ctx context.Context, id, userID int64, socketID s
 		WHERE "id" = ?
 	`, socketID, userID, id)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return fmt.Errorf("%w: %v", ErrSessionConflict, err)
+		}
 		return fmt.Errorf("复用会话失败: %w", err)
 	}
 	return nil
@@ -278,11 +421,11 @@ func (s *Sessions) FindLatestByRoomRole(ctx context.Context, roomID, role string
 	`, roomID, role)
 }
 
-// SetRole 修改会话角色（转交房主用）
+// SetRole 修改活跃会话角色（转交房主用）
 func (s *Sessions) SetRole(ctx context.Context, socketID, role string) (int64, error) {
-	// 转交房主时前端不传房间：同一 socket 只会在一个房间里，按 socketId 定位即可
+	// 只改仍活跃的会话：历史记录的角色不能被后续转交改写
 	res, err := s.conn.ExecContext(ctx, `
-		UPDATE "session" SET "role" = ? WHERE "socketId" = ?
+		UPDATE "session" SET "role" = ? WHERE "socketId" = ? AND "endedAt" IS NULL
 	`, role, socketID)
 	if err != nil {
 		return 0, fmt.Errorf("修改会话角色失败: %w", err)
@@ -326,4 +469,12 @@ func scanSession(row rowScanner) (*Session, error) {
 		sess.EndedAt = &t
 	}
 	return &sess, nil
+}
+
+func isUniqueViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "unique constraint") || strings.Contains(text, "constraint failed")
 }

@@ -92,8 +92,7 @@ function SharePage({
             else message.info(t('已拒绝加入'))
           } else {
             message.error(
-              response.message ??
-                (approve ? t('允许加入失败') : t('拒绝失败'))
+              response.message ?? (approve ? t('允许加入失败') : t('拒绝失败'))
             )
           }
         }

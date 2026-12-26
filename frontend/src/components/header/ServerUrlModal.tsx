@@ -3,16 +3,10 @@ import { Info, ShieldAlert } from 'lucide-react'
 import {
   getCustomApiUrl,
   getCustomSocketUrl,
-  getCustomFlvBaseUrl,
-  getCustomRtmpPort,
   setCustomApiUrl,
   setCustomSocketUrl,
-  setCustomFlvBaseUrl,
-  setCustomRtmpPort,
   getApiUrl,
   getSocketUrl,
-  getFlvBaseUrl,
-  getRtmpPort,
 } from '@/lib/api'
 import { resetSocket } from '@/hooks/useSocket'
 import { Modal } from '@/components/ui/Modal'
@@ -35,10 +29,6 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
   const [customApiUrl, setCustomApiUrlState] = useState(getCustomApiUrl())
   const [customSocketUrl, setCustomSocketUrlState] =
     useState(getCustomSocketUrl())
-  const [customFlvBaseUrl, setCustomFlvBaseUrlState] = useState(
-    getCustomFlvBaseUrl()
-  )
-  const [customRtmpPort, setCustomRtmpPortState] = useState(getCustomRtmpPort())
 
   // 混合内容检测：HTTPS 页面请求 HTTP 后端会被浏览器阻止
   const isApiHttp = customApiUrl.startsWith('http://')
@@ -50,8 +40,6 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
   const handleSave = () => {
     setCustomApiUrl(customApiUrl)
     setCustomSocketUrl(customSocketUrl)
-    setCustomFlvBaseUrl(customFlvBaseUrl)
-    setCustomRtmpPort(customRtmpPort)
     // 地址变了，旧 socket 实例仍指向原 SOCKET_URL，强制重建
     resetSocket()
     if (hasMixedContent) {
@@ -103,7 +91,7 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
                   example.com
                 </code>
                 {t(
-                  '），其余三项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：'
+                  '），其余一项留空将自动跟随。请确保已在服务器上配置反向代理（Nginx / Caddy），将以下路径统一转发到后端服务：'
                 )}
               </p>
               <ul className="ml-1 list-inside list-disc space-y-0.5">
@@ -121,9 +109,9 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
                 </li>
                 <li>
                   <code className="rounded bg-[var(--md-sys-color-surface-container)] px-1 py-0.5">
-                    /live/*
+                    /whip/*
                   </code>{' '}
-                  {t('→ HTTP-FLV 拉流（端口 3335）')}
+                  {t('→ OBS WHIP 推流信令（端口 3333）')}
                 </li>
               </ul>
               <p>
@@ -154,20 +142,6 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
               placeholder={t('留空即可')}
               size="md"
             />
-            <Input
-              label={t('HTTP-FLV 拉流基础地址（留空则自动推断）')}
-              value={customFlvBaseUrl}
-              onChange={(e) => setCustomFlvBaseUrlState(e.target.value)}
-              placeholder={t('留空即可')}
-              size="md"
-            />
-            <Input
-              label={t('RTMP 推流端口（留空则使用默认 3334）')}
-              value={customRtmpPort}
-              onChange={(e) => setCustomRtmpPortState(e.target.value)}
-              placeholder={t('留空即可')}
-              size="md"
-            />
           </div>
         </details>
         <div className="space-y-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
@@ -181,18 +155,6 @@ export function ServerUrlModal({ onClose }: ServerUrlModalProps) {
             {t('当前 WebSocket 地址:')}{' '}
             <code className="bg-[var(--md-sys-color-surface-container)] px-1 py-0.5 rounded">
               {getSocketUrl()}
-            </code>
-          </p>
-          <p>
-            {t('当前 FLV 基础地址:')}{' '}
-            <code className="bg-[var(--md-sys-color-surface-container)] px-1 py-0.5 rounded">
-              {getFlvBaseUrl() || t('(相对路径 /live)')}
-            </code>
-          </p>
-          <p>
-            {t('当前 RTMP 端口:')}{' '}
-            <code className="bg-[var(--md-sys-color-surface-container)] px-1 py-0.5 rounded">
-              {getRtmpPort()}
             </code>
           </p>
         </div>

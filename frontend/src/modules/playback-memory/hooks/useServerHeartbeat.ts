@@ -1,7 +1,7 @@
 /**
  * 订阅 sync-heartbeat（source='server'），服务器每 2s 恒定广播，房主在线/离线同一路径
- * 进度差小则忽略、中则倍速追赶、大则硬 seek；直播源跳过校正
- * 本地进度 15s 零推进时重载（30s 冷却）；房主离线后观众自主控制，不再应用心跳
+ * 观众跟随服务器进度，房主保留本地操作和卡死检测，直播源跳过进度校正
+ * 本地进度 15s 零推进时重载（30s 冷却）
  */
 import { useEffect, useRef, useCallback } from 'react'
 import { restoreStateSnapshot } from '@/modules/sync-playback/services/state-merge'
@@ -10,18 +10,20 @@ import { useSocket } from '@/hooks/useSocket'
 import { message } from '@/components/ui/message'
 import { useRoomStore } from '@/store/roomStore'
 import type { WatchTogetherState } from '@/modules/sync-playback/types'
-import type { SyncHeartbeatPayload } from '@/modules/sync-playback/types'
+import type {
+  ControlPayload,
+  SyncHeartbeatPayload,
+} from '@/modules/sync-playback/types'
 import {
   SOCKET_EVENT,
   CHECK_STATUS_INTERVAL_MS,
 } from '@/modules/sync-playback/constants'
 import { safePlay } from '@/modules/sync-playback/safePlay'
+import { wasUserPaused } from '@/modules/player/services/pause-intent'
 import { ensureLivePlaying } from '@/modules/sync-playback/live-start'
 import {
   executeSeek,
-  shouldSoftSync,
-  getCatchUpRate,
-  getAdaptiveSeekThreshold,
+  getHeartbeatCorrection,
 } from '@/modules/sync-playback/services'
 import type { SeekToResult } from '@/modules/sync-playback/services'
 import type { ServerHeartbeatPayload, CheckStatusAckData } from '../types'
@@ -44,12 +46,6 @@ export interface UseServerHeartbeatOptions {
 }
 
 export type UseServerHeartbeatReturn = void
-
-/**
- * 房主端偏离服务器超过这个值才硬校正（秒）
- * 房主只是采样者，不做高精度跟随：缓冲、掉帧都会带来秒级噪声，硬纠会一直打断播放
- */
-const HOST_DRIFT_CORRECTION_THRESHOLD = 2
 
 /** 除 currentTime 外状态是否等价：心跳每 2s 到达，只在不进度字段变化时写 store */
 function isSameExceptProgress(
@@ -78,6 +74,8 @@ export function useServerHeartbeat({
   reloadVideo,
 }: UseServerHeartbeatOptions): UseServerHeartbeatReturn {
   const { socket } = useSocket()
+  const latestAnchorRef = useRef(0)
+  const resumeHostRef = useRef<HTMLVideoElement | null>(null)
   const hostLeftNotifiedRef = useRef(false)
   // 房主离线后观众自主控制，不再应用服务器心跳
   const hostOfflineRef = useRef(false)
@@ -93,8 +91,6 @@ export function useServerHeartbeat({
   useEffect(() => {
     watchTogetherRef.current = watchTogether
   }, [watchTogether])
-  // 软同步追赶进行中标记
-  const catchUpActiveRef = useRef(false)
   // 硬 seek 并发锁（executeSeek 要求）
   const isReloadingRef = useRef(false)
   // 卡死看门狗：记录上次进度、推进时刻与重载时刻
@@ -124,17 +120,25 @@ export function useServerHeartbeat({
         suppressedSkipCountRef.current = 0
       }
 
-      // 房主离线也继续应用：服务端才是唯一时间轴，所有端都必须收敛到它。
+      // 房主离线时，观众仍然跟随服务器时间轴。
       // 旧行为是「离线后各自自主控制」，几个人各拖一次进度，房间就再也回不到同一位置。
       // URL 过期由 video error 检测，不依赖这个早退。
-      const state = restoreStateSnapshot(
-        useRoomStore.getState().watchTogether,
-        payload.state
-      )
+      const current = useRoomStore.getState().watchTogether
+      const anchor = payload.state.updatedAt
+      if (!isHostRef.current && anchor !== undefined) {
+        if (anchor < Math.max(latestAnchorRef.current, current.updatedAt ?? 0))
+          return
+        latestAnchorRef.current = anchor
+      }
+      // 房主已切片时，旧片的心跳不能控制新片的进度和播放状态。
+      if (isHostRef.current && payload.state.sourceUrl !== current.sourceUrl) {
+        return
+      }
+      const state = restoreStateSnapshot(current, payload.state)
       const video = videoRef.current
 
       // 重连过渡：进度差大于 10s 时提示并延迟 seek
-      if (reconnectTransitionRef.current) {
+      if (reconnectTransitionRef.current && !isHostRef.current) {
         reconnectTransitionRef.current = false
         if (video && !Number.isNaN(video.currentTime) && video.currentSrc) {
           const diff = Math.abs(video.currentTime - state.currentTime)
@@ -145,6 +149,7 @@ export function useServerHeartbeat({
               clearTimeout(reconnectSyncTimerRef.current)
             }
             reconnectSyncTimerRef.current = setTimeout(() => {
+              if (isHostRef.current || videoRef.current !== video) return
               try {
                 video.currentTime = state.currentTime
               } catch {
@@ -187,29 +192,38 @@ export function useServerHeartbeat({
 
       // The online host renews Bilibili sources; keep playback going until the replacement arrives
 
-      if (state.isPlaying && video.paused) {
+      // 房主断线时会被动暂停。只在重新入房后恢复这一次，普通心跳不干预手动播放或暂停。
+      const host = isHostRef.current
+      const resumeHost =
+        host && resumeHostRef.current === video && !wasUserPaused(video)
+      resumeHostRef.current = null
+      if ((resumeHost || (!host && state.isPlaying)) && video.paused) {
         // 直播首帧未就绪时 play() 会被拒，交给兜底等 canplay 再起播
         if (state.isLive === true) {
           ensureLivePlaying(video)
         } else {
           void safePlay(video)
         }
-      } else if (!state.isPlaying && !video.paused) {
+      } else if (!host && !state.isPlaying && !video.paused) {
         video.pause()
       }
 
-      // 追赶期间不覆盖倍速，避免打断收敛
+      const correction = getHeartbeatCorrection(
+        video.currentTime,
+        state,
+        isHostRef.current
+      )
       if (
-        !catchUpActiveRef.current &&
-        state.playbackRate > 0 &&
-        video.playbackRate !== state.playbackRate
+        !isHostRef.current &&
+        correction.playbackRate !== null &&
+        video.playbackRate !== correction.playbackRate
       ) {
-        video.playbackRate = state.playbackRate
+        video.playbackRate = correction.playbackRate
       }
 
       // 卡死自愈：房主在播而本地进度 15s 零推进时重载，30s 冷却防频繁重建
       // 暂停 / seeking / 重载中刷新计时，恢复后重新计数
-      if (state.isPlaying && !video.paused && !video.seeking) {
+      if ((host || state.isPlaying) && !video.paused && !video.seeking) {
         const watch = stallWatchRef.current
         const now = Date.now()
         if (Math.abs(video.currentTime - watch.lastTime) > 0.05) {
@@ -235,67 +249,27 @@ export function useServerHeartbeat({
         stallWatchRef.current.lastAdvancedAt = Date.now()
       }
 
-      // 进度校正：差异 ≤ 阈值忽略，中差异倍速追赶，大差异硬 seek（executeSeek 统一处理）
-      // 直播源跳过：心跳 currentTime 是房主 MSE 时间轴位置，各端拉流起点不同；
-      // 直播延迟由 flv.js 的 liveBufferLatencyChasing 收敛
-      if (state.isLive === true) {
-        return
-      }
-      const rate = state.playbackRate > 0 ? state.playbackRate : 1
-      const diff = Math.abs(video.currentTime - state.currentTime)
-      // 房主端：服务器是权威，但房主正在缓冲或拖动时不校准，避免打断正常播放。
-      // 阈值放宽到 2s，只纠正真正跑偏的情况，日常噪声由后端采样逻辑吸收
-      if (isHostRef.current) {
-        if (video.seeking || video.readyState < 3) return
-        if (diff <= HOST_DRIFT_CORRECTION_THRESHOLD) return
-      }
-      const threshold = getAdaptiveSeekThreshold(rate)
-
-      if (diff <= threshold) {
-        // 差异收敛：结束追赶，恢复服务器倍速
-        if (catchUpActiveRef.current) {
-          catchUpActiveRef.current = false
-          if (state.playbackRate > 0) {
-            video.playbackRate = state.playbackRate
+      if (!correction.seek) return
+      void executeSeek({
+        video,
+        targetTime: state.currentTime,
+        state,
+        seekTo,
+        suppressEventsRef,
+        isReloadingRef,
+        onSeekFailed: reloadVideo,
+      }).then((didSeek) => {
+        // 未触发 MSE seek 时执行普通 seek
+        if (!didSeek && !isHostRef.current && videoRef.current === video) {
+          suppressEventsRef.current = true
+          try {
+            video.currentTime = state.currentTime
+          } catch {
+            // ignore
           }
+          suppressEventsRef.current = false
         }
-      } else if (
-        state.isPlaying &&
-        shouldSoftSync(video.currentTime, state.currentTime, rate)
-      ) {
-        // 软同步：小幅差异微调倍速，暂停态不适用
-        if (!catchUpActiveRef.current) {
-          catchUpActiveRef.current = true
-        }
-        const catchUpRate = getCatchUpRate(rate)
-        if (video.playbackRate !== catchUpRate) {
-          video.playbackRate = catchUpRate
-        }
-      } else {
-        if (catchUpActiveRef.current) {
-          catchUpActiveRef.current = false
-        }
-        void executeSeek({
-          video,
-          targetTime: state.currentTime,
-          state,
-          seekTo,
-          suppressEventsRef,
-          isReloadingRef,
-          onSeekFailed: reloadVideo,
-        }).then((didSeek) => {
-          // 未触发 MSE seek 时执行普通 seek
-          if (!didSeek) {
-            suppressEventsRef.current = true
-            try {
-              video.currentTime = state.currentTime
-            } catch {
-              // ignore
-            }
-            suppressEventsRef.current = false
-          }
-        })
-      }
+      })
     },
     [
       videoRef,
@@ -314,7 +288,7 @@ export function useServerHeartbeat({
     const handleSyncHeartbeat = (payload: SyncHeartbeatPayload) => {
       if (payload.source === 'server' && payload.state) {
         // hostOnline 覆盖离线标记，处理观众在 host-disconnected 之后加入 / 刷新 / 重连
-        // 房主端也订阅：服务器是唯一权威时钟，房主跑偏时同样要被拉回
+        // 房主端仍订阅在线状态和卡死检测，避免旧样本反向覆盖本地操作。
         if (payload.hostOnline === false && !hostOfflineRef.current) {
           hostOfflineRef.current = true
           hostLeftNotifiedRef.current = false
@@ -332,18 +306,42 @@ export function useServerHeartbeat({
           hostOfflineRef.current = false
           hostLeftNotifiedRef.current = false
           urlExpiredRef.current = false
-          reconnectTransitionRef.current = true
+          reconnectTransitionRef.current = !isHostRef.current
           useRoomStore.getState().setHostOffline(false)
         }
         handleServerHeartbeat({ roomId: '', state: payload.state })
       }
     }
+    // 控制指令先于落库广播。两端时间可能不同，只比较服务器发出的时间戳。
+    latestAnchorRef.current = 0
+    const handleControl = ({ serverTs }: ControlPayload) => {
+      if (isHostRef.current) return
+      if (reconnectSyncTimerRef.current)
+        clearTimeout(reconnectSyncTimerRef.current)
+      if (serverTs !== undefined && Number.isFinite(serverTs)) {
+        latestAnchorRef.current = Math.max(latestAnchorRef.current, serverTs)
+      }
+    }
+    const handleDisconnect = () => {
+      const video = videoRef.current
+      resumeHostRef.current =
+        isHostRef.current &&
+        video &&
+        watchTogetherRef.current.isPlaying &&
+        !wasUserPaused(video)
+          ? video
+          : null
+    }
+    socket.on('disconnect', handleDisconnect)
+    socket.on(SOCKET_EVENT.CONTROL, handleControl)
     socket.on(SOCKET_EVENT.SYNC_HEARTBEAT, handleSyncHeartbeat)
 
     return () => {
+      socket.off('disconnect', handleDisconnect)
+      socket.off(SOCKET_EVENT.CONTROL, handleControl)
       socket.off(SOCKET_EVENT.SYNC_HEARTBEAT, handleSyncHeartbeat)
     }
-  }, [socket, isHostRef, handleServerHeartbeat])
+  }, [socket, roomId, videoRef, isHostRef, handleServerHeartbeat])
 
   // 自检每 10s 上报本地状态，服务端比对（±10s 容差），超限由 ack 下发权威进度
   // 用于心跳在 socket 重连 / 抖动期间丢失时自愈，正常容差大于心跳阈值
@@ -364,6 +362,7 @@ export function useServerHeartbeat({
       const video = videoRef.current
       // 守卫：源未就绪 / 抑制期 / 过期 / seek 中 / 上一查在途
       // 房主离线不再跳过：服务器是唯一时间轴，观众也要持续自检收敛
+      if (isHostRef.current) return
       if (!video || !video.currentSrc) return
       if (suppressEventsRef.current) return
       if (urlExpiredRef.current) return

@@ -187,6 +187,9 @@ type Server struct {
 	shares                      map[string]roomShare
 	voices                      map[string]*roomVoice
 	deferredViewerPresenceRooms map[string]struct{}
+	// forcedSfuRooms 是 ZViewer 桥接层按房间强制走 SFU 的房间集合（WHIP 推流房）。
+	// 这些房间的房主是服务端虚拟会话，没有 P2P 端，不能分配直连候选。
+	forcedSfuRooms map[string]struct{}
 
 	heartbeatStop func() bool
 	closing       bool
@@ -231,6 +234,7 @@ func New(options Options) (*Server, error) {
 		senderQualityRateBySession:    map[string]*senderQualityRateWindow{},
 		shares:                        map[string]roomShare{},
 		deferredViewerPresenceRooms:   map[string]struct{}{},
+		forcedSfuRooms:                map[string]struct{}{},
 	}
 	if s.maxConnections <= 0 || s.maxUnauthenticatedConnections <= 0 ||
 		s.maxUnauthenticatedConnections > s.maxConnections {
@@ -276,6 +280,7 @@ func New(options Options) (*Server, error) {
 			voiceCandidateReady: s.voiceCandidateReady,
 			voiceRouteFailed:    s.voiceRouteFailed,
 			videoGeneration:     s.activeHostShareGeneration,
+			forcedSfu:           s.roomForcedSfu,
 		},
 		now:       s.now,
 		afterFunc: s.afterFunc,
@@ -804,7 +809,7 @@ func displayNameString(name *protocol.DisplayName) *string {
 func (s *Server) authenticate(sess *session, request authRequest) {
 	// Reject the conflicting preference before acquiring room or media authority,
 	// including reconnects from older pages. Never turn peer-only into SFU consent.
-	if request.role == protocol.RoleHost && !request.roomOnly && s.router.sfuOnly && request.routePolicy.PeerOnly {
+	if request.role == protocol.RoleHost && !request.roomOnly && s.roomSfuOnly(request.roomID) && request.routePolicy.PeerOnly {
 		s.sendError(sess, "FORBIDDEN", "This site requires server media; turn off Privacy mode or use another site")
 		sess.close(websocket.StatusCode(protocol.SignalCloseAuthenticationFailed), "Route policy conflict")
 		s.finishAuthenticating(sess)
@@ -1162,7 +1167,7 @@ func (s *Server) settleHostShare(roomID, sessionID string, request authRequest) 
 		}
 	}
 	if currentGeneration != shareGeneration || share.routePolicy == nil {
-		routePolicy := s.configuredRoutePolicy(request.routePolicy)
+		routePolicy := s.configuredRoutePolicy(roomID, request.routePolicy)
 		share.routePolicy = &routePolicy
 		for _, viewer := range s.store.GetConnectedViewers(roomID) {
 			message := protocol.RoutePolicyMessage{
@@ -1233,7 +1238,7 @@ func (s *Server) routePolicyOf(roomID string) protocol.RoutePolicy {
 	if policy := s.shares[roomID].routePolicy; policy != nil {
 		return *policy
 	}
-	return s.configuredRoutePolicy(protocol.DefaultRoutePolicy)
+	return s.configuredRoutePolicy(roomID, protocol.DefaultRoutePolicy)
 }
 
 // activeHostShareGeneration is the media truth for a room. The room share
@@ -1259,10 +1264,11 @@ func (s *Server) activeHostShareGeneration(roomID string) string {
 }
 
 // configuredRoutePolicy restricts share preferences to the services this runtime owns.
-func (s *Server) configuredRoutePolicy(policy protocol.RoutePolicy) protocol.RoutePolicy {
+func (s *Server) configuredRoutePolicy(roomID string, policy protocol.RoutePolicy) protocol.RoutePolicy {
+	sfuOnly := s.roomSfuOnly(roomID)
 	policy.PeerOnly = s.router.sfu == nil || policy.PeerOnly
-	policy.NatPrediction = s.natPredictionEnabled && !s.router.sfuOnly && policy.NatPrediction
-	policy.TopologyOptimization = !s.router.sfuOnly && policy.TopologyOptimization
+	policy.NatPrediction = s.natPredictionEnabled && !sfuOnly && policy.NatPrediction
+	policy.TopologyOptimization = !sfuOnly && policy.TopologyOptimization
 	return policy
 }
 
@@ -1493,7 +1499,7 @@ func (s *Server) startSharing(sess *session, authenticated *authenticatedSession
 	}
 	if !s.sessions.Has(sess) || sess.authenticated != authenticated ||
 		authenticated.shareGeneration != "" || message.ShareGeneration == s.shares[authenticated.roomID].generation ||
-		(s.router.sfuOnly && message.RoutePolicy.PeerOnly) {
+		(s.roomSfuOnly(authenticated.roomID) && message.RoutePolicy.PeerOnly) {
 		s.send(sess, protocol.SharingStartFailedMessage{Type: "sharing-start-failed",
 			ShareGeneration: message.ShareGeneration, Code: "FORBIDDEN"})
 		return

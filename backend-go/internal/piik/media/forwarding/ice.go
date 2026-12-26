@@ -9,6 +9,7 @@ import (
 	"github.com/pion/transport/v5/stdnet"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/rtcerr"
+	"github.com/vnxme/hybrid"
 )
 
 // AddICECandidate preserves the standard JSON generation at Pion's boundary.
@@ -41,7 +42,9 @@ func AddICECandidate(connection *webrtc.PeerConnection, candidate webrtc.ICECand
 // NewUDPMux retains Pion's socket and candidate policy, but reads current local
 // addresses at each gathering. Its default stdnet snapshot otherwise survives
 // ICE restart (and every new SFU connection sharing that mux).
-func NewUDPMux(params ice.UDPMuxParams) *ice.UDPMuxDefault {
+// A public IPv4 rewrite advertises one SFU candidate across all local interfaces.
+// That candidate's one reader and kernel-selected source belong to the wildcard socket.
+func NewUDPMux(params ice.UDPMuxParams, publicAddress string) (*ice.UDPMuxDefault, error) {
 	// Size the actual media socket before Pion starts reading. Preparation's
 	// unused candidate sockets keep their ordinary OS buffers.
 	if connection, ok := params.UDPConn.(interface{ SetReadBuffer(int) error }); ok {
@@ -50,7 +53,14 @@ func NewUDPMux(params ice.UDPMuxParams) *ice.UDPMuxDefault {
 	if params.Net == nil {
 		params.Net = &muxNetwork{}
 	}
-	return ice.NewUDPMuxDefault(params)
+	if socket, ok := params.UDPConn.(hybrid.UDPConn); ok && publicAddress == "" && hybrid.NeedPacketInfoUDPConn(socket) {
+		wrapped, err := hybrid.PacketInfoUDPConn(socket)
+		if err != nil {
+			return nil, err
+		}
+		params.UDPConn = wrapped
+	}
+	return ice.NewUDPMuxDefault(params), nil
 }
 
 // UDPMux uses Net only to enumerate interfaces. Take a fresh, private snapshot

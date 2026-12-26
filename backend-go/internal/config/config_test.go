@@ -111,8 +111,8 @@ func TestParseShareSfuMode(t *testing.T) {
 	}
 }
 
-// 自带 STUN 默认与 RTMP 的 3334/tcp 同号不同协议：默认值改动必须同步
-// README、compose 与镜像 EXPOSE，否则部署方按文档映射会漏掉 UDP
+// 自带 STUN 默认使用 3334/udp：默认值改动必须同步 README、compose 与镜像 EXPOSE，
+// 否则部署方按文档映射会漏掉 UDP
 func TestStunPortDefaults(t *testing.T) {
 	cfg, err := Load()
 	if err != nil {

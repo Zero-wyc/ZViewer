@@ -99,6 +99,7 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
 
     const handleViewerJoined = (payload: ViewerJoinedPayload) => {
       if (!payload?.viewerSocketId) return
+      if (payload.roomId && payload.roomId !== roomId) return
       membershipRevision++
       useRoomStore.getState().addViewer({
         socketId: payload.viewerSocketId,
@@ -110,6 +111,7 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
     }
     const handleViewerLeft = (payload: ViewerLeftPayload) => {
       if (!payload?.viewerSocketId) return
+      if (payload.roomId && payload.roomId !== roomId) return
       membershipRevision++
       useRoomStore.getState().removeViewer(payload.viewerSocketId)
     }
@@ -137,6 +139,7 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
     }
     const handleViewerRenamed = (payload: ViewerRenamedPayload) => {
       if (!payload?.viewerSocketId || !payload.username) return
+      if (payload.roomId && payload.roomId !== roomId) return
       useRoomStore
         .getState()
         .renameViewer(payload.viewerSocketId, payload.username)

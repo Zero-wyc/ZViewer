@@ -29,6 +29,14 @@ const (
 	heartbeatPersistThrottleMS = 10000
 )
 
+// normalizePlaybackRate 收敛浮点倍速精度（最多 3 位小数），避免 1.6000000000000005 一类长尾值落库与广播
+func normalizePlaybackRate(rate float64) float64 {
+	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+		return rate
+	}
+	return math.Round(rate*1000) / 1000
+}
+
 // SetPlayback 写入房主的完整播放状态，内存加按节流落盘
 //
 // currentMovieID 由调用方从运行时状态取，播放记忆层不关心影片列表来源
@@ -45,10 +53,13 @@ func (m *PlaybackMemory) SetPlayback(
 	now := nowMillis()
 
 	next := state
+	if next.PlaybackRate > 0 {
+		next.PlaybackRate = normalizePlaybackRate(next.PlaybackRate)
+	}
 	next.CurrentTime = CompensateTransportDelay(TransportDelayParams{
-		CurrentTime:  state.CurrentTime,
+		CurrentTime:  next.CurrentTime,
 		ClientTs:     clientTs,
-		PlaybackRate: state.PlaybackRate,
+		PlaybackRate: next.PlaybackRate,
 		IsPlaying:    state.IsPlaying,
 		Now:          now,
 	})
@@ -139,19 +150,17 @@ func (m *PlaybackMemory) ApplyHostHeartbeat(
 	if c.state.IsPlaying {
 		expected += float64(now-c.state.UpdatedAt) / 1000 * c.state.PlaybackRate
 	}
-	rateChanged := hb.PlaybackRate > 0 && math.Abs(hb.PlaybackRate-c.state.PlaybackRate) > 0.001
+	// 心跳不更新房间基准倍速：倍速只由房主显式 rate 控制指令或完整状态广播修改。
+	// 否则播放器瞬时倍速（含临时追赶、恢复中间值）会被心跳写成基准，再广播给全房间形成正反馈。
 	// 纯进度采样且偏差在容差内：不动锚点。房主缓冲、掉帧、音频时钟漂移都会带来这种噪声，
 	// 每次都接受等于把服务器时钟交给房主的播放器
-	if hb.IsPlaying == c.state.IsPlaying && !rateChanged &&
+	if hb.IsPlaying == c.state.IsPlaying &&
 		math.Abs(reported-expected) <= MaxHostDriftBeforeRebase {
 		m.mu.Unlock()
 		return nil
 	}
 	c.state.CurrentTime = reported
 	c.state.IsPlaying = hb.IsPlaying
-	if hb.PlaybackRate > 0 {
-		c.state.PlaybackRate = hb.PlaybackRate
-	}
 	c.state.UpdatedAt = now
 	c.revision++
 	shouldFlush := now-c.lastDBWriteAt > heartbeatPersistThrottleMS
@@ -186,6 +195,9 @@ func (m *PlaybackMemory) ApplyHostSample(
 	currentMovieID *int64,
 	force bool,
 ) (bool, error) {
+	if sample.PlaybackRate > 0 {
+		sample.PlaybackRate = normalizePlaybackRate(sample.PlaybackRate)
+	}
 	current, err := m.Raw(ctx, roomID)
 	if errors.Is(err, ErrNoPlayback) {
 		return true, m.SetPlayback(ctx, roomID, sample, hostSocketID, clientTs, currentMovieID)

@@ -21,9 +21,8 @@ import (
 )
 
 func TestRemediationOBSBoundaryAndForwardedHost(t *testing.T) {
-	t.Setenv("SERVER_HOST", "")
 	t.Setenv("TRUSTED_PROXY_CIDRS", "127.0.0.0/8")
-	e := newTestEnv(t)
+	e := newTestEnvFull(t, nil, newStubWhip())
 	defer e.teardown()
 	owner := e.seedUser(t, "publish-owner", "fixture-password", "user", "active")
 	ownerToken := e.token(t, owner, "user", "publish-owner")
@@ -34,10 +33,10 @@ func TestRemediationOBSBoundaryAndForwardedHost(t *testing.T) {
 		t.Fatal(got.StatusCode)
 	}
 	for _, tc := range []struct{ remote, forwarded, want string }{
-		{"127.0.0.1:1234", "public.example.invalid", "rtmp://public.example.invalid:3334/live"},
-		{"192.0.2.1:1234", "attacker.invalid", "rtmp://localhost:3334/live"},
-		{"127.0.0.1:1234", "bad.invalid,other.invalid", "rtmp://localhost:3334/live"},
-		{"127.0.0.1:1234", "[2001:db8::1]", "rtmp://[2001:db8::1]:3334/live"},
+		{"127.0.0.1:1234", "public.example.invalid", `"server":"http://public.example.invalid/whip/`},
+		{"192.0.2.1:1234", "attacker.invalid", `"server":"http://localhost:3333/whip/`},
+		{"127.0.0.1:1234", "bad.invalid,other.invalid", `"server":"http://localhost:3333/whip/`},
+		{"127.0.0.1:1234", "[2001:db8::1]", `"server":"http://[2001:db8::1]/whip/`},
 	} {
 		req := httptest.NewRequest("GET", "/api/stream-push/obs-config/SECURE01", nil)
 		req.RemoteAddr = tc.remote
@@ -46,7 +45,7 @@ func TestRemediationOBSBoundaryAndForwardedHost(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+ownerToken)
 		rec := httptest.NewRecorder()
 		e.handler.ServeHTTP(rec, req)
-		if rec.Code != 200 || !strings.Contains(rec.Body.String(), tc.want) || strings.Contains(rec.Body.String(), key) {
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), tc.want) || !strings.Contains(rec.Body.String(), `"token":"`) {
 			t.Fatalf("%d %s", rec.Code, rec.Body.String())
 		}
 	}
@@ -279,32 +278,9 @@ func TestRemediationExplicitMountAndPortablePoster(t *testing.T) {
 	}
 }
 
-func TestRemediationWatchTicketRevokedWithSession(t *testing.T) {
+func TestRemediationExpiredCapabilityRejected(t *testing.T) {
 	e := newTestEnv(t)
 	defer e.teardown()
-	owner := e.seedUser(t, "watch-host", "fixture-password", "user", "active")
-	viewer := e.seedUser(t, "watch-viewer", "fixture-password", "user", "active")
-	token := e.token(t, viewer, "user", "watch-viewer")
-	key := "K2345678"
-	e.insertPushRoom(t, "WATCH002", "screen-share", &key)
-	e.conn.Exec(`UPDATE room SET ownerUserId=? WHERE roomId='WATCH002'`, owner)
-	endpoint := "/api/stream-push/watch/WATCH002"
-	if got := e.do(t, "GET", endpoint, token, nil); got.status != 403 {
-		t.Fatal(got.status)
-	}
-	e.conn.Exec(`INSERT INTO session(roomId,socketId,role,userId) VALUES('WATCH002','watch-viewer','viewer',?)`, viewer)
-	got := e.do(t, "GET", endpoint, token, nil)
-	if got.status != 200 {
-		t.Fatal(got.status, got.raw)
-	}
-	watch := fmt.Sprint(got.body["url"])
-	if strings.Contains(watch, key) || !strings.Contains(watch, "ticket=") {
-		t.Fatal(watch)
-	}
-	e.conn.Exec(`UPDATE session SET endedAt=datetime('now') WHERE socketId='watch-viewer'`)
-	if rec := e.doRaw(t, "GET", watch, "", nil); rec.Code != 403 {
-		t.Fatal(rec.Code)
-	}
 	// Expired capabilities fail even with otherwise valid resource identity.
 	resource, _ := json.Marshal(map[string]any{"m": 1, "i": "poster", "k": "emby"})
 	expired := e.tokens.SignCapability("poster", string(resource), -time.Second)

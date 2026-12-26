@@ -229,13 +229,7 @@ function RoomPage() {
     setActiveRoomId(roomId)
     setClientLoggerRoomId(roomId)
     setDanmakuRoomId(roomId)
-  }, [
-    roomId,
-    socket,
-    setRoomId,
-    setActiveRoomId,
-    setDanmakuRoomId,
-  ])
+  }, [roomId, socket, setRoomId, setActiveRoomId, setDanmakuRoomId])
 
   // 弹幕快照需房间准入后才读得到：房主直接读，观众等 join-approved 再读
   // 不在挂载时抢跑，否则审批房间/并发直连会 403 且不会自动重试

@@ -1,8 +1,9 @@
 /**
- * Seek 策略：观众端 seek 跟随与缓冲检测的纯函数
+ * Seek 策略：心跳校正与缓冲检测的纯函数
  */
 import type { WatchTogetherState } from '../types'
-import { SEEK_FOLLOW_THRESHOLD } from '../constants'
+import { SEEK_FOLLOW_THRESHOLD } from '../constants.ts'
+import { normalizePlaybackRate } from './playback-rate.ts'
 
 /** 硬 seek 阈值（秒）：差异超过此值直接跳转，小幅差异走软同步追赶 */
 export const HARD_SEEK_THRESHOLD_SEC = 6
@@ -14,28 +15,37 @@ export const CATCH_UP_RATE_DELTA = 0.1
 export const CATCH_UP_MAX_RATE = 2.0
 
 /**
- * 计算软同步追赶倍速：差异在阈值以上但未到硬 seek 阈值时，
- * 略提 playbackRate 渐进追赶，避免硬 seek 打断播放
- *
- * @param baseRate 房主广播的基准倍速
- * @returns baseRate + 0.1，封顶 CATCH_UP_MAX_RATE
+ * 房主会向服务器上报真实进度。旧心跳如果触发房主 seek，异步 seeked
+ * 会再次广播旧进度，撤销刚完成的拖动或跳过缓冲期间的内容。
+ * 只有落后的观众可以加速，每帧心跳都以房间倍速为基准，退出追赶即恢复。
  */
-export function getCatchUpRate(baseRate: number): number {
-  const rate = (baseRate || 1) + CATCH_UP_RATE_DELTA
-  return Math.min(rate, CATCH_UP_MAX_RATE)
-}
-
-/**
- * 差异是否落在软同步区间（threshold < diff ≤ HARD_SEEK_THRESHOLD_SEC）
- */
-export function shouldSoftSync(
+export function getHeartbeatCorrection(
   localTime: number,
-  hostTime: number,
-  playbackRate: number
-): boolean {
-  const threshold = getAdaptiveSeekThreshold(playbackRate)
-  const diff = Math.abs(localTime - hostTime)
-  return diff > threshold && diff <= HARD_SEEK_THRESHOLD_SEC
+  state: Pick<
+    WatchTogetherState,
+    'currentTime' | 'playbackRate' | 'isPlaying' | 'isLive'
+  >,
+  isHost: boolean
+): { playbackRate: number | null; seek: boolean } {
+  if (isHost) return { playbackRate: null, seek: false }
+  const rate = state.playbackRate > 0 ? state.playbackRate : 1
+  const lag = state.currentTime - localTime
+  const seek = !state.isLive && Math.abs(lag) > getAdaptiveSeekThreshold(rate)
+  if (!seek) return { playbackRate: rate, seek: false }
+  if (
+    state.isPlaying &&
+    lag > 0 &&
+    lag <= HARD_SEEK_THRESHOLD_SEC &&
+    rate < CATCH_UP_MAX_RATE
+  ) {
+    return {
+      playbackRate: normalizePlaybackRate(
+        Math.min(rate + CATCH_UP_RATE_DELTA, CATCH_UP_MAX_RATE)
+      ),
+      seek: false,
+    }
+  }
+  return { playbackRate: rate, seek: true }
 }
 
 /**

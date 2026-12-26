@@ -124,21 +124,19 @@ func TestCanReadRoomRules(t *testing.T) {
 	}
 }
 
-func TestAppendPanelRoom(t *testing.T) {
+func TestPanelRoomListParsesLegacyShapes(t *testing.T) {
 	cases := []struct {
-		name     string
-		existing any
-		roomID   string
-		want     []string
+		name string
+		data map[string]any
+		want []string
 	}{
-		{"空值", nil, "A", []string{"A"}},
-		{"去重", []string{"A"}, "A", []string{"A"}},
-		{"保持顺序", []string{"B", "A"}, "C", []string{"B", "A", "C"}},
-		{"兼容 []any", []any{"A", 42, "B"}, "C", []string{"A", "B", "C"}},
-		{"跳过空串", []string{"", "A"}, "", []string{"A"}},
+		{"空值", nil, nil},
+		{"字符串切片", map[string]any{"panelRoomIds": []string{"A", ""}}, []string{"A"}},
+		{"兼容 []any", map[string]any{"panelRoomIds": []any{"A", 42, "B"}}, []string{"A", "B"}},
+		{"非列表", map[string]any{"panelRoomIds": "A"}, nil},
 	}
 	for _, c := range cases {
-		got := appendPanelRoom(c.existing, c.roomID)
+		got := panelRoomList(c.data)
 		if len(got) != len(c.want) {
 			t.Fatalf("%s: got %v, want %v", c.name, got, c.want)
 		}

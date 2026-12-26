@@ -192,8 +192,9 @@ type syncControlPayload struct {
 }
 
 type syncControlBroadcast struct {
-	Action string   `json:"action"`
-	Value  *float64 `json:"value,omitempty"`
+	Action   string   `json:"action"`
+	Value    *float64 `json:"value,omitempty"`
+	ServerTs int64    `json:"serverTs"`
 }
 
 func (s *Service) handleWatchTogetherControl(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
@@ -229,8 +230,9 @@ func (s *Service) handleWatchTogetherControl(sc *sio.Socket, args []json.RawMess
 
 	// 先广播再落库：等数据库往返完再发，观众端会明显滞后于房主
 	s.emitRoomExcept(sc, payload.RoomID, "watch-together-control", syncControlBroadcast{
-		Action: payload.Action,
-		Value:  payload.Value,
+		Action:   payload.Action,
+		Value:    payload.Value,
+		ServerTs: nowMillis(),
 	})
 
 	if err := s.applyControlToPlayback(ctx, payload.RoomID, payload.Action, payload.Value, sc.ID, payload.ClientTs); err != nil {
@@ -294,7 +296,7 @@ func (s *Service) applyControlToPlayback(
 		if !validNumber(value) || *value <= 0 {
 			return nil
 		}
-		next.PlaybackRate = *value
+		next.PlaybackRate = normalizePlaybackRate(*value)
 	default:
 		// 未知动作不写库：否则会把 UpdatedAt 刷新成当前时间而 CurrentTime 仍是旧值，进度凭空倒退
 		return nil

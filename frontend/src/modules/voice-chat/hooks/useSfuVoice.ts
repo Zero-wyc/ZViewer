@@ -14,6 +14,8 @@ import {
 } from '../lib/protocol'
 import { detectTransportProtocol } from '../lib/transport'
 import { publishMicAnalyser } from '../lib/mic-level'
+import { openVoiceMicrophone } from '../native/voiceMic'
+import { useMicDeviceStore } from '../micDeviceStore'
 import type {
   UseVoiceChatOptions,
   VoiceChatController,
@@ -74,6 +76,26 @@ type VoiceServerMessage =
   | VoiceKickedMessage
   | VoiceErrorMessage
 
+/** 当前可用的本机采集链：麦克风流 + 增益/反送/电平节点 */
+interface MicCapture {
+  track: MediaStreamTrack
+  stream: MediaStream
+  context: AudioContext
+  micGain: GainNode
+  monitorGain: GainNode
+  analyser: AnalyserNode
+}
+
+function destroyMicCapture(capture: MicCapture): void {
+  capture.stream.getTracks().forEach((track) => track.stop())
+  void capture.context.close().catch(() => undefined)
+  try {
+    capture.track.stop()
+  } catch {
+    /* 已经停止 */
+  }
+}
+
 export function useSfuVoice({
   roomId,
   username,
@@ -96,6 +118,8 @@ export function useSfuVoice({
   const [transport, setTransport] = useState<VoiceTransport | null>(null)
   const [mediaConnected, setMediaConnected] = useState(false)
   const [selfId, setSelfId] = useState<string | null>(null)
+  /** 采集链重建后递增，让反送 effect 重新挂上新流 */
+  const [captureRevision, setCaptureRevision] = useState(0)
 
   // socket 走 ref 保持 sendVoice 引用稳定；赋值放 effect，避免 render 期写 ref
   const socketRef = useRef<Socket | null>(null)
@@ -112,6 +136,10 @@ export function useSfuVoice({
   const localStreamRef = useRef<MediaStream | null>(null)
   const levelsCtxRef = useRef<AudioContext | null>(null)
   const localAnalyserRef = useRef<AnalyserNode | null>(null)
+  /** 当前生效的采集链；设备切换时先建新链，替换成功才提交 */
+  const activeCaptureRef = useRef<MicCapture | null>(null)
+  const micSwitchingRef = useRef(false)
+  const micSwitchPendingRef = useRef(false)
   /** 成员 id → 播放 / 分析状态 */
   const remoteRef = useRef<
     Map<
@@ -422,17 +450,28 @@ export function useSfuVoice({
     for (const id of Array.from(remoteRef.current.keys())) cleanupRemote(id)
   }, [clearWatchdog, cleanupRemote])
 
+  const applyMicCapture = useCallback((capture: MicCapture) => {
+    activeCaptureRef.current = capture
+    micTrackRef.current = capture.track
+    captureCtxRef.current = capture.context
+    micGainRef.current = capture.micGain
+    monitorGainRef.current = capture.monitorGain
+    localStreamRef.current = capture.stream
+    localAnalyserRef.current = capture.analyser
+  }, [])
+
   const releaseCapture = useCallback(() => {
+    const capture = activeCaptureRef.current
+    activeCaptureRef.current = null
     micTrackRef.current = null
-    captureCtxRef.current?.close().catch(() => {})
     captureCtxRef.current = null
     micGainRef.current = null
     monitorGainRef.current = null
     localAnalyserRef.current = null
+    localStreamRef.current = null
     // 无采集时发布 null 电平，口型据此停止
     publishMicAnalyser(null)
-    localStreamRef.current?.getTracks().forEach((track) => track.stop())
-    localStreamRef.current = null
+    if (capture) destroyMicCapture(capture)
     if (monitorAudioRef.current) {
       monitorAudioRef.current.pause()
       monitorAudioRef.current.srcObject = null
@@ -459,44 +498,123 @@ export function useSfuVoice({
     setAudioLevels(new Map())
   }, [releaseCapture, roomId, sendVoice, teardownMedia])
 
-  /** 采集带增益与反送通路的麦克风流 */
-  const startCapture = useCallback(async (): Promise<MediaStreamTrack> => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1,
-      } as MediaTrackConstraints,
+  /** 采一条带增益与反送通路的麦克风流；不改变当前生效的采集链 */
+  const buildMicCapture = useCallback(async (): Promise<MicCapture> => {
+    const micPrefs = useMicDeviceStore.getState()
+    const stream = await openVoiceMicrophone(micPrefs.selectedId, {
+      echoCancellation: micPrefs.echoCancellation,
+      noiseSuppression: micPrefs.noiseSuppression,
     })
-    localStreamRef.current = stream
-    // 不强制 AudioContext 采样率：44.1k 硬件强制 48k 会双重重采样导致卡顿
-    const ctx = new AudioContext()
-    const source = ctx.createMediaStreamSource(stream)
-    const micGain = ctx.createGain()
-    micGain.gain.value = micVolumeRef.current
-    source.connect(micGain)
-    const produceDest = ctx.createMediaStreamDestination()
-    micGain.connect(produceDest)
-    const monitorGain = ctx.createGain()
-    monitorGain.gain.value = 0
-    micGain.connect(monitorGain)
-    monitorGain.connect(ctx.destination)
-    const analyser = ctx.createAnalyser()
-    analyser.fftSize = 256
-    analyser.smoothingTimeConstant = 0.6
-    micGain.connect(analyser)
-    await ctx.resume()
-    captureCtxRef.current = ctx
-    micGainRef.current = micGain
-    monitorGainRef.current = monitorGain
-    localAnalyserRef.current = analyser
-    const track = produceDest.stream.getAudioTracks()[0]
-    track.enabled = micEnabledRef.current
-    // 默认静音，静音时不发布电平
-    publishMicAnalyser(track.enabled ? analyser : null)
-    return track
+    // 授权后设备 label 才完整：刷新一次列表供面板显示设备名。
+    void useMicDeviceStore.getState().refresh()
+    let ctx: AudioContext | null = null
+    try {
+      // 不强制 AudioContext 采样率：44.1k 硬件强制 48k 会双重重采样导致卡顿
+      ctx = new AudioContext()
+      const source = ctx.createMediaStreamSource(stream)
+      const micGain = ctx.createGain()
+      micGain.gain.value = micVolumeRef.current
+      source.connect(micGain)
+      const produceDest = ctx.createMediaStreamDestination()
+      micGain.connect(produceDest)
+      const monitorGain = ctx.createGain()
+      monitorGain.gain.value = 0
+      micGain.connect(monitorGain)
+      monitorGain.connect(ctx.destination)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      analyser.smoothingTimeConstant = 0.6
+      micGain.connect(analyser)
+      await ctx.resume()
+      const track = produceDest.stream.getAudioTracks()[0]
+      if (!track) throw new Error(t('麦克风未产生音轨'))
+      return {
+        track,
+        stream,
+        context: ctx,
+        micGain,
+        monitorGain,
+        analyser,
+      }
+    } catch (error) {
+      stream.getTracks().forEach((item) => item.stop())
+      if (ctx) void ctx.close().catch(() => undefined)
+      throw error
+    }
   }, [])
+
+  /** 设备或处理开关变化：先建新采集并替换发送轨，成功后再释放旧采集 */
+  const restartMicForDeviceChange = useCallback(async (): Promise<void> => {
+    if (!activeCaptureRef.current) return
+    if (micSwitchingRef.current) {
+      micSwitchPendingRef.current = true
+      return
+    }
+    micSwitchingRef.current = true
+    try {
+      let rerun = true
+      while (rerun) {
+        rerun = false
+        micSwitchPendingRef.current = false
+        const oldCapture = activeCaptureRef.current
+        if (!oldCapture) return
+        let next: MicCapture
+        try {
+          next = await buildMicCapture()
+        } catch (error) {
+          console.warn('[voice] switch microphone failed:', error)
+          message.warning(t('切换麦克风失败，继续使用原麦克风'))
+          return
+        }
+        if (activeCaptureRef.current !== oldCapture) {
+          destroyMicCapture(next)
+          return
+        }
+        const oldTrack = oldCapture.track
+        next.track.enabled = oldTrack.enabled
+        const sender = pcRef.current
+          ?.getTransceivers()
+          .find((item) => item.sender.track === oldTrack)?.sender
+        if (sender) {
+          try {
+            await sender.replaceTrack(next.track)
+          } catch (error) {
+            console.warn('[voice] switch microphone failed:', error)
+            destroyMicCapture(next)
+            message.warning(t('切换麦克风失败，继续使用原麦克风'))
+            return
+          }
+        }
+        // 采集/替换期间可能刚切换过静音，以旧轨此刻的状态为准
+        next.track.enabled = oldTrack.enabled
+        if (activeCaptureRef.current !== oldCapture) {
+          destroyMicCapture(next)
+          return
+        }
+        applyMicCapture(next)
+        publishMicAnalyser(next.track.enabled ? next.analyser : null)
+        destroyMicCapture(oldCapture)
+        setCaptureRevision((revision) => revision + 1)
+        rerun = micSwitchPendingRef.current
+      }
+    } finally {
+      micSwitchingRef.current = false
+    }
+  }, [applyMicCapture, buildMicCapture])
+
+  // 语音进行中切换设备或回声消除/降噪开关：自动重采并替换发送轨
+  useEffect(() => {
+    return useMicDeviceStore.subscribe((state, previous) => {
+      if (
+        state.selectedId === previous.selectedId &&
+        state.echoCancellation === previous.echoCancellation &&
+        state.noiseSuppression === previous.noiseSuppression
+      ) {
+        return
+      }
+      void restartMicForDeviceChange()
+    })
+  }, [restartMicForDeviceChange])
 
   /** 建 PC 并发出 join，麦克风轨收到 offer 后挂上 */
   const startSession = useCallback(() => {
@@ -553,12 +671,14 @@ export function useSfuVoice({
     }
     setJoining(true)
     try {
-      const track = await startCapture()
-      micTrackRef.current = track
+      const capture = await buildMicCapture()
+      capture.track.enabled = micEnabledRef.current
+      applyMicCapture(capture)
+      publishMicAnalyser(capture.track.enabled ? capture.analyser : null)
       wantJoinedRef.current = true
       startSession()
       setJoined(true)
-      setMicEnabled(track.enabled)
+      setMicEnabled(capture.track.enabled)
     } catch (err) {
       console.error('[voice] join error:', err)
       message.error(err instanceof Error ? err.message : t('加入语音聊天失败'))
@@ -570,9 +690,10 @@ export function useSfuVoice({
     enabled,
     joined,
     joining,
+    applyMicCapture,
+    buildMicCapture,
     releaseCapture,
     roomId,
-    startCapture,
     startSession,
   ])
 
@@ -695,7 +816,8 @@ export function useSfuVoice({
     if (audio.srcObject !== stream) audio.srcObject = stream
     audio.volume = micVolumeRef.current
     void audio.play().catch(() => {})
-  }, [joined, monitorEnabled, isFirefox])
+    // captureRevision：切换麦克风后重新把新流挂给反送节点
+  }, [captureRevision, joined, monitorEnabled, isFirefox])
 
   const setGlobalVolume = useCallback(
     (value: number) => {

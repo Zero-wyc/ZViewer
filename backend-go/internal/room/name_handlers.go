@@ -43,10 +43,8 @@ func socketDisplayName(sc *sio.Socket) *string {
 			return &v
 		}
 	}
-	if value, _ := sc.GetData("username"); value != nil {
-		if v, ok := value.(string); ok && v != "" && v != RoleGuest {
-			return &v
-		}
+	if username := socketUsername(sc); username != nil && *username != RoleGuest {
+		return username
 	}
 	if gid := socketGuestID(sc); gid != nil {
 		name := guestDisplayName(*gid)
@@ -68,8 +66,8 @@ func displayNameFromData(data map[string]any) string {
 	if v, ok := data[displayNameKey].(string); ok && v != "" {
 		return v
 	}
-	if v, ok := data["username"].(string); ok && v != "" && v != RoleGuest {
-		return v
+	if p := DataPrincipal(data); p.Kind != ConnectionCLI && p.Username != "" && p.Username != RoleGuest {
+		return p.Username
 	}
 	if gid := guestIDFromData(data); gid != nil {
 		return guestDisplayName(*gid)
@@ -118,6 +116,7 @@ func (s *Service) handleSetDisplayName(sc *sio.Socket, args []json.RawMessage, a
 		if sess, err := s.ActiveSession(ctx, sc.ID); err == nil && sess != nil {
 			if payload.RoomID == "" || payload.RoomID == sess.RoomID {
 				s.Hub.EmitRoom(sess.RoomID, "viewer-renamed", map[string]any{
+					"roomId":         sess.RoomID,
 					"viewerSocketId": sc.ID,
 					"username":       name,
 				})

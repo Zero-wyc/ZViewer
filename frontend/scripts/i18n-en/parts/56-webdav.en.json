@@ -3,6 +3,18 @@
   "items": [
     "Failed to get the {{label}} direct link",
     "Failed to resolve {{label}} files",
-    "Browse the WebDAV directory"
+    "Browse the WebDAV directory",
+    "WHIP server URL",
+    "Server URL copied",
+    "Bearer Token",
+    "Copy token",
+    "Token copied",
+    "Requires OBS Studio 30 or newer with WHIP output support",
+    "In OBS open Settings → Stream and choose WHIP as the service",
+    "Use the WHIP server URL and bearer token shown above",
+    "In Settings → Output → Streaming, choose H.264 (x264 or a hardware encoder) for video and Opus for audio",
+    "Disable simulcast / multi-track output and set the keyframe interval to 1–2 seconds",
+    "Viewers who open the room link will play the stream automatically",
+    "), leave the other field empty to follow automatically. Make sure your server has a reverse proxy (Nginx / Caddy) forwarding these paths to the backend:"
   ]
 }

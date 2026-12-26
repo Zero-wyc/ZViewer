@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"zviewer/backend/internal/nms"
 	"zviewer/backend/internal/ratelimit"
 	"zviewer/backend/internal/store"
 	"zviewer/backend/internal/voicertc"
+	"zviewer/backend/internal/whip"
 )
 
 // joinPasswordLimit / joinPasswordPeriod 限制单个房间身份在窗口内的密码尝试次数
@@ -20,13 +20,6 @@ const (
 	joinPasswordLimit  = 5
 	joinPasswordPeriod = time.Minute
 )
-
-// admitGate 是单房间的准入互斥锁，准入临界区内含若干 DB 查询与插入
-// 只在同一房间内串行，避免一个房间的慢查询堵住其它房间的观众进房
-type admitGate struct {
-	mu   sync.Mutex
-	refs int
-}
 
 // HostReconnectGrace 是房主断线后的重连宽限期，超时后房间转入「无主持」而不是关闭
 // 它决定观众能看到「房主暂时掉线」提示多久，改动需同步前端文案
@@ -116,7 +109,7 @@ type Service struct {
 	MusicQueue *store.MusicQueue
 	Music      *MusicMemory
 
-	// NMS reports media availability and per-stream publishing activity.
+	// NMS 报告 OBS WHIP 推流可用性与各许可的发布状态（字段名沿用旧接口，实现是 whip.Manager）
 	NMS StreamPushService
 
 	voiceRTC *voicertc.Service
@@ -141,11 +134,13 @@ type Service struct {
 	// 独立锁与生命周期，不参与 RuntimeState 序列化，也不进 DB
 	live2d *live2dStore
 
-	// admitMu 保护 admitGates；实际互斥按房间粒度（admitGate），避免跨房排队
-	admitMu     sync.Mutex
-	admitGates  map[string]*admitGate
+	// memberMu 串行化全部成员迁移（进房、切房、离开、房主归属与主持恢复），
+	// 保证单 socket 单活跃会话与广播顺序一致。
+	memberMu sync.Mutex
+	perm     *permCache
+
+	// joinPwdRate 按房间+身份维度限制密码尝试，成功后清零
 	joinPwdRate *ratelimit.Limiter
-	perm        *permCache
 
 	// guestMods 记录游客房管（roomID 到 socketId 集合）：游客 userId 恒为 0，只能按连接记账
 	guestModsMu sync.RWMutex
@@ -167,7 +162,7 @@ type Deps struct {
 	Logger   *log.Logger
 	// Music 是一起听的播放基线（内存与 DB），装配时必须提供，否则一起听事件会空指针
 	Music *MusicMemory
-	// NMS 是 OBS 推流服务的可用性探测器，不传时按环境变量构造
+	// NMS 是 OBS WHIP 推流服务，不传时构造一个不可用的空实现
 	NMS StreamPushService
 	// VoiceRTC 是语音控制面（自建 SFU）。不传时语音不可用（媒体端口没起来）
 	VoiceRTC *voicertc.Service
@@ -180,7 +175,7 @@ func NewService(deps Deps) *Service {
 		logger = log.Default()
 	}
 	if deps.NMS == nil {
-		deps.NMS = nms.New(nms.ConfigFromEnv())
+		deps.NMS = whip.New(whip.Options{})
 	}
 	svc := &Service{
 		DB:        deps.DB,
@@ -203,40 +198,12 @@ func NewService(deps Deps) *Service {
 		timers:          make(map[string]*time.Timer),
 		streamOfflineAt: make(map[string]time.Time),
 		hostlessSince:   make(map[string]time.Time),
-		admitGates:      make(map[string]*admitGate),
-		joinPwdRate:     ratelimit.New(joinPasswordLimit, joinPasswordPeriod),
 		perm:            newPermCache(),
 		live2d:          newLive2DStore(),
+		joinPwdRate:     ratelimit.New(joinPasswordLimit, joinPasswordPeriod),
 	}
 	svc.voiceRTC = deps.VoiceRTC
 	return svc
-}
-
-// lockRoomAdmission 获取房间级准入锁，返回解锁函数
-// 用引用计数随锁释放清理 map 条目，避免长期运行后为每个历史房间保留门对象
-func (s *Service) lockRoomAdmission(roomID string) func() {
-	s.admitMu.Lock()
-	if s.admitGates == nil {
-		s.admitGates = make(map[string]*admitGate)
-	}
-	gate := s.admitGates[roomID]
-	if gate == nil {
-		gate = &admitGate{}
-		s.admitGates[roomID] = gate
-	}
-	gate.refs++
-	s.admitMu.Unlock()
-
-	gate.mu.Lock()
-	return func() {
-		gate.mu.Unlock()
-		s.admitMu.Lock()
-		gate.refs--
-		if gate.refs <= 0 && s.admitGates[roomID] == gate {
-			delete(s.admitGates, roomID)
-		}
-		s.admitMu.Unlock()
-	}
 }
 
 // OnRoomClosed 注册房间关闭回调。只在装配期调用，不加锁

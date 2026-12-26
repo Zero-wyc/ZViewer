@@ -119,6 +119,7 @@ func (s *Service) handleRemoveMovie(sc *sio.Socket, args []json.RawMessage, ack 
 // currentMoviePayload 是 current-movie 的载荷
 // MovieID 不带 omitempty：没在播也下发 {movieId: null}，前端按值判断而不是按键存在判断
 type currentMoviePayload struct {
+	RoomID  string `json:"roomId"`
 	MovieID *int64 `json:"movieId"`
 }
 
@@ -147,7 +148,7 @@ func (s *Service) handlePlayMovie(sc *sio.Socket, args []json.RawMessage, ack fu
 	s.SetCurrentMovie(payload.RoomID, movieID)
 	if s.Hub != nil {
 		// 用 EmitRoom 而不是 EmitRoomExcept：切换当前影片要同步给包括发起者在内的所有人
-		s.Hub.EmitRoom(payload.RoomID, "current-movie", currentMoviePayload{MovieID: &movieID})
+		s.Hub.EmitRoom(payload.RoomID, "current-movie", currentMoviePayload{RoomID: payload.RoomID, MovieID: &movieID})
 	}
 	ackOK(ack, nil)
 }
@@ -162,7 +163,7 @@ func (s *Service) handleRequestMovieList(sc *sio.Socket, args []json.RawMessage,
 		return
 	}
 	// 只回给请求者自己，不广播
-	sc.Emit("movie-list", map[string]any{"movies": s.Movies(payload.RoomID)})
+	sc.Emit("movie-list", map[string]any{"roomId": payload.RoomID, "movies": s.Movies(payload.RoomID)})
 	ackOK(ack, nil)
 }
 
@@ -176,7 +177,7 @@ func (s *Service) handleRequestCurrentMovie(sc *sio.Socket, args []json.RawMessa
 		return
 	}
 	// 「从没选过片」与「选过又清空」都返回 null，所以这个 key 恒存在，不能加 omitempty
-	sc.Emit("current-movie", currentMoviePayload{MovieID: s.currentMovieID(payload.RoomID)})
+	sc.Emit("current-movie", currentMoviePayload{RoomID: payload.RoomID, MovieID: s.currentMovieID(payload.RoomID)})
 	ackOK(ack, nil)
 }
 

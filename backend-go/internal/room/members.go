@@ -53,7 +53,7 @@ func (s *Service) memberSnapshotFrom(room *store.Room, viewers []*store.Session)
 			continue
 		}
 		data := s.Hub.SocketData(viewer.SocketID)
-		role, _ := data["role"].(string)
+		role := DataPrincipal(data).Role
 		if role == "" {
 			role = RoleGuest
 		}

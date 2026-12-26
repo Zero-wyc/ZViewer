@@ -41,6 +41,10 @@ func (s *Service) stopStreamPush(room *store.Room) {
 	if stopper.StopPublishing(*room.StreamKey) && s.Logger != nil {
 		s.Logger.Printf("[room] 已强制断开 OBS 推流：room=%s", room.RoomID)
 	}
+	// 同时收回该房间的 WHIP 许可与回环信令连接；再次切回推流时会按同一许可重建
+	if revoker, ok := s.NMS.(interface{ RevokeRoom(string) }); ok {
+		revoker.RevokeRoom(room.RoomID)
+	}
 }
 
 func (s *Service) tracksStreamPresence(room *store.Room) bool {

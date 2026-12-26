@@ -395,14 +395,14 @@ export function RoomLayout({
             <>
               {isRightPanelOpen && (
                 <div
-                  className="fixed inset-0 z-[129] bg-black/50"
+                  className="fixed inset-0 z-[64] bg-black/50"
                   aria-hidden="true"
                   onClick={() => setIsRightPanelOpen(false)}
                 />
               )}
               <div
                 className={cn(
-                  'fixed inset-y-0 right-0 z-[130] flex w-[85vw] max-w-[340px] flex-col overflow-hidden rounded-l-2xl shadow-[-8px_0_32px_-8px_rgba(0,0,0,0.45)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
+                  'fixed inset-y-0 right-0 z-[65] flex w-[85vw] max-w-[340px] flex-col overflow-hidden rounded-l-2xl shadow-[-8px_0_32px_-8px_rgba(0,0,0,0.45)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
                   isRightPanelOpen
                     ? 'translate-x-0'
                     : 'pointer-events-none translate-x-full'
@@ -445,13 +445,13 @@ export function RoomLayout({
           !hideRightPanel && (
             <div
               className={cn(
-                // z-index 层级谱（从下到上）：播放器列 40-80 / 全屏 100 /
-                // Live2D 宿主 60-110 / 本面板 130 / CommentListSheet 140 /
-                // 弹出菜单统一 150（UserMenu、ThemeMenu、Dropdown、右键菜单、
-                // 数据面板）/ 顶部通知 300 / 模态弹窗 999。
+                // z-index 层级：播放器列 40-80 / 全屏 100 / Live2D 宿主 60-110 /
+                // 本面板 65（低于展开的语音弹窗 70，不能盖住语音设置）/
+                // CommentListSheet 140 / 弹出菜单统一 150（UserMenu、ThemeMenu、
+                // Dropdown、右键菜单、数据面板）/ 顶部通知 300 / 模态弹窗 999。
                 // 面板必须低于弹出菜单：右上角「个人中心」下拉与面板区域重叠，
                 // 原来 50 的下拉曾被本面板盖住。
-                'pointer-events-none fixed inset-y-0 right-0 z-[130] w-full overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:absolute md:w-[320px]',
+                'pointer-events-none fixed inset-y-0 right-0 z-[65] w-full overflow-hidden transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:absolute md:w-[320px]',
                 isRightPanelOpen ? 'translate-x-0' : 'translate-x-full'
               )}
               style={{ willChange: 'transform' }}

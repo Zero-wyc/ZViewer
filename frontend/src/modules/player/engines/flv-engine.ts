@@ -3,7 +3,7 @@
  *
  * VOD（默认）在 metadata 就绪后 resolve；直播（source.isLive）另带延迟追赶与
  * SourceBuffer 清理，停流或网络错误按指数退避重连，状态经 source.flvRuntimeEvents
- * 上报给 UI。屏幕共享 FlvPlayer 与本引擎共用同一条拉流路径。
+ * 上报给 UI。
  * liveDirect 的 URL 已由上游包成 127.0.0.1:9333/proxy?url=...&ref=live，媒体流
  * 由本机 CLI 直连 CDN；连续失败即判失败，提示检查 CLI 或切回中转。
  * cleanup 依次 pause → unload → detach → destroy。

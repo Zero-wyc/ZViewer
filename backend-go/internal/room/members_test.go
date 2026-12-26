@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"zviewer/backend/internal/sio"
+	"zviewer/backend/internal/store"
 )
 
 func TestMemberSnapshotRepairsStaleSocketAndModeratorState(t *testing.T) {
@@ -16,14 +17,20 @@ func TestMemberSnapshotRepairsStaleSocketAndModeratorState(t *testing.T) {
 	if _, err := e.svc.RegisterHost(ctx, "host", "MEMBERS1", owner); err != nil {
 		t.Fatal(err)
 	}
-	for _, socketID := range []string{"old-viewer", "new-viewer"} {
-		e.hub.online[socketID] = true
-		e.hub.socketData[socketID] = map[string]any{"userId": viewer, "username": "member-fixture", "role": RoleUser}
-		if _, err := e.svc.AdmitViewer(ctx, socketID, "MEMBERS1", &viewer, nil); err != nil {
-			t.Fatal(err)
-		}
+	e.hub.online["old-viewer"] = true
+	e.hub.socketData["old-viewer"] = map[string]any{"userId": viewer, "username": "member-fixture", "role": RoleUser}
+	if _, err := e.svc.AdmitViewer(ctx, "old-viewer", "MEMBERS1", &viewer, nil); err != nil {
+		t.Fatal(err)
 	}
+	// 旧连接失联后会话行可能残留；直接构造同一账号的新连接会话，验证快照只保留在线者
 	e.hub.online["old-viewer"] = false
+	e.hub.online["new-viewer"] = true
+	e.hub.socketData["new-viewer"] = map[string]any{"userId": viewer, "username": "member-fixture", "role": RoleUser}
+	if err := e.svc.Sessions.Create(ctx, &store.Session{
+		RoomID: "MEMBERS1", SocketID: "new-viewer", Role: store.SessionRoleViewer, UserID: &viewer,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	// A retained session row after a lost disconnect must not become a ghost.
 	snapshot, err := e.svc.memberSnapshot(ctx, "MEMBERS1")
 	if err != nil || len(snapshot.Viewers) != 1 || snapshot.Viewers[0].SocketID != "new-viewer" {

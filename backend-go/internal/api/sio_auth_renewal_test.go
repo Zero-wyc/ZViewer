@@ -16,6 +16,7 @@ import (
 	"zviewer/backend/internal/api"
 	"zviewer/backend/internal/auth"
 	"zviewer/backend/internal/config"
+	"zviewer/backend/internal/room"
 	"zviewer/backend/internal/sio"
 )
 
@@ -53,8 +54,7 @@ func TestSocketSessionRenewalKeepsRoomAndHonorsRevocation(t *testing.T) {
 				t.Fatal("renewal interrupted the socket or room membership")
 			}
 			if transport == "guest" {
-				guestID, _ := sc.GetData("guestId")
-				if guestID != "renewal-guest" {
+				if principal := room.SocketPrincipal(sc); principal.GuestID != "renewal-guest" {
 					t.Fatal("renewal replaced the guest identity")
 				}
 				return

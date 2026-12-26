@@ -71,6 +71,8 @@ type routerHooks struct {
 	voiceDemandChanged  func(roomID string)
 	voiceCandidateReady func(roomID, connectionID string) bool
 	voiceRouteFailed    func(roomID, peerID string)
+	// forcedSfu 报告该房间是否被桥接层强制走 SFU（WHIP 推流房），调用方持有 mu
+	forcedSfu func(roomID string) bool
 }
 
 // routerOptions supplies the shared mutex and timer factory.
@@ -790,7 +792,15 @@ func (r *router) viewerRouteAllowed(roomID string, preference protocol.ViewerRou
 		return rm.controller.AllowsViewerRoutePreference(preference)
 	}
 	return (preference != protocol.ViewerRouteSfu || r.sfu != nil) &&
-		(preference != protocol.ViewerRoutePeer || !r.sfuOnly)
+		(preference != protocol.ViewerRoutePeer || !r.isSfuOnly(roomID))
+}
+
+// isSfuOnly 合并全局 SfuOnly 与按房间强制 SFU（WHIP 推流房的虚拟房主没有 P2P 端）
+func (r *router) isSfuOnly(roomID string) bool {
+	if r.sfuOnly {
+		return true
+	}
+	return r.hooks.forcedSfu != nil && r.hooks.forcedSfu(roomID)
 }
 
 func (r *router) setViewerRoutePreference(participant authenticatedRouteParticipant, preference protocol.ViewerRoutePreference) {
@@ -1171,7 +1181,7 @@ func (r *router) createController(roomID string, rm *roomRuntime, host authentic
 		EndpointMediaCopyCapacity: r.capacity,
 		OperationTimeoutMs:        operationTimeoutMs,
 		SfuEnabled:                r.sfu != nil && !(routePolicy != nil && routePolicy.PeerOnly),
-		SfuOnly:                   r.sfuOnly,
+		SfuOnly:                   r.isSfuOnly(roomID),
 		QualityConvergenceEnabled: routePolicy != nil && routePolicy.TopologyOptimization,
 		NatPredictionEnabled:      routePolicy != nil && routePolicy.NatPrediction,
 		// 浏览器客户端同一时刻只保留一路上游画面，切直连必然先拆中继。

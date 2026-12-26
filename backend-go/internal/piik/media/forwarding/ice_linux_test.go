@@ -51,7 +51,10 @@ func TestUDPMuxRefreshesHostCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux := NewUDPMux(ice.UDPMuxParams{UDPConn: udp})
+	mux, err := NewUDPMux(ice.UDPMuxParams{UDPConn: udp}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = mux.Close() })
 	settings := webrtc.SettingEngine{}
 	settings.SetICEUDPMux(mux)

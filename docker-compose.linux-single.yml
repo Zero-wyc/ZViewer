@@ -4,11 +4,10 @@ services:
       context: .
       dockerfile: Dockerfile.linux-single
     ports:
-      - "3333:3333"     # 统一端口：后端 API + WebSocket + 前端静态文件 + /live HTTP-FLV 代理
+      - "3333:3333"     # 统一端口：后端 API + WebSocket + 前端静态文件 + /whip WHIP 推流信令
       - "3333:3333/udp" # 语音与屏幕共享中继的媒体面（与页面 HTTP 同号，协议不同）
-      - "3334:3334"     # RTMP 推流 (OBS)
       - "3337:3337"     # 媒体 TCP（UDP 被防火墙/代理拦截时客户端自动回退到此端口）
-      - "3334:3334/udp" # 自带 STUN，共享与语音打洞（与 RTMP 的 3334/tcp 同号不同协议）；不需要可删掉这行并设 STUN_PORT=0
+      - "3334:3334/udp" # 自带 STUN，共享与语音打洞；不需要可删掉这行并设 STUN_PORT=0
       - "3332:3332"     # 网页控制台（zviewer-webgui，独立进程；不需要可删掉这行）
     environment:
       # 网页控制台端口（容器内监听，与上面的映射对应）

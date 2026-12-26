@@ -434,6 +434,23 @@ func (r *router) sendPrepareMessages(
 		}
 	}
 	current := operation.Current
+	if current == nil {
+		return
+	}
+	// ZViewer 定制：sfu-config 的 revision 以候选实际开始时的 revision 为准。
+	// prepareCandidate 在 BeginCurrentCandidate 之前按 BaseRevision+1 估算 revision，
+	// 而候选真正开始时由 controller 统一分配；同一房间再次开播时两者可能不一致，
+	// 客户端沿用 sfu-config 的 revision 回 sfu-signal 会被授权检查拒绝。
+	if prepared.hostSfuConfig != nil {
+		copied := *prepared.hostSfuConfig
+		copied.Revision = protocol.Int(current.Revision)
+		prepared.hostSfuConfig = &copied
+	}
+	if prepared.viewerSfuConfig != nil {
+		copied := *prepared.viewerSfuConfig
+		copied.Revision = protocol.Int(current.Revision)
+		prepared.viewerSfuConfig = &copied
+	}
 	candidate := preparedRouteCandidate(operation, current.Tuple, current.ConnectionID)
 	tuple := current.Tuple
 	assignments := r.assignments(roomID, controller.Snapshot(), &tuple, operation.ChildPeerID, prepared.publicationGeneration)

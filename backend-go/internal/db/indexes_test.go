@@ -120,3 +120,56 @@ func TestBackupProducesReadableSnapshot(t *testing.T) {
 		t.Fatal("目标已存在时 Backup 应报错")
 	}
 }
+
+// 历史库可能留下同一 socket 多条活跃会话或同房间多个活跃 sharer；
+// 启动补建唯一索引前必须先收尾旧数据，建完后再插入重复活跃行应被拒绝。
+func TestEnsureIndexesDeduplicatesActiveSessions(t *testing.T) {
+	conn := newTestDB(t)
+	ctx := context.Background()
+	stmts := []string{
+		`INSERT INTO "session" ("roomId","socketId","role") VALUES ('r1','s1','viewer')`,
+		`INSERT INTO "session" ("roomId","socketId","role") VALUES ('r2','s1','viewer')`,
+		`INSERT INTO "session" ("roomId","socketId","role") VALUES ('r1','h1','sharer')`,
+		`INSERT INTO "session" ("roomId","socketId","role") VALUES ('r1','h2','sharer')`,
+		`INSERT INTO "session" ("roomId","socketId","role","endedAt") VALUES ('r1','old','viewer',datetime('now'))`,
+	}
+	for _, stmt := range stmts {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("准备历史数据失败: %v", err)
+		}
+	}
+	if err := EnsureIndexes(ctx, conn); err != nil {
+		t.Fatalf("EnsureIndexes 应能清理重复活跃会话: %v", err)
+	}
+
+	var activeSocket int
+	if err := conn.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM "session" WHERE "socketId"='s1' AND "endedAt" IS NULL`,
+	).Scan(&activeSocket); err != nil {
+		t.Fatalf("统计失败: %v", err)
+	}
+	if activeSocket != 1 {
+		t.Fatalf("同一 socket 活跃会话 = %d, want 1（保留最新一条）", activeSocket)
+	}
+	var activeSharer int
+	if err := conn.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM "session" WHERE "roomId"='r1' AND "role"='sharer' AND "endedAt" IS NULL`,
+	).Scan(&activeSharer); err != nil {
+		t.Fatalf("统计失败: %v", err)
+	}
+	if activeSharer != 1 {
+		t.Fatalf("同房间活跃 sharer = %d, want 1", activeSharer)
+	}
+
+	// 唯一约束必须真正拦截新的重复活跃行
+	if _, err := conn.ExecContext(ctx,
+		`INSERT INTO "session" ("roomId","socketId","role") VALUES ('r3','s1','viewer')`,
+	); err == nil {
+		t.Fatal("同一 socket 的第二条活跃会话应被唯一索引拒绝")
+	}
+	if _, err := conn.ExecContext(ctx,
+		`INSERT INTO "session" ("roomId","socketId","role") VALUES ('r1','h3','sharer')`,
+	); err == nil {
+		t.Fatal("同一房间的第二个活跃 sharer 应被唯一索引拒绝")
+	}
+}
