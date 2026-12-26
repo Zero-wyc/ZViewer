@@ -59,7 +59,7 @@ type viewerSocketPayload struct {
 }
 
 // handleApproveJoin 批准观众加入，仅房主
-// 与 request-join 白名单路径共用 AdmitViewer，但先发房管列表再发影片列表，不能直接调 finishJoin
+// 与 request-join 白名单路径共用 admitViewer，但先发房管列表再发影片列表，不能直接调 finishJoin
 func (s *Service) handleApproveJoin(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
 	ctx, cancel := handlerCtx()
 	defer cancel()
@@ -96,47 +96,57 @@ func (s *Service) handleApproveJoin(sc *sio.Socket, args []json.RawMessage, ack 
 
 	uid := userIDFromData(viewerData)
 	guestID := guestIDFromData(viewerData)
-	if _, err := s.AdmitViewer(ctx, payload.ViewerSocketID, sharer.RoomID, uid, guestID); err != nil {
+	_, viewers, created, err := s.admitViewer(ctx, payload.ViewerSocketID, sharer.RoomID, room, uid, guestID)
+	if err != nil {
 		s.Logger.Printf("[approve-join] 准入失败 %s: %v", payload.ViewerSocketID, err)
-		ackFail(ack, "确认失败")
+		ackFail(ack, joinAdmissionFailure(err))
+		return
+	}
+	if !created {
+		// 重复审批（房主连点 / 重放）：会话已存在，不再重复广播
+		ackOK(ack, nil)
 		return
 	}
 	s.Hub.Join(payload.ViewerSocketID, sharer.RoomID)
 
-	s.Hub.EmitTo(payload.ViewerSocketID, "join-approved", map[string]any{
-		"roomId":      sharer.RoomID,
-		"mode":        room.Mode,
-		"shareMethod": room.ShareMethod,
-		"name":        room.Name,
-	})
-
-	// 房管列表先于影片列表下发，供权限 UI 初始化
-	s.Hub.EmitTo(payload.ViewerSocketID, "moderators-changed", s.moderatorEvent(sharer.RoomID, s.Moderators(ctx, sharer.RoomID)))
-	s.Hub.EmitTo(payload.ViewerSocketID, "movie-list", map[string]any{"movies": s.Movies(sharer.RoomID)})
-	s.Hub.EmitTo(payload.ViewerSocketID, "current-movie", map[string]any{"movieId": s.CurrentMovieID(sharer.RoomID)})
-	if sub := s.Subtitle(sharer.RoomID); sub != nil {
-		s.Hub.EmitTo(payload.ViewerSocketID, "subtitle-update", sub)
+	// 准入期间房间可能改名、改权限或改房管，重新读一次保证下发的是最新值
+	if fresh, ferr := s.Rooms.FindByRoomID(ctx, sharer.RoomID); ferr == nil && fresh != nil {
+		room = fresh
 	}
 
-	s.Hub.EmitRoom(sharer.RoomID, "viewer-joined", map[string]any{
+	roomID := room.RoomID
+	s.Hub.EmitTo(payload.ViewerSocketID, "join-approved", joinApprovedPayload(room))
+
+	// 房管列表先于影片列表下发，供权限 UI 初始化
+	s.Hub.EmitTo(payload.ViewerSocketID, "moderators-changed", s.moderatorEvent(roomID, parseIDList(room.Moderators)))
+	s.Hub.EmitTo(payload.ViewerSocketID, "movie-list", map[string]any{"movies": s.Movies(roomID)})
+	s.Hub.EmitTo(payload.ViewerSocketID, "current-movie", map[string]any{"movieId": s.CurrentMovieID(roomID)})
+	// 与 finishJoin 同一口径：优先发拆分字幕缓存，旧缓存兜底整份
+	s.sendSubtitleBootstrap(roomID, payload.ViewerSocketID)
+
+	joined := map[string]any{
 		"viewerSocketId": payload.ViewerSocketID,
 		"userId":         anyOrNil(uid),
 		"username":       usernameFromData(viewerData),
 		"role":           "viewer",
-	})
+	}
+	if guestID != nil && *guestID != "" {
+		joined["guestId"] = *guestID
+	}
+	s.Hub.EmitRoom(roomID, "viewer-joined", joined)
 
 	// 批准的观众写入持久化白名单，刷新或切模式回来不必再等房主点一次
 	if uid != nil && *uid > 0 {
 		if approved := appendID(room.ApprovedViewers, *uid); approved != nil {
-			if err := s.Rooms.SetApprovedViewers(ctx, sharer.RoomID, approved); err != nil {
+			if err := s.Rooms.SetApprovedViewers(ctx, roomID, approved); err != nil {
 				// 白名单写失败不回滚已成功的准入，只记日志
-				s.Logger.Printf("[approve-join] 写入审批白名单失败 %s: %v", sharer.RoomID, err)
+				s.Logger.Printf("[approve-join] 写入审批白名单失败 %s: %v", roomID, err)
 			}
 		}
 	}
 
-	s.sendExistingViewersByID(ctx, payload.ViewerSocketID, sharer.RoomID)
-	s.sendMemberSnapshot(ctx, payload.ViewerSocketID, sharer.RoomID)
+	s.sendExistingViewersList(payload.ViewerSocketID, viewers)
+	s.Hub.EmitTo(payload.ViewerSocketID, "room-members", s.memberSnapshotFrom(room, viewers))
 	ackOK(ack, nil)
 }
 

@@ -19,7 +19,6 @@ import { RoomInfoPanel } from '@/modules/room/components/RoomInfoPanel'
 import { MovieListPanel } from '@/modules/room/components/MovieListPanel'
 import { MoviePushPanel } from '@/modules/room/components/MoviePushPanel'
 import { MusicAppShell, MusicPlayerProvider } from '@/modules/music'
-import { useRoomMoviePermission } from '@/modules/room/hooks/useRoomMoviePermission'
 import { canRequestMovie } from '@/store/moviePermission'
 import { useJoinRoom } from '../hooks/useJoinRoom'
 import { useStreamStatus } from '../hooks/useStreamStatus'
@@ -35,8 +34,7 @@ function WatchPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { socket, connected } = useSocket()
-  // 进房拉取一次，并跟随 movie:permission-changed 更新
-  useRoomMoviePermission(socket, roomId)
+  // 点片权限由 RoomPage 统一拉取/订阅，避免每个观众进房打两次权限接口
 
   // 从列表进入且房间有密码时不自动加入，避免空密码触发密码错误
   const navState = location.state as {
@@ -219,6 +217,12 @@ function WatchPage() {
       joinStatus={joinStatus}
       onSubmit={handleJoin}
       onBack={() => {
+        // 观众显式离开：结束服务端会话并退出广播组，而不是等页面关闭
+        if (roomId) {
+          socket?.emit('leave-room', { roomId }, () => {
+            /* ack */
+          })
+        }
         exitRoom()
         navigate('/')
       }}

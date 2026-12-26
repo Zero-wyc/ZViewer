@@ -306,10 +306,8 @@ export function WatchTogetherCore({
     triggerViewerSourceReload,
   ])
 
-  // 观众申请状态（加入/跳转/暂停）
-  const [confirmJoin, setConfirmJoin] = useState<{
-    viewerSocketId: string
-  } | null>(null)
+  // 观众申请状态（加入/跳转/暂停）：加入申请按队列处理，多个观众同时申请不互相覆盖
+  const [pendingJoins, setPendingJoins] = useState<string[]>([])
 
   // 房主离线后观众进入自主控制；房主重连恢复申请模式。
   // 状态放 roomStore：心跳、加入 ack、socket 重连都可能写入，覆盖错过离线事件的场景
@@ -600,7 +598,12 @@ export function WatchTogetherCore({
     if (!socket || !isHost) return
 
     const handleJoinRequest = (data: { viewerSocketId: string }) => {
-      setConfirmJoin({ viewerSocketId: data.viewerSocketId })
+      if (!data?.viewerSocketId) return
+      setPendingJoins((prev) =>
+        prev.includes(data.viewerSocketId)
+          ? prev
+          : [...prev, data.viewerSocketId]
+      )
     }
 
     socket.on('join-request', handleJoinRequest)
@@ -625,41 +628,39 @@ export function WatchTogetherCore({
     }
   }, [socket, setMode])
 
-  const handleApproveJoin = useCallback(() => {
-    if (!confirmJoin) return
-    const viewerSocketId = confirmJoin.viewerSocketId
-    if (!socket || !viewerSocketId) return
-    socket.emit(
-      'approve-join',
-      { viewerSocketId },
-      (response: { success: boolean; message?: string }) => {
-        if (response.success) {
-          message.success(t('已允许加入'))
-        } else {
-          message.error(response.message || t('操作失败'))
-        }
-      }
-    )
-    setConfirmJoin(null)
-  }, [confirmJoin, socket])
+  const removePendingJoin = useCallback((viewerSocketId: string) => {
+    setPendingJoins((prev) => prev.filter((id) => id !== viewerSocketId))
+  }, [])
 
-  const handleRejectJoin = useCallback(() => {
-    if (!confirmJoin) return
-    const viewerSocketId = confirmJoin.viewerSocketId
-    if (!socket || !viewerSocketId) return
-    socket.emit(
-      'reject-join',
-      { viewerSocketId },
-      (response: { success: boolean; message?: string }) => {
-        if (response.success) {
-          message.info(t('已拒绝加入'))
-        } else {
-          message.error(response.message || t('操作失败'))
+  const respondJoin = useCallback(
+    (viewerSocketId: string, approve: boolean) => {
+      if (!socket || !viewerSocketId) return
+      removePendingJoin(viewerSocketId)
+      socket.emit(
+        approve ? 'approve-join' : 'reject-join',
+        { viewerSocketId },
+        (response: { success: boolean; message?: string }) => {
+          if (response.success) {
+            if (approve) message.success(t('已允许加入'))
+            else message.info(t('已拒绝加入'))
+          } else {
+            message.error(response.message || t('操作失败'))
+          }
         }
-      }
-    )
-    setConfirmJoin(null)
-  }, [confirmJoin, socket])
+      )
+    },
+    [removePendingJoin, socket]
+  )
+
+  const handleApproveJoin = useCallback(
+    (viewerSocketId: string) => respondJoin(viewerSocketId, true),
+    [respondJoin]
+  )
+
+  const handleRejectJoin = useCallback(
+    (viewerSocketId: string) => respondJoin(viewerSocketId, false),
+    [respondJoin]
+  )
 
   // 三类申请统一走 useRequestChannel；房主审批，观众等待回应
   const {
@@ -864,20 +865,20 @@ export function WatchTogetherCore({
   // 房主端审批通知列表
   const requestNotifications: RequestNotificationItem[] = useMemo(() => {
     const list: RequestNotificationItem[] = []
-    if (confirmJoin) {
+    for (const viewerSocketId of pendingJoins) {
       list.push({
-        id: 'join',
+        id: `join-${viewerSocketId}`,
         title: t('观看请求'),
         okText: t('允许'),
         cancelText: t('拒绝'),
-        onOk: handleApproveJoin,
-        onCancel: handleRejectJoin,
+        onOk: () => handleApproveJoin(viewerSocketId),
+        onCancel: () => handleRejectJoin(viewerSocketId),
         autoCloseMs: 12000,
         content: (
           <>
             {t('有观看者请求加入房间（')}
             <span style={{ color: 'var(--md-sys-color-primary)' }}>
-              {confirmJoin.viewerSocketId.slice(0, 8)}
+              {viewerSocketId.slice(0, 8)}
             </span>
             {t('），是否允许？')}
           </>
@@ -951,7 +952,7 @@ export function WatchTogetherCore({
     })
     return list
   }, [
-    confirmJoin,
+    pendingJoins,
     seekRequest,
     pauseRequest,
     playRequest,
@@ -967,12 +968,17 @@ export function WatchTogetherCore({
 
   const handleCloseNotification = useCallback(
     (id: string) => {
-      if (id === 'join') setConfirmJoin(null)
+      if (id.startsWith('join-')) removePendingJoin(id.slice(5))
       else if (id === 'seek') clearSeekRequest()
       else if (id === 'pause') clearPauseRequest()
       else if (id === 'play') clearPlayRequest()
     },
-    [clearSeekRequest, clearPauseRequest, clearPlayRequest]
+    [
+      removePendingJoin,
+      clearSeekRequest,
+      clearPauseRequest,
+      clearPlayRequest,
+    ]
   )
 
   return (

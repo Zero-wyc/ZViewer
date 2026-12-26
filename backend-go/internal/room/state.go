@@ -9,9 +9,24 @@ import (
 	"time"
 
 	"zviewer/backend/internal/nms"
+	"zviewer/backend/internal/ratelimit"
 	"zviewer/backend/internal/store"
 	"zviewer/backend/internal/voicertc"
 )
+
+// joinPasswordLimit / joinPasswordPeriod 限制单个房间身份在窗口内的密码尝试次数
+// 房间密码用 bcrypt 校验，不限流会让错误密码请求变成可被放大利用的 CPU 消耗
+const (
+	joinPasswordLimit  = 5
+	joinPasswordPeriod = time.Minute
+)
+
+// admitGate 是单房间的准入互斥锁，准入临界区内含若干 DB 查询与插入
+// 只在同一房间内串行，避免一个房间的慢查询堵住其它房间的观众进房
+type admitGate struct {
+	mu   sync.Mutex
+	refs int
+}
 
 // HostReconnectGrace 是房主断线后的重连宽限期，超时后房间转入「无主持」而不是关闭
 // 它决定观众能看到「房主暂时掉线」提示多久，改动需同步前端文案
@@ -126,9 +141,11 @@ type Service struct {
 	// 独立锁与生命周期，不参与 RuntimeState 序列化，也不进 DB
 	live2d *live2dStore
 
-	// admitMu 串行化「人数校验 + 插入会话」，避免并发进房时超员
-	admitMu sync.Mutex
-	perm    *permCache
+	// admitMu 保护 admitGates；实际互斥按房间粒度（admitGate），避免跨房排队
+	admitMu     sync.Mutex
+	admitGates  map[string]*admitGate
+	joinPwdRate *ratelimit.Limiter
+	perm        *permCache
 
 	// guestMods 记录游客房管（roomID 到 socketId 集合）：游客 userId 恒为 0，只能按连接记账
 	guestModsMu sync.RWMutex
@@ -186,11 +203,40 @@ func NewService(deps Deps) *Service {
 		timers:          make(map[string]*time.Timer),
 		streamOfflineAt: make(map[string]time.Time),
 		hostlessSince:   make(map[string]time.Time),
+		admitGates:      make(map[string]*admitGate),
+		joinPwdRate:     ratelimit.New(joinPasswordLimit, joinPasswordPeriod),
 		perm:            newPermCache(),
 		live2d:          newLive2DStore(),
 	}
 	svc.voiceRTC = deps.VoiceRTC
 	return svc
+}
+
+// lockRoomAdmission 获取房间级准入锁，返回解锁函数
+// 用引用计数随锁释放清理 map 条目，避免长期运行后为每个历史房间保留门对象
+func (s *Service) lockRoomAdmission(roomID string) func() {
+	s.admitMu.Lock()
+	if s.admitGates == nil {
+		s.admitGates = make(map[string]*admitGate)
+	}
+	gate := s.admitGates[roomID]
+	if gate == nil {
+		gate = &admitGate{}
+		s.admitGates[roomID] = gate
+	}
+	gate.refs++
+	s.admitMu.Unlock()
+
+	gate.mu.Lock()
+	return func() {
+		gate.mu.Unlock()
+		s.admitMu.Lock()
+		gate.refs--
+		if gate.refs <= 0 && s.admitGates[roomID] == gate {
+			delete(s.admitGates, roomID)
+		}
+		s.admitMu.Unlock()
+	}
 }
 
 // OnRoomClosed 注册房间关闭回调。只在装配期调用，不加锁

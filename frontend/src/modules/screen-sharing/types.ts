@@ -1,4 +1,5 @@
 import type { RoomMode } from '@/store/roomStore'
+import type { MoviePermission } from '@/store/moviePermission'
 
 /** 观众加入房间状态机 */
 export type JoinStatus =
@@ -29,6 +30,8 @@ export interface JoinApprovedPayload {
   shareMethod?: 'webrtc' | 'stream-push'
   /** OBS 推流密钥（stream-push 子模式专用） */
   streamKey?: string | null
+  /** 房间点片权限快照：进房即带入，避免观众再打一次可能 403 的 HTTP */
+  permission?: MoviePermission
 }
 
 /** join-rejected 事件 payload */

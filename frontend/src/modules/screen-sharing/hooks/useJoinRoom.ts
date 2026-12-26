@@ -73,6 +73,10 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
 
   const [joinStatus, setJoinStatus] = useState<JoinStatus>('idle')
   const [roomMode, setRoomMode] = useState<RoomMode | null>(null)
+  const roomModeRef = useRef<RoomMode | null>(null)
+  useEffect(() => {
+    roomModeRef.current = roomMode
+  }, [roomMode])
 
   const requestedRoomIdRef = useRef<string | null>(null)
   const hasJoinedRef = useRef(false)
@@ -159,6 +163,7 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
             // AckResponse 标准格式：mode 在 data 字段内
             const mode = response.data?.mode ?? 'screen-share'
             setRoomMode(mode)
+            roomModeRef.current = mode
             setStoreMode(mode)
             // 同步子模式与推流密钥
             if (response.data?.shareMethod) {
@@ -169,21 +174,28 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
             }
             if (mode === 'watch-together' || mode === 'listen-together') {
               if (response.message === '已加入房间') {
+                // join-approved 可能先于 ack 到达并已完成提示，这里不再重复弹一次
+                const alreadyHandled = hasJoinedRef.current
                 hasJoinedRef.current = true
                 setJoinStatus('approved')
-                message.success(response.message)
-                callbacksRef.current.onApprovedWatchTogether?.()
-              } else {
+                if (!alreadyHandled) {
+                  message.success(response.message)
+                  callbacksRef.current.onApprovedWatchTogether?.()
+                }
+              } else if (!hasJoinedRef.current) {
                 message.info(response.message ?? t('等待房主确认'))
               }
               return
             }
             if (response.message === '已加入房间') {
+              const alreadyHandled = hasJoinedRef.current
               hasJoinedRef.current = true
               setJoinStatus('approved')
-              message.success(response.message)
-              callbacksRef.current.onApprovedScreenShare?.()
-            } else {
+              if (!alreadyHandled) {
+                message.success(response.message)
+                callbacksRef.current.onApprovedScreenShare?.()
+              }
+            } else if (!hasJoinedRef.current) {
               message.info(response.message ?? t('等待分享端确认'))
             }
           } else {
@@ -281,8 +293,9 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
           name: data.name,
         })
       }
-      const mode = data.mode ?? roomMode ?? 'screen-share'
+      const mode = data.mode ?? roomModeRef.current ?? 'screen-share'
       setRoomMode(mode)
+      roomModeRef.current = mode
       setStoreMode(mode)
       // 同步子模式与推流密钥
       if (data.shareMethod) {
@@ -331,6 +344,7 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
 
     const handleRoomModeChanged = (data: RoomModeChangedPayload) => {
       setRoomMode(data.mode)
+      roomModeRef.current = data.mode
       setStoreMode(data.mode)
       callbacksRef.current.onRoomModeChanged?.(data)
     }
@@ -348,15 +362,7 @@ export function useJoinRoom(options: UseJoinRoomOptions): UseJoinRoomResult {
       socket.off('room-name-updated', handleRoomNameUpdated)
       socket.off('room-mode-changed', handleRoomModeChanged)
     }
-  }, [
-    socket,
-    roomId,
-    roomMode,
-    joinStatus,
-    setStoreMode,
-    setShareMethod,
-    setStreamKey,
-  ])
+  }, [socket, roomId, setStoreMode, setShareMethod, setStreamKey])
 
   return {
     joinStatus,

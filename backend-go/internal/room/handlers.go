@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -171,6 +173,9 @@ func (s *Service) bindLifecycle(sc *sio.Socket) {
 	sc.On("host-leave", func(_ []json.RawMessage, ack func(...any)) {
 		s.handleHostLeave(sc, ack)
 	})
+	sc.On("leave-room", func(args []json.RawMessage, ack func(...any)) {
+		s.handleLeaveRoom(sc, args, ack)
+	})
 	sc.On("close-room", func(_ []json.RawMessage, ack func(...any)) {
 		s.handleCloseRoom(sc, ack)
 	})
@@ -307,9 +312,44 @@ func (s *Service) handleCreateRoom(sc *sio.Socket, args []json.RawMessage, ack f
 		ackFail(ack, "创建房间失败")
 		return
 	}
-	sc.Join(roomID)
+	s.joinSocketRoom(sc, roomID)
 
 	ackOK(ack, map[string]any{"roomId": roomID, "mode": mode})
+}
+
+// handleLeaveRoom 观众主动退出房间：结束会话、退出广播组并广播 viewer-left
+// 与断线不同，连接仍保留，不触发重连宽限或关房；房主退出走 host-leave
+func (s *Service) handleLeaveRoom(sc *sio.Socket, args []json.RawMessage, ack func(...any)) {
+	ctx, cancel := handlerCtx()
+	defer cancel()
+
+	payload, _ := decodePayload[roomOnlyPayload](args)
+	if payload.RoomID == "" {
+		ackFail(ack, "缺少房间号")
+		return
+	}
+	sess, err := s.Sessions.FindActiveByRoomSocket(ctx, payload.RoomID, sc.ID)
+	if err != nil {
+		s.Logger.Printf("[leave-room] 查询会话失败: %v", err)
+		ackFail(ack, "退出房间失败")
+		return
+	}
+	if sess == nil {
+		// 已经不在房（重复退出、仅面板连接）也保证退出广播组
+		s.leaveSocketRoom(sc, payload.RoomID)
+		ackOK(ack, nil)
+		return
+	}
+	if sess.Role != store.SessionRoleViewer {
+		ackFail(ack, "房主请使用离开房间")
+		return
+	}
+	if err := s.departViewerSession(ctx, sc, sess); err != nil {
+		s.Logger.Printf("[leave-room] 退出失败 %s: %v", payload.RoomID, err)
+		ackFail(ack, "退出房间失败")
+		return
+	}
+	ackOK(ack, nil)
 }
 
 func (s *Service) handleHostLeave(sc *sio.Socket, ack func(...any)) {
@@ -439,6 +479,19 @@ func (s *Service) handleRegisterHost(sc *sio.Socket, args []json.RawMessage, ack
 		userID = *uid
 	}
 
+	// 只允许房间登记的所有者本人恢复主持：register-host 不带房间密码，
+	// 不能像 request-join 那样允许任意非游客认领无主房间，否则会绕过密码直接当房主
+	room, err := s.Rooms.FindByRoomID(ctx, payload.RoomID)
+	if err != nil || room == nil {
+		ackFail(ack, "房间不存在或无权限")
+		return
+	}
+	if room.Status != "active" || socketRole(sc) == RoleGuest || uid == nil ||
+		room.OwnerUserID == nil || *room.OwnerUserID != userID {
+		ackFail(ack, "房间不存在或无权限")
+		return
+	}
+
 	// 同一账号不能在两个标签页同时当房主；真正的重连旧 socket 已断，session 会被复用
 	if existing, err := s.ActiveSessionByUser(ctx, payload.RoomID, uid); err != nil {
 		s.Logger.Printf("[register-host] 查询既有会话失败: %v", err)
@@ -464,12 +517,10 @@ func (s *Service) handleRegisterHost(sc *sio.Socket, args []json.RawMessage, ack
 		return
 	}
 
-	sc.Join(payload.RoomID)
+	s.joinSocketRoom(sc, payload.RoomID)
 	// 房主身份恢复即主持恢复：清掉无主持标记并通知房间，观众从「跟随服务器」切回「跟随房主」
 	s.clearHostless(payload.RoomID)
-	if room, err := s.Rooms.FindByRoomID(ctx, payload.RoomID); err == nil {
-		s.sendStreamStatus(sc.ID, room)
-	}
+	s.sendStreamStatus(sc.ID, room)
 
 	// 同步 DB 影片到运行时状态并广播 movie-list
 	// 后端重启后内存是空的，不恢复的话 play-movie 会一直报「影片不存在」
@@ -478,7 +529,7 @@ func (s *Service) handleRegisterHost(sc *sio.Socket, args []json.RawMessage, ack
 	}
 
 	// sharer-ready 只发给别人：房主自己也收会让 viewer-events 监听器重复触发
-	sc.To(payload.RoomID).Emit("sharer-ready", map[string]any{"roomId": payload.RoomID})
+	s.emitRoomExcept(sc, payload.RoomID, "sharer-ready", map[string]any{"roomId": payload.RoomID})
 
 	data := map[string]any{
 		"mode":            result.Mode,
@@ -530,15 +581,22 @@ func (s *Service) handleRequestJoin(sc *sio.Socket, args []json.RawMessage, ack 
 	}
 
 	uid := socketUserID(sc)
-	settings, err := s.Settings.Get(ctx)
-	if err != nil {
-		s.Logger.Printf("[request-join] 读取设置失败: %v", err)
+	userID := int64(0)
+	if uid != nil {
+		userID = *uid
 	}
 
 	// 同账号多端检测：游客共享 userId=0 不能按它判定，会互相顶替
-	// 「多页面同时登录」开关打开时跳过（仅供测试）
-	if settings == nil || !settings.RoomMultiInstanceLogin {
-		if uid != nil && role != RoleGuest {
+	// 游客与 root 以外的身份都要查设置；游客跳过设置查询，省一次无谓的 DB 往返
+	if uid != nil && role != RoleGuest {
+		var settings *store.SystemSettings
+		if s.Settings != nil {
+			settings, err = s.Settings.Get(ctx)
+			if err != nil {
+				s.Logger.Printf("[request-join] 读取设置失败: %v", err)
+			}
+		}
+		if settings == nil || !settings.RoomMultiInstanceLogin {
 			existing, err := s.ActiveSessionByUser(ctx, payload.RoomID, uid)
 			if err != nil {
 				s.Logger.Printf("[request-join] 查询既有会话失败: %v", err)
@@ -556,23 +614,29 @@ func (s *Service) handleRequestJoin(sc *sio.Socket, args []json.RawMessage, ack 
 
 	// 房主刷新页面后 sessionStorage 标记丢失，会走观众流程
 	// 这里按 owner 直接恢复成房主，否则刷新一次就变观众、房间里没人能控播
-	userID := int64(0)
-	if uid != nil {
-		userID = *uid
-	}
+	// 无主房间允许登录用户认领，但必须先过房间密码：否则知道房号就能跳过密码接管房间
 	isOwner := room.OwnerUserID != nil && *room.OwnerUserID == userID
-	isOrphan := room.OwnerUserID == nil && role != RoleGuest
-	if uid != nil && role != RoleGuest && (isOwner || isOrphan) {
+	canClaimOrphan := room.OwnerUserID == nil && uid != nil && role != RoleGuest
+	if uid != nil && role != RoleGuest && (isOwner || canClaimOrphan) {
+		if !isOwner {
+			if ok, throttled := s.verifyJoinPassword(room, sc, uid, role, payload.Password); !ok {
+				ackFail(ack, joinPasswordFailure(throttled))
+				return
+			}
+		}
+		if err := s.leaveOtherRoomSessions(ctx, sc, payload.RoomID); err != nil {
+			s.Logger.Printf("[request-join] 退出旧房间失败: %v", err)
+		}
 		hostResult, err := s.RegisterHost(ctx, sc.ID, payload.RoomID, userID)
 		if err != nil {
 			s.Logger.Printf("[request-join] 恢复房主失败: %v", err)
 		} else if hostResult != nil {
-			sc.Join(payload.RoomID)
+			s.joinSocketRoom(sc, payload.RoomID)
 			s.sendStreamStatus(sc.ID, room)
 			if err := s.BroadcastMovieList(ctx, payload.RoomID); err != nil {
 				s.Logger.Printf("[request-join] 广播影片列表失败: %v", err)
 			}
-			sc.To(payload.RoomID).Emit("sharer-ready", map[string]any{"roomId": payload.RoomID})
+			s.emitRoomExcept(sc, payload.RoomID, "sharer-ready", map[string]any{"roomId": payload.RoomID})
 			ackOKMsg(ack, "已恢复房主身份", map[string]any{
 				"mode":        hostResult.Mode,
 				"shareMethod": hostResult.ShareMethod,
@@ -583,35 +647,49 @@ func (s *Service) handleRequestJoin(sc *sio.Socket, args []json.RawMessage, ack 
 		}
 	}
 
-	// 密码校验：root 直接放行，其余走 bcrypt
-	if role != RoleRoot && room.HasPassword && room.Password != nil {
-		if err := bcrypt.CompareHashAndPassword([]byte(*room.Password), []byte(payload.Password)); err != nil {
-			ackFail(ack, "密码错误")
+	// 密码校验：root 直接放行，其余走 bcrypt（空密码直接拒绝，不白跑一次 bcrypt）
+	if ok, throttled := s.verifyJoinPassword(room, sc, uid, role, payload.Password); !ok {
+		ackFail(ack, joinPasswordFailure(throttled))
+		return
+	}
+
+	own, err := s.ActiveSession(ctx, sc.ID)
+	if err != nil {
+		s.Logger.Printf("[request-join] 查询当前会话失败: %v", err)
+	}
+
+	// 已经在这个房间里（重复 request-join）：不新建会话，补发当前房间快照即可
+	// 同一 socket 从其他房间返回、或 React 重放事件时靠这条路径重新对齐数据
+	if own != nil && own.RoomID == payload.RoomID {
+		s.resyncJoinedViewer(ctx, sc, room, ack)
+		return
+	}
+	// 同一 socket 直接加入另一个房间：先结束旧房间会话并退出旧广播组
+	// 不清理会让旧房间一直占着人数位、并继续收到旧房间的事件
+	if own != nil && own.RoomID != payload.RoomID && own.Role == store.SessionRoleViewer {
+		if err := s.departViewerSession(ctx, sc, own); err != nil {
+			s.Logger.Printf("[request-join] 退出旧房间失败: %v", err)
+		}
+	}
+
+	alreadyApproved := uid != nil && *uid > 0 && approvedContains(room.ApprovedViewers, *uid)
+	// 只有需要审批且不在白名单时才提前查人数：人数上限的权威判定在准入锁内，
+	// 免审批与白名单路径由 finishJoin 统一报错，少一次全量 session 查询
+	if room.RequireApproval && !alreadyApproved {
+		count, err := s.ViewerCount(ctx, payload.RoomID)
+		if err != nil {
+			s.Logger.Printf("[request-join] 统计观众失败: %v", err)
+			ackFail(ack, "加入房间失败")
+			return
+		}
+		if count >= room.MaxViewers {
+			ackFail(ack, "房间观看人数已达上限")
 			return
 		}
 	}
 
-	// 已经在这个房间里（重复 request-join）：直接成功，不新建会话
-	if own, err := s.ActiveSession(ctx, sc.ID); err == nil && own != nil && own.RoomID == payload.RoomID {
-		s.sendStreamStatus(sc.ID, room)
-		ackOKMsg(ack, "已加入房间", map[string]any{"mode": room.Mode, "shareMethod": room.ShareMethod})
-		return
-	}
-
-	count, err := s.ViewerCount(ctx, payload.RoomID)
-	if err != nil {
-		s.Logger.Printf("[request-join] 统计观众失败: %v", err)
-		ackFail(ack, "加入房间失败")
-		return
-	}
-	if count >= room.MaxViewers {
-		ackFail(ack, "房间观看人数已达上限")
-		return
-	}
-
 	// A live OBS publisher can outlast the browser session. New approval
 	// requests still require a connected host; existing grants remain valid.
-	alreadyApproved := uid != nil && *uid > 0 && approvedContains(room.ApprovedViewers, *uid)
 	var sharer *store.Session
 	if room.RequireApproval || s.tracksStreamPresence(room) {
 		sharer, err = s.Sharer(ctx, payload.RoomID)
@@ -653,64 +731,41 @@ func (s *Service) handleRequestJoin(sc *sio.Socket, args []json.RawMessage, ack 
 }
 
 // finishJoin 执行「免审批」与「命中白名单」两条加入路径共用的收尾动作
-// 顺序固定：join-approved → movie-list → current-movie → 字幕补发 → viewer-joined → 补发在线观众
+// 顺序固定：join-approved →（白名单路径）房管列表 → movie-list → current-movie → 字幕补发
+// → viewer-joined → 补发在线观众 → 全量成员快照
 // withModerators 只在白名单路径为 true：额外下发房管列表给权限 UI 初始化，免审批路径不下发
 func (s *Service) finishJoin(ctx context.Context, sc *sio.Socket, room *store.Room, uid *int64, withModerators bool, ack func(...any)) {
 	roomID := room.RoomID
-	if _, err := s.AdmitViewer(ctx, sc.ID, roomID, uid, socketGuestID(sc)); err != nil {
-		// 房间已关闭、观看者已断开、人数已达上限都收敛成同一句「加入房间失败」
+	_, viewers, created, err := s.admitViewer(ctx, sc.ID, roomID, room, uid, socketGuestID(sc))
+	if err != nil {
 		s.Logger.Printf("[request-join] 准入失败 %s: %v", roomID, err)
-		ackFail(ack, "加入房间失败")
+		ackFail(ack, joinAdmissionFailure(err))
 		return
 	}
-	sc.Join(roomID)
+	if !created {
+		// 并发重复请求：另一条准入已建好会话并广播过，这里只补发快照
+		s.resyncJoinedViewer(ctx, sc, room, ack)
+		return
+	}
+	s.joinSocketRoom(sc, roomID)
 	s.sendStreamStatus(sc.ID, room)
 
-	approved := map[string]any{
-		"roomId":      roomID,
-		"mode":        room.Mode,
-		"shareMethod": room.ShareMethod,
-		"name":        room.Name,
-	}
-
 	if s.Hub != nil {
-		s.Hub.EmitTo(sc.ID, "join-approved", approved)
-		s.Hub.EmitTo(sc.ID, "movie-list", map[string]any{"movies": s.Movies(roomID)})
-		s.Hub.EmitTo(sc.ID, "current-movie", map[string]any{"movieId": s.CurrentMovieID(roomID)})
-		// 补发房主当前字幕：字幕只在房主变更时实时转发，中途加入的观众否则永远收不到
-		// 优先发拆分的 subtitle-settings 与 subtitle-tracks，只有旧的整份缓存才发 subtitle-update
-		subSettings := s.SubtitleSettings(roomID)
-		subTracks := s.SubtitleTracks(roomID)
-		if subSettings != nil {
-			s.Hub.EmitTo(sc.ID, "subtitle-settings", subSettings)
-		}
-		if subTracks != nil {
-			s.Hub.EmitTo(sc.ID, "subtitle-tracks", subTracks)
-		}
-		if subSettings == nil && subTracks == nil {
-			if sub := s.Subtitle(roomID); sub != nil {
-				s.Hub.EmitTo(sc.ID, "subtitle-update", sub)
-			}
-		}
-	}
+		s.sendJoinBootstrap(room, sc.ID, withModerators)
 
-	joined := map[string]any{
-		"viewerSocketId": sc.ID,
-		"userId":         anyOrNil(uid),
-		"username":       displayNameOr(sc, "未知用户"),
-		"role":           "viewer",
-	}
-	// 游客没有 userId，逐人点片权限按 guestId 记账，前端靠这个字段定位到人
-	if gid := socketGuestID(sc); gid != nil && *gid != "" {
-		joined["guestId"] = *gid
-	}
-	if s.Hub != nil {
+		joined := map[string]any{
+			"viewerSocketId": sc.ID,
+			"userId":         anyOrNil(uid),
+			"username":       displayNameOr(sc, "未知用户"),
+			"role":           "viewer",
+		}
+		// 游客没有 userId，逐人点片权限按 guestId 记账，前端靠这个字段定位到人
+		if gid := socketGuestID(sc); gid != nil && *gid != "" {
+			joined["guestId"] = *gid
+		}
 		s.Hub.EmitRoom(roomID, "viewer-joined", joined)
-		s.sendExistingViewers(ctx, sc, roomID)
-		if withModerators {
-			s.sendModerators(ctx, sc, roomID)
-		}
-		s.sendMemberSnapshot(ctx, sc.ID, roomID)
+		s.sendExistingViewersList(sc.ID, viewers)
+		s.Hub.EmitTo(sc.ID, "room-members", s.memberSnapshotFrom(room, viewers))
 	}
 
 	ackOKMsg(ack, "已加入房间", map[string]any{
@@ -719,16 +774,143 @@ func (s *Service) finishJoin(ctx context.Context, sc *sio.Socket, room *store.Ro
 	})
 }
 
-// sendExistingViewers 给新观众补发已在线的其他观众
+// resyncJoinedViewer 给已在房内的同一 socket 补发最新房间快照
+// 用于重复 request-join、观众从其他页面返回房间，以及并发准入的落败请求
+func (s *Service) resyncJoinedViewer(ctx context.Context, sc *sio.Socket, room *store.Room, ack func(...any)) {
+	s.joinSocketRoom(sc, room.RoomID)
+	s.sendStreamStatus(sc.ID, room)
+	if s.Hub != nil {
+		s.sendJoinBootstrap(room, sc.ID, false)
+		if viewers, err := s.Viewers(ctx, room.RoomID); err != nil {
+			s.Logger.Printf("[request-join] 读取在线观众失败: %v", err)
+		} else {
+			s.Hub.EmitTo(sc.ID, "room-members", s.memberSnapshotFrom(room, viewers))
+		}
+	}
+	ackOKMsg(ack, "已加入房间", map[string]any{
+		"mode":        room.Mode,
+		"shareMethod": room.ShareMethod,
+	})
+}
+
+// sendJoinBootstrap 下发进房所需的房间状态快照（单连接定向）
+func (s *Service) sendJoinBootstrap(room *store.Room, socketID string, withModerators bool) {
+	if s.Hub == nil || room == nil {
+		return
+	}
+	roomID := room.RoomID
+	s.Hub.EmitTo(socketID, "join-approved", joinApprovedPayload(room))
+	if withModerators {
+		// 房管列表先于影片列表下发，供权限 UI 初始化
+		s.Hub.EmitTo(socketID, "moderators-changed", s.moderatorEvent(roomID, parseIDList(room.Moderators)))
+	}
+	s.Hub.EmitTo(socketID, "movie-list", map[string]any{"movies": s.Movies(roomID)})
+	s.Hub.EmitTo(socketID, "current-movie", map[string]any{"movieId": s.CurrentMovieID(roomID)})
+	s.sendSubtitleBootstrap(roomID, socketID)
+}
+
+// joinApprovedPayload 组装 join-approved 载荷
+// 顺带携带点片权限：观众在审批通过前读不到 REST 权限接口，避免进房后再多打一次 HTTP
+func joinApprovedPayload(room *store.Room) map[string]any {
+	return map[string]any{
+		"roomId":      room.RoomID,
+		"mode":        room.Mode,
+		"shareMethod": room.ShareMethod,
+		"name":        room.Name,
+		"permission":  ParseMoviePermission(room.MoviePermission),
+	}
+}
+
+// sendSubtitleBootstrap 补发房主当前字幕：字幕只在房主变更时实时转发，中途加入的观众否则永远收不到
+// 优先发拆分的 subtitle-settings 与 subtitle-tracks，只有旧的整份缓存才发 subtitle-update
+func (s *Service) sendSubtitleBootstrap(roomID, socketID string) {
+	if s.Hub == nil {
+		return
+	}
+	subSettings := s.SubtitleSettings(roomID)
+	subTracks := s.SubtitleTracks(roomID)
+	if subSettings != nil {
+		s.Hub.EmitTo(socketID, "subtitle-settings", subSettings)
+	}
+	if subTracks != nil {
+		s.Hub.EmitTo(socketID, "subtitle-tracks", subTracks)
+	}
+	if subSettings == nil && subTracks == nil {
+		if sub := s.Subtitle(roomID); sub != nil {
+			s.Hub.EmitTo(socketID, "subtitle-update", sub)
+		}
+	}
+}
+
+// joinAdmissionFailure 把准入错误转成面向用户的提示
+func joinAdmissionFailure(err error) string {
+	switch {
+	case errors.Is(err, ErrRoomFull):
+		return "房间观看人数已达上限"
+	case errors.Is(err, ErrRoomClosed):
+		return "房间已关闭"
+	case errors.Is(err, ErrViewerGone):
+		return "观看者已断开连接"
+	default:
+		return "加入房间失败"
+	}
+}
+
+// joinPasswordFailure 统一密码校验失败的 ack 文案
+func joinPasswordFailure(throttled bool) string {
+	if throttled {
+		return "密码尝试次数过多，请稍后再试"
+	}
+	return "密码错误"
+}
+
+// verifyJoinPassword 校验房间密码，返回 (是否通过, 是否因限流被拒)
+// root 与无密码房间直接放行；空密码在 bcrypt 前直接拒绝；失败按房间与身份限流
+func (s *Service) verifyJoinPassword(room *store.Room, sc *sio.Socket, uid *int64, role, password string) (bool, bool) {
+	if role == RoleRoot || room == nil || !room.HasPassword || room.Password == nil {
+		return true, false
+	}
+	key := joinPasswordKey(room.RoomID, sc, uid)
+	if s.joinPwdRate != nil {
+		if res := s.joinPwdRate.Allow(key); !res.Allowed {
+			return false, true
+		}
+	}
+	if password == "" {
+		return false, false
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(*room.Password), []byte(password)); err != nil {
+		return false, false
+	}
+	if s.joinPwdRate != nil {
+		s.joinPwdRate.Reset(key)
+	}
+	return true, false
+}
+
+// joinPasswordKey 按房间与身份生成限流键：登录用户按 userId、游客按 guestId、兜底按 socket
+func joinPasswordKey(roomID string, sc *sio.Socket, uid *int64) string {
+	if uid != nil && *uid > 0 {
+		return fmt.Sprintf("u:%s:%d", roomID, *uid)
+	}
+	if gid := socketGuestID(sc); gid != nil && *gid != "" {
+		return fmt.Sprintf("g:%s:%s", roomID, *gid)
+	}
+	socketID := ""
+	if sc != nil {
+		socketID = sc.ID
+	}
+	return fmt.Sprintf("s:%s:%s", roomID, socketID)
+}
+
+// sendExistingViewersList 给新观众补发已在线的其他观众
 // 新观众只能通过别人的 viewer-joined 感知后续加入者，看不到之前的，在线人数会一直是 1
-func (s *Service) sendExistingViewers(ctx context.Context, sc *sio.Socket, roomID string) {
-	viewers, err := s.Viewers(ctx, roomID)
-	if err != nil {
-		s.Logger.Printf("[request-join] 读取在线观众失败: %v", err)
+func (s *Service) sendExistingViewersList(socketID string, viewers []*store.Session) {
+	if s.Hub == nil {
 		return
 	}
 	for _, sess := range viewers {
-		if sess.SocketID == sc.ID {
+		if sess.SocketID == socketID {
 			continue
 		}
 		data := s.Hub.SocketData(sess.SocketID)
@@ -736,17 +918,87 @@ func (s *Service) sendExistingViewers(ctx context.Context, sc *sio.Socket, roomI
 		if r, ok := data["role"].(string); ok && r != "" {
 			role = r
 		}
-		s.Hub.EmitTo(sc.ID, "viewer-joined", map[string]any{
+		payload := map[string]any{
 			"viewerSocketId": sess.SocketID,
 			"userId":         anyOrNil(userIDFromData(data)),
 			"username":       usernameFromData(data),
 			"role":           role,
-		})
+		}
+		if sess.GuestID != nil && *sess.GuestID != "" {
+			payload["guestId"] = *sess.GuestID
+		} else if gid := guestIDFromData(data); gid != nil {
+			payload["guestId"] = *gid
+		}
+		s.Hub.EmitTo(socketID, "viewer-joined", payload)
 	}
 }
 
-func (s *Service) sendModerators(ctx context.Context, sc *sio.Socket, roomID string) {
-	s.Hub.EmitTo(sc.ID, "moderators-changed", s.moderatorEvent(roomID, s.Moderators(ctx, roomID)))
+// sendExistingViewers 按房间在线列表补发其他观众（兼容旧调用）
+func (s *Service) sendExistingViewers(ctx context.Context, sc *sio.Socket, roomID string) {
+	viewers, err := s.Viewers(ctx, roomID)
+	if err != nil {
+		s.Logger.Printf("[request-join] 读取在线观众失败: %v", err)
+		return
+	}
+	s.sendExistingViewersList(sc.ID, viewers)
+}
+
+// joinSocketRoom 把连接加入 socket.io 房间；测试装配 fakeHub 时也走 Hub 记录
+func (s *Service) joinSocketRoom(sc *sio.Socket, roomID string) {
+	if s.Hub != nil {
+		s.Hub.Join(sc.ID, roomID)
+		return
+	}
+	if sc != nil {
+		sc.Join(roomID)
+	}
+}
+
+// leaveSocketRoom 把连接移出 socket.io 房间
+func (s *Service) leaveSocketRoom(sc *sio.Socket, roomID string) {
+	if s.Hub != nil {
+		s.Hub.Leave(sc.ID, roomID)
+		return
+	}
+	if sc != nil {
+		sc.Leave(roomID)
+	}
+}
+
+// leaveOtherRoomSessions 让连接在加入新房间前退出其当前所在的其他房间
+func (s *Service) leaveOtherRoomSessions(ctx context.Context, sc *sio.Socket, targetRoomID string) error {
+	own, err := s.ActiveSession(ctx, sc.ID)
+	if err != nil || own == nil || own.RoomID == targetRoomID {
+		return err
+	}
+	if own.Role != store.SessionRoleViewer {
+		return nil
+	}
+	return s.departViewerSession(ctx, sc, own)
+}
+
+// departViewerSession 结束观众会话并清理房间级附属状态（广播组、Live2D、游客房管、语音）
+// 与断线收尾保持同一口径，但不触发重连宽限或关房
+func (s *Service) departViewerSession(ctx context.Context, sc *sio.Socket, sess *store.Session) error {
+	if sess == nil {
+		return nil
+	}
+	if _, err := s.Sessions.EndBySocket(ctx, sc.ID); err != nil {
+		return err
+	}
+	s.perm.invalidate(sc.ID, sess.RoomID)
+	s.detachVoiceRTC(sc.ID)
+	s.clearGuestModerator(sc.ID)
+	if s.Live2DRemove(sess.RoomID, sc.ID) && s.Hub != nil {
+		s.Hub.EmitRoom(sess.RoomID, "live2d-patch", live2dPatchOut{
+			RoomID: sess.RoomID, Rem: []string{sc.ID},
+		})
+	}
+	s.leaveSocketRoom(sc, sess.RoomID)
+	if sess.Role == store.SessionRoleViewer && s.Hub != nil {
+		s.Hub.EmitRoom(sess.RoomID, "viewer-left", map[string]any{"viewerSocketId": sc.ID})
+	}
+	return nil
 }
 
 // Moderators 读取房间房管列表，解析失败按空列表处理

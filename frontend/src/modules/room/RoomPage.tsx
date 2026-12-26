@@ -158,8 +158,8 @@ function RoomPage() {
   ])
   const { socket } = useSocket()
   useViewerList(roomId)
-  // 进房拉取一次，并跟随 movie:permission-changed 更新
-  useRoomMoviePermission(socket, roomId)
+  // 房主直接拉取；观众等 join-approved 再更新，避免审批前 403
+  useRoomMoviePermission(socket, roomId, isHost)
 
   // 补拉一次公开设置，避免启动时拉取失败导致 Beta 功能整段会话不可见
   const fetchSettings = useSystemSettingsStore((state) => state.fetchSettings)
@@ -229,17 +229,34 @@ function RoomPage() {
     setActiveRoomId(roomId)
     setClientLoggerRoomId(roomId)
     setDanmakuRoomId(roomId)
-    void loadDanmakuTracks(roomId)
-    void loadDanmakuMeta(roomId)
   }, [
     roomId,
     socket,
     setRoomId,
     setActiveRoomId,
     setDanmakuRoomId,
-    loadDanmakuTracks,
-    loadDanmakuMeta,
   ])
+
+  // 弹幕快照需房间准入后才读得到：房主直接读，观众等 join-approved 再读
+  // 不在挂载时抢跑，否则审批房间/并发直连会 403 且不会自动重试
+  useEffect(() => {
+    if (!roomId) return
+    if (isHost) {
+      void loadDanmakuTracks(roomId)
+      void loadDanmakuMeta(roomId)
+      return
+    }
+    if (!socket) return
+    const handleJoinApproved = (data?: { roomId?: string }) => {
+      if (data?.roomId && data.roomId !== roomId) return
+      void loadDanmakuTracks(roomId)
+      void loadDanmakuMeta(roomId)
+    }
+    socket.on('join-approved', handleJoinApproved)
+    return () => {
+      socket.off('join-approved', handleJoinApproved)
+    }
+  }, [roomId, socket, isHost, loadDanmakuTracks, loadDanmakuMeta])
 
   useEffect(() => {
     return () => {

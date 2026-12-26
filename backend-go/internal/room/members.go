@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"zviewer/backend/internal/sio"
+	"zviewer/backend/internal/store"
 )
 
 type roomViewer struct {
@@ -33,14 +34,22 @@ func (s *Service) memberSnapshot(ctx context.Context, roomID string) (*roomMembe
 	if err != nil {
 		return nil, err
 	}
+	return s.memberSnapshotFrom(room, viewers), nil
+}
+
+// memberSnapshotFrom 用已加载的房间与在线观众列表构造快照，避免进房收尾重复查库
+func (s *Service) memberSnapshotFrom(room *store.Room, viewers []*store.Session) *roomMembers {
 	snapshot := &roomMembers{
-		RoomID:         roomID,
+		RoomID:         room.RoomID,
 		Viewers:        []roomViewer{},
 		Moderators:     parseIDList(room.Moderators),
 		MutedViewerIDs: parseIDList(room.MutedViewers),
 	}
+	if s.Hub == nil {
+		return snapshot
+	}
 	for _, viewer := range viewers {
-		if s.Hub == nil || !s.Hub.Connected(viewer.SocketID) {
+		if s.Hub != nil && !s.Hub.Connected(viewer.SocketID) {
 			continue
 		}
 		data := s.Hub.SocketData(viewer.SocketID)
@@ -57,7 +66,7 @@ func (s *Service) memberSnapshot(ctx context.Context, roomID string) (*roomMembe
 			Username: usernameFromData(data), Role: role,
 		})
 	}
-	return snapshot, nil
+	return snapshot
 }
 
 func (s *Service) sendMemberSnapshot(ctx context.Context, socketID, roomID string) {

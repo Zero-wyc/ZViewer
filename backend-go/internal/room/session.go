@@ -105,44 +105,62 @@ func (s *Service) RegisterHost(ctx context.Context, socketID, roomID string, use
 
 // AdmitViewer 让观众进入房间，创建 viewer 会话
 //
-// 准入走 admitMu 串行：人数上限校验与插入之间若有并发，两个请求会同时读到 n-1
-// 然后双双通过，房间就超员了
+// 准入按房间串行：人数上限校验与插入之间若有并发，两个请求会同时读到 n-1
+// 然后双双通过，房间就超员了。同一房间内的准入不并发，不同房间互不阻塞
 func (s *Service) AdmitViewer(ctx context.Context, socketID, roomID string, userID *int64, guestID *string) (*store.Session, error) {
-	s.admitMu.Lock()
-	defer s.admitMu.Unlock()
+	sess, _, _, err := s.admitViewer(ctx, socketID, roomID, nil, userID, guestID)
+	return sess, err
+}
+
+// admitViewer 是带预加载房间与在线观众列表的准入实现
+//
+// 返回的 viewers 是准入后的完整在线观众列表（含新会话），调用方据此补发成员快照，
+// 不再重复查一次 session 表。created=false 表示该 socket 早已在房，不会重复广播加入事件。
+func (s *Service) admitViewer(
+	ctx context.Context,
+	socketID, roomID string,
+	preloaded *store.Room,
+	userID *int64,
+	guestID *string,
+) (*store.Session, []*store.Session, bool, error) {
+	unlock := s.lockRoomAdmission(roomID)
+	defer unlock()
 
 	existing, err := s.Sessions.FindActiveByRoomSocket(ctx, roomID, socketID)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	if existing != nil {
-		return existing, nil
+		return existing, nil, false, nil
 	}
 
-	room, err := s.Rooms.FindByRoomID(ctx, roomID)
-	if err != nil {
-		if errors.Is(err, store.ErrRoomNotFound) {
-			return nil, ErrRoomClosed
+	room := preloaded
+	if room == nil {
+		room, err = s.Rooms.FindByRoomID(ctx, roomID)
+		if err != nil {
+			if errors.Is(err, store.ErrRoomNotFound) {
+				return nil, nil, false, ErrRoomClosed
+			}
+			return nil, nil, false, err
 		}
-		return nil, err
 	}
 	if room.Status != "active" {
-		return nil, ErrRoomClosed
+		return nil, nil, false, ErrRoomClosed
 	}
 	if s.Hub != nil && !s.Hub.Connected(socketID) {
-		return nil, ErrViewerGone
+		return nil, nil, false, ErrViewerGone
 	}
 	viewers, err := s.activeViewerSessions(ctx, roomID)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	// 用 >=：maxViewers=1 时第一个人进来前 count=0 允许，第二个人 count=1 即满
 	if int64(len(viewers)) >= room.MaxViewers {
-		return nil, ErrRoomFull
+		return nil, nil, false, ErrRoomFull
 	}
 
 	if err := s.Rooms.TouchLastAccess(ctx, roomID); err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 
 	sess := &store.Session{
@@ -156,7 +174,7 @@ func (s *Service) AdmitViewer(ctx context.Context, socketID, roomID string, user
 		sess.GuestID = guestID
 	}
 	if err := s.Sessions.Create(ctx, sess); err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	// 清掉待审批标记，只在新建会话时清，上面的早退路径不清
 	// 不清则房主批准后再点拒绝仍会成功，reject-join 靠这个标记判断有无待审批申请
@@ -164,7 +182,7 @@ func (s *Service) AdmitViewer(ctx context.Context, socketID, roomID string, user
 		s.Hub.DeleteSocketData(socketID, pendingRoomIDKey)
 	}
 	s.perm.invalidate(socketID, roomID)
-	return sess, nil
+	return sess, append(viewers, sess), true, nil
 }
 
 // EndSession 结束某 socket 的活跃会话

@@ -58,72 +58,87 @@ function SharePage({
     [shareMethod, updateShareMethod]
   )
 
-  const [confirmJoin, setConfirmJoin] = useState<{
-    viewerSocketId: string
-  } | null>(null)
+  // 待审批队列：同时有多个观众申请时逐一展示，不能后一个覆盖前一个
+  const [pendingJoins, setPendingJoins] = useState<string[]>([])
 
   useEffect(() => {
     if (!socket) return
     const handleJoinRequest = (data: { viewerSocketId: string }) => {
-      setConfirmJoin({ viewerSocketId: data.viewerSocketId })
+      if (!data?.viewerSocketId) return
+      setPendingJoins((prev) =>
+        prev.includes(data.viewerSocketId)
+          ? prev
+          : [...prev, data.viewerSocketId]
+      )
     }
     socket.on('join-request', handleJoinRequest)
     return () => void socket.off('join-request', handleJoinRequest)
   }, [socket])
 
-  const handleApproveJoin = useCallback(() => {
-    if (!confirmJoin || !socket) return
-    const viewerSocketId = confirmJoin.viewerSocketId
-    socket.emit(
-      'approve-join',
-      { viewerSocketId },
-      (response: { success: boolean; message?: string }) => {
-        if (response.success) message.success(t('已允许加入'))
-        else message.error(response.message ?? t('允许加入失败'))
-      }
-    )
-    setConfirmJoin(null)
-  }, [confirmJoin, socket])
+  const removePendingJoin = useCallback((viewerSocketId: string) => {
+    setPendingJoins((prev) => prev.filter((id) => id !== viewerSocketId))
+  }, [])
 
-  const handleRejectJoin = useCallback(() => {
-    if (!confirmJoin || !socket) return
-    const viewerSocketId = confirmJoin.viewerSocketId
-    socket.emit(
-      'reject-join',
-      { viewerSocketId },
-      (response: { success: boolean; message?: string }) => {
-        if (response.success) message.info(t('已拒绝加入'))
-        else message.error(response.message ?? t('拒绝失败'))
-      }
-    )
-    setConfirmJoin(null)
-  }, [confirmJoin, socket])
+  const respondJoin = useCallback(
+    (viewerSocketId: string, approve: boolean) => {
+      if (!socket || !viewerSocketId) return
+      removePendingJoin(viewerSocketId)
+      socket.emit(
+        approve ? 'approve-join' : 'reject-join',
+        { viewerSocketId },
+        (response: { success: boolean; message?: string }) => {
+          if (response.success) {
+            if (approve) message.success(t('已允许加入'))
+            else message.info(t('已拒绝加入'))
+          } else {
+            message.error(
+              response.message ??
+                (approve ? t('允许加入失败') : t('拒绝失败'))
+            )
+          }
+        }
+      )
+    },
+    [removePendingJoin, socket]
+  )
 
-  const joinRequestNotifications: RequestNotificationItem[] = []
-  if (confirmJoin) {
-    joinRequestNotifications.push({
-      id: 'join',
+  const handleApproveJoin = useCallback(
+    (viewerSocketId: string) => respondJoin(viewerSocketId, true),
+    [respondJoin]
+  )
+
+  const handleRejectJoin = useCallback(
+    (viewerSocketId: string) => respondJoin(viewerSocketId, false),
+    [respondJoin]
+  )
+
+  const joinRequestNotifications: RequestNotificationItem[] = pendingJoins.map(
+    (viewerSocketId) => ({
+      id: `join-${viewerSocketId}`,
       title: t('观看请求'),
       okText: t('允许'),
       cancelText: t('拒绝'),
-      onOk: handleApproveJoin,
-      onCancel: handleRejectJoin,
+      onOk: () => handleApproveJoin(viewerSocketId),
+      onCancel: () => handleRejectJoin(viewerSocketId),
       autoCloseMs: 12000,
       content: (
         <>
           {t('有观看者请求加入房间（')}
           <span style={{ color: 'var(--md-sys-color-primary)' }}>
-            {confirmJoin.viewerSocketId.slice(0, 8)}
+            {viewerSocketId.slice(0, 8)}
           </span>
           {t('），是否允许？')}
         </>
       ),
     })
-  }
+  )
 
-  const handleCloseJoinNotification = useCallback((id: string) => {
-    if (id === 'join') setConfirmJoin(null)
-  }, [])
+  const handleCloseJoinNotification = useCallback(
+    (id: string) => {
+      if (id.startsWith('join-')) removePendingJoin(id.slice(5))
+    },
+    [removePendingJoin]
+  )
 
   // 切到 stream-push 时清除 WebRTC 共享状态
   useEffect(() => {

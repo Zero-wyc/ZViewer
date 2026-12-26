@@ -27,12 +27,21 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
     let active = true
     let requestPending = false
     let membershipRevision = 0
+    // 进房前不拉快照：get-room-members 会 403；进房时后端会主动推送 room-members
+    let joined = false
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null
 
     interface MembersSnapshot {
       roomId: string
       viewers: Viewer[]
       moderators: number[]
       mutedViewerIds: number[]
+    }
+    const clearFallback = () => {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer)
+        fallbackTimer = null
+      }
     }
     const applySnapshot = (payload: MembersSnapshot) => {
       if (
@@ -43,6 +52,8 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
         !Array.isArray(payload.mutedViewerIds)
       )
         return
+      joined = true
+      clearFallback()
       const store = useRoomStore.getState()
       store.setMutedViewerIds(payload.mutedViewerIds)
       store.setViewers(payload.viewers)
@@ -75,6 +86,15 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
             applySnapshot(response.data)
           }
         )
+    }
+
+    // 进房后后端会推 room-members；若被旧服务端省略或推送早于监听，1s 后兜底拉一次
+    const scheduleSnapshotFallback = () => {
+      clearFallback()
+      fallbackTimer = setTimeout(() => {
+        fallbackTimer = null
+        if (active && joined) requestSnapshot()
+      }, 1000)
     }
 
     const handleViewerJoined = (payload: ViewerJoinedPayload) => {
@@ -126,13 +146,23 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
       membershipRevision++
       applySnapshot(payload)
     }
+    const handleJoinApproved = (payload?: { roomId?: string }) => {
+      if (payload?.roomId && payload.roomId !== roomId) return
+      joined = true
+      scheduleSnapshotFallback()
+    }
     const onConnect = () => {
       membershipRevision++
       requestPending = false
-      requestSnapshot()
+      // 重连后 join 流程会重新触发 join-approved 并推送 room-members，这里不提前请求
+    }
+    const onDisconnect = () => {
+      joined = false
+      requestPending = false
+      clearFallback()
     }
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') requestSnapshot()
+      if (document.visibilityState === 'visible' && joined) requestSnapshot()
     }
 
     socket.on(SOCKET_EVENT.VIEWER_JOINED, handleViewerJoined)
@@ -141,13 +171,16 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
     socket.on('room-members', handleMembers)
     socket.on('moderators-changed', handleModeratorsChanged)
     socket.on('connect', onConnect)
-    socket.on('join-approved', requestSnapshot)
+    socket.on('disconnect', onDisconnect)
+    socket.on('join-approved', handleJoinApproved)
     document.addEventListener('visibilitychange', onVisibility)
-    const timer = setInterval(requestSnapshot, 30_000)
-    requestSnapshot()
+    const timer = setInterval(() => {
+      if (joined) requestSnapshot()
+    }, 30_000)
 
     return () => {
       active = false
+      clearFallback()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility)
       socket.off(SOCKET_EVENT.VIEWER_JOINED, handleViewerJoined)
@@ -156,7 +189,8 @@ export function useViewerList(roomId?: string): UseViewerListReturn {
       socket.off('room-members', handleMembers)
       socket.off('moderators-changed', handleModeratorsChanged)
       socket.off('connect', onConnect)
-      socket.off('join-approved', requestSnapshot)
+      socket.off('disconnect', onDisconnect)
+      socket.off('join-approved', handleJoinApproved)
     }
   }, [socket, roomId])
 }

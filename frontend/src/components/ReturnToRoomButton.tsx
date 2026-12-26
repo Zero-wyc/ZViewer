@@ -53,15 +53,19 @@ export function ReturnToRoomButton() {
 
   const handleExit = (e: React.MouseEvent) => {
     e.stopPropagation()
-    // 房主 emit host-leave 进入 10 分钟宽限期，期间可通过房间链接恢复房主身份
+    // 房主 emit host-leave 进入 10 分钟宽限期，期间可通过房间链接恢复房主身份；
+    // 观众 emit leave-room 结束会话并退出广播组，避免人走了还占着人数位
     try {
-      if (
-        activeRoomId &&
-        sessionStorage.getItem('zcontrol-host-room') === activeRoomId
-      ) {
-        socket?.emit('host-leave', () => {
-          /* ack */
-        })
+      if (activeRoomId) {
+        if (sessionStorage.getItem('zcontrol-host-room') === activeRoomId) {
+          socket?.emit('host-leave', () => {
+            /* ack */
+          })
+        } else {
+          socket?.emit('leave-room', { roomId: activeRoomId }, () => {
+            /* ack */
+          })
+        }
       }
     } catch {
       // ignore
