@@ -108,7 +108,7 @@
       if (tunnel.health === 'degraded') {
         headline = 'Cloudflare 地址已生成，但公网暂不可达';
         subline = '地址已保留，不会自动重新连接；可稍后手动刷新隧道，或先使用 EasyTier 地址。';
-      } else { headline = '已就绪，把地址发给朋友'; subline = 'Cloudflare 与 EasyTier 都已启动，运行中会保持当前地址。'; }
+      } else { headline = '已就绪，把地址发给朋友'; subline = ''; }
     }
     else if (anyBusy) { headline = quick.stopping ? '正在停止全部服务…' : '正在启动，请稍候…'; subline = quick.message || '首次使用会先下载组件，完成后自动继续。'; }
     else if (problems.length) { headline = '还有一步没完成'; subline = '可以再点一次重试，已经启动的部分不会重复启动。'; }
@@ -122,7 +122,7 @@
     let actionNote = '会自动启动主服务、Cloudflare 和 EasyTier；首次使用会先下载组件，完成后自动继续。';
     if (quick.stopping) actionNote = '正在停止主服务、Cloudflare 与 EasyTier，请稍候。';
     else if (anyBusy) actionNote = '启动过程中可以随时取消；已完成的步骤不会重复启动。';
-    else if (allReady) actionNote = '服务正在后台运行，关闭窗口只会隐藏到托盘，不会停止服务。';
+    else if (allReady) actionNote = '';
     else if (problems.length) actionNote = '可以再点一次重试，已经启动的部分不会重复启动。';
 
     const busyLabel = quick.stopping ? '正在停止…' : ({ service: '正在启动主服务…', components: '正在下载组件…', mesh: '正在启动 EasyTier…', tunnel: '正在启动 Cloudflare…' })[quick.step] || '正在启动…';
@@ -183,7 +183,7 @@
       : tunnelRunning && tunnel.health === 'checking' ? `<span class="pill beginner-run"><i></i>检测中</span>` : '';
 
     return heading('小白启动', '点一下，自动启动服务、Cloudflare 和 EasyTier。') +
-      `<section class="panel beginner-hero ${heroTone}"><div class="beginner-hero-copy"><span class="beginner-badge ${heroTone}"><i></i>${heroLabel}</span><h2>${esc(headline)}</h2><p>${esc(subline)}</p></div><div class="beginner-hero-side"><div class="beginner-start-actions">${actions}</div><p class="beginner-action-note">${esc(actionNote)}</p></div>${problems.length ? `<div class="beginner-error" role="alert">${icon('info')}<span>${esc(problems.join('；'))}</span></div>` : ''}</section>` +
+      `<section class="panel beginner-hero ${heroTone}"><div class="beginner-hero-copy"><span class="beginner-badge ${heroTone}"><i></i>${heroLabel}</span><h2>${esc(headline)}</h2>${subline ? `<p>${esc(subline)}</p>` : ''}</div><div class="beginner-hero-side"><div class="beginner-start-actions">${actions}</div>${actionNote ? `<p class="beginner-action-note">${esc(actionNote)}</p>` : ''}</div>${problems.length ? `<div class="beginner-error" role="alert">${icon('info')}<span>${esc(problems.join('；'))}</span></div>` : ''}</section>` +
       `<div class="beginner-grid"><section class="panel"><div class="panel-heading"><div class="beginner-panel-title"><h2>启动进度</h2><span class="beginner-progress-count">${doneCount}/3</span></div><span class="pill ${progressPill[0]}"><i></i>${progressPill[1]}</span></div><div class="beginner-progress">${segments}</div><div class="beginner-steps">${step('主服务', mainDetail, mainTone)}${step('Cloudflare', cfDetail, cfTone)}${step('EasyTier', etDetail, etTone)}</div></section>` +
       `<section class="panel"><div class="panel-heading"><h2>发给朋友的地址</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${addressCard('Cloudflare 地址', cfUrl, 'cloud', 'cloud', cfNote, Boolean(cfUrl), true, '', '', cfBadge)}${addressCard('EasyTier 地址', meshUrl, 'mesh', 'mesh', etNote, Boolean(meshUrl), true, etJoinButton, etJoinHint + etCertHint)}${v6Card}</div><p class="beginner-friend-note">${icon('info')}把 Cloudflare 地址发给朋友，直接打开即可；朋友使用带 CLI 的客户端时，会自动优先走 EasyTier 地址，国内速度更快。</p></section></div>`;
   }
