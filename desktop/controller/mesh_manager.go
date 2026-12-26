@@ -593,7 +593,7 @@ func (m *MeshManager) Reconfigure(cfg MeshConfig, secret string) (MeshStatus, bo
 
 func meshConfigEqual(left, right MeshConfig) bool {
 	if left.Mode != right.Mode || left.NetworkName != right.NetworkName || left.ListenPort != right.ListenPort ||
-		left.InstanceID != right.InstanceID || len(left.Peers) != len(right.Peers) {
+		left.InstanceID != right.InstanceID || left.FixedIPv4 != right.FixedIPv4 || len(left.Peers) != len(right.Peers) {
 		return false
 	}
 	for index := range left.Peers {

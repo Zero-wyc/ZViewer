@@ -35,6 +35,158 @@
       `<div class="section-title"><h2>服务状态</h2><button class="text-button" data-nav="settings">监听端口 ${esc(c.port)} · 修改设置 ${icon('arrow')}</button></div><div class="service-grid">${card('ZViewer 主服务','网页与 API','server',s.backend,`${c.port} / TCP`)}${card('语音与推流','媒体服务','mic',s.voice,`媒体 UDP ${c.port} / RTMP ${c.rtmpPort}`)}${card('高画质代理','ZViewerCLI 代理','terminal',cli.state,cliInfo,cli.pid)}</div>` +
       `<div class="bottom-grid"><section><div class="section-title"><h2>常用操作</h2><small>快捷入口</small></div><div class="setup-list"><button class="setup-row" data-nav="cert"><span class="step">${icon('lock')}</span><div><strong>签发本机 HTTPS 证书</strong><p>localhost</p></div>${icon('arrow')}</button><button class="setup-row" data-nav="connect"><span class="step">${icon('cloud')}</span><div><strong>新手推荐：Cloudflare Tunnel</strong><p>一键启动，无需额外配置</p></div>${icon('arrow')}</button><button class="setup-row" data-nav="settings"><span class="step">${icon('settings')}</span><div><strong>修改监听端口</strong><p>下次启动生效</p></div>${icon('arrow')}</button></div></section><section><div class="section-title"><h2>最近活动</h2><button class="text-button" data-nav="logs">全部日志 ${icon('arrow')}</button></div><div class="activity-list">${activity()}</div></section></div><div class="footnote">${icon('info')}显示本地进程状态。</div>`;
   }
+  // 小白启动：只保留「一键启动 → 复制地址 → 发给朋友」三件事。
+  // 进度直接取快照里的 quickStart / tunnel / mesh / components，不在前端维护第二份状态。
+  function beginner() {
+    const s = state.server, c = current();
+    const port = c.port || 3333, scheme = c.https ? 'https' : 'http';
+    const quick = s.quickStart || { active: false, stopping: false, step: '', message: '', error: '' };
+    const tunnel = s.tunnel || null, mesh = s.mesh || null;
+    const cfComp = s.components?.cloudflared || { available: true, state: 'ready', progress: 0, message: '' };
+    const etComp = s.components?.easytier || { available: true, state: 'ready', progress: 0, message: '' };
+    const tunnelLabels = { stopped: '未启动', checking: '检查更新', downloading: '下载组件', connecting: '连接中', refreshing: '自动刷新', reconnecting: '重连中', 'health-checking': '健康检测', stopping: '停止中', error: '启动失败' };
+    const tunnelStarting = ['checking', 'downloading', 'connecting', 'refreshing', 'health-checking'].includes(tunnel?.state);
+    const tunnelRunning = tunnel?.state === 'running' && Boolean(tunnel?.url);
+    const cfUrl = tunnelRunning ? tunnel.url : '';
+    const meshRunning = mesh?.state === 'running';
+    const meshIp = mesh?.virtualIp ? String(mesh.virtualIp).split('/')[0] : '';
+    const meshStarting = mesh?.state === 'starting';
+    const backendRunning = s.backend === 'running';
+    const backendStarting = s.backend === 'starting';
+    // EasyTier 地址由控制器按运行中主服务的协议与端口生成，必须是虚拟局域网内能访问 ZViewer 的地址；
+    // 主服务未运行、只监听回环或还没分配虚拟 IP 时为空。
+    const meshUrl = meshRunning && meshIp ? String(mesh?.accessUrl || '') : '';
+    const cfDownloading = !cfComp.available && ['downloading', 'installing'].includes(cfComp.state);
+    const etDownloading = !etComp.available && ['downloading', 'installing'].includes(etComp.state);
+    const anyBusy = quick.active || quick.stopping || backendStarting || tunnelStarting || meshStarting || cfDownloading || etDownloading;
+    const allReady = backendRunning && tunnelRunning && meshRunning && Boolean(meshUrl);
+    const anythingRunning = backendRunning || tunnelRunning || meshRunning || tunnelStarting || meshStarting || Boolean(tunnel?.url);
+
+    // 三行进度：每个子系统各自给出状态与一句原因，失败互不阻塞。
+    const toneLabel = { ok: '完成', run: '进行中', error: '需处理', idle: '未开始' };
+    const stepIcon = tone => tone === 'ok' ? 'check' : tone === 'error' ? 'info' : tone === 'run' ? 'refresh' : 'play';
+    const step = (label, detail, tone) => `<div class="beginner-step ${tone}"><span class="beginner-step-dot ${tone}">${icon(stepIcon(tone))}</span><div class="beginner-step-body"><div class="beginner-step-head"><strong>${label}</strong><span class="beginner-step-tag ${tone}">${toneLabel[tone] || tone}</span></div><p>${esc(detail)}</p></div></div>`;
+
+    let mainDetail = '未启动', mainTone = 'idle';
+    if (backendRunning) { mainDetail = `已就绪 · ${scheme === 'https' ? 'HTTPS' : 'HTTP'} · 端口 ${port}`; mainTone = 'ok'; }
+    else if (backendStarting) { mainDetail = '正在启动…'; mainTone = 'run'; }
+    else if (s.backend === 'error') { mainDetail = '启动异常，请查看运行日志'; mainTone = 'error'; }
+
+    let cfDetail = '未启动', cfTone = 'idle';
+    if (tunnelRunning) {
+      if (tunnel.health === 'checking') { cfDetail = '已获取地址，正在检测公网可达性…'; cfTone = 'run'; }
+      else if (tunnel.health === 'degraded') { cfDetail = tunnel.message || '地址已获取，但公网暂不可达（不会自动重连）'; cfTone = 'error'; }
+      else { cfDetail = `已连通 · ${Number(tunnel.latencyMs || 0)} ms`; cfTone = 'ok'; }
+    } else if (cfDownloading) { cfDetail = `首次使用，正在下载组件 ${Number(cfComp.progress) || 0}%`; cfTone = 'run'; }
+    else if (!cfComp.available && cfComp.state === 'error') { cfDetail = '组件下载失败，可重试'; cfTone = 'error'; }
+    else if (tunnelStarting) { cfDetail = `${tunnelLabels[tunnel.state] || '启动中'}${Number(tunnel.refreshCount || 0) ? `（刷新 ${Number(tunnel.refreshCount)}/5）` : ''}…`; cfTone = 'run'; }
+    else if (tunnel?.state === 'error') { cfDetail = '启动失败，可重试'; cfTone = 'error'; }
+    else if (tunnel?.state === 'stopping') { cfDetail = '正在停止…'; cfTone = 'run'; }
+    else if (!cfComp.available) { cfDetail = '首次使用时会自动下载组件'; cfTone = 'idle'; }
+
+    let etDetail = '未启动', etTone = 'idle';
+    if (meshRunning) { etDetail = meshIp ? `已入网 · ${meshIp}` : '已启动，等待分配虚拟地址'; etTone = 'ok'; }
+    else if (etDownloading) { etDetail = `首次使用，正在下载组件 ${Number(etComp.progress) || 0}%`; etTone = 'run'; }
+    else if (!etComp.available && etComp.state === 'error') { etDetail = '组件下载失败，可重试'; etTone = 'error'; }
+    else if (meshStarting) { etDetail = '正在入网…'; etTone = 'run'; }
+    else if (mesh?.state === 'error') { etDetail = '启动失败，可重试'; etTone = 'error'; }
+    else if (mesh?.state === 'stopping') { etDetail = '正在停止…'; etTone = 'run'; }
+    else if (!etComp.available) { etDetail = '首次使用时会自动下载组件'; etTone = 'idle'; }
+
+    const problems = [];
+    if (quick.error) problems.push(quick.error);
+    else if (!anyBusy) {
+      if (tunnel?.state === 'error' && tunnel.message) problems.push('Cloudflare：' + tunnel.message);
+      if (mesh?.state === 'error' && mesh.message) problems.push('EasyTier：' + mesh.message);
+      if (!cfComp.available && cfComp.state === 'error' && cfComp.message) problems.push('Cloudflare 组件：' + cfComp.message);
+      if (!etComp.available && etComp.state === 'error' && etComp.message) problems.push('EasyTier 组件：' + etComp.message);
+    }
+
+    let headline = '点一下，朋友就能连进来';
+    let subline = '不用先下载组件，也不用填网络名和密钥，程序会自动准备好一切。';
+    if (allReady) {
+      if (tunnel.health === 'degraded') {
+        headline = 'Cloudflare 地址已生成，但公网暂不可达';
+        subline = '地址已保留，不会自动重新连接；可稍后手动刷新隧道，或先使用 EasyTier 地址。';
+      } else { headline = '已就绪，把地址发给朋友'; subline = 'Cloudflare 与 EasyTier 都已启动，运行中会保持当前地址。'; }
+    }
+    else if (anyBusy) { headline = quick.stopping ? '正在停止全部服务…' : '正在启动，请稍候…'; subline = quick.message || '首次使用会先下载组件，完成后自动继续。'; }
+    else if (problems.length) { headline = '还有一步没完成'; subline = '可以再点一次重试，已经启动的部分不会重复启动。'; }
+
+    let heroTone = 'idle', heroLabel = '准备就绪';
+    if (quick.stopping) { heroTone = 'run'; heroLabel = '正在停止'; }
+    else if (anyBusy) { heroTone = 'run'; heroLabel = '正在启动'; }
+    else if (allReady && tunnel.health === 'degraded') { heroTone = 'warn'; heroLabel = '需要留意'; }
+    else if (allReady) { heroTone = 'ok'; heroLabel = '全部就绪'; }
+    else if (problems.length) { heroTone = 'warn'; heroLabel = '需要处理'; }
+    let actionNote = '会自动启动主服务、Cloudflare 和 EasyTier；首次使用会先下载组件，完成后自动继续。';
+    if (quick.stopping) actionNote = '正在停止主服务、Cloudflare 与 EasyTier，请稍候。';
+    else if (anyBusy) actionNote = '启动过程中可以随时取消；已完成的步骤不会重复启动。';
+    else if (allReady) actionNote = '服务正在后台运行，关闭窗口只会隐藏到托盘，不会停止服务。';
+    else if (problems.length) actionNote = '可以再点一次重试，已经启动的部分不会重复启动。';
+
+    const busyLabel = quick.stopping ? '正在停止…' : ({ service: '正在启动主服务…', components: '正在下载组件…', mesh: '正在启动 EasyTier…', tunnel: '正在启动 Cloudflare…' })[quick.step] || '正在启动…';
+    let actions = '';
+    if (quick.stopping) {
+      actions = `<button class="btn primary beginner-start" type="button" disabled>${icon('refresh')}正在停止全部服务…</button>`;
+    } else if (anyBusy) {
+      actions = `<button class="btn primary beginner-start beginner-spinning" type="button" disabled>${icon('refresh')}${esc(busyLabel)}</button><button class="btn beginner-stop" data-action="quick-stop">${icon('stop')}取消</button>`;
+    } else if (allReady) {
+      actions = `<button class="btn beginner-stop beginner-start" data-action="quick-stop">${icon('stop')}停止全部</button>`;
+    } else if (anythingRunning) {
+      actions = `${button('一键启动（Cloudflare + EasyTier）', 'quick-start', 'play', 'primary beginner-start')}${button('停止全部', 'quick-stop', 'stop', 'beginner-stop')}`;
+    } else {
+      actions = button('一键启动（Cloudflare + EasyTier）', 'quick-start', 'play', 'primary beginner-start');
+    }
+
+    const addressCard = (title, url, name, tone, note, ready, copyable = true, extra = '', hint = '', badge = '') => {
+      const badgeHtml = badge || (ready
+        ? (copyable ? `<span class="pill green"><i></i>可用</span>` : `<span class="pill orange"><i></i>需调整</span>`)
+        : `<span class="pill"><i></i>待启动</span>`);
+      return `<article class="beginner-address tone-${tone}"><div class="beginner-address-head"><span class="icon-box">${icon(name)}</span><div class="beginner-address-title"><strong>${title}</strong><p>${esc(note)}</p></div>${badgeHtml}</div>${ready
+        ? `<div class="beginner-address-value"><code>${esc(url)}</code>${copyable ? `<button class="btn beginner-copy" data-copy="${esc(url)}">${icon('copy')}复制地址</button>` : ''}</div>${extra ? `<div class="beginner-address-extra">${extra}</div>` : ''}${hint}`
+        : `<div class="beginner-address-value is-empty">${icon('link')}<span>启动后在这里显示</span></div>`}</article>`;
+    };
+
+    const cfNote = tunnelRunning
+      ? (tunnel.health === 'checking' ? '已获取地址，正在检测公网可达性…' : tunnel.health === 'degraded' ? '公网暂不可达，地址已保留，不会自动重连。' : '朋友直接打开即可。')
+      : 'Cloudflare 临时隧道，朋友直接打开。';
+    let etNote = '虚拟局域网地址，国内访问更快。';
+    if (meshUrl) etNote = `虚拟局域网内可直接访问 ZViewer${scheme === 'https' ? '（首次打开需信任本地证书）' : ''}。`;
+    else if (meshRunning && meshIp && !backendRunning) etNote = '主服务启动后即可访问。';
+    else if (meshRunning && meshIp && c.bindHost === '127.0.0.1') etNote = '主服务仅监听本机回环，虚拟局域网无法访问。';
+    else if (meshRunning) etNote = '等待分配虚拟地址。';
+    // 一键入网参数：给装了 ZViewer CLI 的观众，复制后粘贴到 CLI 的 EasyTier 页面即可加入同一虚拟网络。
+    const etJoinButton = meshUrl ? `<button class="btn" data-action="mesh-cli-invite">${icon('terminal')}复制入网参数</button>` : '';
+    const etJoinHint = meshUrl ? `<p class="beginner-address-hint">${icon('info')}<span>观众下载 ZViewer CLI 后，复制「入网参数」并粘贴到 CLI 的 EasyTier 页面，即可一键加入虚拟局域网（此方式需使用 CLI）。</span></p>` : '';
+    const etCertHint = meshUrl && scheme === 'https'
+      ? `<p class="beginner-address-hint">${icon('lock')}<span>使用本机自签 HTTPS 证书：朋友首次用浏览器打开会提示「不受信任」，点「高级 → 继续前往」即可访问。</span></p>`
+      : '';
+
+    // IPv6：只有探测到公网 IPv6 才渲染这一块；探测中或没有时整块不出现。
+    const v6 = state.ipv6;
+    const v6Ok = Boolean(v6?.ok && v6.address);
+    const v6Url = v6Ok ? `${scheme}://[${v6.address}]:${port}/` : '';
+    const v6Usable = v6Ok && backendRunning && c.bindHost === '::';
+    const v6Card = v6Ok
+      ? addressCard('IPv6 地址', v6Url, 'globe', 'globe', v6Usable ? '运营商已下发公网 IPv6，可直接访问。' : c.bindHost !== '::' ? '当前监听范围不包含 IPv6，需在应用设置改为「所有地址」。' : '主服务运行后即可访问。', true, v6Usable)
+      : '';
+
+    const tones = [mainTone, cfTone, etTone];
+    const doneCount = tones.filter(t => t === 'ok').length;
+    const segments = tones.map(t => `<span class="beginner-progress-seg ${t}"></span>`).join('');
+    const progressPill = quick.stopping || anyBusy ? ['beginner-run', '进行中']
+      : allReady && tunnel.health === 'degraded' ? ['orange', '部分可用']
+      : allReady ? ['green', '已就绪']
+      : problems.length ? ['orange', '需要处理'] : ['', '待启动'];
+    const cfBadge = tunnelRunning && tunnel.health === 'degraded' ? `<span class="pill orange"><i></i>暂不可达</span>`
+      : tunnelRunning && tunnel.health === 'checking' ? `<span class="pill beginner-run"><i></i>检测中</span>` : '';
+
+    return heading('小白启动', '点一下，自动启动服务、Cloudflare 和 EasyTier。') +
+      `<section class="panel beginner-hero ${heroTone}"><div class="beginner-hero-copy"><span class="beginner-badge ${heroTone}"><i></i>${heroLabel}</span><h2>${esc(headline)}</h2><p>${esc(subline)}</p></div><div class="beginner-hero-side"><div class="beginner-start-actions">${actions}</div><p class="beginner-action-note">${esc(actionNote)}</p></div>${problems.length ? `<div class="beginner-error" role="alert">${icon('info')}<span>${esc(problems.join('；'))}</span></div>` : ''}</section>` +
+      `<div class="beginner-grid"><section class="panel"><div class="panel-heading"><div class="beginner-panel-title"><h2>启动进度</h2><span class="beginner-progress-count">${doneCount}/3</span></div><span class="pill ${progressPill[0]}"><i></i>${progressPill[1]}</span></div><div class="beginner-progress">${segments}</div><div class="beginner-steps">${step('主服务', mainDetail, mainTone)}${step('Cloudflare', cfDetail, cfTone)}${step('EasyTier', etDetail, etTone)}</div></section>` +
+      `<section class="panel"><div class="panel-heading"><h2>发给朋友的地址</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${addressCard('Cloudflare 地址', cfUrl, 'cloud', 'cloud', cfNote, Boolean(cfUrl), true, '', '', cfBadge)}${addressCard('EasyTier 地址', meshUrl, 'mesh', 'mesh', etNote, Boolean(meshUrl), true, etJoinButton, etJoinHint + etCertHint)}${v6Card}</div><p class="beginner-friend-note">${icon('info')}把 Cloudflare 地址发给朋友，直接打开即可；朋友使用带 CLI 的客户端时，会自动优先走 EasyTier 地址，国内速度更快。</p></section></div>`;
+  }
   function frpCode() {
     const f = state.frp, c = state.config;
     const header = 'auth.method = "token"\nauth.token = "{{ .Envs.FRP_TOKEN }}"';
@@ -209,7 +361,7 @@
           </div>
           <div class="form-actions">${button('保存配置','save-service','check','primary')}${state.server.pid ? button('重启使配置生效','restart','refresh') : ''}</div>
         </div>
-      </div><div class="panel section-title"><div><h2>${web ? '启动行为' : '窗口与系统托盘'}</h2>${web ? '' : toggle('closeToTray','关闭窗口时隐藏到托盘','') + toggle('launchAtLogin','登录 Windows 后自动启动控制台','')}${toggle('autoStart','打开控制台时自动启动服务','')}</div></div>${web ? '' : ui.backdropPanel()}</section>
+      </div><div class="panel section-title"><div><h2>${web ? '启动行为' : '窗口与系统托盘'}</h2>${web ? '' : `<p class="field-note">点击窗口关闭按钮只会隐藏到托盘并保持服务运行；退出请使用托盘菜单「退出并停止受管服务」。</p>` + toggle('launchAtLogin','登录 Windows 后自动启动控制台','')}${toggle('autoStart','打开控制台时自动启动服务','')}</div></div>${web ? '' : ui.backdropPanel()}</section>
       <aside class="panel"><div class="about-mark"><img src="app-icon.png" alt="ZViewer"><div><h2>ZViewer</h2><p>${web ? 'WEB GUI' : 'WINDOWS DESKTOP'}</p></div></div><div class="version">${esc(state.info.version)} <small>LOCAL BUILD</small></div><p class="settings-description">${web ? '配置保存在服务器数据目录，密钥加密保存。' : '配置保存在当前用户目录，FRP 密钥加密保存。'}</p><div class="panel-line"></div><div class="subheading">当前运行包</div><p class="runtime-path">${esc(state.server.root)}</p><div class="file-check"><span>后端</span><span>${state.info.runtime.backend ? '已检测到' : '缺失'}</span></div><div class="file-check"><span>FRP 客户端 0.71.1</span><span>${state.server.components?.frpc?.available ? '已下载' : '按需下载'}</span></div><div class="file-check"><span>ZViewerCLI</span><span>${state.server.cli?.available ? '已检测到' : '缺失'}</span></div><div class="file-check"><span>Cloudflare 组件</span><span>${state.server.components?.cloudflared?.available ? '已下载' : '按需下载'}</span></div><div class="file-check"><span>EasyTier 组件</span><span>${state.server.components?.easytier?.available ? '已下载' : '按需下载'}</span></div><div class="live-toolbar">${web ? '' : button('配置文件夹','open-data','folder')}${web ? '' : button('托盘菜单','tray-preview','tray')}</div></aside></div>`;
   }
   function logs() {
@@ -241,7 +393,7 @@
     return previous !== state.cliEmbedUrl;
   }
   function sync(snapshot, initial = false) {
-    const cliBefore = cliViewKey(state.server), tunnelBefore = tunnelKey(state.server), entryBefore = entryKey(state.server);
+    const cliBefore = cliViewKey(state.server), tunnelBefore = tunnelKey(state.server), entryBefore = entryKey(state.server), beginnerBefore = beginnerKey(state.server);
     const embedChanged = syncCliEmbed(snapshot);
     const becameRunning = snapshot.backend === 'running' && previousBackend !== 'running';
     previousBackend = snapshot.backend;
@@ -254,9 +406,9 @@
     // 配置随快照更新，端口或 HTTPS 改变后连接方式页不会残留旧地址。
     state.config = structuredClone(snapshot.config);
     if (initial) state.frp = structuredClone(snapshot.config.frp);
-    if (initial || state.page === 'overview' || state.page === 'web' || state.page === 'cli' && (embedChanged || cliBefore !== cliViewKey(snapshot)) || state.page === 'connect' && (tunnelBefore !== tunnelKey(snapshot) || entryBefore !== entryKey(snapshot)) || state.page === 'mesh') ui.render();
+    if (initial || state.page === 'overview' || state.page === 'web' || state.page === 'cli' && (embedChanged || cliBefore !== cliViewKey(snapshot)) || state.page === 'connect' && (tunnelBefore !== tunnelKey(snapshot) || entryBefore !== entryKey(snapshot)) || state.page === 'beginner' && beginnerBefore !== beginnerKey(snapshot) || state.page === 'mesh') ui.render();
     else if (state.page === 'logs' && !state.paused) ui.refreshLogs();
-    else if (state.page === 'connect' || state.page === 'cert') ensureIPv6();
+    else if (state.page === 'connect' || state.page === 'cert' || state.page === 'beginner') ensureIPv6();
     ui.preview.syncUpdate(snapshot);
     ui.syncWorkspace?.();
     $('#footer-status').textContent = snapshot.backend === 'running' ? `本地服务运行中 · ${current().port}` : `本地服务 · ${labels[snapshot.backend]}`;
@@ -267,14 +419,20 @@
   function tunnelKey(snapshot) { const t = snapshot?.tunnel; const c = snapshot?.components?.cloudflared; return t ? `${t.available}|${t.state}|${t.url}|${t.message}|${t.errorCode}|${snapshot.config?.cloudflaredSource}|${c?.available}|${c?.state}|${c?.progress}|${c?.message}` : ''; }
   // 外部访问地址由主服务端口与 HTTPS 决定，两者变化都要重绘入口卡片；
   // 组网卡片的地址还会随入网状态与虚拟 IP 变化。
-  function entryKey(snapshot) { const c = snapshot?.active || snapshot?.config || {}; return `${c.port}|${c.https}|${snapshot?.mesh?.state}|${snapshot?.mesh?.virtualIp}`; }
-  // 首次进入“连接方式”或“证书与域名”页时探测公网 IPv6；结果缓存在 state.ipv6，手动刷新时重新探测。
+  function entryKey(snapshot) { const c = snapshot?.active || snapshot?.config || {}; return `${c.port}|${c.https}|${snapshot?.mesh?.state}|${snapshot?.mesh?.virtualIp}|${snapshot?.mesh?.accessUrl}`; }
+  // 小白启动页只关心这些字段：编排进度、隧道/组网状态、组件下载进度与监听配置。
+  function beginnerKey(snapshot) {
+    const q = snapshot?.quickStart || {}, t = snapshot?.tunnel || {}, m = snapshot?.mesh || {}, comp = snapshot?.components || {}, c = snapshot?.active || snapshot?.config || {};
+    return JSON.stringify([snapshot?.backend, q.active, q.stopping, q.step, q.message, q.error, t.state, t.url, t.health, t.message, t.latencyMs, t.refreshCount, m.state, m.virtualIp, m.accessUrl, m.message, comp.cloudflared?.available, comp.cloudflared?.state, comp.cloudflared?.progress, comp.cloudflared?.message, comp.easytier?.available, comp.easytier?.state, comp.easytier?.progress, comp.easytier?.message, c.port, c.https, c.bindHost]);
+  }
+  // 首次进入“连接方式”“证书与域名”或“小白启动”页时探测公网 IPv6；
+  // 结果缓存在 state.ipv6，手动刷新时重新探测。小白启动只在 ok 时渲染 IPv6 地址块。
   function ensureIPv6() {
     if (state.ipv6 !== null || ipv6Pending || ipv6Tried) return;
-    if (state.page !== 'connect' && state.page !== 'cert') return;
+    if (!['connect', 'cert', 'beginner'].includes(state.page)) return;
     ipv6Pending = true; ipv6Tried = true;
     window.zviewerDesktop.command('probe-ipv6', {})
-      .then(report => { state.ipv6 = report; if (state.page === 'connect' || state.page === 'cert') ui.render(); })
+      .then(report => { state.ipv6 = report; if (['connect', 'cert', 'beginner'].includes(state.page)) ui.render(); })
       .catch(error => ui.toast(error.message.replace(/^.*Error: /, '')))
       .finally(() => { ipv6Pending = false; });
   }
@@ -414,6 +572,11 @@
       const data = await command('mesh-invite');
       if (window.copyText) window.copyText(data.text, '入网说明已复制，发给朋友即可');
       else { await navigator.clipboard.writeText(data.text); ui.toast('入网说明已复制，发给朋友即可'); }
+    } else if (action === 'mesh-cli-invite') {
+      const data = await command('mesh-cli-invite');
+      const message = '一键入网参数已复制，粘贴到 ZViewer CLI 的 EasyTier 页面即可加入虚拟局域网（需使用 CLI）';
+      if (window.copyText) window.copyText(data.text, message);
+      else { await navigator.clipboard.writeText(data.text); ui.toast(message); }
     } else if (action === 'export-frp') await command('export',{kind:'frpc'});    else if (action === 'probe-ipv6') {
       const report = await window.zviewerDesktop.command('probe-ipv6', {});
       state.ipv6 = report; ui.render();
@@ -427,11 +590,13 @@
     else if (action === 'tunnel-start') { await command('tunnel-start'); ui.render(); ui.toast('正在检查本机服务和隧道健康度，通过后显示访问地址'); }
     else if (action === 'tunnel-stop') { await command('tunnel-stop'); ui.render(); ui.toast('已停止隧道和自动刷新'); }
     else if (action === 'tunnel-refresh') { await command('tunnel-refresh'); ui.render(); ui.toast('隧道已刷新，正在获取新地址'); }
+    else if (action === 'quick-start') { await command('quick-start'); ui.render(); ui.toast('正在自动启动服务、Cloudflare 和 EasyTier'); }
+    else if (action === 'quick-stop') { await command('quick-stop'); ui.render(); ui.toast('已停止主服务、Cloudflare 与 EasyTier'); }
     else if (action === 'export-logs') await command('export',{kind:'logs'});
     else if (action === 'export-ca') await command('export',{kind:'ca'});
     else if (action === 'open-data') await command('open-data');
   }
-  const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-generate','mesh-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh']);
+  const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-generate','mesh-invite','mesh-cli-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh','quick-start','quick-stop']);
   function cliValues() { return { port: $('#cli-port').value, autoStart: $('#cli-auto-start').getAttribute('aria-checked') === 'true', user: $('#cli-user').value.trim() }; }
   function meshValues() {
     return {
@@ -585,7 +750,7 @@
     // 网页端由 Go HTTP 服务提供：没有托盘与原生窗口，文案/设置项据此分支。
     const web = info.web === true;
     state.native = info.native !== false;
-    state.views = { 'screen-share': () => '<section id="screen-share-root" class="card"></section>', overview, connect: ui.preview.connect, web: ui.preview.web, frp, cert, cli: ui.preview.cli, mesh: ui.preview.mesh, crawler: window.ZViewerCrawlerPage ? window.ZViewerCrawlerPage.page : ui.preview.crawler, logs, settings }; state.frpConfigOverride = frpCode;
+    state.views = { 'screen-share': () => '<section id="screen-share-root" class="card"></section>', beginner, overview, connect: ui.preview.connect, web: ui.preview.web, frp, cert, cli: ui.preview.cli, mesh: ui.preview.mesh, crawler: window.ZViewerCrawlerPage ? window.ZViewerCrawlerPage.page : ui.preview.crawler, logs, settings }; state.frpConfigOverride = frpCode;
     const buildLabel = $('.build-label');
     if (buildLabel) buildLabel.textContent = web ? `WEB GUI · ${info.version}` : `WINDOWS DESKTOP · ${info.version}`;
     const status = $('.statusbar > span:last-child');

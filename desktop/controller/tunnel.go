@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,9 @@ const (
 
 // 每次自动刷新前固定等 2s，避免短时间内连续创建触发 Cloudflare 429。
 var tunnelRefreshDelay = 2 * time.Second
+
+// 单次可达性检测的总窗口；测试可缩短，避免每个用例都等满 15s。
+var tunnelProbeDeadlineDuration = tunnelProbeDeadline
 
 var errTunnelOrigin = errors.New("本机源站不可用")
 var errTunnelCannotRetry = errors.New("无法安全继续刷新")
@@ -141,7 +145,7 @@ func classifyCloudflaredExit(code int, lastOutput string) *cloudflaredExitError 
 		strings.Contains(lower, "rate limit"), strings.Contains(lower, "tunnelstore request failed"):
 		exit.ErrorCode = "cloudflared_exit_limited"
 		exit.Reason = "Quick Tunnel 创建被 Cloudflare 限流（HTTP 429）"
-		exit.Advice = "等 1-2 分钟再试；若开着系统代理请确认代理可用；仍失败可换网络或改用固定命名隧道"
+		exit.Advice = "等 1-2 分钟再试；若开着系统代理请换一个可用节点；仍失败可换网络（如手机热点）或改用固定命名隧道"
 	case strings.Contains(lower, "provisioning failed"), strings.Contains(lower, "status 5"):
 		exit.ErrorCode = "cloudflared_exit_rejected"
 		exit.Reason = "Cloudflare 拒绝了隧道创建请求"
@@ -384,7 +388,7 @@ func tunnelShouldStopRefresh(err error) bool {
 // checkTunnelCandidate 反复探测公网 /health：单次成功即通过并返回耗时，
 // 超过 deadline 仍未通过则返回最后一次探测的失败原因。
 func checkTunnelCandidate(ctx context.Context, probe func(context.Context) (time.Duration, error)) (int64, error) {
-	return checkTunnelCandidateWith(ctx, tunnelProbeDeadline, tunnelProbeInterval, tunnelProbeTimeout, probe)
+	return checkTunnelCandidateWith(ctx, tunnelProbeDeadlineDuration, tunnelProbeInterval, tunnelProbeTimeout, probe)
 }
 
 func checkTunnelCandidateWith(ctx context.Context, deadline, interval, timeout time.Duration, probe func(context.Context) (time.Duration, error)) (int64, error) {
@@ -458,11 +462,34 @@ func (c *Controller) probeTunnelOrigin(ctx context.Context, config Config) (tunn
 // 直连时域名用 DoH 解析成 IPv4（绕开系统 DNS 对临时域名的 NXDOMAIN 负缓存），
 // 与 --edge-ip-version 4 对齐。
 func newTunnelProbeClient() *http.Client {
+	return newTunnelProbeClientWithProxy(http.ProxyFromEnvironment)
+}
+
+// newTunnelSystemProxyProbeClient 走 Windows 系统代理探测。建票中继在直连 429 时会
+// 改走系统代理（Clash 等），但 Go 的 ProxyFromEnvironment 不读注册表，探测若仍直连
+// 就会在国内线路上超时、把可用候选误判失败并触发刷新（刷新又去建票，越刷越 429）。
+func newTunnelSystemProxyProbeClient() *http.Client {
+	lookup := systemProxyLookup
+	if lookup == nil {
+		return nil
+	}
+	normalized := normalizeProxyURL(lookup())
+	if normalized == "" {
+		return nil
+	}
+	parsed, err := url.Parse(normalized)
+	if err != nil {
+		return nil
+	}
+	return newTunnelProbeClientWithProxy(http.ProxyURL(parsed))
+}
+
+func newTunnelProbeClientWithProxy(proxy func(*http.Request) (*url.URL, error)) *http.Client {
 	dialer := &net.Dialer{Timeout: tunnelProbeTimeout, KeepAlive: -1}
 	return &http.Client{
 		Timeout: tunnelProbeTimeout,
 		Transport: &http.Transport{
-			Proxy: http.ProxyFromEnvironment,
+			Proxy: proxy,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				host, port, err := net.SplitHostPort(addr)
 				if err != nil {
@@ -492,6 +519,41 @@ func newTunnelProbeClient() *http.Client {
 			TLSHandshakeTimeout: tunnelProbeTimeout,
 		},
 	}
+}
+
+// probePublicTunnelAny 同时用多条线路探测（直连/环境代理 + 系统代理），任一通过即
+// 成功；全部失败时返回第一条线路的失败原因。并发是为了不把两条线路的 3s 超时叠加。
+func probePublicTunnelAny(ctx context.Context, candidate string, startedAt int64, clients []*http.Client) (time.Duration, error) {
+	if len(clients) == 0 {
+		return probePublicTunnel(ctx, candidate, startedAt, http.DefaultClient)
+	}
+	if len(clients) == 1 {
+		return probePublicTunnel(ctx, candidate, startedAt, clients[0])
+	}
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type probeResult struct {
+		latency time.Duration
+		err     error
+	}
+	results := make(chan probeResult, len(clients))
+	for _, client := range clients {
+		go func(client *http.Client) {
+			latency, err := probePublicTunnel(probeCtx, candidate, startedAt, client)
+			results <- probeResult{latency: latency, err: err}
+		}(client)
+	}
+	var firstErr error
+	for range clients {
+		result := <-results
+		if result.err == nil {
+			return result.latency, nil
+		}
+		if firstErr == nil {
+			firstErr = result.err
+		}
+	}
+	return 0, firstErr
 }
 
 func probePublicTunnel(ctx context.Context, candidate string, startedAt int64, client *http.Client) (time.Duration, error) {
@@ -722,9 +784,10 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 	lastError := "Cloudflare 尚未输出公网地址"
 	timer := time.NewTimer(tunnelReadyTimeout)
 	defer timer.Stop()
-	// 只等 URL，不等 "Registered tunnel connection"：URL 一出来边缘通常已经能服务，
-	// 注册日志可能晚 1-2 秒，或因日志级别/版本改文案根本不出现。等它等于把
-	// 本来可用的隧道拖到超时——这也是「有概率启动失败」的一个直接来源。
+	// 只等 URL：cloudflared 一输出公网地址就立刻把它交给界面，不再等探测通过。
+	// 公网可达性检测放到后台单独做（见 watchTunnelReachability），不可达只标记
+	// 状态并保留地址，绝不自动重连或刷新——每次重连都要重新建票，连续建票会
+	// 触发 Cloudflare 429/1015 限流。
 	for candidate.url == "" {
 		select {
 		case <-ctx.Done():
@@ -746,27 +809,7 @@ func (c *Controller) startTunnelCandidate(ctx context.Context, generation uint64
 			}
 		}
 	}
-	c.updateTunnel(generation, "health-checking", "已拿到公网地址，正在检测公网访问…", nil)
-	probeClient := newTunnelProbeClient()
-	defer probeClient.CloseIdleConnections()
-	candidate.latencyMs, err = checkTunnelCandidate(ctx, func(probeCtx context.Context) (time.Duration, error) {
-		if proc.Exited() {
-			return 0, classifyCloudflaredExit(proc.Wait(), snapshotOutput())
-		}
-		return probePublicTunnel(probeCtx, candidate.url, startedAt, probeClient)
-	})
-	if err != nil {
-		c.log("候选隧道检测未通过："+err.Error(), "tunnel", "WARN")
-		return nil, err
-	}
-	// Earlier connector warnings are superseded by the successful public probes.
-	for {
-		select {
-		case <-events:
-		default:
-			return candidate, nil
-		}
-	}
+	return candidate, nil
 }
 
 func (c *Controller) runTunnelSession(ctx context.Context, cancel context.CancelFunc, done chan struct{}, generation uint64, config Config) {
@@ -849,7 +892,7 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 		candidate, attemptErr = c.startTunnelCandidate(ctx, generation, config, exe, origin.StartedAt, quickService)
 		return attemptErr
 	}, func(index int, err error) {
-		c.updateTunnel(generation, "refreshing", fmt.Sprintf("检测未通过，正在自动刷新 %d/%d，可随时中断", index, tunnelMaxRefreshes), func() { c.tunnelRefreshCount = index })
+		c.updateTunnel(generation, "refreshing", fmt.Sprintf("连接未建立，正在自动刷新 %d/%d，可随时中断", index, tunnelMaxRefreshes), func() { c.tunnelRefreshCount = index })
 		c.log(fmt.Sprintf("自动刷新隧道 %d/%d：%v", index, tunnelMaxRefreshes, err), "tunnel", "WARN")
 	})
 	if err != nil {
@@ -859,12 +902,14 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 	if ctx.Err() != nil {
 		return
 	}
-	c.updateTunnel(generation, "running", "启动健康检查通过；此后保持当前地址，连接中断时仅在原地址重连。", func() {
+	// 地址一拿到就发布：界面立刻可复制，可达性检测在后台进行，结果只影响健康状态。
+	c.updateTunnel(generation, "running", "已获取 Cloudflare 地址，正在检测公网可达性…", func() {
 		c.tunnelURL = candidate.url
-		c.tunnelHealth = "healthy"
-		c.tunnelLatencyMs = candidate.latencyMs
+		c.tunnelHealth = "checking"
+		c.tunnelLatencyMs = 0
 	})
-	c.log(fmt.Sprintf("HTTP/2 隧道健康检查通过：%s，检测耗时 %d ms，自动刷新 %d 次", candidate.url, candidate.latencyMs, c.tunnelReport().RefreshCount), "tunnel", "INFO")
+	c.log(fmt.Sprintf("Cloudflare 已分配公网地址：%s（自动刷新 %d 次），开始检测公网可达性", candidate.url, c.tunnelReport().RefreshCount), "tunnel", "INFO")
+	go c.watchTunnelReachability(ctx, generation, candidate, origin.StartedAt)
 	go c.watchTunnelRuntime(ctx, generation, candidate)
 	originFailed := false
 	for {
@@ -879,6 +924,45 @@ func (c *Controller) runTunnelSession(ctx context.Context, cancel context.Cancel
 			originFailed = c.observeTunnelEvent(generation, event, originFailed)
 		}
 	}
+}
+
+// watchTunnelReachability 在地址发布后只做公网可达性检测：通过则标记 healthy 并
+// 记录耗时；不可达只标记 degraded 并保留地址与当前隧道，绝不自动重连或刷新。
+func (c *Controller) watchTunnelReachability(ctx context.Context, generation uint64, candidate *tunnelCandidate, startedAt int64) {
+	if candidate == nil || candidate.url == "" {
+		return
+	}
+	clients := []*http.Client{newTunnelProbeClient()}
+	if systemClient := newTunnelSystemProxyProbeClient(); systemClient != nil {
+		clients = append(clients, systemClient)
+	}
+	defer func() {
+		for _, client := range clients {
+			client.CloseIdleConnections()
+		}
+	}()
+	latency, err := checkTunnelCandidate(ctx, func(probeCtx context.Context) (time.Duration, error) {
+		if candidate.proc != nil && candidate.proc.Exited() {
+			return 0, errors.New("隧道进程已退出")
+		}
+		return probePublicTunnelAny(probeCtx, candidate.url, startedAt, clients)
+	})
+	if ctx.Err() != nil || (candidate.proc != nil && candidate.proc.Exited()) {
+		return
+	}
+	if err != nil {
+		c.updateTunnel(generation, "running", "公网可达性检测未通过（"+clipText(err.Error(), 120)+"）；地址已保留，不会自动重新连接，可手动刷新隧道", func() {
+			c.tunnelHealth = "degraded"
+			c.tunnelLatencyMs = 0
+		})
+		c.log("公网可达性检测未通过："+err.Error()+"；保留当前地址，不自动重连", "tunnel", "WARN")
+		return
+	}
+	c.updateTunnel(generation, "running", "公网可达性检测通过；此后保持当前地址，不可达时不会自动重连。", func() {
+		c.tunnelHealth = "healthy"
+		c.tunnelLatencyMs = latency
+	})
+	c.log(fmt.Sprintf("HTTP/2 隧道公网可达性检测通过：%s，检测耗时 %d ms，自动刷新 %d 次", candidate.url, latency, c.tunnelReport().RefreshCount), "tunnel", "INFO")
 }
 
 func (c *Controller) observeTunnelEvent(generation uint64, event tunnelEvent, originFailed bool) bool {

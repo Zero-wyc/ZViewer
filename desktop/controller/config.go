@@ -303,7 +303,13 @@ func validateConfig(input map[string]any, meshSecretPresent bool) (Config, error
 	}
 	target.BindHost = bind
 	target.Https = asBool(base["https"])
-	target.CloseToTray = asBool(base["closeToTray"])
+	// 老配置里可能没有这个键（早期界面只存在 localStorage）：缺省保持默认 true，
+	// 不要被 asBool 的零值改回 false，否则点窗口关闭会直接退出整个控制台。
+	if raw, exists := base["closeToTray"]; exists {
+		if flag, ok := raw.(bool); ok {
+			target.CloseToTray = flag
+		}
+	}
 	target.LaunchAtLogin = asBool(base["launchAtLogin"])
 	target.AutoStart = asBool(base["autoStart"])
 	target.AutoCheckUpdate = asBool(base["autoCheckUpdate"])

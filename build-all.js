@@ -409,6 +409,14 @@ function packageBackend(targetPlatforms, frontendDist) {
       }
       copyDirSync(frontendDist, outputFrontendDist);
       log(`已复制前端静态文件: frontend/dist/ (${getDirSize(outputFrontendDist)})`);
+      // 桌面壳从运行包根目录找 CLI（shell_main.go companion），网页端下载用 frontend/dist 里那份。
+      // 两处保持同一文件，避免桌面端启动 CLI 时报「缺少 zviewer-cli-windows-amd64.exe」。
+      const cliName = 'zviewer-cli-windows-amd64.exe';
+      const cliSource = path.join(outputFrontendDist, cliName);
+      if (fs.existsSync(cliSource)) {
+        fs.copyFileSync(cliSource, path.join(outputFolder, cliName));
+        log(`已复制 CLI 到运行包根目录: ${cliName}`);
+      }
 
       const stats = fs.statSync(outputPath);
       results.push({

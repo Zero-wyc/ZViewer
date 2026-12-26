@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'ui', 'live.js'), 'utf
 
 // Run the actual delegated click listener, rather than calling an action handler directly.
 function consoleHarness() {
-  const calls = [], messages = [], classes = new Set();
+  const calls = [], messages = [], classes = new Set(), replies = {};
   const snapshot = { backend: 'stopped', config: { frp: {} }, events: [], runtime: {} };
   const state = { live: true, page: 'connect', info: {}, server: snapshot, ipv6: {} };
   const footer = {};
@@ -29,9 +29,11 @@ function consoleHarness() {
       async command(action, payload) {
         calls.push(JSON.parse(JSON.stringify({ action, payload })));
         if (failure) throw failure;
+        return replies[action];
       },
       async info() { return snapshot; }
     },
+    copyText: (text, message) => messages.push(message),
     addEventListener() {},
     // live.js 用 5s 轮询对齐网页端端口（窗口早于 bind 打开的瞬态），
     // 沙箱里给个空实现：测试只验证点击派发，不需要真的跑定时器
@@ -41,7 +43,7 @@ function consoleHarness() {
   vm.runInNewContext(source, { window, document, structuredClone, setTimeout }, { filename: 'live.js' });
   assert.equal(typeof click, 'function', 'the live UI must register its capture listener');
   return {
-    calls, messages, classes, state,
+    calls, messages, classes, state, replies,
     failWith(error) { failure = error; },
     async click(action) {
       const button = { dataset: { action } };
@@ -86,4 +88,29 @@ test('cloudflared download errors are visible and the button can retry', async (
     action: 'component-install', payload: { name: 'cloudflared' }
   })));
   assert.match(app.messages.at(-1), /正在下载 cloudflared/);
+});
+
+for (const [action, toast] of [['quick-start', /正在自动启动/], ['quick-stop', /已停止主服务/]]) {
+  test(`${action} dispatches one-click beginner action`, async () => {
+    const app = consoleHarness();
+    const event = await app.click(action);
+    assert.deepEqual(app.calls, [{ action }]);
+    assert.equal(event.prevented, true);
+    assert.equal(event.stopped, true);
+    assert.match(app.messages.at(-1), toast);
+    assert.equal(app.classes.has('live-busy'), false);
+  });
+}
+
+test('mesh-cli-invite copies one-click join parameters for CLI viewers', async () => {
+  const app = consoleHarness();
+  app.state.page = 'beginner';
+  app.replies['mesh-cli-invite'] = { text: 'ZViewer EasyTier 虚拟组网（一键入网参数）\n网络名称：demo\n网络密钥：secret' };
+  const event = await app.click('mesh-cli-invite');
+  assert.deepEqual(app.calls, [{ action: 'mesh-cli-invite' }]);
+  assert.equal(event.prevented, true);
+  assert.equal(event.stopped, true);
+  assert.match(app.messages.at(-1), /一键入网参数已复制/);
+  assert.match(app.messages.at(-1), /CLI/);
+  assert.equal(app.classes.has('live-busy'), false);
 });

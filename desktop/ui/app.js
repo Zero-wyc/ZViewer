@@ -41,8 +41,8 @@
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.info}</svg>`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = selector => document.querySelector(selector);
-  const titles = { overview: '服务总览', connect: '连接方式', web: '网页端', frp: 'FRP 穿透', cert: '证书与域名', cli: '高画质代理', mesh: 'EasyTier 虚拟组网', crawler: '爬虫引擎', logs: '运行日志', settings: '应用设置' };
-  let prefs = { closeToTray: true, remember: true };
+  const titles = { beginner: '小白启动', overview: '服务总览', connect: '连接方式', web: '网页端', frp: 'FRP 穿透', cert: '证书与域名', cli: '高画质代理', mesh: 'EasyTier 虚拟组网', crawler: '爬虫引擎', logs: '运行日志', settings: '应用设置' };
+  let prefs = { remember: true };
   try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem('zviewer-ui-prefs') || '{}') }; } catch { /* Use safe defaults if storage is unavailable. */ }
   const state = {
     page: 'overview', running: false, certReady: false, native: false, web: false, info: null,
@@ -555,6 +555,18 @@
     toast(state.running ? '已开启演示' : '演示已停止');
   }
   function activity() { return state.events.slice(0, 3).map(e => `<div class="activity"><span class="activity-dot"></span><div><strong>${esc(e.source === 'frp' ? '穿透配置' : e.source === 'cert' ? '本机 HTTPS' : e.source === 'backend' ? '演示状态' : e.source === 'tunnel' ? 'Cloudflare 隧道' : e.source === 'update' ? '软件更新' : '控制台')}</strong><p>${esc(e.message)}</p></div><time>${esc(e.time)}</time></div>`).join(''); }
+  function beginnerPreview() {
+    const toneLabel = { ok: '完成', run: '进行中', error: '需处理', idle: '未开始' };
+    const step = (label, detail, tone) => `<div class="beginner-step ${tone}"><span class="beginner-step-dot ${tone}">${icon(tone === 'ok' ? 'check' : tone === 'error' ? 'info' : tone === 'run' ? 'refresh' : 'play')}</span><div class="beginner-step-body"><div class="beginner-step-head"><strong>${label}</strong><span class="beginner-step-tag ${tone}">${toneLabel[tone]}</span></div><p>${detail}</p></div></div>`;
+    const address = (title, copy, url, name, tone, extra = '', hint = '') => `<article class="beginner-address tone-${tone}"><div class="beginner-address-head"><span class="icon-box">${icon(name)}</span><div class="beginner-address-title"><strong>${title}</strong><p>${copy}</p></div><span class="pill green"><i></i>可用</span></div><div class="beginner-address-value"><code>${esc(url)}</code><button class="btn beginner-copy" type="button" disabled>${icon('copy')}复制地址</button></div>${extra ? `<div class="beginner-address-extra">${extra}</div>` : ''}${hint}</article>`;
+    const etJoin = `<button class="btn" type="button" disabled>${icon('terminal')}复制入网参数</button>`;
+    const etHint = `<p class="beginner-address-hint">${icon('info')}<span>观众下载 ZViewer CLI 后，复制「入网参数」并粘贴到 CLI 的 EasyTier 页面，即可一键加入虚拟局域网（此方式需使用 CLI）。</span></p><p class="beginner-address-hint">${icon('lock')}<span>使用本机自签 HTTPS 证书：朋友首次用浏览器打开会提示「不受信任」，点「高级 → 继续前往」即可访问。</span></p>`;
+    const segments = '<span class="beginner-progress-seg ok"></span>'.repeat(3);
+    return heading('小白启动', '点一下，自动启动服务、Cloudflare 和 EasyTier。') +
+      `<section class="panel beginner-hero ok"><div class="beginner-hero-copy"><span class="beginner-badge ok"><i></i>全部就绪</span><h2>点一下，朋友就能连进来</h2><p>不用先下载组件，也不用填网络名和密钥，程序会自动准备好一切。</p></div><div class="beginner-hero-side"><div class="beginner-start-actions"><button class="btn primary beginner-start" type="button" disabled>${icon('play')}一键启动（Cloudflare + EasyTier）</button></div><p class="beginner-action-note">当前为界面预览；桌面版会真实启动全部服务。</p></div></section>` +
+      `<div class="beginner-grid"><section class="panel"><div class="panel-heading"><div class="beginner-panel-title"><h2>启动进度</h2><span class="beginner-progress-count">3/3</span></div><span class="pill green"><i></i>已就绪</span></div><div class="beginner-progress">${segments}</div><div class="beginner-steps">${step('主服务', '已就绪 · HTTPS', 'ok')}${step('Cloudflare', '已连通，地址可复制', 'ok')}${step('EasyTier', '已入网，地址可复制', 'ok')}</div></section>` +
+      `<section class="panel"><div class="panel-heading"><h2>发给朋友的地址</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${address('Cloudflare 地址', '朋友直接打开即可。', 'https://demo-words.trycloudflare.com', 'cloud', 'cloud')}${address('EasyTier 地址', '虚拟局域网内可直接访问 ZViewer（首次打开需信任本地证书）。', 'https://10.126.126.7:3333/', 'mesh', 'mesh', etJoin, etHint)}${address('IPv6 地址', '仅在检测到公网 IPv6 时显示。', 'https://[240e:demo:ipv6::1]:3333/', 'globe', 'globe')}</div><p class="beginner-friend-note">${icon('info')}把 Cloudflare 地址发给朋友；对方装了 CLI 时会自动优先使用 EasyTier，速度更快。</p></section></div>`;
+  }
   function overview() {
     const service = (name, subtitle, ico, color, status, left, right) => `<article class="service-card"><div class="service-top"><span class="icon-box ${color}">${icon(ico)}</span><span class="pill ${status.includes('演示') ? 'green' : ''}"><i></i>${status}</span></div><div><h3>${name}</h3><p>${subtitle}</p></div><div class="service-meta"><span>${left}</span><code>${right}</code></div></article>`;
     return heading('服务总览', '本机服务的运行状态。') +
@@ -808,12 +820,16 @@
     const meshReport = live ? state.server?.mesh : null;
     const meshOnline = meshReport?.state === 'running' && Boolean(meshReport?.virtualIp);
     const meshWaiting = meshReport?.state === 'running' && !meshOnline;
-    const meshUrl = meshOnline ? `${config.https ? 'https' : 'http'}://${meshReport.virtualIp}:${port}/` : '';
+    // 运行中优先用控制器按主服务实际协议/端口生成的虚拟局域网地址；
+    // 主服务未运行、只监听回环时为空，避免展示不可达地址。
+    const meshUrl = meshOnline ? (meshReport?.accessUrl || (!live ? `${config.https ? 'https' : 'http'}://${meshReport.virtualIp}:${port}/` : '')) : '';
     const meshStatus = !live ? '免账号' : meshOnline ? '已入网' : meshWaiting ? '等待接入' : meshReport?.state === 'starting' ? '入网中' : meshReport?.available === false ? '缺少组件' : '未入网';
     const meshLan = Array.isArray(meshReport?.lanPeers) ? meshReport.lanPeers[0] : '';
     const meshBody = meshUrl
-      ? `<p class="connect-value"><code>${esc(meshUrl)}</code></p><p class="connect-note">其他设备加入同一网络后，用这个地址访问本机。</p>`
-      : meshWaiting
+      ? `<p class="connect-value"><code>${esc(meshUrl)}</code></p><p class="connect-note">其他设备加入同一网络后，用这个地址访问本机${config.https ? '（首次打开需信任本地自签证书）' : ''}。</p>`
+      : meshOnline && live
+        ? `<p class="connect-value is-empty">等待主服务就绪</p><p class="connect-note">主服务运行并允许虚拟局域网访问后，这里会显示可访问地址。</p>`
+        : meshWaiting
         ? `<p class="connect-value is-empty">等待设备接入</p><p class="connect-note">${meshLan ? `把 <code>${esc(meshLan)}</code> 填进对方客户端的「对端地址」即可。` : '有其他设备接入后自动分配虚拟 IP。'}</p>`
         : `<p class="connect-value is-empty">${esc(meshReport?.message || (live ? '未入网' : '免账号、免管理员'))}</p><p class="connect-note">本机的服务不需要公网 IP，其他设备加入同一虚拟网络后按虚拟 IP 访问。</p>`;
 
@@ -832,7 +848,7 @@
     const tunnelDownloadTimedOut = tunnel?.state === 'error' && tunnel.errorCode === 'cloudflared_download_idle_timeout';
     const tunnelStatus = tunnelMissing
       ? tunnelInstalling ? (cloudflared.state === 'installing' ? '安装组件中' : `下载组件 ${Number(cloudflared.progress) || 0}%`) : '组件未下载'
-      : tunnelDownloadTimedOut ? '下载超时' : tunnelStarting ? tunnelLabels[tunnel.state] : !tunnel || !tunnel.available ? tunnel?.state === 'error' ? '启动失败' : '一键启动' : tunnel.state === 'running' && tunnel.health !== 'degraded' ? '已连通' : tunnelLabels[tunnel.state] || '未运行';
+      : tunnelDownloadTimedOut ? '下载超时' : tunnelStarting ? tunnelLabels[tunnel.state] : !tunnel || !tunnel.available ? tunnel?.state === 'error' ? '启动失败' : '一键启动' : tunnel.state === 'running' ? (tunnel.health === 'checking' ? '检测可达性' : tunnel.health === 'degraded' ? '地址已获取' : '已连通') : tunnelLabels[tunnel.state] || '未运行';
     const tunnelStopping = tunnel?.state === 'stopping';
     const tunnelCanStop = Boolean(tunnel) && ['running', 'reconnecting'].includes(tunnel.state);
     const tunnelSource = (live ? state.config?.cloudflaredSource : state.cloudflaredSource) || 'gitcode';
@@ -852,10 +868,11 @@
         tunnel.edgeLocation ? `边缘 ${esc(tunnel.edgeLocation)}` : '',
         Number(tunnel.retries) > 0 ? `重试 ${Number(tunnel.retries)}` : ''
       ].filter(Boolean).join(' · ');
-      const tunnelSummary = `启动检查通过 · ${Number(tunnel.latencyMs || 0)} ms · HTTP/2${tunnelStats ? ` · ${tunnelStats}` : ''}。运行中保持当前地址。`;
-      tunnelBody = `<p class="connect-value"><code>${esc(tunnel.url)}</code></p><p class="connect-note">${tunnel.health === 'degraded' ? esc(tunnel.message) : tunnelSummary}</p>`;
+      const tunnelSummary = `可达性检测通过 · ${Number(tunnel.latencyMs || 0)} ms · HTTP/2${tunnelStats ? ` · ${tunnelStats}` : ''}。运行中保持当前地址，不可达时不会自动重连。`;
+      const tunnelNote = tunnel.health === 'checking' ? '已获取地址，正在检测公网可达性…' : tunnel.health === 'degraded' ? (tunnel.message || '公网暂不可达，地址已保留。') : tunnelSummary;
+      tunnelBody = `<p class="connect-value"><code>${esc(tunnel.url)}</code></p><p class="connect-note">${esc(tunnelNote)}</p>`;
     } else {
-      tunnelBody = `<p class="connect-value is-empty">${tunnelLabels[tunnel.state] || '未运行'}</p><p class="connect-note">${esc(tunnel.message || (tunnel.state === 'error' ? '隧道已退出。' : '启动后检查本机源站与公网访问，检查通过才显示地址。'))}</p>`;
+      tunnelBody = `<p class="connect-value is-empty">${tunnelLabels[tunnel.state] || '未运行'}</p><p class="connect-note">${esc(tunnel.message || (tunnel.state === 'error' ? '隧道已退出。' : '启动后连接 Cloudflare，拿到公网地址即显示，随后检测公网可达性。'))}</p>`;
     }
     const tunnelSourceVisible = !tunnelStarting && !tunnelInstalling && !tunnelCanStop && !tunnelStopping;
     const tunnelSourceControl = tunnelSourceVisible ? `<label class="tunnel-source" title="cloudflared 组件的下载来源"><span>获取源</span><select id="cloudflared-source" aria-label="cloudflared 获取源"><option value="gitcode" ${tunnelSource === 'gitcode' ? 'selected' : ''}>GitCode 镜像（推荐）</option><option value="github" ${tunnelSource === 'github' ? 'selected' : ''}>GitHub 官方</option><option value="proxy" ${tunnelSource === 'proxy' ? 'selected' : ''}>GitHub 前置反代</option></select></label>` : '';
@@ -915,10 +932,10 @@
   function settings() {
     const info = state.info?.runtime;
     function toggle(key, title, text) { return `<div class="switch-row"><div><strong>${title}</strong>${text ? `<p>${text}</p>` : ''}</div><button class="switch" role="switch" aria-label="${title}" aria-checked="${state.prefs[key]}" data-pref="${key}"></button></div>`; }
-    return heading('应用设置', '窗口、托盘与启动行为。') + `<div class="settings-grid"><section><div class="panel"><div class="panel-heading"><h2>窗口与系统托盘</h2><span class="pill ${state.native ? 'green' : ''}">${state.native ? '原生托盘已启用' : '浏览器预览'}</span></div>${toggle('closeToTray', '关闭窗口时隐藏到托盘', '')}${toggle('remember', '持久化保存设置', '')}<div class="switch-row"><div><strong>登录 Windows 后自动启动控制台</strong></div><span class="pill">后续接入</span></div><div class="switch-row"><div><strong>打开控制台时自动启动服务</strong></div><span class="pill">后续接入</span></div></div>${backdropPanel()}<div class="panel section-title"><div><h2>托盘交互</h2></div>${button('预览菜单', 'tray-preview', 'tray')}</div></section><aside class="panel"><div class="about-mark"><img src="app-icon.png" alt="ZViewer 标志"><div><h2>ZViewer</h2><p>WINDOWS DESKTOP</p></div></div><div class="version">${state.info?.version ? `v${esc(state.info.version)}` : '—'} <small>LOCAL BUILD</small></div><p class="settings-description">Windows 桌面控制台</p><div class="panel-line"></div><div class="subheading">本地运行包</div>${[['backend', 'zviewer-backend.exe'], ['web', 'frontend/dist']].map(([key, label]) => `<div class="file-check"><code>${label}</code><span>${info ? (info[key] ? '已检测到' : '未找到') : '桌面版中检测'}</span></div>`).join('')}<div class="file-check"><code>frpc.exe</code><span>按需下载</span></div></aside></div>`;
+    return heading('应用设置', '窗口、托盘与启动行为。') + `<div class="settings-grid"><section><div class="panel"><div class="panel-heading"><h2>窗口与系统托盘</h2><span class="pill ${state.native ? 'green' : ''}">${state.native ? '原生托盘已启用' : '浏览器预览'}</span></div><div class="switch-row"><div><strong>关闭窗口时隐藏到托盘</strong><p>点击关闭只会隐藏到托盘并保持服务运行；退出请使用托盘菜单「退出并停止受管服务」。</p></div></div>${toggle('remember', '持久化保存设置', '')}<div class="switch-row"><div><strong>登录 Windows 后自动启动控制台</strong></div><span class="pill">后续接入</span></div><div class="switch-row"><div><strong>打开控制台时自动启动服务</strong></div><span class="pill">后续接入</span></div></div>${backdropPanel()}<div class="panel section-title"><div><h2>托盘交互</h2></div>${button('预览菜单', 'tray-preview', 'tray')}</div></section><aside class="panel"><div class="about-mark"><img src="app-icon.png" alt="ZViewer 标志"><div><h2>ZViewer</h2><p>WINDOWS DESKTOP</p></div></div><div class="version">${state.info?.version ? `v${esc(state.info.version)}` : '—'} <small>LOCAL BUILD</small></div><p class="settings-description">Windows 桌面控制台</p><div class="panel-line"></div><div class="subheading">本地运行包</div>${[['backend', 'zviewer-backend.exe'], ['web', 'frontend/dist']].map(([key, label]) => `<div class="file-check"><code>${label}</code><span>${info ? (info[key] ? '已检测到' : '未找到') : '桌面版中检测'}</span></div>`).join('')}<div class="file-check"><code>frpc.exe</code><span>按需下载</span></div></aside></div>`;
   }
   // 网页端没有独立的「网页端」分页（登录账号就是 ZViewer 超管，无需在控制台里另配密码）。
-  function navigate(page) { if (!titles[page] || (state.web && page === 'web')) page = 'overview'; state.page = page; if (location.hash !== `#${page}`) location.hash = page; else render(); }
+  function navigate(page) { if (!titles[page] || (state.web && (page === 'web' || page === 'beginner'))) page = 'overview'; state.page = page; if (location.hash !== `#${page}`) location.hash = page; else render(); }
   // 左上角状态卡：绿点=主服务运行中，红点=未启动；按钮与服务总览共用 toggle-run。
   function syncWorkspace() {
     const dot = $('#workspace-dot'), label = $('#workspace-state'), button = $('#workspace-action');
@@ -957,7 +974,7 @@
     if (webFullscreenButton) webFullscreenButton.hidden = state.page !== 'web';
     if (state.page !== 'web' && state.webFullscreen) applyWebFullscreen(false);
     document.querySelectorAll('[data-page]').forEach(a => { const active = a.dataset.page === state.page; a.classList.toggle('active', active); if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    const markup = (state.live && state.views ? state.views : { overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, 'screen-share': () => '<section class=\"page-heading\"><div><p class=\"eyebrow\">REAL-TIME MEDIA</p><h1>屏幕共享</h1></div></section><section class=\"card\" id=\"screen-share-root\"></section>', logs, settings })[state.page]();
+    const markup = (state.live && state.views ? state.views : { beginner: beginnerPreview, overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, 'screen-share': () => '<section class=\"page-heading\"><div><p class=\"eyebrow\">REAL-TIME MEDIA</p><h1>屏幕共享</h1></div></section><section class=\"card\" id=\"screen-share-root\"></section>', logs, settings })[state.page]();
     // Both containers stay attached. Hiding the CLI view preserves its browsing context across navigation.
     if (frame && !state.cliEmbedUrl) frame.remove();
     else if (frame && frame.getAttribute('src') !== state.cliEmbedUrl) frame.setAttribute('src', state.cliEmbedUrl);
@@ -1003,7 +1020,9 @@
     else if (name === 'go-cert') { $('#modal').close(); navigate('cert'); }
     else if (name === 'local-cert') localCertDemo();
     else if (name === 'probe-ipv6' || name === 'ipv6-cert') toast('仅桌面版可用');
+    else if (name === 'quick-start' || name === 'quick-stop') toast('仅桌面版可用');
     else if (name === 'mesh-probe' || name === 'mesh-fill') toast('仅桌面版可用');
+    else if (name === 'mesh-cli-invite') toast('仅桌面版可用');
     else if (name === 'mesh-config-save' || name === 'mesh-config-connect' || name === 'mesh-config-import' || name === 'mesh-config-template') toast('仅桌面版可用');
     else if (name === 'tunnel-start' || name === 'tunnel-stop' || name === 'tunnel-refresh') toast('仅桌面版可用');
     else if (name === 'close-modal') $('#modal').close();
@@ -1164,7 +1183,6 @@
       state.prefs[pref.dataset.pref] = !state.prefs[pref.dataset.pref];
       try { if (state.prefs.remember) localStorage.setItem('zviewer-ui-prefs', JSON.stringify(state.prefs)); else localStorage.removeItem('zviewer-ui-prefs'); }
       catch { toast('本地存储不可用，设置不会保存'); }
-      window.zviewerDesktop?.closeBehavior(state.prefs.closeToTray);
       render();
     }
   });
@@ -1223,7 +1241,7 @@
       closeTutorials();
     }
   });
-  window.addEventListener('hashchange', () => { const target = titles[location.hash.slice(1)] ? location.hash.slice(1) : 'overview'; state.page = state.web && target === 'web' ? 'overview' : target; render(); });
+  window.addEventListener('hashchange', () => { let target = titles[location.hash.slice(1)] ? location.hash.slice(1) : 'overview'; if (state.web && (target === 'web' || target === 'beginner')) target = 'overview'; state.page = target; render(); });
   $('#modal').addEventListener('click', event => { if (event.target === $('#modal')) { const r = $('#modal').getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) $('#modal').close(); } });
   state.page = titles[location.hash.slice(1)] ? location.hash.slice(1) : 'overview';
   const navToggle = $('#nav-toggle');
@@ -1237,16 +1255,21 @@
   function crawlerPreview() {
     return heading('爬虫引擎', '用大模型生成站点规则，供一起看搜索影视。') + notice('爬虫引擎页只在桌面版中可用：引擎跑在本机后端进程里，需要桌面桥接。', true);
   }
-  window.ZViewerUI = { state, icon, esc, heading, button, notice, tutorial, render, navigate, toast, modal, backdropPanel, applyBackdropClass, preview: { overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, logs, settings, updateModal, syncUpdate }, refreshLogs, syncWorkspace };
+  window.ZViewerUI = { state, icon, esc, heading, button, notice, tutorial, render, navigate, toast, modal, backdropPanel, applyBackdropClass, preview: { beginner: beginnerPreview, overview, connect, web, frp, cert, cli, mesh, crawler: crawlerPreview, logs, settings, updateModal, syncUpdate }, refreshLogs, syncWorkspace };
   render();
   if (window.zviewerDesktop) {
     window.zviewerDesktop.info().then(info => {
       // 网页模式（info.native=false）没有原生窗口/托盘，后续状态文案据此分支。
       state.info = info; state.native = info.native !== false; state.web = info.web === true;
+      // 小白启动只在 Windows 桌面端出现；网页端隐藏入口并回落到服务总览。
+      const beginnerNav = $('#nav-beginner');
+      if (beginnerNav) beginnerNav.hidden = state.web;
+      // 桌面端没有指定 hash 时默认进入小白启动；网页端仍从服务总览开始。
+      if (!state.web && info.native !== false && !location.hash.slice(1)) state.page = 'beginner';
       // 窗口材质：按后端给的实际档位决定页面透不透（Win10 上云母已降级成亚克力）
       if (info.backdrop) { state.backdrop = info.backdrop; applyBackdropClass(info.backdrop.mode); }
-      // 网页端隐藏了「网页端」分页；带 #web 打开时落到服务总览。
-      if (state.web && state.page === 'web') navigate('overview');
+      // 网页端隐藏了「网页端」与「小白启动」分页；带对应 hash 打开时落到服务总览。
+      if (state.web && (state.page === 'web' || state.page === 'beginner')) navigate('overview');
       if (info.live) { window.dispatchEvent(new CustomEvent('zviewer-ready', { detail: info })); return; }
       render();
     }).catch(() => toast('控制台连接失败，请刷新页面重试。'));

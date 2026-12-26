@@ -123,3 +123,45 @@ func TestParseWindowsProxyServer(t *testing.T) {
 		}
 	}
 }
+
+// 全线路 429 时原样回传响应体，并记录 Retry-After 供日志提示冷却时间。
+func TestTunnelProvisionRelayPassesThroughRateLimitWithRetryAfter(t *testing.T) {
+	direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "2259")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, "error code: 1015")
+	}))
+	defer direct.Close()
+
+	oldEndpoint, oldLookup := quickTunnelProvisionEndpoint, systemProxyLookup
+	quickTunnelProvisionEndpoint = direct.URL + "/tunnel"
+	systemProxyLookup = func() string { return "" }
+	defer func() { quickTunnelProvisionEndpoint, systemProxyLookup = oldEndpoint, oldLookup }()
+	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"} {
+		t.Setenv(key, "")
+	}
+
+	relay, err := startTunnelProvisionRelay(nil)
+	if err != nil {
+		t.Fatalf("启动建票中继失败：%v", err)
+	}
+	defer relay.Close()
+
+	response, err := http.Post(relay.URL()+"/tunnel", "application/json", nil)
+	if err != nil {
+		t.Fatalf("请求建票中继失败：%v", err)
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(response.Body)
+	if response.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(body), "1015") {
+		t.Fatalf("应原样回传 429 响应：%d %s", response.StatusCode, body)
+	}
+	if got := parseRetryAfterSeconds("2259"); got != 2259 {
+		t.Fatalf("parseRetryAfterSeconds(2259) = %d", got)
+	}
+	for _, raw := range []string{"", "0", "-5", "abc"} {
+		if got := parseRetryAfterSeconds(raw); got != 0 {
+			t.Fatalf("parseRetryAfterSeconds(%q) = %d，期望 0", raw, got)
+		}
+	}
+}

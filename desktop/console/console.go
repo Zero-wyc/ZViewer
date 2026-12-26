@@ -499,6 +499,12 @@ func (c *Console) dispatch(h Host, action string, payload map[string]any) (any, 
 			return nil, err
 		}
 		return map[string]any{"text": text}, nil
+	case "mesh-cli-invite":
+		text, err := c.ctrl.MeshCLIInvite()
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"text": text}, nil
 	case "frp-start":
 		return c.ctrl.StartFrp()
 	case "frp-stop":
@@ -534,6 +540,10 @@ func (c *Console) dispatch(h Host, action string, payload map[string]any) (any, 
 		return true, nil
 	case "tunnel-refresh":
 		return c.ctrl.RefreshTunnel()
+	case "quick-start":
+		return c.ctrl.QuickStart()
+	case "quick-stop":
+		return c.ctrl.StopQuickStart()
 	case "crawler-info":
 		return c.crawlerInfo()
 	case "mcp-info":

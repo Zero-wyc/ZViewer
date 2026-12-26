@@ -25,7 +25,7 @@
     <div class="windowactions">
       <button data-window="minimize" aria-label="最小化" title="最小化"><span class="icon-glyph">&#xE921;</span></button>
       <button data-window="maximize" aria-label="最大化" title="最大化"><span class="icon-glyph">&#xE922;</span></button>
-      <button data-window="close" aria-label="关闭到托盘" title="关闭"><span class="icon-glyph">&#xE8BB;</span></button>
+      <button data-window="close" aria-label="隐藏到托盘" title="隐藏到托盘"><span class="icon-glyph">&#xE8BB;</span></button>
     </div>
   </div>
   <aside class="sidebar">
@@ -36,6 +36,7 @@
     <div class="workspace" id="workspace-card"><span class="workspace-icon" data-icon="monitor"></span><div class="workspace-text"><span>ZViewer 运行状态</span><small id="workspace-state">未启动</small></div><span class="workspace-dot" id="workspace-dot" data-state="stopped" role="img" aria-label="ZViewer 未启动"></span><button class="workspace-action" id="workspace-action" type="button" data-action="toggle-run">启动</button></div>
     <div class="nav-caption">工作空间</div>
     <nav aria-label="主导航">
+      <a href="#beginner" id="nav-beginner" data-page="beginner"><span data-icon="play"></span><span class="nav-label">小白启动</span></a>
       <a href="#overview" data-page="overview"><span data-icon="grid"></span><span class="nav-label">服务总览</span></a>
       <a href="#connect" data-page="connect"><span data-icon="link"></span><span class="nav-label">连接方式</span></a>
       <a href="#web" data-page="web"><span data-icon="globe"></span><span class="nav-label">网页端</span></a>

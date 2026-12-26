@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -130,6 +131,7 @@ func (r *tunnelProvisionRelay) provision(ctx context.Context, body []byte) (int,
 	var (
 		httpStatus  int
 		httpBody    []byte
+		retryAfter  string
 		lastErr     error
 		firstFailed string
 	)
@@ -139,7 +141,7 @@ func (r *tunnelProvisionRelay) provision(ctx context.Context, body []byte) (int,
 			break
 		}
 		attemptCtx, cancel := context.WithTimeout(ctx, tunnelProvisionAttemptTimeout)
-		status, payload, err := postQuickTunnel(attemptCtx, route.proxy, body)
+		status, payload, retry, err := postQuickTunnel(attemptCtx, route.proxy, body)
 		cancel()
 		if err == nil && status >= 200 && status < 300 {
 			r.mu.Lock()
@@ -169,15 +171,34 @@ func (r *tunnelProvisionRelay) provision(ctx context.Context, body []byte) (int,
 			httpStatus, httpBody = status, payload
 			firstFailed = fmt.Sprintf("%s返回 HTTP %d", route.label, status)
 		}
+		if retry != "" && retryAfter == "" {
+			retryAfter = retry
+		}
 		lastErr = fmt.Errorf("%s返回 HTTP %d", route.label, status)
 	}
 	if httpStatus != 0 {
+		if httpStatus == http.StatusTooManyRequests {
+			hint := ""
+			if seconds := parseRetryAfterSeconds(retryAfter); seconds > 0 {
+				hint = fmt.Sprintf("，约 %d 分钟后可重试", (seconds+59)/60)
+			}
+			r.log(fmt.Sprintf("Cloudflare 建票限流（HTTP 429，全部线路均被限流%s）；可等待冷却、切换系统代理节点或改用固定命名隧道", hint), "WARN")
+		}
 		return httpStatus, httpBody, nil
 	}
 	if lastErr == nil {
 		lastErr = errors.New("没有可用的建票线路")
 	}
 	return 0, nil, lastErr
+}
+
+// parseRetryAfterSeconds 解析 Retry-After 头里的秒数；缺失或非数字返回 0。
+func parseRetryAfterSeconds(raw string) int {
+	seconds, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || seconds <= 0 {
+		return 0
+	}
+	return seconds
 }
 
 // preferTunnelRoute 把上次成功的代理线路提到最前，避免每次都先吃一次直连 429。
@@ -197,10 +218,10 @@ func preferTunnelRoute(routes []tunnelProvisionRoute, prefer string) []tunnelPro
 	return routes
 }
 
-func postQuickTunnel(ctx context.Context, proxyURL string, body []byte) (int, []byte, error) {
+func postQuickTunnel(ctx context.Context, proxyURL string, body []byte) (int, []byte, string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, quickTunnelProvisionEndpoint, bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", "ZViewerDesktop-TunnelProvision")
@@ -208,14 +229,14 @@ func postQuickTunnel(ctx context.Context, proxyURL string, body []byte) (int, []
 	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	defer response.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(response.Body, tunnelProvisionRespLimit))
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
-	return response.StatusCode, payload, nil
+	return response.StatusCode, payload, response.Header.Get("Retry-After"), nil
 }
 
 func newTunnelProvisionClient(proxyURL string) *http.Client {

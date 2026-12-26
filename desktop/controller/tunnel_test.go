@@ -396,3 +396,99 @@ func TestTunnelExitSuffixKeepsReason(t *testing.T) {
 		t.Fatalf("withSuffix mutated the original: %q", original.Suffix)
 	}
 }
+
+func TestTunnelProbeAnyFallsBackToSecondRoute(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			io.WriteString(w, `{"status":"ok","startedAt":123}`)
+		}
+	}))
+	defer server.Close()
+	failing := &http.Client{Transport: tunnelRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("dial tcp4: i/o timeout")
+	})}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	latency, err := probePublicTunnelAny(ctx, server.URL, 123, []*http.Client{failing, server.Client()})
+	if err != nil || latency < 0 {
+		t.Fatalf("second route should pass: latency=%s err=%v", latency, err)
+	}
+	if _, err := probePublicTunnelAny(ctx, server.URL, 123, []*http.Client{failing, failing}); err == nil || !strings.Contains(err.Error(), "i/o timeout") {
+		t.Fatalf("all routes failing should surface the first error: %v", err)
+	}
+}
+
+func TestTunnelSystemProxyProbeClientUsesRegistryProxy(t *testing.T) {
+	previous := systemProxyLookup
+	defer func() { systemProxyLookup = previous }()
+	systemProxyLookup = func() string { return "" }
+	if client := newTunnelSystemProxyProbeClient(); client != nil {
+		t.Fatal("no system proxy should yield a nil client")
+	}
+	systemProxyLookup = func() string { return "127.0.0.1:7890" }
+	client := newTunnelSystemProxyProbeClient()
+	if client == nil {
+		t.Fatal("system proxy configured but client is nil")
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport.Proxy == nil {
+		t.Fatalf("unexpected transport %T", client.Transport)
+	}
+	request, _ := http.NewRequest(http.MethodGet, "https://demo.trycloudflare.com/health", nil)
+	proxyURL, err := transport.Proxy(request)
+	if err != nil || proxyURL == nil || proxyURL.String() != "http://127.0.0.1:7890" {
+		t.Fatalf("proxy=%v err=%v", proxyURL, err)
+	}
+}
+
+// 地址发布后只做可达性检测：通过标记 healthy；不可达只标记 degraded 并保留地址，
+// 不改状态、不换地址、不触发任何重连/刷新。
+func TestTunnelReachabilityMarksHealthWithoutReconnecting(t *testing.T) {
+	previousLookup, previousDeadline := systemProxyLookup, tunnelProbeDeadlineDuration
+	defer func() {
+		systemProxyLookup, tunnelProbeDeadlineDuration = previousLookup, previousDeadline
+	}()
+	systemProxyLookup = func() string { return "" }
+
+	t.Run("reachable marks healthy", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/health" {
+				io.WriteString(w, `{"status":"ok","startedAt":123}`)
+			}
+		}))
+		defer server.Close()
+		c := &Controller{tunnelGeneration: 1, tunnelState: "running", tunnelURL: server.URL, tunnelHealth: "checking"}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		c.watchTunnelReachability(ctx, 1, &tunnelCandidate{url: server.URL}, 123)
+		report := c.tunnelReport()
+		if report.State != "running" || report.URL != server.URL || report.Health != "healthy" {
+			t.Fatalf("reachable tunnel should stay running and healthy: %+v", report)
+		}
+		if report.RefreshCount != 0 {
+			t.Fatalf("reachability check must not refresh: %+v", report)
+		}
+	})
+
+	t.Run("unreachable keeps address as degraded without reconnecting", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		defer server.Close()
+		tunnelProbeDeadlineDuration = 150 * time.Millisecond
+		c := &Controller{tunnelGeneration: 1, tunnelState: "running", tunnelURL: server.URL, tunnelHealth: "checking"}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		c.watchTunnelReachability(ctx, 1, &tunnelCandidate{url: server.URL}, 123)
+		report := c.tunnelReport()
+		if report.State != "running" || report.URL != server.URL {
+			t.Fatalf("unreachable tunnel must keep its published address: %+v", report)
+		}
+		if report.Health != "degraded" || !strings.Contains(report.Message, "不会自动重新连接") || !strings.Contains(report.Message, "502") {
+			t.Fatalf("unreachable tunnel should be marked degraded with reason: %+v", report)
+		}
+		if report.RefreshCount != 0 || c.tunnelGeneration != 1 {
+			t.Fatalf("unreachable tunnel must not trigger refresh/reconnect: %+v", report)
+		}
+	})
+}

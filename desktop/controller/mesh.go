@@ -121,14 +121,37 @@ func (c *Controller) meshCredentials() (name, secret string, err error) {
 
 // MeshInvite 生成可以整段发给朋友的入网说明。
 func (c *Controller) MeshInvite() (string, error) {
-	config := c.store.Value
+	config := c.effectiveConfig()
 	name, secret, err := c.meshCredentials()
 	if err != nil {
 		return "", err
 	}
 	meshConfig := config.Mesh
 	meshConfig.NetworkName = name
-	return meshInvite(meshConfig, secret, c.mesh.Snapshot(), config.Port), nil
+	return meshInvite(meshConfig, secret, c.mesh.Snapshot(), config.Port, config.Https), nil
+}
+
+// MeshCLIInvite 生成给 ZViewer CLI 观众的一键入网参数：复制后粘贴到 CLI 的
+// EasyTier 页面即可加入当前虚拟局域网。
+func (c *Controller) MeshCLIInvite() (string, error) {
+	config := c.effectiveConfig()
+	name, secret, err := c.meshCredentials()
+	if err != nil {
+		return "", err
+	}
+	meshConfig := config.Mesh
+	meshConfig.NetworkName = name
+	return meshCLIInvite(meshConfig, secret, c.mesh.Snapshot(), config.Port, config.Https), nil
+}
+
+// effectiveConfig 返回当前生效的配置：主服务运行中优先用 active，否则退回已保存配置。
+func (c *Controller) effectiveConfig() Config {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.active != nil {
+		return *c.active
+	}
+	return c.store.Value
 }
 
 // ProbePublicPeers 测试公共中继节点的可用性；list 为空时测全部内置候选。

@@ -38,6 +38,11 @@ type MeshConfig struct {
 	ListenPort  int      `json:"listenPort"`
 	// InstanceID 落盘复用，保证重启后 peer_id 不变，虚拟 IP 也更容易沿用。
 	InstanceID string `json:"instanceId"`
+	// FixedIPv4 是小白启动给宿主机写入的固定虚拟 IPv4（CIDR，例如 10.126.126.1/24）。
+	// EasyTier 单节点拿不到 DHCP 地址，而 easytier-hint 又要求宿主有虚拟 IP 才会下发给 CLI，
+	// 所以小白模式让宿主固定地址、朋友端继续走 DHCP，避免「谁都入不了网」的死锁。
+	// 普通模式留空，沿用 dhcp = true。
+	FixedIPv4 string `json:"fixedIPv4,omitempty"`
 	// Mode 选择入网参数的来源：form 由面板字段生成 TOML，config 直接运行
 	// 用户粘贴或导入的整份 EasyTier 配置（存 mesh/mesh.custom.toml，不进 settings.json）。
 	Mode string `json:"mode"`
@@ -57,6 +62,30 @@ var (
 	meshUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	meshPeerScheme  = regexp.MustCompile(`^(tcp|udp|ws|wss)://`)
 )
+
+// normalizeFixedMeshIPv4 校验并规范化组网固定虚拟 IPv4：
+// 允许只写地址（补 /24）或写 CIDR；只接受 IPv4 单播地址。
+func normalizeFixedMeshIPv4(raw string) (string, error) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return "", nil
+	}
+	if !strings.Contains(text, "/") {
+		text += "/24"
+	}
+	ip, network, err := net.ParseCIDR(text)
+	if err != nil || ip.To4() == nil {
+		return "", errors.New("组网固定虚拟 IP 需要是 IPv4 地址，例如 10.126.126.1/24")
+	}
+	ones, bits := network.Mask.Size()
+	if bits != 32 || ones < 8 || ones > 32 {
+		return "", errors.New("组网固定虚拟 IP 的子网掩码无效")
+	}
+	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() {
+		return "", errors.New("组网固定虚拟 IP 不能使用回环、组播或未指定地址")
+	}
+	return ip.String() + "/" + strconv.Itoa(ones), nil
+}
 
 // MeshSecretValid 校验网络密钥：允许任意可打印字符（要与官方客户端互通，不能限制字符集），
 // 但必须能安全写进 TOML 字符串，且不能是空白。
@@ -239,6 +268,18 @@ func NormalizeMesh(input map[string]any, current MeshConfig, secretPresent bool,
 		target.InstanceID = NewMeshInstanceID()
 	}
 
+	if raw, exists := base["fixedIPv4"]; exists {
+		text, isText := asString(raw)
+		if !isText {
+			return target, errors.New("组网固定虚拟 IP 格式无效")
+		}
+		fixed, fixedErr := normalizeFixedMeshIPv4(text)
+		if fixedErr != nil {
+			return target, fixedErr
+		}
+		target.FixedIPv4 = fixed
+	}
+
 	target.Enabled = asBool(base["enabled"])
 	if target.Enabled && target.Mode == "form" {
 		// 配置文件模式下网络名称与密钥都写在用户配置里，面板字段不参与。
@@ -330,16 +371,24 @@ func MeshTOML(cfg MeshConfig, secret, hostname string) string {
 	lines := []string{
 		"instance_id = " + tomlString(instanceID),
 		"hostname = " + tomlString(hostname),
-		"dhcp = true",
+	}
+	// 有固定地址时写 ipv4 并关掉 DHCP：宿主启动即有虚拟 IP，CLI 才能拿到就绪的
+	// easytier-hint 并自动入网；其他设备继续 dhcp = true 向宿主要地址。
+	if cfg.FixedIPv4 != "" {
+		lines = append(lines, "ipv4 = "+tomlString(cfg.FixedIPv4), "dhcp = false")
+	} else {
+		lines = append(lines, "dhcp = true")
+	}
+	lines = append(lines,
 		"listeners = [",
-		"    " + tomlString("tcp://0.0.0.0:"+port) + ",",
-		"    " + tomlString("udp://0.0.0.0:"+port) + ",",
+		"    "+tomlString("tcp://0.0.0.0:"+port)+",",
+		"    "+tomlString("udp://0.0.0.0:"+port)+",",
 		"]",
 		"",
 		"[network_identity]",
-		"network_name = " + tomlString(cfg.NetworkName),
-		"network_secret = " + tomlString(secret),
-	}
+		"network_name = "+tomlString(cfg.NetworkName),
+		"network_secret = "+tomlString(secret),
+	)
 	for _, peer := range cfg.Peers {
 		lines = append(lines, "", "[[peer]]", "uri = "+tomlString(peer))
 	}

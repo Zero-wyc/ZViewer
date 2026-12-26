@@ -43,6 +43,9 @@ type MeshStatus struct {
 	VirtualIP string     `json:"virtualIp"`
 	Hostname  string     `json:"hostname"`
 	Peers     []MeshPeer `json:"peers"`
+	// AccessURL 是虚拟局域网内能访问到本机主服务的地址（协议、虚拟 IP、端口与运行中的主服务一致）。
+	// 主服务未运行、只监听回环或还没分配虚拟 IP 时为空，避免把不可达地址发给朋友。
+	AccessURL string `json:"accessUrl,omitempty"`
 	// LanPeers 是本机在局域网里的接入地址：还没分配虚拟 IP 时，
 	// 对方可以把其中一条填进「对端地址」，先连上本机再由 DHCP 分配。
 	LanPeers []string `json:"lanPeers"`
@@ -188,10 +191,32 @@ func MeshAccessURL(virtualIP string, port int, https bool) string {
 	return scheme + "://" + host + ":" + strconv.Itoa(port) + "/"
 }
 
+// meshAccessURL 按运行中的主服务配置生成虚拟局域网访问地址。
+// 主服务只监听回环时虚拟局域网无法访问，返回空串。
+func meshAccessURL(config Config, status MeshStatus) string {
+	if status.State != "running" || strings.TrimSpace(config.BindHost) == "127.0.0.1" {
+		return ""
+	}
+	return MeshAccessURL(status.VirtualIP, config.Port, config.Https)
+}
+
 // meshInvite 是发给朋友的组网参数：官方客户端照抄即可入网。
-func meshInvite(cfg MeshConfig, secret string, status MeshStatus, webPort int) string {
+func meshInvite(cfg MeshConfig, secret string, status MeshStatus, webPort int, https bool) string {
+	return strings.Join(append(meshInviteLines("ZViewer EasyTier 虚拟组网", cfg, secret, status, webPort, https),
+		"", "入网方式：装 EasyTier 客户端，按上面的网络名称与密钥加入同一网络。"), "\n")
+}
+
+// meshCLIInvite 是发给使用 ZViewer CLI 的观众的一键入网参数：凭据、对端与观看
+// 地址和官方客户端版一致，末尾换成 CLI 的粘贴步骤，CLI 的「粘贴入网说明」可直接解析。
+func meshCLIInvite(cfg MeshConfig, secret string, status MeshStatus, webPort int, https bool) string {
+	return strings.Join(append(meshInviteLines("ZViewer EasyTier 虚拟组网（一键入网参数）", cfg, secret, status, webPort, https),
+		"", "入网方式：打开 ZViewer CLI 的 EasyTier 页面，粘贴本参数并点「解析填入」→「加入并连接」（需使用 CLI）。"), "\n")
+}
+
+// meshInviteLines 生成两种入网文本共用的标题、凭据与地址行。
+func meshInviteLines(title string, cfg MeshConfig, secret string, status MeshStatus, webPort int, https bool) []string {
 	lines := []string{
-		"ZViewer EasyTier 虚拟组网",
+		title,
 		"网络名称：" + cfg.NetworkName,
 		"网络密钥：" + secret,
 	}
@@ -199,13 +224,12 @@ func meshInvite(cfg MeshConfig, secret string, status MeshStatus, webPort int) s
 		lines = append(lines, "对端地址："+strings.Join(cfg.Peers, "、"))
 	}
 	if ip := virtualIPv4(status.VirtualIP); ip != "" {
-		lines = append(lines, "观看地址：http://"+ip+":"+strconv.Itoa(webPort)+"/")
+		lines = append(lines, "观看地址："+MeshAccessURL(ip, webPort, https))
 	} else {
 		// 还没分配虚拟 IP 时，对方先连到本机的监听地址，再由 DHCP 分配地址。
 		for _, address := range meshLanIPv4s() {
 			lines = append(lines, "接入地址："+"tcp://"+address+":"+strconv.Itoa(cfg.ListenPort))
 		}
 	}
-	lines = append(lines, "", "入网方式：装 EasyTier 客户端，按上面的网络名称与密钥加入同一网络。")
-	return strings.Join(lines, "\n")
+	return lines
 }

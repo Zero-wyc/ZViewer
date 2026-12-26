@@ -91,6 +91,8 @@ type Snapshot struct {
 	// Components 是可选组件的状态（cloudflared / easytier）：
 	// 它们不再随运行包分发，界面按 available 决定显示「下载」还是「已就绪」。
 	Components ComponentsReport `json:"components"`
+	// QuickStart 是「小白启动」一键编排的进度与错误；具体隧道/组网状态仍看 Tunnel / Mesh。
+	QuickStart QuickStartReport `json:"quickStart"`
 }
 
 type Options struct {
@@ -181,6 +183,17 @@ type Controller struct {
 	updateFallbackURL string
 
 	operation int32
+	// 小白启动一键编排状态（见 quickstart.go）。quickMu 只保护下面几个字段，
+	// 不嵌套 c.mu，避免与快照/日志路径互相等待。
+	quickMu       sync.Mutex
+	quickGen      uint64
+	quickActive   bool
+	quickStopping bool
+	quickStep     string
+	quickMessage  string
+	quickError    string
+	quickCancel   context.CancelFunc
+	quickDone     chan struct{}
 	// 组件随包分发，正常安装里文件一定在；这个等待只兜「用户删了它、又从网页端补回」。
 
 	onUpdate       func()
@@ -488,9 +501,17 @@ func (c *Controller) Snapshot() Snapshot {
 	}
 
 	config := c.store.Value
+	if active != nil {
+		config = *active
+	}
 	// 公共中继候选来自内置列表，随快照下发，界面不用再单独请求一次。
 	mesh := c.mesh.Snapshot()
 	mesh.PublicPeers = MeshPublicPeers()
+	// EasyTier 地址必须是虚拟局域网内能访问到主服务的地址：主服务运行中才下发，
+	// 协议与端口取运行中的 active 配置，保证和 easytier-hint 一致。
+	if backend == "running" {
+		mesh.AccessURL = meshAccessURL(config, mesh)
+	}
 	out := Snapshot{
 		Config: config, Active: active,
 		WebURL: c.WebURL(), WebURLs: c.WebURLs(), EmbedURL: c.EmbedURL(), Backend: backend, Voice: voice, Frp: frp,
@@ -499,6 +520,7 @@ func (c *Controller) Snapshot() Snapshot {
 		Mesh: mesh,
 		Pid:  backendPid, FrpPid: frpPid,
 		Tunnel:          c.tunnelReport(),
+		QuickStart:      c.quickReport(),
 		Update:          c.UpdateReport(),
 		Components:      c.componentReport(),
 		TokenSaved:      c.store.HasToken(),
@@ -610,6 +632,27 @@ func (c *Controller) exclusive(task func() (any, error)) (any, error) {
 	if !atomic.CompareAndSwapInt32(&c.operation, 0, 1) {
 		return nil, errors.New("正在执行另一项服务操作，请稍后")
 	}
+	return c.withOperation(task)
+}
+
+// exclusiveWait 在 timeout 内等待 operation 槽位空闲后再执行任务。
+// 供一键启动/停止这类需要串行等待前一项操作收尾的流程使用。
+func (c *Controller) exclusiveWait(timeout time.Duration, task func() (any, error)) (any, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		if atomic.CompareAndSwapInt32(&c.operation, 0, 1) {
+			return c.withOperation(task)
+		}
+		if time.Now().After(deadline) {
+			return nil, errors.New("正在执行另一项服务操作，请稍后")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// withOperation 在已持有 operation 槽位的前提下执行任务，并统一收尾：
+// 释放槽位、广播快照；启动中失败时回滚半启动的后端。
+func (c *Controller) withOperation(task func() (any, error)) (any, error) {
 	defer func() {
 		atomic.StoreInt32(&c.operation, 0)
 		c.emit()

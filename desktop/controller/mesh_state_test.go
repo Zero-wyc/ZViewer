@@ -89,10 +89,40 @@ func TestMeshAccessURL(t *testing.T) {
 
 func TestMeshInviteContainsCredentials(t *testing.T) {
 	cfg := MeshConfig{NetworkName: "zviewer-home", Peers: []string{"tcp://1.2.3.4:11010"}}
-	text := meshInvite(cfg, "s3cret", MeshStatus{VirtualIP: "10.126.126.1"}, 3333)
+	text := meshInvite(cfg, "s3cret", MeshStatus{VirtualIP: "10.126.126.1"}, 3333, false)
 	for _, want := range []string{"zviewer-home", "s3cret", "tcp://1.2.3.4:11010", "http://10.126.126.1:3333/"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("邀请文本缺少 %q：\n%s", want, text)
 		}
+	}
+}
+
+func TestMeshCLIInviteTargetsCLI(t *testing.T) {
+	cfg := MeshConfig{NetworkName: "zviewer-home", Peers: []string{"tcp://1.2.3.4:11010"}}
+	text := meshCLIInvite(cfg, "s3cret", MeshStatus{VirtualIP: "10.126.126.1"}, 3333, true)
+	for _, want := range []string{"一键入网参数", "网络名称：zviewer-home", "网络密钥：s3cret", "对端地址：tcp://1.2.3.4:11010", "观看地址：https://10.126.126.1:3333/", "ZViewer CLI"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("CLI 入网参数缺少 %q：\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "装 EasyTier 客户端") {
+		t.Fatalf("CLI 入网参数不应引导安装 EasyTier 客户端：\n%s", text)
+	}
+}
+
+// 虚拟局域网访问地址必须跟随运行中的主服务：只监听回环或未入网时不下发。
+func TestMeshAccessURLFollowsRunningService(t *testing.T) {
+	running := MeshStatus{State: "running", VirtualIP: "10.126.126.1/24"}
+	if got := meshAccessURL(Config{Port: 3333, Https: true, BindHost: "::"}, running); got != "https://10.126.126.1:3333/" {
+		t.Fatalf("HTTPS 运行地址=%q", got)
+	}
+	if got := meshAccessURL(Config{Port: 4000, Https: false, BindHost: "0.0.0.0"}, running); got != "http://10.126.126.1:4000/" {
+		t.Fatalf("HTTP 运行地址=%q", got)
+	}
+	if got := meshAccessURL(Config{Port: 3333, Https: true, BindHost: "127.0.0.1"}, running); got != "" {
+		t.Fatalf("仅监听回环时不应下发地址，得到 %q", got)
+	}
+	if got := meshAccessURL(Config{Port: 3333, Https: true, BindHost: "::"}, MeshStatus{State: "stopped", VirtualIP: "10.126.126.1"}); got != "" {
+		t.Fatalf("组网未运行时不应下发地址，得到 %q", got)
 	}
 }

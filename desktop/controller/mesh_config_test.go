@@ -218,3 +218,53 @@ func TestMeshFailureReasonFromOutput(t *testing.T) {
 		t.Fatal("组网密钥不应以明文留在输出缓冲里")
 	}
 }
+
+// 小白启动给宿主写固定虚拟 IP：只接受 IPv4，缺省补 /24，并输出 ipv4 + dhcp=false。
+func TestNormalizeFixedMeshIPv4(t *testing.T) {
+	cases := map[string]string{
+		"":                  "",
+		"10.126.126.7":      "10.126.126.7/24",
+		" 10.126.126.7/24 ": "10.126.126.7/24",
+		"10.126.126.7/16":   "10.126.126.7/16",
+	}
+	for input, want := range cases {
+		cfg, err := NormalizeMesh(map[string]any{"fixedIPv4": input}, DefaultMeshConfig(), false, nil)
+		if err != nil {
+			t.Fatalf("%q 应被接受：%v", input, err)
+		}
+		if cfg.FixedIPv4 != want {
+			t.Fatalf("%q 规范化应为 %q，得到 %q", input, want, cfg.FixedIPv4)
+		}
+	}
+	for _, invalid := range []string{"not-an-ip", "2001:db8::1/64", "127.0.0.1", "0.0.0.0/24", "10.0.0.1/4", "10.0.0.1/64"} {
+		if _, err := NormalizeMesh(map[string]any{"fixedIPv4": invalid}, DefaultMeshConfig(), false, nil); err == nil {
+			t.Fatalf("%q 应被拒绝", invalid)
+		}
+	}
+}
+
+func TestMeshTOMLFixedIPv4(t *testing.T) {
+	cfg := MeshConfig{
+		NetworkName: "zviewer-home",
+		ListenPort:  11010,
+		InstanceID:  "11111111-2222-4333-8444-555555555555",
+		FixedIPv4:   "10.126.126.7/24",
+	}
+	text := MeshTOML(cfg, "secret123", "my-pc")
+	for _, want := range []string{`ipv4 = "10.126.126.7/24"`, "dhcp = false"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("固定虚拟 IP 配置缺少 %q：\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "dhcp = true") {
+		t.Fatalf("写固定地址时不应再开 DHCP：\n%s", text)
+	}
+	if !meshConfigEqual(cfg, cfg) {
+		t.Fatal("同一份配置应相等")
+	}
+	other := cfg
+	other.FixedIPv4 = "10.126.126.8/24"
+	if meshConfigEqual(cfg, other) {
+		t.Fatal("固定虚拟 IP 变化应被视为配置变化")
+	}
+}

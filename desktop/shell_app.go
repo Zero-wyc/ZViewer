@@ -159,15 +159,22 @@ func (a *App) shutdown(ctx context.Context) {
 	a.cleanup()
 }
 
+// requestClose 处理窗口关闭（窗口栏关闭按钮 / Alt+F4 / 系统关闭）。
+// 关闭窗口只隐藏到托盘，不退出 GUI，也不停止受管服务——小白启动进行中同样保持后台运行；
+// 真正退出只走托盘菜单「退出并停止受管服务」或更新流程里的 quit()。
 func (a *App) requestClose() {
 	if a.quitState.Load() != quitStateIdle {
 		return
 	}
-	if a.tray != nil && a.core.Ctrl().Snapshot().Config.CloseToTray {
+	if a.tray != nil {
 		runtime.WindowHide(a.ctx)
+		if a.core.Ctrl().Snapshot().QuickStart.Active {
+			a.tray.balloon("ZViewer 已隐藏到托盘", "小白启动仍在后台运行，点击托盘图标可重新打开窗口。")
+		}
 		return
 	}
-	a.quit()
+	// 托盘不可用时隐藏窗口会让用户找不回来：改为最小化，保持界面与服务存活。
+	runtime.WindowMinimise(a.ctx)
 }
 
 func (a *App) quit() {
