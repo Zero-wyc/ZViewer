@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,5 +91,57 @@ func TestResolveTunnelIPv4FallsBackToNextEndpoint(t *testing.T) {
 	}
 	if len(ips) != 1 || ips[0].String() != "198.51.100.7" {
 		t.Fatalf("fallback endpoint not used: %v", ips)
+	}
+}
+
+func TestResolveTunnelIPv4QueriesEndpointsConcurrentlyAndMerges(t *testing.T) {
+	resetTunnelDNSCache()
+	previousEndpoints, previousTTL, previousTimeout := tunnelDoHEndpoints, tunnelDNSPositiveTTL, tunnelDoHTimeout
+	defer func() {
+		tunnelDoHEndpoints, tunnelDNSPositiveTTL, tunnelDoHTimeout = previousEndpoints, previousTTL, previousTimeout
+		resetTunnelDNSCache()
+	}()
+	tunnelDNSPositiveTTL = time.Minute
+	tunnelDoHTimeout = 2 * time.Second
+
+	var arrived atomic.Int32
+	var ready sync.Once
+	bothArrived := make(chan struct{})
+	handler := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if arrived.Add(1) == 2 {
+				ready.Do(func() { close(bothArrived) })
+			}
+			select {
+			case <-bothArrived:
+			case <-time.After(time.Second):
+				http.Error(w, "endpoints were not queried concurrently", http.StatusGatewayTimeout)
+				return
+			}
+			w.Header().Set("Content-Type", "application/dns-json")
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	first := httptest.NewServer(handler(`{"Status":0,"Answer":[{"type":1,"data":"203.0.113.42"},{"type":1,"data":"198.51.100.7"}]}`))
+	defer first.Close()
+	second := httptest.NewServer(handler(`{"Status":0,"Answer":[{"type":1,"data":"198.51.100.7"},{"type":1,"data":"203.0.113.99"}]}`))
+	defer second.Close()
+	tunnelDoHEndpoints = []string{first.URL, second.URL}
+
+	ips, err := resolveTunnelIPv4(context.Background(), "merged.trycloudflare.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"203.0.113.42", "198.51.100.7", "203.0.113.99"}
+	if len(ips) != len(want) {
+		t.Fatalf("merged DoH 结果 = %v，期望 %v", ips, want)
+	}
+	for i, ip := range ips {
+		if ip.String() != want[i] {
+			t.Fatalf("merged DoH 结果 = %v，期望 %v", ips, want)
+		}
+	}
+	if arrived.Load() != 2 {
+		t.Fatalf("两个端点都应被查询，实际只查询了 %d 次", arrived.Load())
 	}
 }

@@ -87,8 +87,10 @@ func queryTunnelDoH(ctx context.Context, endpoint, host string) ([]net.IP, error
 	return ips, nil
 }
 
-// resolveTunnelIPv4 依次尝试 DoH JSON 端点，成功结果缓存 30s；全部端点不可用时
-// 退回系统解析；DoH 明确没有 A 记录时直接报错（系统同样解析不到，还可能被负缓存）。
+// resolveTunnelIPv4 并发查询全部 DoH JSON 端点，把各自的 A 记录去重合并；任一
+// 端点拿到结果即可用，不会被慢端点或限流端点拖住，结果缓存 30s。全部端点都
+// 没拿到 IP 时：有端点明确应答但没有 A 记录则直接报错（系统同样解析不到，还
+// 可能被负缓存）；只有所有端点都请求失败才退回系统解析。
 func resolveTunnelIPv4(ctx context.Context, host string) ([]net.IP, error) {
 	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	if host == "" {
@@ -112,28 +114,59 @@ func resolveTunnelIPv4(ctx context.Context, host string) ([]net.IP, error) {
 	tunnelDNSCache.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, tunnelDoHTimeout)
 	defer cancel()
-	var lastErr error
-	for _, endpoint := range tunnelDoHEndpoints {
-		ips, err := queryTunnelDoH(ctx, endpoint, host)
-		if err != nil {
-			lastErr = err
+
+	endpoints := append([]string(nil), tunnelDoHEndpoints...)
+	type dohResult struct {
+		ips []net.IP
+		err error
+	}
+	results := make([]dohResult, len(endpoints))
+	var wg sync.WaitGroup
+	for i, endpoint := range endpoints {
+		wg.Add(1)
+		go func(i int, endpoint string) {
+			defer wg.Done()
+			ips, err := queryTunnelDoH(ctx, endpoint, host)
+			results[i] = dohResult{ips: ips, err: err}
+		}(i, endpoint)
+	}
+	wg.Wait()
+
+	var merged []net.IP
+	seen := make(map[string]struct{})
+	var errs []error
+	answered := false
+	for i, result := range results {
+		if result.err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", endpoints[i], result.err))
 			continue
 		}
-		if len(ips) == 0 {
-			return nil, fmt.Errorf("公网域名 %s 尚未下发 A 记录", host)
+		answered = true
+		for _, ip := range result.ips {
+			key := ip.String()
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			merged = append(merged, ip)
 		}
+	}
+	if len(merged) > 0 {
 		if tunnelDNSPositiveTTL > 0 {
 			tunnelDNSCache.Lock()
-			tunnelDNSCache.m[host] = tunnelDNSCacheEntry{ips: ips, expires: time.Now().Add(tunnelDNSPositiveTTL)}
+			tunnelDNSCache.m[host] = tunnelDNSCacheEntry{ips: append([]net.IP(nil), merged...), expires: time.Now().Add(tunnelDNSPositiveTTL)}
 			tunnelDNSCache.Unlock()
 		}
-		return ips, nil
+		return merged, nil
 	}
-	// DoH 端点本身不可用（网络受限/代理拦截）才退回系统解析。
+	if answered {
+		return nil, fmt.Errorf("公网域名 %s 尚未下发 A 记录", host)
+	}
+	// DoH 端点本身都不可用（网络受限/代理拦截）才退回系统解析。
 	addrs, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
 	if err != nil {
-		if lastErr != nil {
-			return nil, fmt.Errorf("公网域名解析失败：%v；系统解析：%w", lastErr, err)
+		if len(errs) > 0 {
+			return nil, fmt.Errorf("公网域名解析失败：%v；系统解析：%w", errors.Join(errs...), err)
 		}
 		return nil, err
 	}
