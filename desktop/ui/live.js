@@ -545,6 +545,14 @@
       await command('component-install', { name: 'easytier' });
       ui.render();
       ui.toast('正在下载组网组件，下载完成后按钮会变成「保存并入网」');
+    } else if (action === 'mesh-auto') {
+      // 自动组网开关：开启走 mesh-auto {enabled:true}（组件未下载会被后端拒绝），
+      // 关闭则停止组网并取消自动入网；开启后状态以快照里的 mesh.state 为准。
+      const on = Boolean(state.config?.mesh?.enabled) || ['starting', 'running'].includes(state.server.mesh?.state);
+      const status = await command('mesh-auto', { enabled: !on });
+      ui.render();
+      if (on) ui.toast('已关闭自动组网');
+      else ui.toast(status?.state === 'running' ? `自动组网已启动${status.virtualIp ? '：' + status.virtualIp : ''}` : '正在启动自动组网');
     } else if (action === 'mesh-generate') {
       const credentials = await command('mesh-generate');
       state.meshDraft = { ...meshValues(), networkName: credentials.networkName };
@@ -596,7 +604,7 @@
     else if (action === 'export-ca') await command('export',{kind:'ca'});
     else if (action === 'open-data') await command('open-data');
   }
-  const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-generate','mesh-invite','mesh-cli-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh','quick-start','quick-stop']);
+  const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-auto','mesh-generate','mesh-invite','mesh-cli-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh','quick-start','quick-stop']);
   function cliValues() { return { port: $('#cli-port').value, autoStart: $('#cli-auto-start').getAttribute('aria-checked') === 'true', user: $('#cli-user').value.trim() }; }
   function meshValues() {
     return {
@@ -715,7 +723,24 @@
     }
   },true);
   document.addEventListener('change', event => {
-    if (!state.live || event.target.id !== 'cloudflared-source') return;
+    if (!state.live) return;
+    // 服务器选择方式：直接保存到组网配置的 peerMode。
+    if (event.target.matches('input[data-mesh-peer-mode]')) {
+      const peerMode = event.target.value === 'auto' ? 'auto' : 'manual';
+      command('mesh-save', { config: { peerMode } })
+        .then(() => ui.toast(peerMode === 'auto' ? '已切换为自动选择最快服务器' : '已切换为手动选择服务器'))
+        .catch(error => ui.toast(error.message.replace(/^.*Error: /, '')));
+      return;
+    }
+    // 手动选择服务器：选中一个探测结果就把它保存为对端地址。
+    if (event.target.matches('input[data-mesh-peer-pick]')) {
+      const uri = event.target.value;
+      command('mesh-save', { config: { peers: [uri] } })
+        .then(() => { state.meshDraft = null; ui.render(); ui.toast(`已保存服务器 ${uri}`); })
+        .catch(error => ui.toast(error.message.replace(/^.*Error: /, '')));
+      return;
+    }
+    if (event.target.id !== 'cloudflared-source') return;
     if (busy) { ui.render(); return; }
     const source = event.target.value;
     command('save', { config: { cloudflaredSource: source } })

@@ -61,6 +61,17 @@ func ProbeMeshPeers(uris []string) []MeshPeerProbe {
 	return out
 }
 
+// fastestMeshPeer 从探测结果里挑延迟最低的可达节点；没有可达节点返回空串。
+func fastestMeshPeer(results []MeshPeerProbe) string {
+	best, bestLatency := "", int(^uint(0)>>1)
+	for _, result := range results {
+		if result.State == "ok" && result.LatencyMs < bestLatency {
+			best, bestLatency = result.URI, result.LatencyMs
+		}
+	}
+	return best
+}
+
 func probeMeshPeer(uri string) MeshPeerProbe {
 	result := MeshPeerProbe{URI: uri}
 	scheme, host, port, err := splitMeshURI(uri)

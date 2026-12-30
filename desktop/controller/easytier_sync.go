@@ -131,8 +131,12 @@ func (c *Controller) easytierHint() easytierHintPayload {
 	active := c.active
 	c.mu.RUnlock()
 	config := c.store.Value
+	// 主服务运行中时以 active 为准的只有监听地址/端口/协议；组网参数始终取
+	// 最新保存值，自动组网刚选出的对端才能随提示下发给客户端。
 	if active != nil {
-		config = *active
+		config.Port = active.Port
+		config.Https = active.Https
+		config.BindHost = active.BindHost
 	}
 	status := c.mesh.Snapshot()
 	if status.State != "running" || virtualIPv4(status.VirtualIP) == "" {

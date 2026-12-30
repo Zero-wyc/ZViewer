@@ -27,6 +27,7 @@ import (
 	"zviewer/backend/internal/bilibili"
 	"zviewer/backend/internal/config"
 	"zviewer/backend/internal/danmaku"
+	"zviewer/backend/internal/easytier"
 	"zviewer/backend/internal/kazumi"
 	"zviewer/backend/internal/ncm"
 	"zviewer/backend/internal/proxy"
@@ -145,10 +146,11 @@ CREATE TABLE "danmaku_track" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "
 CREATE TABLE "room_danmaku_meta" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "roomId" varchar NOT NULL);`
 
 type testEnv struct {
-	handler http.Handler
-	conn    *sql.DB
-	tokens  *auth.Manager
-	avatars string
+	handler  http.Handler
+	conn     *sql.DB
+	tokens   *auth.Manager
+	easytier *easytier.Store
+	avatars  string
 	// uploads 是服务器文件默认根 uploads:/ 的绝对路径
 	uploads string
 	users   *store.Users
@@ -222,6 +224,7 @@ func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, whipManager *whip.Man
 	rooms := store.NewRooms(conn)
 	mounts := store.NewMounts(conn)
 	streamResolver := proxy.NewStreamResolver(movies, rooms, mounts)
+	easytierStore := easytier.NewStore()
 
 	srv := api.New(api.Deps{
 		Cfg:      cfg,
@@ -231,6 +234,7 @@ func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, whipManager *whip.Man
 		Audit:    audit,
 		Tokens:   tokens,
 		Auth:     auth.NewAuthenticator(tokens, users),
+		Easytier: easytierStore,
 
 		ServerFolders: serverFolders,
 		Files:         filesRegistry,
@@ -258,6 +262,7 @@ func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, whipManager *whip.Man
 		handler:  srv.Handler(),
 		conn:     conn,
 		tokens:   tokens,
+		easytier: easytierStore,
 		avatars:  cfg.AvatarsDir,
 		uploads:  cfg.UploadsDir,
 		users:    users,

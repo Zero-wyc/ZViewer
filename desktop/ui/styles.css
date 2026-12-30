@@ -797,6 +797,28 @@ main > div { padding: 0 var(--page-padding) var(--gap-xl); max-width: 1120px; }
 }
 .mesh-public-row .pill { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
 .mesh-public-panel .form-actions { margin-top: 12px; }
+/* 自动组网：显眼的开关 + 服务器选择方式 + 手动节点列表 */
+.mesh-auto-panel { margin-bottom: 16px; }
+.mesh-auto-row { border-bottom: 0; padding: 10px 0 4px; }
+.mesh-auto-row .switch:disabled { opacity: .45; cursor: not-allowed; }
+.mesh-auto-hint { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.mesh-auto-hint svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.mesh-peer-mode { display: grid; gap: 8px; margin: 10px 0 4px; }
+.mesh-radio {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 12px; border: 1px solid var(--card-stroke); border-radius: var(--radius-control);
+  background: var(--layer-alt); cursor: pointer;
+}
+.mesh-radio input { margin-top: 3px; accent-color: var(--accent); flex: 0 0 auto; }
+.mesh-radio strong { display: block; font-size: var(--text-body); font-weight: 500; color: var(--text-primary); }
+.mesh-radio small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 12px; line-height: 16px; }
+.mesh-manual-servers { margin-top: 8px; }
+.mesh-server-list { display: flex; flex-direction: column; gap: 6px; }
+.mesh-server-option { justify-content: flex-start; cursor: pointer; }
+.mesh-server-option input { flex: 0 0 auto; accent-color: var(--accent); }
+.mesh-server-option code { flex: 1 1 auto; }
+.mesh-server-option:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+.mesh-manual-servers .form-actions { margin-top: 10px; }
 .frp-mode, .mesh-mode { margin-top: 4px; }
 /* 组网页的整份配置：比 frpc 略矮，右边还要放说明卡 */
 .mesh-config-editor { min-height: 300px; }

@@ -465,6 +465,19 @@ func (c *Console) dispatch(h Host, action string, payload map[string]any) (any, 
 		return c.ctrl.StartMesh()
 	case "mesh-stop":
 		return c.ctrl.StopMesh()
+	case "mesh-auto":
+		// payload: { enabled: bool }。开启时自动补齐入网参数并按 peerMode 选服务器后直接入网；
+		// 未下载组网组件时由 controller 返回含「请先下载 EasyTier」的明确错误。
+		enabled, ok := payload["enabled"].(bool)
+		if !ok {
+			return nil, errors.New("mesh-auto 缺少 enabled 参数")
+		}
+		status, err := c.ctrl.SetAutoMesh(enabled)
+		if err != nil {
+			return nil, err
+		}
+		c.emitUpdate()
+		return status, nil
 	case "mesh-save":
 		var secret *string
 		if text := payloadString(payload, "networkSecret"); text != "" {

@@ -130,7 +130,7 @@ func TestMeshTOMLKeepsNoTunFlags(t *testing.T) {
 
 func TestRandomMeshCredentials(t *testing.T) {
 	name, secret := RandomMeshName(), RandomMeshSecret()
-	if _, err := NormalizeMesh(map[string]any{"networkName": name}, DefaultMeshConfig(), false, nil); err != nil {
+	if _, err := NormalizeMesh(map[string]any{"networkName": name, "enabled": false}, DefaultMeshConfig(), false, nil); err != nil {
 		t.Fatalf("随机网络名称应合法：%v", err)
 	}
 	if err := MeshSecretValid(secret); err != nil {
