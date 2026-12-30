@@ -99,8 +99,33 @@ func probeMeshPeer(uri string) MeshPeerProbe {
 	}
 	result.LatencyMs = int(time.Since(start).Milliseconds())
 	result.State = "ok"
+	// Clash/Mihomo 一类代理的 fake-ip 会把域名解析到 198.18.0.0/15，TCP 在本机瞬间就被接走。
+	// 此时量到的“延迟”到不了真正的中继，按它选出的节点常在 EasyTier 2 秒握手预算内连不上。
+	// 这类候选保留展示、但不算作可参与“最快节点”选择的有效结果。
+	if addrs, lookupErr := net.LookupHost(host); lookupErr == nil && len(addrs) > 0 {
+		allFake := true
+		for _, addr := range addrs {
+			if !isFakeIPBuffer(net.ParseIP(addr)) {
+				allFake = false
+				break
+			}
+		}
+		if allFake {
+			_ = conn.Close()
+			result.State = "unknown"
+			result.LatencyMs = 0
+			result.Reason = "DNS 返回代理假 IP（198.18.0.0/15），延迟不可信"
+			return result
+		}
+	}
 	_ = conn.Close()
 	return result
+}
+
+// isFakeIPBuffer 判断地址是否落在代理软件常用的 fake-IP 网段 198.18.0.0/15。
+func isFakeIPBuffer(ip net.IP) bool {
+	v4 := ip.To4()
+	return v4 != nil && v4[0] == 198 && (v4[1] == 18 || v4[1] == 19)
 }
 
 // splitMeshURI 取出协议、主机与端口；EasyTier 默认端口是 11010。

@@ -92,3 +92,24 @@ func TestMeshPublicPeersIsCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestFakeIPBufferRange(t *testing.T) {
+	if !isFakeIPBuffer(net.ParseIP("198.18.0.40")) || !isFakeIPBuffer(net.ParseIP("198.19.255.1")) {
+		t.Fatal("198.18.0.0/15 应识别为 fake-IP")
+	}
+	for _, raw := range []string{"198.17.0.1", "202.96.0.1", "10.0.0.1", "::1"} {
+		if isFakeIPBuffer(net.ParseIP(raw)) {
+			t.Fatalf("%s 不应识别为 fake-IP", raw)
+		}
+	}
+}
+
+func TestFastestMeshPeerSkipsUnknownFakeIP(t *testing.T) {
+	got := fastestMeshPeer([]MeshPeerProbe{
+		{URI: "tcp://fake.example:11010", State: "unknown", Reason: "DNS 返回代理假 IP"},
+		{URI: "tcp://real.example:11010", State: "ok", LatencyMs: 44},
+	})
+	if got != "tcp://real.example:11010" {
+		t.Fatalf("fake-IP 候选不应被选中，实际 %q", got)
+	}
+}
