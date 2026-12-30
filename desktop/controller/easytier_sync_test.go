@@ -73,3 +73,34 @@ func TestBuildEasytierHintHTTPDefault(t *testing.T) {
 		t.Fatalf("HTTP 提示=%+v", hint)
 	}
 }
+
+func TestEasyTierPeersExcludeLAN192168(t *testing.T) {
+	config := DefaultConfig()
+	config.Mesh.Peers = []string{"tcp://192.168.1.10:11010", "tcp://ros.scpsl.com.cn:11010", "tcp://10.0.0.5:11010"}
+	peers := easytierPeers(config)
+	foundRos := false
+	for _, peer := range peers {
+		if strings.Contains(peer, "192.168.") {
+			t.Fatalf("192.168 网段的对端不应下发：%s", peer)
+		}
+		if peer == "tcp://ros.scpsl.com.cn:11010" {
+			foundRos = true
+		}
+	}
+	if !foundRos {
+		t.Fatalf("非 192.168 的用户对端应保留：%v", peers)
+	}
+}
+
+func TestIsLAN192168Host(t *testing.T) {
+	for _, host := range []string{"192.168.1.2", "192.168.255.255"} {
+		if !isLAN192168Host(host) {
+			t.Fatalf("%s 应判为 192.168 网段", host)
+		}
+	}
+	for _, host := range []string{"192.169.1.2", "10.0.0.1", "ros.scpsl.com.cn", "2001:db8::1"} {
+		if isLAN192168Host(host) {
+			t.Fatalf("%s 不应判为 192.168 网段", host)
+		}
+	}
+}
