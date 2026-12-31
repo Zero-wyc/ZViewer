@@ -1,10 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { createPortal } from 'react-dom'
 import type { Socket } from 'socket.io-client'
 import { t } from '@/i18n'
 import { Camera, Loader2, RotateCcw, Sparkles } from 'lucide-react'
 import { message } from '@/components/ui/message'
 import { cn } from '@/lib/utils'
+import {
+  getFullscreenElement,
+  onFullscreenChange,
+} from '@/lib/fullscreen-utils'
 import {
   getDesktopCapabilities,
   openDesktopLive2DWindow,
@@ -83,6 +94,27 @@ function labelOf(
 
 /** 没有加载记录时的空状态。常量共享，避免每帧新建对象。 */
 const EMPTY_PEER_STATE: PeerLoadState = {}
+
+function subscribeFullscreen(onChange: () => void): () => void {
+  return onFullscreenChange(onChange)
+}
+
+function isFullscreenNow(): boolean {
+  return Boolean(getFullscreenElement())
+}
+
+function getFullscreenServerSnapshot(): boolean {
+  return false
+}
+
+/** 原生全屏状态（含 WebKit 前缀事件）；供入口按钮在全屏时隐藏 */
+function useNativeFullscreen(): boolean {
+  return useSyncExternalStore(
+    subscribeFullscreen,
+    isFullscreenNow,
+    getFullscreenServerSnapshot
+  )
+}
 
 /**
  * 加载中与失败共用的占位卡：加载最长 45 秒，统一形状避免状态切换跳动；
@@ -177,6 +209,8 @@ export function RoomLive2DHost({
 }: RoomLive2DHostProps) {
   /** 独立窗口页：只读展示面，见 RoomLive2DHostProps#surface */
   const solo = surface === 'window'
+  // 原生全屏时隐藏设置/动捕入口，避免圆钮压在视频画面上；角色本身仍保留
+  const isNativeFullscreen = useNativeFullscreen()
   const myKind = useLive2DStore((s) => s.myKind)
   const myModelId = useLive2DStore((s) => s.myModelId)
   const myScale = useLive2DStore((s) => s.myScale)
@@ -1129,8 +1163,9 @@ export function RoomLive2DHost({
         style={{
           pointerEvents: 'none',
           zIndex: 20,
-          // 独立窗口不放入口（改模型/动捕都在主窗口做），留着只会挡住角色
-          display: solo ? 'none' : undefined,
+          // 独立窗口不放入口（改模型/动捕都在主窗口做），留着只会挡住角色；
+          // 全屏同理，退出全屏后入口自动恢复
+          display: solo || isNativeFullscreen ? 'none' : undefined,
         }}
       >
         {/* 入口常驻：换/删模型与查看隐藏原因都在这里 */}
