@@ -209,6 +209,10 @@ export async function resolveBilibiliViaCli(
   if (forceDash) {
     params.set('forceDash', 'true')
   }
+  // 目标分 P 一并下发：CLI 在 cid 缺失或不在分 P 列表时可按 page 定位
+  if (page != null && Number.isFinite(page) && page > 0) {
+    params.set('page', String(page))
+  }
 
   let res: Response
   try {

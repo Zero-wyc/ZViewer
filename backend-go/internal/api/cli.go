@@ -41,6 +41,12 @@ func (s *Server) handleCLIResolve(w http.ResponseWriter, r *http.Request) {
 			qn = parsed
 		}
 	}
+	page := 0
+	if raw := strings.TrimSpace(query.Get("page")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
 	preferMp4 := query.Get("preferMp4") == "true" || query.Get("preferMp4") == "1"
 	forceDash := query.Get("forceDash") == "true" || query.Get("forceDash") == "1"
 
@@ -52,6 +58,7 @@ func (s *Server) handleCLIResolve(w http.ResponseWriter, r *http.Request) {
 		Cookie: cookie,
 		Qn:     qn,
 		Cid:    cid,
+		Page:   page,
 		// 视频流由用户本机拉取，服务端探测 CDN 的结果不能代表用户网络，误判会降级成 MP4
 		SkipCdnCheck: true,
 		PreferMp4:    preferMp4,
