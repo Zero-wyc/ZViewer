@@ -581,6 +581,10 @@ export function useWatchTogether({
           videoCodec: resolved.videoCodec,
           audioCodec: resolved.audioCodec,
           format: resolved.format,
+          // 重新解析可能落到其它分 P：cid 与时长必须跟结果一起更新，
+          // 否则控制栏沿用旧时长（如首 P 的两分钟）而画面已是新分 P
+          cid: resolved.cid ?? state.cid,
+          duration: resolved.duration ?? state.duration,
           currentQn:
             resolved.currentQn ?? quality.currentQuality ?? movie.currentQn,
           acceptQuality: resolved.acceptQuality,

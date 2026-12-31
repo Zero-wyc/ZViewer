@@ -15,6 +15,10 @@ import {
   wrapResolvedSourceWithCliProxy,
 } from '@/modules/bilibili/cliApi'
 import { extractLiveRoomId } from '@/modules/bilibili/live'
+import {
+  resolveMovieTargetCid,
+  resolveMovieTargetPage,
+} from '@/modules/bilibili/resolve-target'
 import { resolveTwitchLive } from '@/modules/twitch/api'
 import { useCliAgentStore } from '@/store/cliAgentStore'
 import { getBilibiliParseOptions } from '@/modules/bilibili/parseOptions'
@@ -216,11 +220,12 @@ function buildBilibiliResolveCacheKey(
   cliProxyUrl: string | null,
   useHostCookie: boolean,
   page: number | null | undefined,
+  cid: number | null | undefined,
   cliHost: boolean
 ): string {
   return `${movieId}|${qn ?? '-'}|${preferMp4 ? 'mp4' : 'dash'}|${
     cliProxyUrl ?? 'server'
-  }|${useHostCookie ? 'host' : 'self'}|p${page ?? '-'}|${
+  }|${useHostCookie ? 'host' : 'self'}|p${page ?? '-'}|c${cid ?? '-'}|${
     cliHost ? 'clihost' : 'cliself'
   }`
 }
@@ -299,13 +304,18 @@ export async function resolveBilibiliOnline(
   // 用户手动切档走 useBilibiliQuality，不经过本函数
   const requestedQn: number | undefined = undefined
   const useHostCookie = options?.useHostCookie !== false
+  // 多 P 影片必须解析到当前分 P：显式 page 优先，其次按当前 cid 定位，
+  // 否则切 P 后重新加载/回访会落到第 1 P（时长与内容都变成第 1 P）
+  const targetPage = resolveMovieTargetPage(movie, options?.page)
+  const targetCid = resolveMovieTargetCid(movie, options?.page)
   const cacheKey = buildBilibiliResolveCacheKey(
     movie.id,
     requestedQn,
     effectivePreferMp4,
     proxyUrl,
     useHostCookie,
-    options?.page ?? null,
+    targetPage,
+    targetCid,
     hostResolve
   )
   if (!forceRefresh) {
@@ -331,7 +341,8 @@ export async function resolveBilibiliOnline(
         preferMp4: effectivePreferMp4,
         forceDash,
         movieId: movie.id,
-        page: options?.page,
+        page: targetPage,
+        cid: targetCid,
         cliHost: true,
         skipCdnCheck: true,
       }
@@ -340,14 +351,15 @@ export async function resolveBilibiliOnline(
       wrapResolvedSourceWithCliProxy(proxyUrl, resolved),
       movie
     )
-  } else if (proxyUrl && bvid && movie.cid) {
+  } else if (proxyUrl && bvid) {
     const resolved = await resolveBilibiliViaCli(
       proxyUrl,
       bvid,
-      movie.cid,
+      targetCid,
       requestedQn,
       effectivePreferMp4,
-      forceDash
+      forceDash,
+      targetPage
     )
     resolvedSource = mapResolvedSourceToMovieSource(resolved, movie)
   } else {
@@ -359,8 +371,9 @@ export async function resolveBilibiliOnline(
         preferMp4: effectivePreferMp4,
         // PGC ep 链接不走 CLI 的 bvid 分支，服务器解析同样锚定房主
         movieId: useHostCookie ? movie.id : undefined,
-        // UGC 多 P 按目标分 P 解析
-        page: options?.page,
+        // UGC 多 P 按目标分 P 解析；PGC 优先按 cid 定位目标集
+        page: targetPage,
+        cid: targetCid,
       }
     )
     resolvedSource = mapResolvedSourceToMovieSource(resolved, movie)

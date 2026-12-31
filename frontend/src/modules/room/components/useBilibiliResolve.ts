@@ -268,8 +268,14 @@ export function useBilibiliResolve({
                   )
               : undefined,
         viaServer: () =>
-          resolveBilibiliWithOptions(url.trim(), qn, (_step, msg) =>
-            setResolveProgress(msg)
+          resolveBilibiliWithOptions(
+            url.trim(),
+            qn,
+            (_step, msg) => setResolveProgress(msg),
+            {
+              page: resolvedMovie.currentPage,
+              cid: resolvedMovie.cid,
+            }
           ),
         cliProgress: t('正在通过 CLI 代理切换清晰度...'),
         serverProgress: t('正在通过服务器切换清晰度...'),
@@ -373,7 +379,7 @@ export function useBilibiliResolve({
             url.trim(),
             resolvedMovie.currentQn,
             (_step, msg) => setResolveProgress(msg),
-            { page }
+            { page, cid: targetPage.cid }
           ),
         cliProgress: t('正在通过 CLI 代理解析 P{{page}}...', { page }),
         serverProgress: t('正在通过服务器解析 P{{page}}...', { page }),

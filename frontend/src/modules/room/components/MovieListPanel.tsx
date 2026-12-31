@@ -382,14 +382,15 @@ export function MovieListPanel({
           )
         } else {
           const bvid = extractBvid(movie.url)
-          if (bvid && movie.cid) {
+          if (bvid) {
             resolved = await resolveBilibiliViaCli(
               proxyUrl,
               bvid,
               movie.cid,
               qn,
               false,
-              true
+              true,
+              movie.currentPage
             )
           } else {
             throw new Error(t('无法提取 BV 号或 cid，无法使用 CLI 代理'))
@@ -401,6 +402,9 @@ export function MovieListPanel({
         resolved = await resolveBilibiliWithOptions(movie.url, qn, undefined, {
           preferMp4: getEffectivePreferMp4(movie.id),
           movieId: movie.id,
+          // 多 P 切档保持当前分 P（PGC 优先按 cid 定位目标集）
+          page: movie.currentPage,
+          cid: movie.cid,
         })
       }
       await updateMovie(roomId, movie.id, {
@@ -443,12 +447,10 @@ export function MovieListPanel({
 
     // PGC 按 epId 走 CLI 番剧解析
     const bangumiId = extractBangumiId(movie.url)
-    if (!bangumiId?.epId) {
-      const bvid = extractBvid(movie.url)
-      if (!bvid || !movie.cid) {
-        message.error(t('无法解析该 B站 影片'))
-        return
-      }
+    const bvid = extractBvid(movie.url)
+    if (!bangumiId?.epId && !bvid) {
+      message.error(t('无法解析该 B站 影片'))
+      return
     }
 
     setQualityLoadingId(movie.id)
@@ -464,11 +466,12 @@ export function MovieListPanel({
           )
         : await resolveBilibiliViaCli(
             proxyUrl,
-            extractBvid(movie.url)!,
+            bvid!,
             movie.cid,
             qn,
             false,
-            true
+            true,
+            movie.currentPage
           )
       setViewerCliResolvedSource({ movieId: movie.id, resolved })
       if (movie.id === currentMovieId) {
