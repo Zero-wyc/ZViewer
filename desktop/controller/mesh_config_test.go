@@ -130,6 +130,9 @@ func TestMeshTOMLKeepsNoTunFlags(t *testing.T) {
 
 func TestRandomMeshCredentials(t *testing.T) {
 	name, secret := RandomMeshName(), RandomMeshSecret()
+	if !strings.HasPrefix(name, "zviewer-") || len(name) != len("zviewer-")+16 {
+		t.Fatalf("随机网络名称应为 zviewer- 加 16 位十六进制，实际 %q", name)
+	}
 	if _, err := NormalizeMesh(map[string]any{"networkName": name}, DefaultMeshConfig(), false, nil); err != nil {
 		t.Fatalf("随机网络名称应合法：%v", err)
 	}
