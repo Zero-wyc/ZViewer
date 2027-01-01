@@ -164,7 +164,7 @@ export function RoomPanel({ onModeSelected }: RoomPanelProps) {
                 {t('一起看')}
               </Title>
               <Paragraph type="secondary" className="m-0 mt-1 text-xs">
-                {t('同步播放视频，支持直链、WebDAV、SMB 与 B站')}
+                {t('同步播放视频，支持直链、WebDAV、OpenList 与全网聚合源等')}
               </Paragraph>
             </button>
 
@@ -196,7 +196,7 @@ export function RoomPanel({ onModeSelected }: RoomPanelProps) {
                 {t('一起听')}
               </Title>
               <Paragraph type="secondary" className="m-0 mt-1 text-xs">
-                {t('同步播放网易云音乐，全房间共享歌单与歌词')}
+                {t('同步播放哔哩哔哩或网易云音乐')}
               </Paragraph>
             </button>
           </div>
