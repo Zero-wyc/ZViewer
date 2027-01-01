@@ -41,7 +41,7 @@
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.info}</svg>`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = selector => document.querySelector(selector);
-  const titles = { beginner: '小白启动', overview: '服务总览', connect: '连接方式', web: '网页端', frp: 'FRP 穿透', cert: '证书与域名', cli: '高画质代理', mesh: 'EasyTier 虚拟组网', crawler: '爬虫引擎', logs: '运行日志', settings: '应用设置' };
+  const titles = { beginner: '小白启动服务总览', overview: '服务总览', connect: '连接方式', web: '网页端', frp: 'FRP 穿透', cert: '证书与域名', cli: '高画质代理', mesh: 'EasyTier 虚拟组网', crawler: '爬虫引擎', logs: '运行日志', settings: '应用设置' };
   let prefs = { remember: true };
   try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem('zviewer-ui-prefs') || '{}') }; } catch { /* Use safe defaults if storage is unavailable. */ }
   const state = {
@@ -564,7 +564,7 @@
     const etJoin = `<button class="btn" type="button" disabled>${icon('terminal')}复制入网参数</button>`;
     const etHint = `<p class="beginner-address-hint">${icon('info')}<span>观众下载 ZViewer CLI 后，复制「入网参数」并粘贴到 CLI 的 EasyTier 页面，即可一键加入虚拟局域网（此方式需使用 CLI）。</span></p><p class="beginner-address-hint">${icon('lock')}<span>使用本机自签 HTTPS 证书：朋友首次用浏览器打开会提示「不受信任」，点「高级 → 继续前往」即可访问。</span></p>`;
     const segments = '<span class="beginner-progress-seg ok"></span>'.repeat(3);
-    return heading('小白启动', '点一下，自动启动服务、Cloudflare 和 EasyTier。') +
+    return heading('小白启动服务总览', '点一下，自动启动服务、Cloudflare 和 EasyTier。') +
       `<section class="panel beginner-hero ok"><div class="beginner-hero-copy"><span class="beginner-badge ok"><i></i>全部就绪</span><h2>点一下，朋友就能连进来</h2><p>不用先下载组件，也不用填网络名和密钥，程序会自动准备好一切。</p></div><div class="beginner-hero-side"><div class="beginner-start-actions"><button class="btn primary beginner-start" type="button" disabled>${icon('play')}一键启动（Cloudflare + EasyTier）</button></div><p class="beginner-action-note">当前为界面预览；桌面版会真实启动全部服务。</p></div></section>` +
       `<div class="beginner-grid"><section class="panel"><div class="panel-heading"><div class="beginner-panel-title"><h2>启动进度</h2><span class="beginner-progress-count">3/3</span></div><span class="pill green"><i></i>已就绪</span></div><div class="beginner-progress">${segments}</div><div class="beginner-steps">${step('主服务', '已就绪 · HTTPS', 'ok')}${step('Cloudflare', '已连通，地址可复制', 'ok')}${step('EasyTier', '已入网，地址可复制', 'ok')}</div></section>` +
       `<section class="panel"><div class="panel-heading"><h2>发给朋友的地址</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${address('Cloudflare 地址', '朋友直接打开即可。', 'https://demo-words.trycloudflare.com', 'cloud', 'cloud')}${address('EasyTier 地址', '虚拟局域网内可直接访问 ZViewer（首次打开需信任本地证书）。', 'https://10.126.126.7:3333/', 'mesh', 'mesh', etJoin, etHint)}${address('IPv6 地址', '仅在检测到公网 IPv6 时显示。', 'https://[240e:demo:ipv6::1]:3333/', 'globe', 'globe')}</div><p class="beginner-friend-note">${icon('info')}把 Cloudflare 地址发给朋友；对方装了 CLI 时会自动优先使用 EasyTier，速度更快。</p></section></div>`;
@@ -1105,7 +1105,7 @@
       if (window.zviewerDesktop) { await window.zviewerDesktop.window('tray-menu'); return; }
       modal(`<h2>系统托盘菜单</h2><p>桌面版在通知区域显示 ZViewer 图标，以下为菜单预览。</p><div class="tray-preview"><button data-action="tray-home">${icon('grid')}显示控制台</button><button data-action="tray-toggle">${icon(state.running ? 'stop' : 'play')}${state.running ? '停止演示' : '启动演示'}</button><button data-action="tray-logs">${icon('terminal')}查看日志</button><div class="separator"></div><button data-action="close-modal">关闭菜单预览</button></div>`);
     }
-    else if (name === 'tray-home') { $('#modal').close(); navigate('overview'); }
+    else if (name === 'tray-home') { $('#modal').close(); navigate(state.web ? 'overview' : 'beginner'); }
     else if (name === 'tray-toggle') { $('#modal').close(); setRunning(!state.running); }
     else if (name === 'tray-logs') { $('#modal').close(); navigate('logs'); }
   }
@@ -1265,9 +1265,15 @@
     window.zviewerDesktop.info().then(info => {
       // 网页模式（info.native=false）没有原生窗口/托盘，后续状态文案据此分支。
       state.info = info; state.native = info.native !== false; state.web = info.web === true;
-      // 小白启动只在 Windows 桌面端出现；网页端隐藏入口并回落到服务总览。
+      // 工作空间首项在桌面端是「小白启动服务总览」，网页端没有本地一键启动，
+      // 复用同一入口展示「服务总览」，保持工作空间四项顺序不变。
       const beginnerNav = $('#nav-beginner');
-      if (beginnerNav) beginnerNav.hidden = state.web;
+      if (beginnerNav && state.web) {
+        beginnerNav.dataset.page = 'overview';
+        beginnerNav.setAttribute('href', '#overview');
+        const label = beginnerNav.querySelector('.nav-label');
+        if (label) label.textContent = '服务总览';
+      }
       // 桌面端没有指定 hash 时默认进入小白启动；网页端仍从服务总览开始。
       if (!state.web && info.native !== false && !location.hash.slice(1)) state.page = 'beginner';
       // 窗口材质：按后端给的实际档位决定页面透不透（Win10 上云母已降级成亚克力）
