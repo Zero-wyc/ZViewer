@@ -580,7 +580,7 @@
       const status = state.server?.easyShare?.status;
       ui.toast(status === 'ready' ? '分享设置已保存，提取码已发布' : '分享设置已保存，入网就绪后自动发布提取码');
     } else if (action === 'easyshare-rotate') {
-      ui.modal(`<h2>更换提取码？</h2><p>更换后旧提取码会立即失效，已经拿到旧码的观众需要你重新发送新提取码。</p><p class="field-note">不要经常更换提取码：只有怀疑旧码泄露或想作废旧码时再换；频繁更换会给观众添麻烦。</p><div class="modal-actions">${ui.button('取消', 'close-modal', '', '')}${ui.button('确认更换', 'easyshare-rotate-confirm', 'refresh', 'danger')}</div>`);
+      ui.modal(`<h2>更换提取码？</h2><p>更换后旧提取码会失效（边缘节点缓存最多约 5 分钟内清除），已经拿到旧码的观众需要你重新发送新提取码。</p><p class="field-note">不要经常更换提取码：只有怀疑旧码泄露或想作废旧码时再换；频繁更换会给观众添麻烦。</p><div class="modal-actions">${ui.button('取消', 'close-modal', '', '')}${ui.button('确认更换', 'easyshare-rotate-confirm', 'refresh', 'danger')}</div>`);
     } else if (action === 'easyshare-rotate-confirm') {
       $('#modal')?.close();
       await command('easyshare-rotate', {});

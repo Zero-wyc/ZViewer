@@ -7,6 +7,10 @@ package controller
 //     云函数只认识 id = SHA-256(code)[:24] 与密文，因此提取码格式变化不影响云函数。
 //   - 每个用户一份固定提取码 + 发布摘要（digest = SHA-256(稳定字段 JSON)）：
 //     参数没变 → 0 请求；凭据变化 → 换新提取码并写一次 PUT。不续期、不删除、不过期。
+//   - 写入前绝不对将要写入的 id 发 GET（包括“查撞码”）：
+//     ESA EdgeKV 会把边缘节点读到的值（含 404）缓存在本地，写入中心存储后不会立刻让边缘缓存失效。
+//     先 GET 再 PUT 同一个 id，会在最长数分钟内都读到旧的 404/旧值；因此发布只做一次 PUT，
+//     由 PUT 204 判定成功，不阻塞读回。提取端（CLI）遇到 404 自己重试即可。
 //   - 写密钥内嵌在客户端（混淆存放，见 easyshare_key.go），不进配置、不进快照、不进日志。
 
 import (
@@ -38,10 +42,6 @@ const (
 	DefaultEasyShareEndpoint = "https://api.zviewer.zero251.xyz"
 	easyShareHKDFInfo        = "zviewer-easyshare-v1"
 	easyShareProtocolVersion = 1
-	// easyShareReadbackTimeout 是 PUT 后读回确认的总等待时间（官方口径最终一致最迟 300 秒，
-	// 实测同节点读回约 200ms；这里留 30 秒，超时算发布失败、下次触发再试）。
-	easyShareReadbackTimeout = 30 * time.Second
-	easyShareReadbackEvery   = 500 * time.Millisecond
 	// easyShareRetryGap 是发布失败后的冷却时间，避免心跳每 20 秒反复写云端。
 	easyShareRetryGap = 60 * time.Second
 	easyShareHTTPGap  = 15 * time.Second
@@ -528,27 +528,6 @@ func easyShareDo(client *http.Client, endpoint string, build func(base string) (
 	return nil, "", lastErr
 }
 
-// getEasyShareRecord 读取一条记录；返回 HTTP 状态码与响应体。
-func getEasyShareRecord(client *http.Client, endpoint, id string) (int, []byte, error) {
-	response, _, err := easyShareDo(client, endpoint, func(base string) (*http.Request, error) {
-		request, err := http.NewRequest(http.MethodGet, base+"/v1/links/"+id, nil)
-		if err != nil {
-			return nil, err
-		}
-		request.Header.Set("Cache-Control", "no-cache")
-		return request, nil
-	})
-	if err != nil {
-		return 0, nil, err
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, 16<<10))
-	if err != nil {
-		return response.StatusCode, nil, err
-	}
-	return response.StatusCode, body, nil
-}
-
 // putEasyShareRecord 签名写入一条记录（HTTPS 不可用时自动回退 HTTP）。
 func putEasyShareRecord(client *http.Client, endpoint, writeSecret, id, token string) error {
 	body, err := json.Marshal(struct {
@@ -581,36 +560,14 @@ func putEasyShareRecord(client *http.Client, endpoint, writeSecret, id, token st
 	return nil
 }
 
-// chooseEasyShareCode 选出要发布的提取码：凭据变化/从未有过时生成新码，并先查一次避免撞库。
-// 生成的候选若已存在且能用自身密钥解出（说明是我们之前写过的同码记录）就复用；
-// 解不出说明撞上别人的记录，换一个。
-func chooseEasyShareCode(client *http.Client, endpoint string, current EasyShareConfig, digest string) (string, error) {
-	keepCurrent := current.Code != "" && (current.PublishedDigest == "" || current.PublishedDigest == digest)
-	if keepCurrent {
+// chooseEasyShareCode 选出要发布的提取码：摘要完全一致才复用旧码；否则生成新码。
+// 这里故意不对新码发 GET 查撞码——一旦边缘节点缓存了 404，随后对同一 id 的 PUT 写入
+// 在缓存过期前都读不到（见文件头说明）。58^6 的空间下随机撞码概率可忽略。
+func chooseEasyShareCode(current EasyShareConfig, digest string) (string, error) {
+	if current.Code != "" && current.PublishedDigest == digest {
 		return NormalizeEasyShareCode(current.Code)
 	}
-	for attempt := 0; attempt < 6; attempt++ {
-		candidate, err := generateEasyShareCode()
-		if err != nil {
-			return "", err
-		}
-		status, body, err := getEasyShareRecord(client, endpoint, EasyShareID(candidate))
-		if err != nil {
-			// 网络异常时无法查重，直接交给后续 PUT/读回去暴露错误。
-			return candidate, nil
-		}
-		if status == http.StatusNotFound {
-			return candidate, nil
-		}
-		if status == http.StatusOK {
-			if payload, decodeErr := decryptEasyShare(candidate, string(body)); decodeErr == nil && payload.V == easyShareProtocolVersion {
-				return candidate, nil
-			}
-			continue
-		}
-		return candidate, nil
-	}
-	return "", errors.New("生成提取码失败：连续撞码")
+	return generateEasyShareCode()
 }
 
 // tryPublishEasyShare 幂等发布入网参数：参数没变时 0 请求。
@@ -650,7 +607,7 @@ func (c *Controller) tryPublishEasyShare(hint easytierHintPayload) {
 	}
 
 	client := easyShareHTTPClient()
-	code, err := chooseEasyShareCode(client, cfg.Endpoint, cfg, digest)
+	code, err := chooseEasyShareCode(cfg, digest)
 	if err != nil {
 		c.failEasyShare(err.Error())
 		return
@@ -669,21 +626,8 @@ func (c *Controller) tryPublishEasyShare(hint easytierHintPayload) {
 		c.failEasyShare(err.Error())
 		return
 	}
-	c.setEasyShareState("confirming", "", "")
-	c.emit()
-
-	deadline := time.Now().Add(easyShareReadbackTimeout)
-	for {
-		status, body, readErr := getEasyShareRecord(client, cfg.Endpoint, id)
-		if readErr == nil && status == http.StatusOK && strings.TrimSpace(string(body)) == token {
-			break
-		}
-		if time.Now().After(deadline) {
-			c.failEasyShare("参数已提交，但读回确认超时，请稍后重试")
-			return
-		}
-		time.Sleep(easyShareReadbackEvery)
-	}
+	// PUT 返回 2xx 即视为发布成功：不做读回阻塞确认（ESA EdgeKV 边缘读缓存可能让读回在
+	// 数分钟内仍返回旧 404/旧值，之前正是因此误报「读回确认超时」并把已写入的码丢弃）。
 
 	if _, err := c.store.SaveEasyShare(map[string]any{"code": code, "publishedDigest": digest}, nil); err != nil {
 		c.failEasyShare("保存分享状态失败：" + err.Error())
@@ -720,7 +664,8 @@ func easyShareRevokeToken() (string, error) {
 }
 
 // RotateEasyShare 手动生成新的提取码：作废旧码在云端的记录、清空已发布状态，并尽快发布新码。
-// 旧码对应记录被覆盖为无法解密的占位密文，旧提取码立即失效。
+// 旧码对应记录被覆盖为无法解密的占位密文；受 EdgeKV 边缘读缓存影响，旧码在已缓存旧值的节点上
+// 可能要到缓存过期/同步完成（最迟约 300 秒）才彻底失效。
 func (c *Controller) RotateEasyShare() (any, error) {
 	cfg := c.store.Value.EasyShare
 	if !cfg.Enabled {

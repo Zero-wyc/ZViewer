@@ -345,8 +345,8 @@ func TestPublishEasyShareFlow(t *testing.T) {
 	if puts != 1 {
 		t.Fatalf("首次发布 PUT=%d，期望 1", puts)
 	}
-	if gets < 1 {
-		t.Fatalf("应有至少一次读回确认，实际 GET=%d", gets)
+	if gets != 0 {
+		t.Fatalf("发布不应在写入前/后对同 id 发 GET（ESA EdgeKV 边缘缓存会固化疗 404/旧值），实际 GET=%d", gets)
 	}
 	snapshot := c.EasyShareSnapshot()
 	if snapshot.Status != "ready" || len(snapshot.Code) != easyShareCodeLen {
@@ -389,8 +389,8 @@ func TestPublishEasyShareFlow(t *testing.T) {
 	if puts3 != puts2+1 {
 		t.Fatalf("凭据变化应写一次 PUT：%d→%d", puts2, puts3)
 	}
-	if gets3 <= gets2 {
-		t.Fatalf("换码时应先查撞库并读回确认：GET %d→%d", gets2, gets3)
+	if gets3 != gets2 {
+		t.Fatalf("换码时不应发 GET（含查撞码）：GET %d→%d", gets2, gets3)
 	}
 	second := c.EasyShareSnapshot()
 	if second.Status != "ready" || second.Code == firstCode {
@@ -557,8 +557,8 @@ func TestEasyShareHTTPSFallbackToHTTP(t *testing.T) {
 		t.Fatalf("HTTPS 不可用时应回退 HTTP 发布成功: %+v", snapshot)
 	}
 	puts, gets := fake.counts()
-	if puts != 1 || gets < 1 {
-		t.Fatalf("回退后应完成 1 次 PUT 与读回确认：PUT=%d GET=%d", puts, gets)
+	if puts != 1 || gets != 0 {
+		t.Fatalf("回退后应完成 1 次 PUT 且不发 GET：PUT=%d GET=%d", puts, gets)
 	}
 	// 回退结果应被记住：后续请求直接走 http，不再先尝试 https
 	if bases := easyShareRequestBases(httpsEndpoint); len(bases) != 1 || !strings.HasPrefix(bases[0], "http://") {
