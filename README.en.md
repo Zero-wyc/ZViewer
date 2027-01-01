@@ -186,3 +186,11 @@ Release builds are triggered via [.github/workflows/build.yml](.github/workflows
 | High-quality local proxy | [ZViewerCLI](https://github.com/Zero-wyc/ZViewerCLI) |
 | Mobile and tablet clients | [ZViewerAPP](https://github.com/Zero-wyc/ZViewerAPP) |
 | Discussion and feedback | [Telegram](https://t.me/Zero_251) · [QQ Group](https://qm.qq.com/q/MuKPRVz8wc) · [GitHub Issues](https://github.com/Zero-wyc/ZViewer/issues) |
+
+---
+
+## Open Source Acknowledgements
+
+ZViewer would not exist without the open source community. Many thanks to all upstream authors and maintainers. See **[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)** (Chinese) for the full list of referenced projects, and **[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)** for license obligations of bundled components.
+
+Key upstream projects include [Piik](https://github.com/TNTcraftHIM/Piik) (MIT, server-side screen-sharing/voice media pipeline), [LiveKit](https://github.com/livekit/livekit) (Apache-2.0, voice and SFU media forwarding), [playsvideo](https://github.com/kzahel/playsvideo) (MIT) and [mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) for in-browser transcoding and demuxing, [JASSUB](https://github.com/ThaUnknown/jassub) / libass for subtitle rendering, [Noto Sans SC](https://github.com/notofonts/noto-cjk) (OFL-1.1) for the bundled subtitle font, and the [Kazumi](https://github.com/Predidit/Kazumi) / [ani-subs](https://github.com/creamycake-anime/ani-subs) / [HGhub](https://github.com/minireel/hghub) / [TVBox](https://github.com/qist/tvbox) source ecosystems for format compatibility. Playback-sync and real-time media designs also drew inspiration from [SyncTV](https://github.com/synctv-org/synctv) and [MiroTalk](https://github.com/miroslavpejic85/mirotalk).
