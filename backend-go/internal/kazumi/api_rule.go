@@ -15,7 +15,8 @@ import (
 
 // Kazumi API 规则引擎
 //
-// 对齐上游 Predidit/Kazumi apiLevel 9：受限 JSONPath（`$.a.b[*]['key']`，禁过滤表达式与递归下降）、
+// 对齐上游 Predidit/Kazumi apiLevel 10：受限 JSONPath（`$.a.b[*]['key']`，禁过滤表达式与递归下降）、
+// apiLevel 10 只改了客户端播放侧 m3u8 处理，规则 JSON 结构未变
 // @var 模板渲染（搜索 @keyword，详情 @source，章节另加 variables 捕获与 @episodeUrl/@roadIndex）、
 // 两种章节格式（nested 走 JSONPath 结构化，delimited 走苹果 CMS 的 $$$/#/$ 分隔）
 //

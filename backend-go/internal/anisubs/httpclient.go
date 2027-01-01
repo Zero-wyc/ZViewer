@@ -80,11 +80,19 @@ func requestErrorSuffix(result *webfetch.Result) string {
 	return " (" + result.Error + ")"
 }
 
-// fetchHTML 抓取页面 HTML
+// fetchHTML 抓取页面 HTML，使用默认浏览器 UA
 func fetchHTML(ctx context.Context, rawURL string, cookies string) (string, error) {
-	var extra map[string]string
+	return fetchHTMLWithUserAgent(ctx, rawURL, cookies, "")
+}
+
+// fetchHTMLWithUserAgent 抓取页面 HTML，userAgent 非空时覆盖默认 UA（源配置 searchConfig.userAgent）
+func fetchHTMLWithUserAgent(ctx context.Context, rawURL, cookies, userAgent string) (string, error) {
+	extra := make(map[string]string, 2)
 	if cookies != "" {
-		extra = map[string]string{"Cookie": cookies}
+		extra["Cookie"] = cookies
+	}
+	if userAgent != "" {
+		extra["User-Agent"] = userAgent
 	}
 	result := webfetch.Fetch(ctx, rawURL, webfetch.Options{
 		Headers: BuildBrowserHeaders(rawURL, extra),

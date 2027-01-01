@@ -72,19 +72,12 @@ func localFallback(rawURL string) *Subscription {
 	return nil
 }
 
-// unavailableDefaultSources 是官方在线订阅里已知连不上的源，审计日期 2026-10-12
+// unavailableDefaultSources 是官方在线订阅里已知连不上的源
 //
-// 只对官方 css1 订阅生效，自定义订阅是用户自己挑的，不做过滤。这里只放确实连不上的
-// 老站，解析能力不足导致的误判不放；girigiri愛動漫 补齐 json-path-indexed 后已移除
-var unavailableDefaultSources = map[string]struct{}{
-	"稀饭动漫":          {},
-	"E-ACG":         {},
-	"去看吧":           {},
-	"新优酷":           {},
-	"hanime1_1080p": {},
-	"hanime1_720p":  {},
-	"风车影视":          {},
-}
+// 2027-01-01 重新审计：上一轮屏蔽的 6 个源（稀饭动漫、E-ACG、去看吧、新优酷、hanime1 1080p/720p）
+// 在线订阅已恢复且实测可用，全部放行；风车影视已被上游下架。目前没有需要硬编码屏蔽的源，
+// 保留空表以便后续再发现失效源时补录
+var unavailableDefaultSources = map[string]struct{}{}
 
 // DefaultSourceOverride 对官方订阅做兼容性修正
 //
@@ -130,6 +123,27 @@ func DefaultSourceOverride(rawURL string, source MediaSource) *MediaSource {
 type builtProvider struct {
 	ID       string
 	Provider Provider
+	// LegacyID 是旧版按下标生成的 id（ani_subs_<factory>_<index> + 可选订阅后缀）。
+	// 已加入房间的影片 sourceMeta.sourceId 存的是它，只用于按 id 找回源
+	LegacyID string
+}
+
+// stableSourceID 取上游给的稳定 slug；含不安全字符时退回空串按下标生成
+func stableSourceID(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	for i := 0; i < len(trimmed); i++ {
+		char := trimmed[i]
+		switch {
+		case char >= 'a' && char <= 'z', char >= 'A' && char <= 'Z',
+			char >= '0' && char <= '9', char == '-', char == '_', char == '.':
+		default:
+			return ""
+		}
+	}
+	return trimmed
 }
 
 // buildProviderFromMediaSource 从单个媒体源构建 provider，不支持的 factory 返回 nil
@@ -138,21 +152,31 @@ type builtProvider struct {
 // 取自它，只改 builtProvider.ID 会让注册表 id 与结果里的 source 不一致
 func buildProviderFromMediaSource(source *MediaSource, index int, idSuffix string) *builtProvider {
 	name := source.Arguments.Name
-	// id 里带下标，订阅允许重名，名称只负责显示
-	id := "ani_subs_" + source.FactoryID + "_" + strconv.Itoa(index) + idSuffix
+	// 上游稳定 id 优先，订阅增删重排不会漂移；没有 id 的老订阅仍用下标
+	legacyID := "ani_subs_" + source.FactoryID + "_" + strconv.Itoa(index) + idSuffix
+	id := legacyID
+	if stable := stableSourceID(source.ID); stable != "" {
+		id = "ani_subs_" + source.FactoryID + "_" + stable + idSuffix
+	}
 
 	config := source.Arguments.SearchConfig
 	if config == nil {
 		return nil
 	}
-	if source.FactoryID == "rss" {
+	switch source.FactoryID {
+	case "rss":
 		if config.SearchURL == "" {
 			return nil
 		}
-		return &builtProvider{ID: id, Provider: NewRSSProvider(id, name, config.SearchURL)}
-	}
-	if source.FactoryID == "web-selector" {
-		return &builtProvider{ID: id, Provider: NewWebSelectorProvider(id, name, config)}
+		return &builtProvider{ID: id, LegacyID: legacyID, Provider: NewRSSProvider(id, name, config.SearchURL)}
+	case "web-selector":
+		return &builtProvider{ID: id, LegacyID: legacyID, Provider: NewWebSelectorProvider(id, name, config)}
+	case "json-api":
+		provider := NewJSONAPIProvider(id, name, config)
+		if provider == nil {
+			return nil
+		}
+		return &builtProvider{ID: id, LegacyID: legacyID, Provider: provider}
 	}
 	return nil
 }

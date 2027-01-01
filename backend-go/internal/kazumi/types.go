@@ -55,13 +55,15 @@ type Provider interface {
 
 // Rule 是 Kazumi 规则 JSON
 //
-// 只声明实际用到的字段；规则里 adBlocker / useWebview / antiCrawlerConfig 这类开关给客户端
-// App 用，后端不参与
+// 只声明实际用到的字段；规则里 adBlocker / useWebview 这类开关给客户端 App 用，
+// 后端不参与。AntiCrawlerConfig 只用来识别验证页并给出明确报错，不做 WebView 交互
 type Rule struct {
-	API             string `json:"api"`
-	Type            string `json:"type"`
-	Name            string `json:"name"`
-	Version         string `json:"version"`
+	API     string `json:"api"`
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Deprecated 是上游标记：规则对应的站点已不可用或已被替代，不再参与加载
+	Deprecated      bool   `json:"deprecated"`
 	MuliSources     bool   `json:"muliSources"`
 	UseWebview      bool   `json:"useWebview"`
 	UseNativePlayer bool   `json:"useNativePlayer"`
@@ -82,6 +84,23 @@ type Rule struct {
 	ChapterMode      any               `json:"chapterMode"`
 	SearchAPIConfig  *APISearchConfig  `json:"searchApiConfig"`
 	ChapterAPIConfig *APIChapterConfig `json:"chapterApiConfig"`
+	// AntiCrawlerConfig 对齐上游 antiCrawlerConfig，仅在 enabled 时用于识别验证页
+	AntiCrawlerConfig *AntiCrawlerConfig `json:"antiCrawlerConfig"`
+}
+
+// AntiCrawlerConfig 对齐上游 AntiCrawlerConfig
+//
+// CaptchaDetectType：1 xpath、2 文本包含、3 正则（忽略大小写、单行点匹配）。检测值为空时
+// 回落到验证码图片/按钮选择器，与上游一致
+type AntiCrawlerConfig struct {
+	Enabled            bool   `json:"enabled"`
+	CaptchaType        int    `json:"captchaType"`
+	CaptchaImage       string `json:"captchaImage"`
+	CaptchaInput       string `json:"captchaInput"`
+	CaptchaButton      string `json:"captchaButton"`
+	CaptchaDetectType  int    `json:"captchaDetectType"`
+	CaptchaDetectValue string `json:"captchaDetectValue"`
+	CaptchaScript      string `json:"captchaScript"`
 }
 
 // APISearchConfig 对齐上游 ApiSearchConfig，即 apiLevel 9 的 JSON 搜索

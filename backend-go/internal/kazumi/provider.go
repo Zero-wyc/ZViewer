@@ -2,6 +2,8 @@ package kazumi
 
 import (
 	"context"
+	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 
@@ -88,7 +90,22 @@ func (p *ruleProvider) Search(ctx context.Context, keyword string) ([]SearchResu
 	searchURL := keywordPattern.ReplaceAllStringFunc(p.rule.SearchURL, func(string) string {
 		return netutil.EncodeURIComponent(keyword)
 	})
-	markup, err := fetchHTML(ctx, searchURL, p.rule.UserAgent, firstNonEmpty(p.rule.Referer, p.rule.BaseURL))
+	referer := firstNonEmpty(p.rule.Referer, p.rule.BaseURL)
+	// usePost：把搜索地址的 query 转成 x-www-form-urlencoded 表单 POST，路径保持原样
+	targetURL, method, contentType, body := searchURL, "", "", ""
+	if p.rule.UsePost {
+		parsed, err := url.Parse(searchURL)
+		if err != nil {
+			return nil, fmt.Errorf("搜索 URL 无效: %s", searchURL)
+		}
+		form := parsed.Query()
+		parsed.RawQuery = ""
+		targetURL = parsed.String()
+		method = "POST"
+		contentType = "application/x-www-form-urlencoded"
+		body = form.Encode()
+	}
+	markup, err := fetchRuleHTML(ctx, targetURL, p.rule, referer, method, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +182,7 @@ func (p *ruleProvider) Episodes(ctx context.Context, identifier string) ([]Episo
 		return episodes, nil
 	}
 
-	markup, err := fetchHTML(ctx, subjectURL, p.rule.UserAgent, firstNonEmpty(p.rule.Referer, p.rule.BaseURL))
+	markup, err := fetchRuleHTML(ctx, subjectURL, p.rule, firstNonEmpty(p.rule.Referer, p.rule.BaseURL), "", "", "")
 	if err != nil {
 		return nil, err
 	}

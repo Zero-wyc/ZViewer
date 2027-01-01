@@ -593,13 +593,19 @@ func decodePlayerURL(raw, encrypt string) string {
 }
 
 // ResolveVideoURL 抓剧集页并解析播放地址；配了嵌套规则时再抓一层
-func ResolveVideoURL(ctx context.Context, episodeURL string, config *MatchVideo) (*videoMatch, error) {
-	html, err := fetchHTML(ctx, episodeURL, config.Cookies)
+//
+// userAgent 可选，来源配置指定了 UA 时覆盖默认值
+func ResolveVideoURL(ctx context.Context, episodeURL string, config *MatchVideo, userAgent ...string) (*videoMatch, error) {
+	ua := ""
+	if len(userAgent) > 0 {
+		ua = userAgent[0]
+	}
+	html, err := fetchHTMLWithUserAgent(ctx, episodeURL, config.Cookies, ua)
 	if err != nil {
 		return nil, err
 	}
 	if match := firstMatch(html, config, episodeURL); match != nil {
-		return resolveFromPlayPage(ctx, match, config), nil
+		return resolveFromPlayPage(ctx, match, config, ua), nil
 	}
 
 	if !config.EnableNestedURL || config.MatchNestedURL == "" {
@@ -614,12 +620,12 @@ func ResolveVideoURL(ctx context.Context, episodeURL string, config *MatchVideo)
 		return nil, nil
 	}
 	nestedURL := ToAbsoluteURL(nestedMatch.String(), episodeURL)
-	nestedHTML, err := fetchHTML(ctx, nestedURL, config.Cookies)
+	nestedHTML, err := fetchHTMLWithUserAgent(ctx, nestedURL, config.Cookies, ua)
 	if err != nil {
 		// 嵌套层失败不判整体失败，按解析不到处理
 		return nil, nil
 	}
-	return resolveFromPlayPage(ctx, firstMatch(nestedHTML, config, nestedURL), config), nil
+	return resolveFromPlayPage(ctx, firstMatch(nestedHTML, config, nestedURL), config, ua), nil
 }
 
 // firstMatch 依次尝试规则正则与 player_aaaa 提取，取第一个命中的
@@ -643,7 +649,7 @@ var (
 //
 // 部分源站的 player_aaaa.url 给的是自己的播放页（`/play/<id>.html`），真链写在内联脚本里；
 // 只在拿到的地址不像媒体地址时多抓一次，正常源站零额外开销
-func resolveFromPlayPage(ctx context.Context, match *videoMatch, config *MatchVideo) *videoMatch {
+func resolveFromPlayPage(ctx context.Context, match *videoMatch, config *MatchVideo, userAgent string) *videoMatch {
 	if match == nil || match.Format != FormatUnknown {
 		return match
 	}
@@ -651,7 +657,7 @@ func resolveFromPlayPage(ctx context.Context, match *videoMatch, config *MatchVi
 	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 		return match
 	}
-	htmlText, err := fetchHTML(ctx, match.URL, config.Cookies)
+	htmlText, err := fetchHTMLWithUserAgent(ctx, match.URL, config.Cookies, userAgent)
 	if err != nil || htmlText == "" {
 		return match
 	}

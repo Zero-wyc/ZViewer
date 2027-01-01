@@ -114,14 +114,23 @@ func (s *Service) Get(ctx context.Context, id string) Provider {
 			return provider.Provider
 		}
 	}
-	// 老影片：多订阅加后缀前 sourceMeta 存的是 ani_subs_<factory>_<index>，去掉后缀再找
-	// 多个候选取最后一个，加后缀前同序号源是后订阅覆盖先订阅，最后那个才是实际用过的
-	if !legacyProviderID.MatchString(id) {
-		return nil
-	}
+	// 老影片：sourceMeta 存的是旧版按下标生成的 id（ani_subs_<factory>_<index>），
+	// 改稳定 id 后要靠 LegacyID 找回；多个候选取最后一个，与旧版「后订阅覆盖先订阅」一致
 	var found Provider
 	for _, provider := range providers {
-		base := provider.ID
+		if provider.LegacyID != "" && provider.LegacyID == id {
+			found = provider.Provider
+		}
+	}
+	if !legacyProviderID.MatchString(id) {
+		return found
+	}
+	for _, provider := range providers {
+		legacy := provider.LegacyID
+		if legacy == "" {
+			legacy = provider.ID
+		}
+		base := legacy
 		if idx := strings.LastIndex(base, "_"); idx > 0 && len(base)-idx == 9 {
 			base = base[:idx]
 		}

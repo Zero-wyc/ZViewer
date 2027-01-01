@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,11 +18,28 @@ import (
 // 规则获取与 provider 构建
 
 // defaultRules 是没有配置时用的官方规则列表
+//
+// 与 KazumiRules index.json 当前维护中的 14 条活跃规则对齐后取常用子集，
+// 已废弃的 MXdm / xfdmneo 换掉
 var defaultRules = []string{
 	"https://raw.githubusercontent.com/Predidit/KazumiRules/main/DM84.json",
-	"https://raw.githubusercontent.com/Predidit/KazumiRules/main/MXdm.json",
-	"https://raw.githubusercontent.com/Predidit/KazumiRules/main/xfdmneo.json",
+	"https://raw.githubusercontent.com/Predidit/KazumiRules/main/7sefun.json",
+	"https://raw.githubusercontent.com/Predidit/KazumiRules/main/AGE.json",
+	"https://raw.githubusercontent.com/Predidit/KazumiRules/main/LMM.json",
+	"https://raw.githubusercontent.com/Predidit/KazumiRules/main/mutefun.json",
+	"https://raw.githubusercontent.com/Predidit/KazumiRules/main/giriGiriLove.json",
 }
+
+// supportedAPILevel 是当前实现的规则 API 级别
+//
+// 上游 apiLevel 10（m3u8 enhance）未改动规则 JSON 结构，已兼容的字段覆盖到 10
+const supportedAPILevel = 10
+
+// errDeprecatedRule 表示上游已把该规则标为 deprecated
+var errDeprecatedRule = errors.New("规则已废弃")
+
+// errUnsupportedAPILevel 表示规则要求比当前实现更高的 apiLevel
+var errUnsupportedAPILevel = errors.New("规则 apiLevel 超出当前支持版本")
 
 // officialRepositorySources 把仓库主页地址展开成具体规则文件
 //
@@ -91,7 +109,16 @@ func fetchRule(ctx context.Context, rawURL string) (*Rule, error) {
 	if err := json.Unmarshal(encoded, rule); err != nil {
 		return nil, errInvalidRule
 	}
-	// apiLevel 9 的规则允许 searchURL 为空，searchMode=api 时走 searchApiConfig
+	if rule.Deprecated {
+		return nil, errDeprecatedRule
+	}
+	// api 字段是字符串形式的级别，超出实现范围时直接跳过，避免半解析出错误结果
+	if rule.API != "" {
+		if level, convErr := strconv.Atoi(strings.TrimSpace(rule.API)); convErr == nil && level > supportedAPILevel {
+			return nil, fmt.Errorf("%w (apiLevel %d > %d)", errUnsupportedAPILevel, level, supportedAPILevel)
+		}
+	}
+	// apiLevel 9+ 的规则允许 searchURL 为空，searchMode=api 时走 searchApiConfig
 	if rule.Name == "" || rule.BaseURL == "" || (rule.SearchURL == "" && !usesAPISearch(rule)) {
 		return nil, errInvalidRule
 	}

@@ -44,7 +44,7 @@ func (p *webSelectorProvider) Search(ctx context.Context, keyword string) ([]Sea
 	}
 
 	searchURL := buildProviderSearchURL(p.config.SearchURL, term)
-	html, err := fetchHTML(ctx, searchURL, p.cookies())
+	html, err := fetchHTMLWithUserAgent(ctx, searchURL, p.cookies(), p.config.UserAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (p *webSelectorProvider) Search(ctx context.Context, keyword string) ([]Sea
 
 // Episodes 抓详情页并解析分集
 func (p *webSelectorProvider) Episodes(ctx context.Context, identifier string) ([]Episode, error) {
-	html, err := fetchHTML(ctx, identifier, p.cookies())
+	html, err := fetchHTMLWithUserAgent(ctx, identifier, p.cookies(), p.config.UserAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func (p *webSelectorProvider) PlaybackURL(ctx context.Context, episode Episode) 
 	if p.config.MatchVideo == nil {
 		return nil, fmt.Errorf("数据源未配置视频匹配规则")
 	}
-	match, err := ResolveVideoURL(ctx, episodeURL, p.config.MatchVideo)
+	match, err := ResolveVideoURL(ctx, episodeURL, p.config.MatchVideo, p.config.UserAgent)
 	if err != nil {
 		return nil, err
 	}

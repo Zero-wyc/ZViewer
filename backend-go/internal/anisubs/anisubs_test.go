@@ -599,14 +599,14 @@ func TestEmbeddedSubscriptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("内置 css1 解析失败: %v", err)
 	}
-	if got := len(css1.ExportedMediaSourceDataList.MediaSources); got != 19 {
-		t.Errorf("内置 css1 源数 = %d，期望 19", got)
+	if got := len(css1.Sources()); got != 25 {
+		t.Errorf("内置 css1 源数 = %d，期望 25", got)
 	}
 	bt1, err := decodeSubscription(string(defaultBT1))
 	if err != nil {
 		t.Fatalf("内置 bt1 解析失败: %v", err)
 	}
-	if got := len(bt1.ExportedMediaSourceDataList.MediaSources); got != 2 {
+	if got := len(bt1.Sources()); got != 2 {
 		t.Errorf("内置 bt1 源数 = %d，期望 2", got)
 	}
 }
@@ -715,11 +715,14 @@ func TestDefaultSourceOverride(t *testing.T) {
 		t.Error("自定义订阅不该被丢弃")
 	}
 
-	// 默认订阅里的已知不可用源要丢弃
-	dead := source
-	dead.Arguments.Name = "稀饭动漫"
-	if got := DefaultSourceOverride("https://sub.creamycake.org/v1/css1.json", dead); got != nil {
-		t.Errorf("已知不可用源应丢弃，得到 %+v", got)
+	// 2027-01-01 重新审计后黑名单已清空：稀饭动漫等线上仍发布且实测可用的源不再被丢弃
+	revivedShifan := source
+	revivedShifan.Arguments.Name = "稀饭动漫"
+	if got := DefaultSourceOverride("https://sub.creamycake.org/v1/css1.json", revivedShifan); got == nil {
+		t.Error("重新审计后稀饭动漫不应再被硬编码丢弃")
+	}
+	if len(unavailableDefaultSources) != 0 {
+		t.Errorf("unavailableDefaultSources 应已清空，得到 %v", unavailableDefaultSources)
 	}
 
 	// girigiri 曾在黑名单里（Go 版缺 json-path-indexed/linkTemplate），补齐解析后必须放行

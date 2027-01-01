@@ -88,14 +88,19 @@ func (s *Subscription) Sources() []MediaSource {
 
 // MediaSource 是订阅里的单个媒体源
 type MediaSource struct {
-	FactoryID string `json:"factoryId"`
-	Version   int    `json:"version"`
+	// ID 是上游给的稳定 slug（如 2k-dongman），订阅增删重排不会变；老订阅可能没有
+	ID        string   `json:"id"`
+	Tags      []string `json:"tags"`
+	FactoryID string   `json:"factoryId"`
+	Version   int      `json:"version"`
 	Arguments struct {
 		Name         string        `json:"name"`
 		Description  string        `json:"description"`
 		IconURL      string        `json:"iconUrl"`
 		Tier         int           `json:"tier"`
 		SearchConfig *SearchConfig `json:"searchConfig"`
+		// ChannelTiers 是线路级覆盖配置，目前只解析不断言使用
+		ChannelTiers any `json:"channelTiers"`
 	} `json:"arguments"`
 }
 
@@ -130,6 +135,21 @@ type SearchConfig struct {
 	} `json:"selectMedia"`
 
 	MatchVideo *MatchVideo `json:"matchVideo"`
+
+	// UserAgent 是源站要求的请求 UA，为空时用浏览器默认值
+	UserAgent string `json:"userAgent"`
+	// RequestInterval 是 json-api 请求间隔（毫秒）；SearchCacheTTL 只影响客户端缓存，后端不实现
+	RequestInterval int   `json:"requestInterval"`
+	SearchCacheTTL  int64 `json:"searchCacheTtl"`
+	// AutoMatch 是客户端自动匹配层配置，后端不做匹配，只保留字段便于展示/透传
+	AutoMatch any `json:"autoMatch"`
+
+	// 以下字段仅 json-api 工厂使用
+	BaseURL        string               `json:"baseUrl"`
+	Headers        string               `json:"headers"`
+	JSONAPISearch  *JSONAPISearchStage  `json:"search"`
+	JSONAPISubject *JSONAPISubjectStage `json:"subject"`
+	JSONAPIPlay    *JSONAPIPlayStage    `json:"play"`
 }
 
 // SubjectFormatA 对应 `subjectFormatId: 'a'`，列表项本身就是链接

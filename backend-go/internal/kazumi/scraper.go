@@ -65,6 +65,75 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// errCaptchaRequired 表示响应命中规则 antiCrawlerConfig 的验证页特征
+var errCaptchaRequired = errors.New("站点要求人机验证")
+
+// detectCaptchaChallenge 复刻上游 detectsCaptchaChallenge
+//
+// CaptchaDetectType：1 xpath、2 文本包含、3 正则（忽略大小写、点匹配换行）。
+// 检测值为空时回落到验证码图片/按钮选择器
+func detectCaptchaChallenge(markup string, config *AntiCrawlerConfig) bool {
+	if config == nil || !config.Enabled || markup == "" {
+		return false
+	}
+	value := strings.TrimSpace(config.CaptchaDetectValue)
+	if value != "" {
+		switch config.CaptchaDetectType {
+		case 2:
+			return strings.Contains(markup, value)
+		case 3:
+			re, err := regexp.Compile("(?is)" + value)
+			return err == nil && re.MatchString(markup)
+		default:
+			document, err := parseHTMLDocument(markup)
+			if err != nil {
+				return false
+			}
+			return len(document.selectXPath(nil, value)) > 0
+		}
+	}
+	for _, selector := range []string{config.CaptchaImage, config.CaptchaButton} {
+		selector = strings.TrimSpace(selector)
+		if selector == "" {
+			continue
+		}
+		document, err := parseHTMLDocument(markup)
+		if err != nil {
+			return false
+		}
+		if len(document.selectXPath(nil, selector)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// fetchRuleHTML 按 Kazumi 规则抓取页面：带规则 UA/Referer，并在响应命中验证页特征时报错
+//
+// method 为空按 GET；body 非空时按给定 contentType 发送（usePost 的表单搜索）
+func fetchRuleHTML(ctx context.Context, rawURL string, rule *Rule, referer, method, contentType, body string) (string, error) {
+	headers := map[string]string{
+		"User-Agent": firstNonEmpty(rule.UserAgent, defaultUserAgent),
+		"Accept":     htmlAccept,
+	}
+	if referer != "" {
+		headers["Referer"] = referer
+	}
+	result := webfetch.Fetch(ctx, rawURL, webfetch.Options{
+		Headers:     headers,
+		Method:      method,
+		Body:        body,
+		ContentType: contentType,
+	})
+	if result.Body != "" && detectCaptchaChallenge(result.Body, rule.AntiCrawlerConfig) {
+		return "", fmt.Errorf("%w：「%s」返回了人机验证页面，服务器无法自动通过，请在浏览器完成验证后重试", errCaptchaRequired, rule.Name)
+	}
+	if !result.OK {
+		return "", fmt.Errorf("请求失败 [%d]: %s%s", result.Status, rawURL, requestErrorSuffix(result))
+	}
+	return result.Body, nil
+}
+
 // XPath
 
 // xpathDoc 是一份已解析的 HTML 文档
