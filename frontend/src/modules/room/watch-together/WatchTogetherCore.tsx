@@ -352,6 +352,7 @@ export function WatchTogetherCore({
     videoRef,
     cid: watchTogether.cid,
     sourceType: watchTogether.sourceType,
+    isHost,
   })
 
   const [settingsOpen, setSettingsOpen] = useState(false)

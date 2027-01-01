@@ -32,6 +32,7 @@ import {
   type KazumiEpisode,
 } from '@/modules/kazumi'
 import { AnichSelector } from '@/modules/anich/AnichSelector'
+import { syncAutoAnichDanmaku } from '@/modules/anich/autoDanmaku'
 import {
   resolveAnichEpisode,
   buildAnichProxyUrl,
@@ -401,6 +402,17 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                   originalTitle: item.title,
                 },
               })
+              // 单集添加直接自动挂弹幕；批量加整部时等实际播放再到弹幕桥接里按当前集拉取
+              if (items.length === 1) {
+                void syncAutoAnichDanmaku(item.episode, item.title).catch(
+                  (err) => {
+                    console.warn(
+                      '[MoviePushPanel] auto anich danmaku failed:',
+                      err
+                    )
+                  }
+                )
+              }
             } else {
               const resolved = await resolveKazumiEpisode(
                 item.sourceId,
@@ -654,6 +666,11 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
               err
             )
           })
+
+        // 预览/单集添加后自动挂当前集弹幕（服务端弹幕 + 第三方兜底由后端完成）
+        void syncAutoAnichDanmaku(episode, title).catch((err) => {
+          console.warn('[MoviePushPanel] auto anich danmaku failed:', err)
+        })
 
         message.success(t('已开始播放并加入列表'))
       } catch (err) {

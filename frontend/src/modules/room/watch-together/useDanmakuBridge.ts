@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDanmakuStore } from '@/store/danmakuStore'
+import { useRoomStore } from '@/store/roomStore'
 import type { DanmakuLayerHandle } from '@/modules/danmaku/components/DanmakuLayer'
 import { fetchBilibiliDanmakuByCid } from '@/modules/danmaku/api'
 import type { DanmakuItem } from '@/modules/danmaku/types'
+import {
+  clearAutoAnichDanmaku,
+  syncAutoAnichDanmaku,
+} from '@/modules/anich/autoDanmaku'
+import type { AnichEpisode } from '@/modules/anich/types'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { message } from '@/components/ui/message'
 import type { Socket } from 'socket.io-client'
@@ -21,6 +27,7 @@ export function useDanmakuBridge({
   videoRef,
   cid,
   sourceType,
+  isHost,
 }: {
   socket: Socket | null
   roomId: string
@@ -29,6 +36,8 @@ export function useDanmakuBridge({
   cid: number | null | undefined
   /** 当前影片源类型（仅 'bilibili' 加载官方弹幕） */
   sourceType: string
+  /** 仅房主自动挂 AniCh 弹幕轨道，观众靠房间轨道同步 */
+  isHost: boolean
 }) {
   const danmakuLayerRef = useRef<DanmakuLayerHandle | null>(null)
   const danmakuItemsRef = useRef<DanmakuItem[]>([])
@@ -74,6 +83,39 @@ export function useDanmakuBridge({
         console.error('[WatchTogether] load danmaku error:', err)
       })
   }, [cid, sourceType, setDefaultTrack, videoRef])
+
+  // AniCh 源：仅房主为当前播放的分集自动挂弹幕轨道，观众靠房间轨道同步。
+  // 服务端弹幕 + 第三方兜底由后端 /api/stream/danmaku/fetch 的 anich 源完成
+  const currentAnichEpisode = useRoomStore((state) => {
+    const movie = state.movies.find((mv) => mv.id === state.currentMovieId)
+    if (!movie || movie.sourceType !== 'anich') return null
+    const meta = movie.sourceMeta
+    if (!meta || !('kind' in meta) || meta.kind !== 'anich') return null
+    return meta.episode as AnichEpisode
+  })
+  const currentAnichTitle = useRoomStore((state) => {
+    const movie = state.movies.find((mv) => mv.id === state.currentMovieId)
+    if (!movie || movie.sourceType !== 'anich') return ''
+    const meta = movie.sourceMeta
+    if (!meta || !('kind' in meta) || meta.kind !== 'anich') return ''
+    return meta.originalTitle || movie.title || ''
+  })
+
+  useEffect(() => {
+    if (!isHost) return
+    if (currentAnichEpisode) {
+      void syncAutoAnichDanmaku(currentAnichEpisode, currentAnichTitle).catch(
+        (err) => {
+          console.warn('[WatchTogether] auto AniCh danmaku failed:', err)
+        }
+      )
+      return
+    }
+    // AniCh 分集预览播放时 currentMovieId 为空但 sourceType 仍是 anich：
+    // 轨道由选择分集处直接挂上，这里不要清理
+    if (sourceType === 'anich') return
+    void clearAutoAnichDanmaku()
+  }, [isHost, currentAnichEpisode, currentAnichTitle, sourceType])
 
   // 开关重开时重载当前时间轴并 seek
   useEffect(() => {
