@@ -358,11 +358,10 @@
           <div class="switch-row service-https-row"><div><strong id="service-https-title">使用 HTTPS</strong><p id="service-https-help">首次启用时自动签发本机证书。</p></div><button type="button" class="switch" id="service-https" role="switch" aria-labelledby="service-https-title" aria-describedby="service-https-help" aria-checked="${Boolean(c.https)}"></button></div>
           <div class="livekit-settings"><div class="settings-subheading"><h3>语音与共享媒体端口</h3></div>
             <div class="form-row triple"><div class="field udp-follow-field"><span>媒体 UDP</span><output id="livekit-udp-port" for="service-port">${esc(c.port)}</output></div>${field('livekit-tcp-port','媒体 TCP',c.livekitTcpPort ?? 3337)}</div>
-            <p class="field-note livekit-settings-note">媒体 UDP 跟随网页端口（同号不同协议），媒体 TCP 单开一个；改完保存后重启生效。</p>
           </div>
           <div class="form-actions">${button('保存配置','save-service','check','primary')}${state.server.pid ? button('重启使配置生效','restart','refresh') : ''}</div>
         </div>
-      </div><div class="panel section-title"><div><h2>${web ? '启动行为' : '窗口与系统托盘'}</h2>${web ? '' : `<p class="field-note">点击窗口关闭按钮只会隐藏到托盘并保持服务运行；退出请使用托盘菜单「退出并停止受管服务」。</p>` + toggle('launchAtLogin','登录 Windows 后自动启动控制台','')}${toggle('autoStart','打开控制台时自动启动服务','')}</div></div>${web ? '' : ui.backdropPanel()}</section>
+      </div><div class="panel section-title"><div><h2>${web ? '启动行为' : '窗口与系统托盘'}</h2>${web ? '' : toggle('launchAtLogin','登录 Windows 后自动启动控制台','')}${toggle('autoStart','打开控制台时自动启动服务','')}</div></div>${web ? '' : ui.backdropPanel()}</section>
       <aside class="panel"><div class="about-mark"><img src="app-icon.png" alt="ZViewer"><div><h2>ZViewer</h2><p>${web ? 'WEB GUI' : 'WINDOWS DESKTOP'}</p></div></div><div class="version">${esc(state.info.version)} <small>LOCAL BUILD</small></div><p class="settings-description">${web ? '配置保存在服务器数据目录，密钥加密保存。' : '配置保存在当前用户目录，FRP 密钥加密保存。'}</p><div class="panel-line"></div><div class="subheading">当前运行包</div><p class="runtime-path">${esc(state.server.root)}</p><div class="file-check"><span>后端</span><span>${state.info.runtime.backend ? '已检测到' : '缺失'}</span></div><div class="file-check"><span>FRP 客户端 0.71.1</span><span>${state.server.components?.frpc?.available ? '已下载' : '按需下载'}</span></div><div class="file-check"><span>ZViewerCLI</span><span>${state.server.cli?.available ? '已检测到' : '缺失'}</span></div><div class="file-check"><span>Cloudflare 组件</span><span>${state.server.components?.cloudflared?.available ? '已下载' : '按需下载'}</span></div><div class="file-check"><span>EasyTier 组件</span><span>${state.server.components?.easytier?.available ? '已下载' : '按需下载'}</span></div><div class="live-toolbar">${web ? '' : button('配置文件夹','open-data','folder')}${web ? '' : button('托盘菜单','tray-preview','tray')}</div></aside></div>`;
   }
   function logs() {
@@ -598,7 +597,7 @@
     else if (action === 'open-data') await command('open-data');
   }
   const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-generate','mesh-invite','mesh-cli-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh','quick-start','quick-stop']);
-  function cliValues() { return { port: $('#cli-port').value, autoStart: $('#cli-auto-start').getAttribute('aria-checked') === 'true', user: $('#cli-user').value.trim() }; }
+  function cliValues() { return { port: $('#cli-port').value, autoStart: $('#cli-auto-start').getAttribute('aria-checked') === 'true' }; }
   function meshValues() {
     return {
       networkName: ($('#mesh-name')?.value || '').trim(),
@@ -727,7 +726,7 @@
   document.addEventListener('input', event => {
     if (state.live && event.target.id === 'mesh-secret') { state.meshSecretDraft = event.target.value; return; }
     if (state.live && event.target.matches('#mesh-name,#mesh-peers,#mesh-port')) { state.meshDraft = meshValues(); return; }
-    if (state.live && event.target.matches('#cli-port,#cli-user')) { state.cliDraft = cliValues(); return; }
+    if (state.live && event.target.matches('#cli-port')) { state.cliDraft = cliValues(); return; }
     if (state.live && event.target.id === 'mesh-config-editor') {
       state.meshConfigDraft = event.target.value;
       state.meshConfigError = '';

@@ -517,11 +517,6 @@
     const supported = new Set(caps.supported || ['off']);
     const current = caps.mode || 'mica';
     const osLabel = caps.os === 'win11' ? 'Windows 11' : caps.os === 'win10' ? 'Windows 10' : '系统版本过低';
-    const note = caps.note || (caps.os === 'win11'
-      ? '云母跟随桌面壁纸着色，超级云母对比更强，亚克力是立体模糊。'
-      : caps.os === 'win10'
-        ? 'Windows 10 没有云母材质，选云母或超级云母会回退成亚克力。'
-        : '当前系统版本不支持背景材质，只能关闭。');
     const options = [['off', '关闭'], ['mica', '云母'], ['mica-alt', '超级云母'], ['acrylic', '亚克力']];
     return `<div class="panel backdrop-panel"><div class="panel-heading"><h2>窗口背景</h2><span class="pill">${osLabel}</span></div>` +
       `<div class="theme-choice backdrop-choice" role="group" aria-label="窗口背景材质">${options.map(([value, label]) => {
@@ -529,7 +524,7 @@
         // 系统不支持的档位置灰：点了也不生效，不如直接说明原因
         const unsupported = !supported.has(value);
         return `<button type="button" class="${active ? 'active' : ''}" data-action="window-backdrop" data-backdrop="${value}" aria-pressed="${active}"${unsupported ? ' disabled title="当前系统不支持该材质"' : ''}>${label}</button>`;
-      }).join('')}</div><p class="settings-description">${note}</p></div>`;
+      }).join('')}</div></div>`;
   }
   /**
    * 窗口内全屏：内嵌网页端铺满壳窗口（CSS 隐藏侧栏/顶栏/状态栏，标题栏保留以便
@@ -626,15 +621,12 @@
       `<div class="cli-layout"><section class="panel cli-settings"><div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('watch')}</span><div><h2>ZViewerCLI</h2><p class="cli-caption">哔哩哔哩高画质代理</p></div></div><span class="pill ${s.state === 'running' && live ? 'green' : ''}"><i></i>${esc(status)}</span></div>
         <p class="cli-copy">右侧扫码登录并连接服务器。</p>
         <div class="cli-address"><span>${icon('monitor')}仅本机访问</span><code>http://127.0.0.1:${esc(activePort)}</code></div>
-        ${live ? `<p class="cli-binding-status">${icon(s.connected ? 'check' : 'info')}${s.connected ? '已关联服务器' : s.state === 'running' ? '未关联服务器' : '启动后关联服务器'}</p>` : ''}
         <div class="cli-actions">${button(running ? '停止代理' : '启动代理', running ? 'cli-stop' : 'cli-start', running ? 'stop' : 'play', 'primary')}</div>
         <div class="panel-line"></div><div class="settings-subheading"><h3>代理配置</h3><span>下次启动生效</span></div>
-        <label class="field"><span>后端地址 · 自动跟随本地服务</span><input id="cli-backend-url" type="text" value="${esc(backendUrl)}" readonly autocomplete="off" spellcheck="false"></label>
-        <label class="field"><span>ZViewer 网页账号（可选）</span><input id="cli-user" type="text" maxlength="120" value="${esc(c.user || '')}" placeholder="可选，与网页端登录账号一致" autocomplete="off"></label>
+        <label class="field"><span>后端地址</span><input id="cli-backend-url" type="text" value="${esc(backendUrl)}" readonly autocomplete="off" spellcheck="false"></label>
         <label class="field cli-port-field"><span>代理监听端口</span><input id="cli-port" type="number" min="1" max="65535" value="${esc(c.port)}"></label>
         <div class="switch-row cli-auto-row"><div><strong id="cli-auto-title">随 ZViewer 服务启动</strong></div><button type="button" id="cli-auto-start" class="switch" role="switch" aria-labelledby="cli-auto-title" aria-checked="${Boolean(c.autoStart)}"></button></div>
         <div class="form-actions">${button('保存代理配置', 'cli-save', 'check', 'primary')}</div>
-        <p class="cli-config-note">Cookie 由内置 ZViewerCLI 管理。</p>
       </section><section class="panel cli-embed-panel"><div class="cli-embed-heading"><div><h2>内置代理设置</h2></div><span class="pill">${icon('lock')}本机</span></div>
         ${live && state.cliEmbedUrl ? `<iframe id="cli-settings-frame" src="${esc(state.cliEmbedUrl)}" title="ZViewerCLI 设置" sandbox="allow-scripts allow-forms allow-same-origin" referrerpolicy="no-referrer"></iframe>` : `<div class="cli-embed-placeholder"><span class="cli-placeholder-icon">${icon('settings')}</span><h3>${live ? '在控制台内完成配置' : '内置设置预览'}</h3><p>${!live ? '仅桌面版可用。' : !s.available ? '未检测到内置 CLI，请使用包含 ZViewerCLI 的完整运行包。' : s.state === 'running' ? '正在载入设置…' : '启动代理后在此处配置。'}</p></div>`}
         <div class="cli-embed-hint">启动代理 → 扫码登录 → 连接服务器</div>
@@ -809,11 +801,11 @@
     const v6Listening = config.bindHost === '::';
     const v6ServiceRunning = live && state.server?.backend === 'running';
     const v6CopyReady = Boolean(v6?.ok && v6Listening && v6ServiceRunning);
-    const v6Note = !v6Listening ? '当前服务未监听 IPv6，外部设备无法访问。请在应用设置把监听范围改为「所有地址 · IPv4 + IPv6」，保存后重启服务。' : !v6ServiceRunning ? '主服务尚未运行，请先启动服务。' : `已检测到 IPv6 出口；此地址仍需从外网验证。路由器与 Windows 防火墙需允许入站 ${port} 端口，HTTPS 还需在证书页按 IPv6 地址签发证书。`;
+    const v6Note = !v6Listening ? '当前服务未监听 IPv6，外部设备无法访问。请在应用设置把监听范围改为「所有地址 · IPv4 + IPv6」，保存后重启服务。' : !v6ServiceRunning ? '主服务尚未运行，请先启动服务。' : '';
     const v6Body = (!v6
       ? `<p class="connect-value is-empty">未检测</p><p class="connect-note">正在通过外部接口检测。</p>`
       : v6.ok
-        ? `<p class="connect-value"><code>${esc(v6Url)}</code></p><p class="connect-note">${esc(v6Note)}</p>`
+        ? `<p class="connect-value"><code>${esc(v6Url)}</code></p>${v6Note ? `<p class="connect-note">${esc(v6Note)}</p>` : ''}`
         : `<p class="connect-value is-empty">没有</p><p class="connect-note">${esc(v6.reason || '没有探测到公网 IPv6。')}</p>`) +
       `<p class="connect-hint">如果你有 IPv4 公网地址，那么应该不需要我教你其他的了。</p>`;
     const v6Actions = `${button(v6 ? '重新检测' : '检测 IPv6', 'probe-ipv6', 'refresh')}${v6CopyReady ? `<button class="btn" data-copy="${esc(v6Url)}">${icon('copy')}复制候选地址</button>` : v6?.ok ? `<button class="btn primary" data-nav="settings">${icon('settings')}配置监听范围</button>` : ''}`;
@@ -892,12 +884,12 @@
     const frpProviderCard = connectCard({
       name: 'network', title: '服务商 FRP', copy: '用服务商提供的公网节点做内网穿透，注册即用。',
       status: live ? frpStatus : '需注册', tone: frpState === 'registered' ? 'green' : '',
-      body: `<p class="connect-note">注册后把服务商给的地址、端口与密钥填进本机 FRP。带宽与域名由服务商决定，免费节点通常限速。</p>${linkList(connectLinks.frpProvider)}`
+      body: linkList(connectLinks.frpProvider)
     });
     const frpSelfCard = connectCard({
       name: 'server', title: '自建 FRP', copy: '在自己的 VPS 上运行 frps，端口与带宽完全自管。',
       status: live ? frpStatus : '需 VPS', tone: frpState === 'registered' ? 'green' : '',
-      body: `<p class="connect-note">自己的 VPS 运行 frps，端口与带宽自管，需自行放行映射端口。</p>${linkList(connectLinks.frpSelf)}`,
+      body: linkList(connectLinks.frpSelf),
       actions: `<button class="btn primary" data-nav="frp">${icon('arrow')}配置本机 FRP</button>`
     });
     const advancedOpen = Boolean(state.connectAdvancedOpen);
@@ -917,7 +909,7 @@
         })
       }${
         connectCard({
-          name: 'mesh', title: 'EasyTier 虚拟组网', copy: '本机直接加入虚拟局域网，外部设备按虚拟 IP 访问。',
+          name: 'mesh', title: 'EasyTier 虚拟组网', copy: '加入 EasyTier 虚拟局域网',
           status: meshStatus, tone: meshOnline ? 'green' : '',
           body: meshBody,
           actions: `<button class="btn primary" data-nav="mesh">${icon('arrow')}配置 EasyTier</button>`
