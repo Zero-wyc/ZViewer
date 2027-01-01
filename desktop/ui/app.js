@@ -773,7 +773,7 @@
     const es = live ? (state.server?.easyShare || {}) : { enabled: true, endpoint: 'https://api.zviewer.zero251.xyz', code: 'Ab3K9x', link: 'https://api.zviewer.zero251.xyz/#Ab3K9x', status: 'ready', secretSaved: true };
     const esStatusText = { disabled: '未配置', idle: '等待组网就绪', publishing: '正在发布…', confirming: '正在确认…', ready: '已发布', error: '发布失败' }[es.status] || (live ? '未配置' : '界面预览');
     const esTone = !live ? '' : es.status === 'ready' ? 'green' : es.status === 'error' ? 'orange' : '';
-    const esCodeDisplay = es.code ? `${es.code.slice(0, 3)}-${es.code.slice(3)}` : '未生成';
+    const esCodeDisplay = es.code || '未生成';
     const esEndpoint = es.endpoint || 'https://api.zviewer.zero251.xyz';
     const esStateNote = !live ? '桌面版会在 EasyTier 入网就绪后自动生成并发布提取码。'
       : es.status === 'error' && es.error ? ''

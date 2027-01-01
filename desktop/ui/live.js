@@ -163,7 +163,7 @@
     const shareCode = state.server?.easyShare?.code ? String(state.server.easyShare.code) : '';
     const shareLink = state.server?.easyShare?.link || '';
     const etShareHint = shareCode ? `<p class="beginner-address-hint">${icon('link')}<span>观众在 ZViewer CLI 主界面输入提取码即可自动入网；分享链接：<code>${esc(shareLink || shareCode)}</code></span></p>` : '';
-    const etExtra = `${shareCode ? `<span class="beginner-easyshare"><span>提取码</span><code>${esc(shareCode.slice(0, 3) + '-' + shareCode.slice(3))}</code><button class="btn beginner-copy" data-copy="${esc(shareCode)}">${icon('copy')}复制提取码</button><button class="btn beginner-copy" data-copy="${esc(shareLink || shareCode)}">${icon('link')}复制链接</button></span>` : ''}${etJoinButton}`;
+    const etExtra = `${shareCode ? `<span class="beginner-easyshare"><span>提取码</span><code>${esc(shareCode)}</code><button class="btn beginner-copy" data-copy="${esc(shareCode)}">${icon('copy')}复制提取码</button><button class="btn beginner-copy" data-copy="${esc(shareLink || shareCode)}">${icon('link')}复制链接</button></span>` : ''}${etJoinButton}`;
     const etCertHint = meshUrl && scheme === 'https'
       ? `<p class="beginner-address-hint">${icon('lock')}<span>使用本机自签 HTTPS 证书：朋友首次用浏览器打开会提示「不受信任」，点「高级 → 继续前往」即可访问。</span></p>`
       : '';
