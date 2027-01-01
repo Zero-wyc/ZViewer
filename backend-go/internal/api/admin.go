@@ -802,7 +802,7 @@ type adminSettingsDTO struct {
 	// 房间界面的两个悬浮入口开关，不写库，落在 config/ui-prefs.json
 	ShowVoiceChatButton bool `json:"showVoiceChatButton"`
 	ShowTrafficPanel    bool `json:"showTrafficPanel"`
-	// Live2DEnabled 控制房间是否显示悬浮角色，不写库，落在 config/ui-prefs.json，默认开启
+	// Live2DEnabled 控制房间是否显示悬浮角色，不写库，落在 config/ui-prefs.json，默认关闭
 	Live2DEnabled bool `json:"live2dEnabled"`
 	// AllowCliHostResolve 控制 CLI 能否使用房主的 B 站身份解析，不写库，落在 config/cli-prefs.json
 	AllowCliHostResolve bool `json:"allowCliHostResolve"`

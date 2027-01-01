@@ -5,8 +5,6 @@ package api
 // 落在 `<config>/ui-prefs.json` 而不是数据库：`system_settings` 是整行表，多一列会让
 // 存量库的 SELECT 失败（启动即炸），而 `--init-db` 只服务空库。config/ 在自动更新时
 // 会被备份还原。
-//
-// live2dEnabled 独立于 betaFeaturesEnabled，否则关影片推送面板会连带关掉房间角色
 
 import (
 	"encoding/json"
@@ -16,12 +14,12 @@ import (
 
 const uiPrefsFileName = "ui-prefs.json"
 
-// uiPrefs 用指针区分「字段缺失」：缺失按默认（显示）处理，老安装升级上来不会
-// 被静默关掉入口
+// uiPrefs 用指针区分「字段缺失」：缺失按默认处理（语音/流量入口默认显示，
+// Live2D 角色默认关闭）
 type uiPrefs struct {
 	ShowVoiceChatButton *bool `json:"showVoiceChatButton"`
 	ShowTrafficPanel    *bool `json:"showTrafficPanel"`
-	// Live2DEnabled 控制房间里是否出现悬浮角色（右下角圆钮 + 画面底部模型），默认开
+	// Live2DEnabled 控制房间里是否出现悬浮角色（右下角圆钮 + 画面底部模型），默认关闭
 	Live2DEnabled *bool `json:"live2dEnabled"`
 }
 
@@ -36,13 +34,13 @@ func uiPrefsPath(configDir string) string {
 	return filepath.Join(configDir, uiPrefsFileName)
 }
 
-// readUIPrefs 读取偏好；文件缺失或格式不对时按「都显示」处理。
+// readUIPrefs 读取偏好；文件缺失或格式不对时按默认值处理。
 // 读失败不报错：只影响界面上是否显示悬浮按钮，不该把设置页拦死
 func readUIPrefs(configDir string) UIPrefs {
 	prefs := UIPrefs{
 		ShowVoiceChatButton: true,
 		ShowTrafficPanel:    true,
-		Live2DEnabled:       true,
+		Live2DEnabled:       false,
 	}
 	raw, err := os.ReadFile(uiPrefsPath(configDir))
 	if err != nil {
@@ -92,7 +90,7 @@ func (s *Server) uiPrefs() UIPrefs {
 		return UIPrefs{
 			ShowVoiceChatButton: true,
 			ShowTrafficPanel:    true,
-			Live2DEnabled:       true,
+			Live2DEnabled:       false,
 		}
 	}
 	return readUIPrefs(s.Cfg.ConfigDir)

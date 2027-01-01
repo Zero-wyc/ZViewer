@@ -349,52 +349,23 @@ export function SettingsTab({
           </div>
 
           <Title level={5} className="mb-4 mt-6">
-            {t('Beta 功能')}
+            {t('房间角色')}
           </Title>
-          <div className="mb-6">
+          <div className="mb-6 max-w-md">
             <Switch
-              label={t(
-                '启用 Beta 功能（Kazumi / AniSubs 番剧源 / 房间角色 / 全网搜片 / Twitch 直播）'
-              )}
-              checked={settings.betaFeaturesEnabled}
+              label={t('显示房间角色')}
+              checked={settings.live2dEnabled}
               onChange={(e) =>
                 onSettingsChange((prev) => ({
                   ...prev,
-                  betaFeaturesEnabled: e.target.checked,
+                  live2dEnabled: e.target.checked,
                 }))
               }
             />
             <p className="mt-1.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              {t(
-                '关闭后隐藏 Kazumi、AniSubs 番剧源、房间里的 Live2D 角色、「全网搜片」（房间内的搜片入口与管理页标签一并收起），以及「Twitch 直播」数据源。'
-              )}
+              {t('关闭后房间里不显示 Live2D 角色，也不加载渲染引擎。')}
             </p>
           </div>
-
-          {settings.betaFeaturesEnabled && (
-            <>
-              <Title level={5} className="mb-4 mt-6">
-                {t('房间角色')}
-              </Title>
-              <div className="mb-6 max-w-md">
-                <Switch
-                  label={t('显示房间角色')}
-                  checked={settings.live2dEnabled}
-                  onChange={(e) =>
-                    onSettingsChange((prev) => ({
-                      ...prev,
-                      live2dEnabled: e.target.checked,
-                    }))
-                  }
-                />
-                <p className="mt-1.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                  {t(
-                    '关闭后房间里不显示 Live2D 角色，也不加载渲染引擎。仅在 Beta 功能开启时生效。'
-                  )}
-                </p>
-              </div>
-            </>
-          )}
 
           <Title level={5} className="mb-4 mt-6">
             {t('服务器 DASH 流')}

@@ -83,12 +83,9 @@ function RoomPage() {
   const showTrafficPanel = useSystemSettingsStore(
     (state) => state.showTrafficPanel
   )
-  // 角色显示需 Beta 与 live2dEnabled 同时开启；读公开设置，管理员改后需刷新生效
+  // 角色显示由 live2dEnabled 决定；读公开设置，管理员改后需刷新生效
   const live2dEnabled = useSystemSettingsStore((state) => state.live2dEnabled)
-  const betaFeaturesEnabled = useSystemSettingsStore(
-    (state) => state.betaFeaturesEnabled
-  )
-  const showRoomCharacter = betaFeaturesEnabled && live2dEnabled
+  const showRoomCharacter = live2dEnabled
 
   const storeMode = useRoomStore((state) => state.mode)
   // 共享中才显示共享设置卡片
@@ -161,7 +158,7 @@ function RoomPage() {
   // 房主直接拉取；观众等 join-approved 再更新，避免审批前 403
   useRoomMoviePermission(socket, roomId, isHost)
 
-  // 补拉一次公开设置，避免启动时拉取失败导致 Beta 功能整段会话不可见
+  // 补拉一次公开设置，避免启动时拉取失败导致房间角色等开关整段会话不可见
   const fetchSettings = useSystemSettingsStore((state) => state.fetchSettings)
   useEffect(() => {
     void fetchSettings()
@@ -473,7 +470,7 @@ function RoomPage() {
   let pageBody: ReactNode
 
   if (isHost) {
-    // 一起听默认可用，无需 Beta 开关；语音与流量面板照常叠加
+    // 一起听；语音与流量面板照常叠加
     const isListenTogether = mode === 'listen-together'
 
     // 不套 RoomLayout 外框
@@ -581,7 +578,7 @@ function RoomPage() {
         />
       )
 
-      // Beta 关闭时走提示页，无需 Provider
+      // 房主端一起看：布局上叠加语音与流量面板
       pageBody = (
         <>
           {roomLayout}
@@ -616,8 +613,7 @@ function RoomPage() {
     <>
       {pageBody}
       {/* 独立悬浮层：不随模式或换片卸载，房主与观众共用一份实现
-          Beta 关闭时整个宿主不挂载，事件订阅与约 1MB 引擎都不加载
-          Beta 打开后再由「显示房间角色」决定具体房间是否显示
+          由「显示房间角色」开关决定是否挂载与加载引擎
           条件挂载而非宿主内提前 return
           后者仍会拉下模块 */}
       {showRoomCharacter && (

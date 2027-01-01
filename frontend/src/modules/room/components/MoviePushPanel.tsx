@@ -92,7 +92,6 @@ import {
   type MountType,
 } from '@/modules/mounts'
 import { useAuthStore } from '@/store/authStore'
-import { useSystemSettingsStore } from '@/store/systemSettingsStore'
 import { cn } from '@/lib/utils'
 import {
   BilibiliSourceForm,
@@ -109,7 +108,6 @@ import {
 } from './source-forms'
 import {
   ALL_SOURCE_OPTIONS,
-  BETA_ONLY_OPTIONS,
   CRAWLER_SEARCH_VALUE,
   CRAWL_GROUP_SOURCES,
   CRAWL_LIBRARY_OPTIONS,
@@ -139,7 +137,6 @@ interface MoviePushPanelProps {
 
 export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   const userRole = useAuthStore((state) => state.user?.role)
-  const { betaFeaturesEnabled, fetchSettings } = useSystemSettingsStore()
   const addMovieStore = useRoomStore((state) => state.addMovie)
   const fetchMovies = useRoomStore((state) => state.fetchMovies)
   const setPendingPreviewPlay = useRoomStore(
@@ -260,27 +257,6 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   const [biliSearchOpen, setBiliSearchOpen] = useState(false)
   const [twitchSearchOpen, setTwitchSearchOpen] = useState(false)
   const [crawlerSearchOpen, setCrawlerSearchOpen] = useState(false)
-
-  useEffect(() => {
-    void fetchSettings()
-  }, [fetchSettings])
-
-  useEffect(() => {
-    if (
-      !betaFeaturesEnabled &&
-      (sourceType === 'anime' ||
-        sourceType === 'kazumi' ||
-        sourceType === 'anich' ||
-        sourceType === 'cms' ||
-        sourceType === 'hghub' ||
-        sourceType === 'twitch' ||
-        sourceType === 'crawler')
-    ) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- 仅在 betaFeaturesEnabled 切换时回退一次，非每次渲染触发
-      setSourceType('bilibili')
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [betaFeaturesEnabled])
 
   useEffect(() => {
     setResolvedMovie(null)
@@ -1710,8 +1686,6 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                 (!opt.rootOnly || userRole === 'root') &&
                 // 内置库由「全网搜片」子源选择，顶层不单列
                 !CRAWL_GROUP_SOURCES.has(opt.value) &&
-                // Beta 关闭时番剧源、全网搜片与 Twitch 直播不显示
-                (betaFeaturesEnabled || !BETA_ONLY_OPTIONS.has(opt.value)) &&
                 // 挂载类型需有对应挂载才显示
                 !(
                   ['webdav', 'ftp', 'openlist', 'emby', 'jellyfin'].includes(

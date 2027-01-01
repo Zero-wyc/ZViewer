@@ -1,21 +1,9 @@
 import type { SourceType } from './source-forms'
 
-/** 推送面板的数据源目录：选项、Beta 门控、全网搜片分组映射 */
+/** 推送面板的数据源目录：选项、全网搜片分组映射 */
 
 /** 全网搜片是动作项不是数据源；onChange 单独拦截，不会改变受控的 sourceType */
 export const CRAWLER_SEARCH_VALUE = '__crawler-search__'
-
-/** 仅 Beta 模式出现的选项：番剧源三件套、全网搜片与 Twitch 直播 */
-export const BETA_ONLY_OPTIONS = new Set<string>([
-  'anime',
-  'kazumi',
-  'anich',
-  'cms',
-  'hghub',
-  // Twitch 直播：国内需域前置直连，稳定性仍在观察，先按 Beta 功能门控
-  'twitch',
-  CRAWLER_SEARCH_VALUE,
-])
 
 /** 全网搜片的子源映射：子源决定走哪个库，sourceType 映射回原有播放链 */
 export type CrawlLibrary = 'local' | 'anisubs' | 'kazumi' | 'cms' | 'hghub'

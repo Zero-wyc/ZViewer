@@ -40,7 +40,7 @@ export default function AdminPage() {
   const { isAuthenticated, user } = useAuthStore()
   const {
     invalidate: invalidateSystemSettings,
-    // 公开设置拉取，供各页面读取 betaFeaturesEnabled
+    // 公开设置拉取，供各页面读取房间角色等公开开关
     fetchSettings: fetchPublicSettings,
   } = useSystemSettingsStore()
   const [activeTab, setActiveTab] = useState<
@@ -55,8 +55,7 @@ export default function AdminPage() {
     registrationMode: 'approval',
     roomCreationMode: 'admin-only',
     roomPermissionMatrix: null,
-    betaFeaturesEnabled: false,
-    live2dEnabled: true,
+    live2dEnabled: false,
     dashDisabled: false,
     bilibiliDefaultParseMode: 'mp4',
     bilibiliPgcDefaultMode: 'mp4',
@@ -395,7 +394,6 @@ export default function AdminPage() {
         roomDefaultMusicVolume: settings.roomDefaultMusicVolume,
         registrationMode: settings.registrationMode,
         roomCreationMode: settings.roomCreationMode,
-        betaFeaturesEnabled: settings.betaFeaturesEnabled,
         dashDisabled: settings.dashDisabled,
         bilibiliDefaultParseMode: settings.bilibiliDefaultParseMode,
         bilibiliPgcDefaultMode: settings.bilibiliPgcDefaultMode,
@@ -530,16 +528,11 @@ export default function AdminPage() {
               label: t('房间管理'),
               icon: <LayoutDashboard className="h-4 w-4" />,
             },
-            // 全网搜片为 Beta 功能，关闭时不出现
-            ...(settings.betaFeaturesEnabled
-              ? [
-                  {
-                    value: 'crawler',
-                    label: t('全网搜片'),
-                    icon: <Globe2 className="h-4 w-4" />,
-                  },
-                ]
-              : []),
+            {
+              value: 'crawler',
+              label: t('全网搜片'),
+              icon: <Globe2 className="h-4 w-4" />,
+            },
             {
               value: 'settings',
               label: t('基础设置'),

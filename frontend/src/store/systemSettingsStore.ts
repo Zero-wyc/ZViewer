@@ -24,7 +24,6 @@ export interface SystemSettings {
   roomCreationMode: RoomCreationMode
   /** 可执行动作权限矩阵；null 时为房管和管理员允许、普通用户禁止 */
   roomPermissionMatrix: PermissionMatrix | null
-  betaFeaturesEnabled: boolean
   /** 禁用服务器端 DASH，强制 MP4（仅服务器端，不影响 CLI） */
   dashDisabled: boolean
   /** 添加 B站影片时的默认解析模式，未单独配置解析偏好时使用 */
@@ -45,7 +44,7 @@ export interface SystemSettings {
   showVoiceChatButton: boolean
   /** 房间左下角显示流量统计入口（config/ui-prefs.json） */
   showTrafficPanel: boolean
-  /** 房间内显示 Live2D 悬浮角色（config/ui-prefs.json） */
+  /** 房间内显示 Live2D 悬浮角色（config/ui-prefs.json），默认关闭 */
   live2dEnabled: boolean
   /** 后端本地版本号，public-settings 下发，用于公告的版本更新判定 */
   appVersion: string
@@ -62,7 +61,7 @@ interface SystemSettingsState extends SystemSettings {
   loading: boolean
   fetched: boolean
   /**
-   * 拉取公开设置，无需鉴权，仅含 registrationMode / roomCreationMode / betaFeaturesEnabled
+   * 拉取公开设置，无需鉴权，仅含 registrationMode / roomCreationMode 等公开项
    *
    * App 启动时调用，HomePage 据此决定是否显示「开始共享」
    */
@@ -81,7 +80,6 @@ const DEFAULT_SETTINGS: SystemSettings = {
   registrationMode: 'approval',
   roomCreationMode: 'admin-only',
   roomPermissionMatrix: null,
-  betaFeaturesEnabled: false,
   dashDisabled: false,
   bilibiliDefaultParseMode: 'mp4',
   bilibiliPgcDefaultMode: 'mp4',
@@ -92,7 +90,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   announceAutoPopupOnUpdate: true,
   showVoiceChatButton: true,
   showTrafficPanel: true,
-  live2dEnabled: true,
+  live2dEnabled: false,
   appVersion: '',
   desktopManaged: false,
   dataSourceConfig: null,

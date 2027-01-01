@@ -103,8 +103,7 @@ export interface AdminSettings {
   registrationMode: RegistrationMode
   roomCreationMode: RoomCreationMode
   roomPermissionMatrix: PermissionMatrix | null
-  betaFeaturesEnabled: boolean
-  /** 房间里显示 Live2D 悬浮角色（config/ui-prefs.json，默认开启） */
+  /** 房间里显示 Live2D 悬浮角色（config/ui-prefs.json，默认关闭） */
   live2dEnabled: boolean
   dashDisabled: boolean
   /** 添加 B站影片时的默认解析模式，未单独配置时使用 */
