@@ -64,7 +64,8 @@ func (h *htmlHost) wrap(node *html.Node) *goja.Object {
 	_ = object.Set("tag", tag)
 
 	_ = object.Set("select", func(call goja.FunctionCall) goja.Value {
-		selector, compileErr := cascadia.Parse(call.Argument(0).String())
+		// 插件里大量使用逗号分组选择器（".a, .b"），Parse 只认单个选择器
+		selector, compileErr := cascadia.ParseGroup(call.Argument(0).String())
 		if compileErr != nil {
 			panic(h.vm.NewTypeError("选择器不合法：" + compileErr.Error()))
 		}
@@ -82,7 +83,8 @@ func (h *htmlHost) wrap(node *html.Node) *goja.Object {
 	})
 
 	_ = object.Set("first", func(call goja.FunctionCall) goja.Value {
-		selector, compileErr := cascadia.Parse(call.Argument(0).String())
+		// 与 select 保持一致，first 也可能传分组选择器
+		selector, compileErr := cascadia.ParseGroup(call.Argument(0).String())
 		if compileErr != nil {
 			panic(h.vm.NewTypeError("选择器不合法：" + compileErr.Error()))
 		}

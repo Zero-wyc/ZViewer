@@ -82,6 +82,15 @@ func (p *Provider) requestVodListWithError(ctx context.Context, params map[strin
 			List []map[string]any `json:"list"`
 		}
 		if err := json.Unmarshal([]byte(result.Body), &payload); err != nil {
+			// 不少采集站对不支持的搜索直接返回纯文本（如「暂不支持搜索」），
+			// 报成非法 JSON 的字节错误会让人以为是解析 bug，这里把原文片段带出来
+			text := []rune(strings.TrimSpace(result.Body))
+			if len(text) > 40 {
+				text = text[:40]
+			}
+			if len(text) > 0 && text[0] != '{' && text[0] != '[' {
+				return nil, fmt.Errorf("返回内容不是合法 JSON（站点可能不支持搜索）: %s", string(text))
+			}
 			return nil, fmt.Errorf("返回内容不是合法 JSON: %v", err)
 		}
 		return payload.List, nil

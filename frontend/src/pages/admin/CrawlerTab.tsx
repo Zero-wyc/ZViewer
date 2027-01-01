@@ -410,16 +410,94 @@ export function CrawlerTab() {
     []
   )
 
-  /** 规则直接删，内置库源记入移除名单 */
+  /** 规则直接删，内置库源记入移除名单；移除前复核一次，只删两次都失败的条目 */
   const runAutoRemove = useCallback(async () => {
     if (failedRules.length === 0 && failedSources.length === 0) return
     setRemoving(true)
     try {
+      // 探测有网络抖动，单次失败可能误伤刚超时的好源；复核仍失败才移除
+      let rulesToRemove = failedRules
       if (failedRules.length > 0) {
+        const res = await apiFetch('/api/crawler/availability', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'rules',
+            ids: failedRules.map((rule) => rule.id),
+          }),
+        })
+        const data = (await res.json()) as {
+          success?: boolean
+          items?: AvailabilityItem[]
+          message?: string
+        }
+        if (!res.ok || !data.success) {
+          message.error(data.message ?? t('检测失败'))
+          return
+        }
+        const items = data.items ?? []
+        setAvailability((prev) => {
+          const next = { ...prev }
+          for (const item of items) next[availabilityKey(item)] = item
+          return next
+        })
+        const stillFailed = new Set(
+          items.filter(isFailedAvailability).map((item) => item.id)
+        )
+        rulesToRemove = failedRules.filter((rule) => stillFailed.has(rule.id))
+      }
+
+      let sourcesToRemove: typeof failedSources = []
+      for (const library of libraries) {
+        const failed = failedSources.filter(
+          ({ library: row }) => row.id === library.id
+        )
+        if (failed.length === 0) continue
+        const res = await apiFetch('/api/crawler/availability', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'sources',
+            library: library.id,
+            ids: failed.map(({ source }) => source.id),
+          }),
+        })
+        const data = (await res.json()) as {
+          success?: boolean
+          items?: AvailabilityItem[]
+          message?: string
+        }
+        if (!res.ok || !data.success) {
+          message.error(data.message ?? t('检测失败'))
+          return
+        }
+        const items = data.items ?? []
+        setAvailability((prev) => {
+          const next = { ...prev }
+          for (const item of items) next[availabilityKey(item)] = item
+          return next
+        })
+        const stillFailed = new Set(
+          items.filter(isFailedAvailability).map((item) => item.id)
+        )
+        sourcesToRemove = sourcesToRemove.concat(
+          failed.filter(({ source }) => stillFailed.has(source.id))
+        )
+      }
+
+      const removeCount = rulesToRemove.length + sourcesToRemove.length
+      if (removeCount === 0) {
+        message.success(t('检测完成，全部可用'))
+        setRemoveConfirm(false)
+        await loadAll()
+        return
+      }
+
+      if (rulesToRemove.length > 0) {
         const res = await apiFetch('/api/crawler/rules/batch-delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids: failedRules.map((rule) => rule.id) }),
+          body: JSON.stringify({ ids: rulesToRemove.map((rule) => rule.id) }),
         })
         const data = (await res.json()) as {
           success?: boolean
@@ -431,7 +509,7 @@ export function CrawlerTab() {
         }
       }
       for (const library of libraries) {
-        const failed = failedSources.filter(
+        const failed = sourcesToRemove.filter(
           ({ library: row }) => row.id === library.id
         )
         if (failed.length === 0) continue
@@ -469,7 +547,7 @@ export function CrawlerTab() {
       }
       message.success(
         t('已移除 {{count}} 个不可用项', {
-          count: failedRules.length + failedSources.length,
+          count: removeCount,
         })
       )
       setRemoveConfirm(false)

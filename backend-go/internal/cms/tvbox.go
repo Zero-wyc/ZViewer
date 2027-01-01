@@ -86,6 +86,22 @@ func ExtractSite(entry map[string]any) (Site, bool) {
 	return Site{Key: key, Name: name, API: api, Searchable: searchable}, true
 }
 
+// canonicalAPIKey 把采集接口地址归一化成去重键
+//
+// 同一个 TVBox 配置常被写成官方地址 + 镜像两份，两份站点列表完全一致；
+// 忽略协议/域名大小写、末尾斜杠与 ac 参数后作为键，避免同一站点在来源库出现两次
+func canonicalAPIKey(api string) string {
+	trimmed := strings.TrimSpace(api)
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" {
+		return trimmed
+	}
+	query := parsed.Query()
+	query.Del("ac")
+	return strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host) +
+		strings.TrimSuffix(parsed.Path, "/") + "?" + query.Encode()
+}
+
 // configLoader 是带 TTL、单飞与过期回退的配置加载器
 type configLoader struct {
 	mu       sync.Mutex

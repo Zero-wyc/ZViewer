@@ -57,3 +57,17 @@ func TestSearchProbeExposesInvalidJSON(t *testing.T) {
 		t.Fatal("非法 JSON 应被探测判为失败")
 	}
 }
+
+// 站点白纸黑字返回「暂不支持搜索」时要能看出是站点限制，而不是解析出错
+func TestSearchProbeExplainsSearchUnsupported(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "暂不支持搜索")
+	}))
+	defer server.Close()
+
+	provider := NewProvider(Site{Key: "no-search", Name: "禁搜站", API: server.URL + "/api.php/provide/vod"})
+	_, err := provider.SearchProbe(context.Background(), "动漫")
+	if err == nil || !strings.Contains(err.Error(), "暂不支持搜索") || !strings.Contains(err.Error(), "可能不支持搜索") {
+		t.Fatalf("错误信息应指出站点不支持搜索，实际: %v", err)
+	}
+}

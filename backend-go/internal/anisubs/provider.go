@@ -6,8 +6,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-
-	"zviewer/backend/internal/netutil"
 )
 
 // web-selector provider
@@ -45,7 +43,7 @@ func (p *webSelectorProvider) Search(ctx context.Context, keyword string) ([]Sea
 		return []SearchResult{}, nil
 	}
 
-	searchURL := strings.ReplaceAll(p.config.SearchURL, "{keyword}", netutil.EncodeURIComponent(term))
+	searchURL := buildProviderSearchURL(p.config.SearchURL, term)
 	html, err := fetchHTML(ctx, searchURL, p.cookies())
 	if err != nil {
 		return nil, err

@@ -110,6 +110,7 @@ func (s *Service) Providers(ctx context.Context) ([]*Provider, error) {
 	// 空表不缓存，配置刚补上时下一次请求要能立刻生效
 	built := make(map[string]*Provider, 16)
 	builtOrder := make([]string, 0, 16)
+	seenAPI := make(map[string]struct{}, 16)
 	for configIndex, configURL := range urls {
 		sites, err := s.loader.Load(ctx, configURL, false)
 		if err != nil {
@@ -117,6 +118,12 @@ func (s *Service) Providers(ctx context.Context) ([]*Provider, error) {
 			continue
 		}
 		for _, site := range sites {
+			// 多个配置地址（官方 + 镜像）常给出同一批站点，按 API 地址只保留首个
+			apiKey := canonicalAPIKey(site.API)
+			if _, exists := seenAPI[apiKey]; exists {
+				continue
+			}
+			seenAPI[apiKey] = struct{}{}
 			key := fmt.Sprintf("cms%d_%s", configIndex, site.Key)
 			// 重复 key（同配置内 / 跨配置碰撞）时追加序号保证唯一
 			if _, exists := built[key]; exists {

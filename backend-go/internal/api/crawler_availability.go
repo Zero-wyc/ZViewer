@@ -21,10 +21,13 @@ var errCrawlerSourceMissing = errors.New("源已不存在或配置已变更")
 
 const (
 	crawlerProbeKeywordDefault = "动漫"
-	// 探测超时必须不小于各执行器的抓取上限（ani-subs 20s、Kazumi 20s、CMS 15s）
-	// 否则慢源会被判成检测超时并自动移除
-	crawlerProbeTimeout     = 25 * time.Second
-	crawlerProbeConcurrency = 4
+	// 探测超时必须大于各执行器的最坏耗时，否则慢源会先被探测判超时、再被「自动移除」误删：
+	// 爬虫抓取 25s × (1 次重试 + 1) + 退避 ≈ 50.6s，TVBox 单站 15s 且会依次尝试 ac=videolist / detail，
+	// hghub 单次请求 20s。这里取 60s 覆盖全部执行器。
+	crawlerProbeTimeout = 60 * time.Second
+	// 探测总预算要留够「慢源逐个跑到超时」的时间，单个源 60s、并发 4，最坏情况远不止 3 分钟
+	crawlerProbeTimeoutBudget = 10 * time.Minute
+	crawlerProbeConcurrency   = 4
 )
 
 type crawlerAvailabilityBody struct {
@@ -57,7 +60,7 @@ func (s *Server) handleCrawlerAvailability(w http.ResponseWriter, r *http.Reques
 	if keyword == "" {
 		keyword = crawlerProbeKeywordDefault
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), crawlerProbeTimeoutBudget)
 	defer cancel()
 
 	var items []crawlerAvailabilityItem
