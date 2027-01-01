@@ -294,7 +294,7 @@
       livekitTcpPort: $('#livekit-tcp-port').value
     };
   }
-  // 网页端访问卡片：显示局域网访问地址、监听地址与密码状态。
+  // 网页控制台卡片：只展示本机回环访问地址、监听地址与账号状态。
   // 桌面模式没有这张卡片（渲染入口处按 state.info.web 分支），因此不会影响现有布局。
   function webAccessPanel() {
     const web = state.info?.web === true;
@@ -312,23 +312,25 @@
     // 服务端给的 bind 已经是 "host:port"（net.JoinHostPort），不要再拼端口。
     const bind = gui.bind || '';
     const isLoopbackURL = url => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])([:\/]|$)/i.test(url);
-    // 每条地址后面带「复制链接」：桌面端可以把网页版 GUI 地址拷到别的浏览器。
-    const rows = urls.map(url => '<div class="web-access-row"><a class="web-access-url" href="' + esc(url) + '" data-external="' + esc(url) + '"><span>' + esc(url) + '</span><span class="web-access-tag">' + (isLoopbackURL(url) ? '本机' : '局域网') + '</span></a><button class="text-button" data-copy="' + esc(url) + '">' + icon('copy') + '复制</button></div>').join('');
-    const list = urls.length
+    // 卡片只保留本机回环地址（127.0.0.1:端口），不再列出局域网地址。
+    const localURL = urls.find(isLoopbackURL) || '';
+    // 地址后面带「复制链接」：桌面端可以把网页控制台地址拷到别的浏览器。
+    const rows = localURL ? '<div class="web-access-row"><a class="web-access-url" href="' + esc(localURL) + '" data-external="' + esc(localURL) + '"><span>' + esc(localURL) + '</span><span class="web-access-tag">本机</span></a><button class="text-button" data-copy="' + esc(localURL) + '">' + icon('copy') + '复制</button></div>' : '';
+    const list = localURL
       ? '<div class="web-access-list">' + rows + '</div>'
       : '<span class="field-note">' + (
           available
             ? '还没有可访问地址：请确认「网页与信令监听范围」不是仅回环，改完保存并重启服务。'
             : gui.starting
-              ? '网页版 GUI 正在启动，稍后会自动刷新。'
-              : '网页版 GUI 未启动：' + esc(gui.error || '端口可能被占用或服务初始化失败，详见「运行日志」。')
+              ? '网页控制台正在启动，稍后会自动刷新。'
+              : '网页控制台未启动：' + esc(gui.error || '端口可能被占用或服务初始化失败，详见「运行日志」。')
         ) + '</span>';
     const localOnly = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(bind);
     // 登录账号来自后端数据库：databaseReady=false 说明库还没初始化，走 root/root 兜底。
     const accountPill = gui.databaseReady === false
       ? '<span class="pill"><i></i>未初始化 · root/root</span>'
       : '<span class="pill green"><i></i>超管账号</span>';
-    const title = web ? '网页端访问' : '网页版 GUI';
+    const title = '网页控制台';
     const authURL = urls[0] ? urls[0].replace(/\/+$/, '') + '/web/auth.html' : '';
     const authButton = web
       ? '<a class="btn" href="/web/auth.html" target="_blank" rel="noopener">' + icon('lock') + '账号与访问</a>'
