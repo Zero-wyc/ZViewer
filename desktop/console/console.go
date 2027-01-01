@@ -485,6 +485,13 @@ func (c *Console) dispatch(h Host, action string, payload map[string]any) (any, 
 		}
 		c.emitUpdate()
 		return result, nil
+	case "easyshare-rotate":
+		result, err := c.ctrl.RotateEasyShare()
+		if err != nil {
+			return nil, err
+		}
+		c.emitUpdate()
+		return result, nil
 	case "mesh-config":
 		return c.ctrl.MeshConfigFile()
 	case "mesh-config-save":

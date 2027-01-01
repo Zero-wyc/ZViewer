@@ -454,3 +454,59 @@ func TestPublishEasyShareDisabledSendsNothing(t *testing.T) {
 		t.Fatalf("状态应为 disabled: %+v", c.EasyShareSnapshot())
 	}
 }
+
+func TestRotateEasyShare(t *testing.T) {
+	secret := embeddedEasyShareWriteSecret()
+	fake := newFakeEasyShareServer(t, secret)
+	c := newEasyShareTestController(t, fake.server.URL, secret)
+	hint := testEasyShareHint()
+
+	c.tryPublishEasyShare(hint)
+	first := c.EasyShareSnapshot()
+	if first.Status != "ready" || first.Code == "" {
+		t.Fatalf("首次发布未就绪: %+v", first)
+	}
+	oldID := EasyShareID(first.Code)
+
+	if _, err := c.RotateEasyShare(); err != nil {
+		t.Fatalf("RotateEasyShare: %v", err)
+	}
+	fake.mu.Lock()
+	oldRecord := fake.records[oldID]
+	fake.mu.Unlock()
+	if oldRecord == "" {
+		t.Fatal("旧记录应保留（承载作废占位密文）")
+	}
+	if _, err := decryptEasyShare(first.Code, oldRecord); err == nil {
+		t.Fatal("旧提取码仍能解密，应已失效")
+	}
+	afterRotate := c.EasyShareSnapshot()
+	if afterRotate.Code != "" || afterRotate.Status == "ready" {
+		t.Fatalf("轮换后旧提取码应清空: %+v", afterRotate)
+	}
+
+	// 组网已就绪时再次触发：应生成新码并完成发布
+	c.tryPublishEasyShare(hint)
+	next := c.EasyShareSnapshot()
+	if next.Status != "ready" || next.Code == "" || next.Code == first.Code {
+		t.Fatalf("轮换后应发布新提取码: %+v", next)
+	}
+	fake.mu.Lock()
+	newRecord := fake.records[EasyShareID(next.Code)]
+	fake.mu.Unlock()
+	if decoded, err := decryptEasyShare(next.Code, newRecord); err != nil || decoded.NetworkName != hint.NetworkName {
+		t.Fatalf("新提取码记录异常: %+v %v", decoded, err)
+	}
+}
+
+func TestRotateEasyShareRequiresEnabled(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(dir, dir, b64Cipher{})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	c := &Controller{dir: dir, store: store, events: []Event{}}
+	if _, err := c.RotateEasyShare(); err == nil {
+		t.Fatal("未启用分享时应拒绝轮换")
+	}
+}

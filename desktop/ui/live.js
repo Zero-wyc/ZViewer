@@ -428,7 +428,7 @@
   // 小白启动页只关心这些字段：编排进度、隧道/组网状态、组件下载进度与监听配置。
   function beginnerKey(snapshot) {
     const q = snapshot?.quickStart || {}, t = snapshot?.tunnel || {}, m = snapshot?.mesh || {}, comp = snapshot?.components || {}, c = snapshot?.active || snapshot?.config || {};
-    return JSON.stringify([snapshot?.backend, q.active, q.stopping, q.step, q.message, q.error, t.state, t.url, t.health, t.message, t.latencyMs, t.refreshCount, m.state, m.virtualIp, m.accessUrl, m.message, comp.cloudflared?.available, comp.cloudflared?.state, comp.cloudflared?.progress, comp.cloudflared?.message, comp.easytier?.available, comp.easytier?.state, comp.easytier?.progress, comp.easytier?.message, c.port, c.https, c.bindHost, snapshot?.easyShare?.code, snapshot?.easyShare?.status, snapshot?.easyShare?.link]);
+    return JSON.stringify([snapshot?.backend, q.active, q.stopping, q.step, q.message, q.error, t.state, t.url, t.health, t.message, t.latencyMs, t.refreshCount, m.state, m.virtualIp, m.accessUrl, m.message, comp.cloudflared?.available, comp.cloudflared?.state, comp.cloudflared?.progress, comp.cloudflared?.message, comp.easytier?.available, comp.easytier?.state, comp.easytier?.progress, comp.easytier?.message, c.port, c.https, c.bindHost, snapshot?.easyShare?.code, snapshot?.easyShare?.status, snapshot?.easyShare?.link, snapshot?.easyShare?.error]);
   }
   // 首次进入“连接方式”“证书与域名”或“小白启动”页时探测公网 IPv6；
   // 结果缓存在 state.ipv6，手动刷新时重新探测。小白启动只在 ok 时渲染 IPv6 地址块。
@@ -579,6 +579,13 @@
       ui.render();
       const status = state.server?.easyShare?.status;
       ui.toast(status === 'ready' ? '分享设置已保存，提取码已发布' : '分享设置已保存，入网就绪后自动发布提取码');
+    } else if (action === 'easyshare-rotate') {
+      ui.modal(`<h2>更换提取码？</h2><p>更换后旧提取码会立即失效，已经拿到旧码的观众需要你重新发送新提取码。</p><p class="field-note">不要经常更换提取码：只有怀疑旧码泄露或想作废旧码时再换；频繁更换会给观众添麻烦。</p><div class="modal-actions">${ui.button('取消', 'close-modal', '', '')}${ui.button('确认更换', 'easyshare-rotate-confirm', 'refresh', 'danger')}</div>`);
+    } else if (action === 'easyshare-rotate-confirm') {
+      $('#modal')?.close();
+      await command('easyshare-rotate', {});
+      ui.render();
+      ui.toast('旧提取码已失效，正在生成并发布新提取码…');
     } else if (action === 'mesh-invite') {
       const data = await command('mesh-invite');
       if (window.copyText) window.copyText(data.text, '入网说明已复制，发给朋友即可');
@@ -607,7 +614,7 @@
     else if (action === 'export-ca') await command('export',{kind:'ca'});
     else if (action === 'open-data') await command('open-data');
   }
-  const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-generate','mesh-invite','mesh-cli-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','easyshare-save','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh','quick-start','quick-stop']);
+  const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-generate','mesh-invite','mesh-cli-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','easyshare-save','easyshare-rotate','easyshare-rotate-confirm','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh','quick-start','quick-stop']);
   function cliValues() { return { port: $('#cli-port').value, autoStart: $('#cli-auto-start').getAttribute('aria-checked') === 'true' }; }
   function meshValues() {
     return {

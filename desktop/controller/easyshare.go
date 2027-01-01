@@ -628,3 +628,42 @@ func (c *Controller) failEasyShare(message string) {
 	c.log("EasyShare 发布失败："+message, "mesh", "WARN")
 	c.emit()
 }
+
+// easyShareRevokeToken 生成覆盖旧记录的占位密文：满足云端 CT_RE，但旧提取码解不出合法参数。
+func easyShareRevokeToken() (string, error) {
+	buf := make([]byte, 48)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// RotateEasyShare 手动生成新的提取码：作废旧码在云端的记录、清空已发布状态，并尽快发布新码。
+// 旧码对应记录被覆盖为无法解密的占位密文，旧提取码立即失效。
+func (c *Controller) RotateEasyShare() (any, error) {
+	cfg := c.store.Value.EasyShare
+	if !cfg.Enabled {
+		return nil, errors.New("请先保存分享设置")
+	}
+	c.easySharePublishMu.Lock()
+	if cfg.Code != "" && strings.TrimSpace(cfg.Endpoint) != "" {
+		if token, err := easyShareRevokeToken(); err == nil {
+			client := &http.Client{Timeout: 5 * time.Second}
+			if err := putEasyShareRecord(client, cfg.Endpoint, embeddedEasyShareWriteSecret(), EasyShareID(cfg.Code), token); err != nil {
+				c.log("EasyShare 旧提取码作废失败："+err.Error(), "mesh", "WARN")
+			}
+		}
+	}
+	if _, err := c.store.SaveEasyShare(map[string]any{"code": "", "publishedDigest": ""}, nil); err != nil {
+		c.easySharePublishMu.Unlock()
+		return nil, err
+	}
+	c.easyShareStateMu.Lock()
+	c.easyShareStatus = "idle"
+	c.easyShareErr = ""
+	c.easyShareRetryAt = time.Time{}
+	c.easyShareStateMu.Unlock()
+	c.easySharePublishMu.Unlock()
+	go c.syncEasytierHint()
+	return c.EasyShareSnapshot(), nil
+}
