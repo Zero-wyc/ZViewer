@@ -22,9 +22,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -451,14 +453,91 @@ func easyShareHTTPClient() *http.Client {
 	return &http.Client{Timeout: easyShareHTTPGap}
 }
 
+// EasyShare 访问地址回退：endpoint 写 https 时若 TLS/连接失败（证书未签发、HTTPS 端口不可达等），
+// 自动尝试同主机的 http（默认端口 80；显式非 443 端口保持原端口）。
+// 成功的访问基础地址按进程缓存，后续请求直接使用，避免每次先失败一次。
+var (
+	easyShareBaseMu    sync.Mutex
+	easyShareBaseCache = map[string]string{}
+)
+
+// easyShareCandidates 返回 endpoint 的尝试顺序：原始地址在前，https 不可用时再试 http。
+func easyShareCandidates(endpoint string) []string {
+	base := strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return []string{base}
+	}
+	host := parsed.Hostname()
+	port := parsed.Port()
+	fallback := "http://" + host
+	if port != "" && port != "443" {
+		fallback = "http://" + net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		fallback = "http://[" + host + "]"
+	}
+	if fallback == base {
+		return []string{base}
+	}
+	return []string{base, fallback}
+}
+
+func easyShareRequestBases(endpoint string) []string {
+	key := strings.TrimRight(endpoint, "/")
+	easyShareBaseMu.Lock()
+	cached := easyShareBaseCache[key]
+	easyShareBaseMu.Unlock()
+	if cached != "" {
+		return []string{cached}
+	}
+	return easyShareCandidates(key)
+}
+
+func rememberEasyShareBase(endpoint, base string) {
+	easyShareBaseMu.Lock()
+	easyShareBaseCache[strings.TrimRight(endpoint, "/")] = strings.TrimRight(base, "/")
+	easyShareBaseMu.Unlock()
+}
+
+func forgetEasyShareBase(endpoint string) {
+	easyShareBaseMu.Lock()
+	delete(easyShareBaseCache, strings.TrimRight(endpoint, "/"))
+	easyShareBaseMu.Unlock()
+}
+
+// easyShareDo 按候选地址执行请求：有缓存地址时优先用缓存；否则按 https → http 顺序尝试。
+func easyShareDo(client *http.Client, endpoint string, build func(base string) (*http.Request, error)) (*http.Response, string, error) {
+	var lastErr error
+	for _, base := range easyShareRequestBases(endpoint) {
+		request, err := build(base)
+		if err != nil {
+			return nil, "", err
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		rememberEasyShareBase(endpoint, base)
+		return response, base, nil
+	}
+	forgetEasyShareBase(endpoint)
+	if lastErr == nil {
+		lastErr = errors.New("分享服务地址无效")
+	}
+	return nil, "", lastErr
+}
+
 // getEasyShareRecord 读取一条记录；返回 HTTP 状态码与响应体。
 func getEasyShareRecord(client *http.Client, endpoint, id string) (int, []byte, error) {
-	request, err := http.NewRequest(http.MethodGet, strings.TrimRight(endpoint, "/")+"/v1/links/"+id, nil)
-	if err != nil {
-		return 0, nil, err
-	}
-	request.Header.Set("Cache-Control", "no-cache")
-	response, err := client.Do(request)
+	response, _, err := easyShareDo(client, endpoint, func(base string) (*http.Request, error) {
+		request, err := http.NewRequest(http.MethodGet, base+"/v1/links/"+id, nil)
+		if err != nil {
+			return nil, err
+		}
+		request.Header.Set("Cache-Control", "no-cache")
+		return request, nil
+	})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -470,9 +549,8 @@ func getEasyShareRecord(client *http.Client, endpoint, id string) (int, []byte, 
 	return response.StatusCode, body, nil
 }
 
-// putEasyShareRecord 签名写入一条记录。
+// putEasyShareRecord 签名写入一条记录（HTTPS 不可用时自动回退 HTTP）。
 func putEasyShareRecord(client *http.Client, endpoint, writeSecret, id, token string) error {
-	endpoint = strings.TrimRight(endpoint, "/")
 	body, err := json.Marshal(struct {
 		Ct string `json:"ct"`
 	}{Ct: token})
@@ -481,14 +559,17 @@ func putEasyShareRecord(client *http.Client, endpoint, writeSecret, id, token st
 	}
 	path := "/v1/links/" + id
 	ts := time.Now().Unix()
-	request, err := http.NewRequest(http.MethodPut, endpoint+path, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-ZV-Ts", fmt.Sprintf("%d", ts))
-	request.Header.Set("X-ZV-Sig", easyShareSignature(writeSecret, http.MethodPut, path, ts, body))
-	response, err := client.Do(request)
+	sig := easyShareSignature(writeSecret, http.MethodPut, path, ts, body)
+	response, _, err := easyShareDo(client, endpoint, func(base string) (*http.Request, error) {
+		request, err := http.NewRequest(http.MethodPut, base+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-ZV-Ts", fmt.Sprintf("%d", ts))
+		request.Header.Set("X-ZV-Sig", sig)
+		return request, nil
+	})
 	if err != nil {
 		return err
 	}

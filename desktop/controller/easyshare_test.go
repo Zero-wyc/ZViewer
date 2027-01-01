@@ -510,3 +510,58 @@ func TestRotateEasyShareRequiresEnabled(t *testing.T) {
 		t.Fatal("未启用分享时应拒绝轮换")
 	}
 }
+
+func TestEasyShareCandidates(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"https://api.zviewer.zero251.xyz", []string{"https://api.zviewer.zero251.xyz", "http://api.zviewer.zero251.xyz"}},
+		{"https://api.example.com/", []string{"https://api.example.com", "http://api.example.com"}},
+		{"https://api.example.com:443", []string{"https://api.example.com:443", "http://api.example.com"}},
+		{"https://api.example.com:8443", []string{"https://api.example.com:8443", "http://api.example.com:8443"}},
+		{"http://api.example.com", []string{"http://api.example.com"}},
+	}
+	for _, tc := range cases {
+		got := easyShareCandidates(tc.in)
+		if len(got) != len(tc.want) {
+			t.Fatalf("easyShareCandidates(%q)=%v，期望 %v", tc.in, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("easyShareCandidates(%q)=%v，期望 %v", tc.in, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestEasyShareHTTPSFallbackToHTTP(t *testing.T) {
+	secret := embeddedEasyShareWriteSecret()
+	fake := newFakeEasyShareServer(t, secret)
+	// httptest 服务器只提供明文 HTTP；把 endpoint 写成 https 模拟 HTTPS 不可用（证书未签发等）。
+	httpsEndpoint := strings.Replace(fake.server.URL, "http://", "https://", 1)
+	dir := t.TempDir()
+	store, err := NewStore(dir, dir, b64Cipher{})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if _, err := store.SaveEasyShare(map[string]any{"enabled": true, "endpoint": httpsEndpoint}, &secret); err != nil {
+		t.Fatalf("SaveEasyShare: %v", err)
+	}
+	c := &Controller{dir: dir, store: store, events: []Event{}}
+	defer forgetEasyShareBase(httpsEndpoint)
+
+	c.tryPublishEasyShare(testEasyShareHint())
+	snapshot := c.EasyShareSnapshot()
+	if snapshot.Status != "ready" || len(snapshot.Code) != easyShareCodeLen {
+		t.Fatalf("HTTPS 不可用时应回退 HTTP 发布成功: %+v", snapshot)
+	}
+	puts, gets := fake.counts()
+	if puts != 1 || gets < 1 {
+		t.Fatalf("回退后应完成 1 次 PUT 与读回确认：PUT=%d GET=%d", puts, gets)
+	}
+	// 回退结果应被记住：后续请求直接走 http，不再先尝试 https
+	if bases := easyShareRequestBases(httpsEndpoint); len(bases) != 1 || !strings.HasPrefix(bases[0], "http://") {
+		t.Fatalf("应缓存回退后的 http 地址: %v", bases)
+	}
+}
