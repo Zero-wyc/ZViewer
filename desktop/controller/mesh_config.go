@@ -293,10 +293,10 @@ func NormalizeMesh(input map[string]any, current MeshConfig, secretPresent bool,
 	return target, nil
 }
 
-// RandomMeshName 生成不易撞车的网络名称：64 bit 随机十六进制（2^64 空间）。
-// 注意 EasyTier 的真实网络身份是 network_name + network_secret 的摘要，密钥仍为 128 bit 随机。
+// RandomMeshName 生成不易撞车的网络名称（4 字节随机十六进制）。
+// 注意 EasyTier 的真实网络身份是 network_name + network_secret 的摘要，密钥为 128 bit 随机。
 func RandomMeshName() string {
-	buffer := make([]byte, 8)
+	buffer := make([]byte, 4)
 	_, _ = rand.Read(buffer)
 	return "zviewer-" + hex.EncodeToString(buffer)
 }
