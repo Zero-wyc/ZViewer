@@ -10,7 +10,7 @@ export function AnimePoster({
 }: {
   cover?: string
   title: string
-  kind: 'kazumi' | 'anisubs' | 'cms' | 'hghub'
+  kind: 'kazumi' | 'anich' | 'anisubs' | 'cms' | 'hghub'
   referer: string
 }) {
   const [failed, setFailed] = useState(false)
@@ -19,7 +19,9 @@ export function AnimePoster({
     if (!cover || !failed) return
     const controller = new AbortController()
     let objectUrl: string | undefined
-    const params = new URLSearchParams({ url: cover, referer })
+    const params = new URLSearchParams({ url: cover })
+    // AniCh 的 referer 参数传的是番剧 id，不是合法页面地址；图片源也不需要 Referer
+    if (kind !== 'anich' && referer) params.set('referer', referer)
     void apiFetch(`${getApiUrl()}/api/stream/${kind}/proxy?${params}`, {
       signal: controller.signal,
     })

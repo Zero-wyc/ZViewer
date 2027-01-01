@@ -12,7 +12,7 @@ export function readHlsProxySource(
   try {
     const proxy = new URL(raw, apiBase)
     if (
-      !/\/api\/stream\/(?:kazumi\/|anisubs\/|cms\/)?proxy$/.test(proxy.pathname)
+      !/\/api\/stream\/(?:kazumi\/|anich\/|anisubs\/|cms\/)?proxy$/.test(proxy.pathname)
     )
       return null
     const target = proxy.searchParams.get('url')

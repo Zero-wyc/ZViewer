@@ -79,6 +79,7 @@ const SOURCE_LABELS: Record<string, string> = {
   jellyfin: 'Jellyfin',
   anime: '番剧源',
   kazumi: 'Kazumi',
+  anich: 'AniCh',
   cms: '采集源',
   twitch: 'Twitch',
 }

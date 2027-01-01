@@ -20,6 +20,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"zviewer/backend/internal/anich"
 	"zviewer/backend/internal/anime"
 	"zviewer/backend/internal/anisubs"
 	"zviewer/backend/internal/api"
@@ -238,6 +239,7 @@ func newTestEnvFull(t *testing.T, piik *piikbridge.Bridge, whipManager *whip.Man
 		Anime:         anime.NewService(settings, bilibili.NewService(conn)),
 		AniSubs:       anisubs.NewService(settings),
 		Kazumi:        kazumi.NewService(settings),
+		AniCh:         anich.NewService(),
 		Danmaku:       danmaku.NewService(bilibili.NewService(conn)),
 		NCM:           ncm.NewService(conn),
 

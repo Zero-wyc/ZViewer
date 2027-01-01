@@ -28,6 +28,7 @@ import { buildServerFileProxyUrl } from '@/modules/server-files/serverFilesApi'
 import { resolveMovieDirectUrl } from '@/modules/direct-link/directLinkApi'
 import { resolveAniSubsEpisode } from '@/modules/anisubs'
 import { resolveKazumiEpisode } from '@/modules/kazumi/api'
+import { resolveAnichEpisode } from '@/modules/anich/api'
 import { resolveHghubEpisode } from '@/modules/hghub/api'
 import { resolveCmsEpisode } from '@/modules/cms/api'
 import { buildAntileechProxyUrl } from '@/lib/antileech-proxy-url'
@@ -526,6 +527,103 @@ export async function resolveKazumiOnline(
   }
 }
 
+/** 从旧物化的 AniCh 代理 URL 还原源直链与 headers，非代理地址返回 null */
+function parseAnichProxyUrl(
+  url: string
+): { sourceUrl: string; headers?: Record<string, string> } | null {
+  try {
+    const parsed = new URL(url, 'http://local.invalid')
+    if (!/\/api\/stream\/anich\/proxy$/.test(parsed.pathname)) return null
+    const sourceUrl = parsed.searchParams.get('url')
+    if (!sourceUrl) return null
+    const headers: Record<string, string> = {}
+    for (const [query, header] of [
+      ['referer', 'Referer'],
+      ['userAgent', 'User-Agent'],
+      ['origin', 'Origin'],
+      ['cookie', 'Cookie'],
+    ] as const) {
+      const value = parsed.searchParams.get(query)
+      if (value) headers[header] = value
+    }
+    return {
+      sourceUrl,
+      headers: Object.keys(headers).length > 0 ? headers : undefined,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 在线解析 AniCh 地址：有 sourceMeta 时实时重解析（线路会过期，开关也要即时切换），
+ * 失败或旧影片回退物化 URL 并按开关包装/解包；代理只由 movie.serverProxy 决定
+ */
+export async function resolveAnichOnline(
+  movie: Movie,
+  recoverySourceUrl?: string
+): Promise<ResolvedMovieSource> {
+  const meta = movie.sourceMeta
+  const wantProxy = movie.serverProxy === true
+  const canResolve =
+    !!meta &&
+    'sourceId' in meta &&
+    !!meta.sourceId &&
+    'episode' in meta &&
+    !!meta.episode
+
+  if (canResolve) {
+    try {
+      const resolved = await resolveAnichEpisode(meta.sourceId, meta.episode)
+      return {
+        noProxyFallback: usesDirectMedia(movie),
+        sourceUrl: wantProxy
+          ? buildAntileechProxyUrl('anich', resolved.url, resolved.headers, {
+              force: true,
+              relative: true,
+            })
+          : resolved.url,
+        audioUrl: undefined,
+        format: (resolved.format as MediaFormat | undefined) ?? movie.format,
+        videoCodec: undefined,
+        audioCodec: undefined,
+        duration: movie.duration ?? 0,
+        headers: undefined,
+        reusedRecoveryUrl: false,
+        playsvideoEnabled: movie.playsvideoEnabled !== false,
+      }
+    } catch (err) {
+      console.warn(
+        '[movie-source-resolver] AniCh 源重解析失败，回退添加时物化的 URL:',
+        err
+      )
+    }
+  }
+
+  const baseUrl = recoverySourceUrl || movie.url
+  const stored = parseAnichProxyUrl(baseUrl)
+  const innerUrl = stored?.sourceUrl ?? baseUrl
+  const sourceUrl = wantProxy
+    ? buildAntileechProxyUrl('anich', innerUrl, stored?.headers, {
+        force: true,
+        relative: true,
+      })
+    : innerUrl
+
+  return {
+    noProxyFallback: usesDirectMedia(movie),
+    sourceUrl,
+    audioUrl: undefined,
+    format: movie.format || detectMediaFormat(sourceUrl),
+    videoCodec: undefined,
+    audioCodec: undefined,
+    duration: movie.duration ?? 0,
+    headers: undefined,
+    reusedRecoveryUrl: false,
+    playsvideoEnabled: movie.playsvideoEnabled !== false,
+  }
+}
+
 /**
  * 在线解析 HPP 插件源；每次都重新取流，不缓存也不复用 recovery 旧地址；
  * 代理只由 movie.serverProxy 决定
@@ -702,6 +800,10 @@ export async function resolveMovieSource({
 
   if (sourceType === 'kazumi') {
     return resolveKazumiOnline(movie, recovery?.sourceUrl)
+  }
+
+  if (sourceType === 'anich') {
+    return resolveAnichOnline(movie, recovery?.sourceUrl)
   }
 
   if (sourceType === 'hghub') {

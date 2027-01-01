@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"zviewer/backend/internal/anich"
 	"zviewer/backend/internal/anime"
 	"zviewer/backend/internal/anisubs"
 	"zviewer/backend/internal/auth"
@@ -85,6 +86,8 @@ type Deps struct {
 	AniSubs *anisubs.Service
 	// Kazumi 是 Kazumi 规则源注册表：XPath 抓站 + API 规则
 	Kazumi *kazumi.Service
+	// AniCh 是 AniCh 番剧源：protobuf 响应 + 动态配置
+	AniCh *anich.Service
 	// HGHub 是 HPP 插件源，第三方 .js 插件，与三个内置源并列
 	HGHub *hghub.Service
 	// Danmaku 是多源弹幕注册表：B站视频与番剧、巴哈姆特、弹弹play
@@ -208,6 +211,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerAnimeRoutes(mux)
 	s.registerAniSubsRoutes(mux)
 	s.registerKazumiRoutes(mux)
+	s.registerAnichRoutes(mux)
 	s.registerHghubRoutes(mux)
 	s.registerDanmakuRoutes(mux)
 	s.registerMusicRoutes(mux)

@@ -1109,6 +1109,9 @@ const enUS: Record<string, string> = {
   // ===== modules/jellyfin（1 条） =====
   '浏览 Jellyfin 媒体库': 'Browse the Jellyfin library',
 
+  // ===== modules/anich（1 条） =====
+  'AniCh 番剧源': 'AniCh source',
+
   // ===== modules/kazumi（1 条） =====
   'Kazumi 番剧源': 'Kazumi source',
 
@@ -2345,6 +2348,7 @@ const enUS: Record<string, string> = {
   '创建房间或被转交房主身份的用户。可踢出 / 禁言观众、任命房管、转交房主、修改房间设置与名称、控制播放。': 'The user who created the room or was handed the host role. Can kick or mute viewers, appoint moderators, transfer the host role, change room settings and name, and control playback.',
   '创建房间失败': 'Failed to create the room',
   '从 ani-subs 订阅源搜索番剧并选择集数播放。': 'Search anime from ani-subs subscriptions and pick an episode to play.',
+  '从 AniCh 番剧源搜索番剧并选择集数播放。': 'Search anime from AniCh and pick an episode to play.',
   '从 HGhub 插件源（HPP 协议）搜索影片并选择集数播放。': 'Search the HGhub plugin source (HPP) and pick episodes to play.',
   '从 Kazumi XPath 规则源搜索番剧并选择集数播放。': 'Search anime from Kazumi XPath rule sources and pick an episode to play.',
   '打开搜索': 'Open search',

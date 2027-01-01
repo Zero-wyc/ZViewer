@@ -1,0 +1,195 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+
+	"zviewer/backend/internal/anich"
+	"zviewer/backend/internal/httpx"
+	"zviewer/backend/internal/ttlcache"
+)
+
+// AniCh 数据源路由，挂载在 /api/stream/anich；/proxy 由 proxy.go 按 antileechModules 注册
+
+const anichResolveTTLMs = 6 * 60 * 1000
+const anichResolveCacheSize = 500
+
+var anichResolveCache = ttlcache.New[*anich.PlaybackURL](anichResolveTTLMs, anichResolveCacheSize)
+
+func (s *Server) registerAnichRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/stream/anich/sources", s.Auth.Require(s.handleAnichSources))
+	mux.HandleFunc("GET /api/stream/anich/search", s.Auth.Require(s.handleAnichSearch))
+	mux.HandleFunc("GET /api/stream/anich/episodes", s.Auth.Require(s.handleAnichEpisodes))
+	mux.HandleFunc("POST /api/stream/anich/resolve", s.Auth.Require(s.handleAnichResolve))
+}
+
+func (s *Server) handleAnichSources(w http.ResponseWriter, r *http.Request) {
+	sources, err := s.AniCh.List(r.Context())
+	if err != nil {
+		log.Printf("[anich] list sources error: %v", err)
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{"success": true, "sources": sources})
+}
+
+func (s *Server) anichProvider(w http.ResponseWriter, r *http.Request, raw string) anich.Provider {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 source 参数")
+		return nil
+	}
+	provider, err := s.AniCh.Get(r.Context(), trimmed)
+	if err != nil {
+		log.Printf("[anich] get provider error: %v", err)
+		httpx.Fail(w, http.StatusInternalServerError, err.Error())
+		return nil
+	}
+	if provider == nil {
+		httpx.Fail(w, http.StatusBadRequest, "未知的数据源")
+		return nil
+	}
+	return provider
+}
+
+func (s *Server) handleAnichSearch(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	source := strings.TrimSpace(query.Get("source"))
+	if source == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 source 参数")
+		return
+	}
+	keyword := strings.TrimSpace(query.Get("keyword"))
+	if keyword == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 keyword 参数")
+		return
+	}
+	provider := s.anichProvider(w, r, source)
+	if provider == nil {
+		return
+	}
+
+	results, err := provider.Search(r.Context(), keyword)
+	if err != nil {
+		log.Printf("[anich] search error: %v", err)
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if results == nil {
+		results = []anich.SearchResult{}
+	}
+	httpx.OK(w, map[string]any{"success": true, "results": results})
+}
+
+func (s *Server) handleAnichEpisodes(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	source := strings.TrimSpace(query.Get("source"))
+	if source == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 source 参数")
+		return
+	}
+	identifier := strings.TrimSpace(query.Get("identifier"))
+	if identifier == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 identifier 参数")
+		return
+	}
+	provider := s.anichProvider(w, r, source)
+	if provider == nil {
+		return
+	}
+
+	episodes, err := provider.Episodes(r.Context(), identifier)
+	if err != nil {
+		if errors.Is(err, anich.ErrInvalidIdentifier) {
+			httpx.Fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		log.Printf("[anich] episodes error: %v", err)
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if episodes == nil {
+		episodes = []anich.Episode{}
+	}
+	httpx.OK(w, map[string]any{"success": true, "episodes": episodes})
+}
+
+// errAnichUnresolvable 上游有响应但没有可用线路时的哨兵错误，映射成 404
+var errAnichUnresolvable = errors.New("无法解析播放地址")
+
+func (s *Server) handleAnichResolve(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Source  any             `json:"source"`
+		Episode json.RawMessage `json:"episode"`
+	}
+	_ = httpx.DecodeJSON(r, &body)
+
+	source, _ := body.Source.(string)
+	if strings.TrimSpace(source) == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 source 参数")
+		return
+	}
+	rawEpisode, ok := decodeEpisodeObject(body.Episode)
+	if !ok {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 episode 参数")
+		return
+	}
+	provider := s.anichProvider(w, r, source)
+	if provider == nil {
+		return
+	}
+
+	id, title, episodeNumber, params := normalizeEpisodeFields(rawEpisode)
+	episode := anich.Episode{
+		ID:             id,
+		Title:          title,
+		EpisodeNumber:  episodeNumber,
+		PlaybackParams: params,
+	}
+
+	// 缓存键只看 bangumiId + episode：同一集换标题不重新解析
+	cacheKey := strings.TrimSpace(source) + "|" + anichPlaybackCacheKey(params)
+	result, err := anichResolveCache.Run(cacheKey, func() (*anich.PlaybackURL, error) {
+		resolved, err := provider.PlaybackURL(r.Context(), episode)
+		if err != nil {
+			if errors.Is(err, anich.ErrNoPlayableURL) {
+				return nil, errAnichUnresolvable
+			}
+			return nil, err
+		}
+		if resolved == nil {
+			return nil, errAnichUnresolvable
+		}
+		return resolved, nil
+	})
+	if err != nil {
+		if errors.Is(err, errAnichUnresolvable) {
+			httpx.Fail(w, http.StatusNotFound, "无法解析播放地址")
+			return
+		}
+		if errors.Is(err, anich.ErrMissingPlaybackParams) {
+			httpx.Fail(w, http.StatusBadRequest, "缺少播放参数")
+			return
+		}
+		log.Printf("[anich] resolve error: %v", err)
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	httpx.OK(w, anisubsResolveResponse{
+		Success: true,
+		URL:     result.URL,
+		Headers: result.Headers,
+		Format:  result.Format,
+	})
+}
+
+func anichPlaybackCacheKey(params map[string]any) string {
+	bangumiID, _ := anich.ParamUint32(params, "bangumiId")
+	episode, _ := anich.ParamUint32(params, "episode")
+	return fmt.Sprintf("%d:%d", bangumiID, episode)
+}

@@ -6,7 +6,7 @@ interface MovieMediaPolicy {
 
 /** Data sources use serverProxy; mounted libraries use directLink. */
 export function usesDirectMedia(movie: MovieMediaPolicy): boolean {
-  if (['anime', 'kazumi', 'cms', 'hghub'].includes(movie.sourceType)) {
+  if (['anime', 'kazumi', 'anich', 'cms', 'hghub'].includes(movie.sourceType)) {
     return movie.serverProxy !== true
   }
   return movie.directLink === true
@@ -20,7 +20,7 @@ export function isDirectPlayback(
   try {
     const url = new URL(state.sourceUrl ?? '', 'http://local.invalid')
     if (
-      /\/api\/stream\/(?:(?:anisubs|kazumi|cms|hghub)\/)?proxy$/.test(
+      /\/api\/stream\/(?:(?:anisubs|kazumi|anich|cms|hghub)\/)?proxy$/.test(
         url.pathname
       )
     ) {

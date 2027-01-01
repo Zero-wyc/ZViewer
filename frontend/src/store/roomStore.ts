@@ -31,6 +31,11 @@ export interface KazumiSourceMeta extends AniSubsSourceMeta {
   kind: 'kazumi'
 }
 
+/** AniCh 源元数据：与 AniSubsSourceMeta 同构，播放时按 bangumiId/episode 重新解析线路 */
+export interface AnichSourceMeta extends AniSubsSourceMeta {
+  kind: 'anich'
+}
+
 /** HPP 插件源元数据：条目 id 仅在插件内唯一，播放需带插件身份重新解析 */
 export interface HghubSourceMeta {
   kind: 'hghub'
@@ -65,6 +70,7 @@ export interface CrawlerSourceMeta {
 export type MovieSourceMeta =
   | AniSubsSourceMeta
   | KazumiSourceMeta
+  | AnichSourceMeta
   | CmsSourceMeta
   | CrawlerSourceMeta
   | HghubSourceMeta

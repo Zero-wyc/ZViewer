@@ -12,6 +12,7 @@ interface SourceActionButtonProps {
   resolved: boolean
   onOpenAnimeSource: () => void
   onOpenKazumiSource: () => void
+  onOpenAnichSource: () => void
   onOpenCmsSource: () => void
   onOpenHghubSource: () => void
   onAdd: () => void
@@ -22,11 +23,12 @@ interface SourceActionButtonProps {
 const SEARCH_ACTIONS: Partial<
   Record<
     SourceType,
-    { label: string; target: 'anime' | 'kazumi' | 'cms' | 'hghub' }
+    { label: string; target: 'anime' | 'kazumi' | 'anich' | 'cms' | 'hghub' }
   >
 > = {
   anime: { label: '搜索番剧', target: 'anime' },
   kazumi: { label: '搜索番剧', target: 'kazumi' },
+  anich: { label: '搜索番剧', target: 'anich' },
   cms: { label: '搜索影片', target: 'cms' },
   hghub: { label: '搜索影片', target: 'hghub' },
 }
@@ -42,6 +44,7 @@ export function SourceActionButton({
   resolved,
   onOpenAnimeSource,
   onOpenKazumiSource,
+  onOpenAnichSource,
   onOpenCmsSource,
   onOpenHghubSource,
   onAdd,
@@ -55,6 +58,7 @@ export function SourceActionButton({
     const onOpen = {
       anime: onOpenAnimeSource,
       kazumi: onOpenKazumiSource,
+      anich: onOpenAnichSource,
       cms: onOpenCmsSource,
       hghub: onOpenHghubSource,
     }[search.target]

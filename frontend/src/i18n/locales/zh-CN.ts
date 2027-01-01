@@ -1113,6 +1113,9 @@ const zhCN: Record<string, string> = {
   // ===== modules/jellyfin（1 条） =====
   '浏览 Jellyfin 媒体库': '浏览 Jellyfin 媒体库',
 
+  // ===== modules/anich（1 条） =====
+  'AniCh 番剧源': 'AniCh 番剧源',
+
   // ===== modules/kazumi（1 条） =====
   'Kazumi 番剧源': 'Kazumi 番剧源',
 
@@ -2428,6 +2431,7 @@ const zhCN: Record<string, string> = {
   '创建房间或被转交房主身份的用户。可踢出 / 禁言观众、任命房管、转交房主、修改房间设置与名称、控制播放。': '创建房间或被转交房主身份的用户。可踢出 / 禁言观众、任命房管、转交房主、修改房间设置与名称、控制播放。',
   '创建房间失败': '创建房间失败',
   '从 ani-subs 订阅源搜索番剧并选择集数播放。': '从 ani-subs 订阅源搜索番剧并选择集数播放。',
+  '从 AniCh 番剧源搜索番剧并选择集数播放。': '从 AniCh 番剧源搜索番剧并选择集数播放。',
   '从 HGhub 插件源（HPP 协议）搜索影片并选择集数播放。': '从 HGhub 插件源（HPP 协议）搜索影片并选择集数播放。',
   '从 Kazumi XPath 规则源搜索番剧并选择集数播放。': '从 Kazumi XPath 规则源搜索番剧并选择集数播放。',
   '打开搜索': '打开搜索',

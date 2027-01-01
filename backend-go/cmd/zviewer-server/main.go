@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"zviewer/backend/internal/anich"
 	"zviewer/backend/internal/anime"
 	"zviewer/backend/internal/anisubs"
 	"zviewer/backend/internal/api"
@@ -485,6 +486,7 @@ func main() {
 		Anime:         anime.NewService(settings, biliService),
 		AniSubs:       anisubs.NewService(settings),
 		Kazumi:        kazumi.NewService(settings),
+		AniCh:         anich.NewService(),
 		HGHub:         hghub.NewService(hghubRoot, api.LocalVersion(cfg.ProjectRoot)),
 		Danmaku:       danmaku.NewService(biliService),
 		NCM:           ncm.NewService(conn),

@@ -9,6 +9,7 @@ export const CRAWLER_SEARCH_VALUE = '__crawler-search__'
 export const BETA_ONLY_OPTIONS = new Set<string>([
   'anime',
   'kazumi',
+  'anich',
   'cms',
   'hghub',
   // Twitch 直播：国内需域前置直连，稳定性仍在观察，先按 Beta 功能门控
@@ -67,6 +68,7 @@ export const ALL_SOURCE_OPTIONS: {
   { value: 'jellyfin', label: 'Jellyfin' },
   { value: 'anime', label: 'ani-subs 番剧源' },
   { value: 'kazumi', label: 'Kazumi 番剧源' },
+  { value: 'anich', label: 'AniCh 番剧源' },
   { value: 'cms', label: 'TVBox 采集源' },
   { value: 'hghub', label: 'HGhub 插件源' },
   { value: 'server-files', label: '服务器文件', rootOnly: true },

@@ -1018,7 +1018,8 @@ export function useWatchTogether({
         } else if (
           sourceType === 'anime' ||
           sourceType === 'cms' ||
-          sourceType === 'kazumi'
+          sourceType === 'kazumi' ||
+          sourceType === 'anich'
         ) {
           // 番剧/CMS 源 URL 短期有效，每次重解析，不复用旧 URL
           setIsResolving(true)

@@ -31,6 +31,12 @@ import {
   buildKazumiProxyUrl,
   type KazumiEpisode,
 } from '@/modules/kazumi'
+import { AnichSelector } from '@/modules/anich/AnichSelector'
+import {
+  resolveAnichEpisode,
+  buildAnichProxyUrl,
+  type AnichEpisode,
+} from '@/modules/anich'
 import { CmsSelector } from '@/modules/cms/CmsSelector'
 import { HghubSelector } from '@/modules/hghub/HghubSelector'
 import {
@@ -225,6 +231,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
   const [avatarError, setAvatarError] = useState(false)
   const [animeOpen, setAnimeOpen] = useState(false)
   const [kazumiOpen, setKazumiOpen] = useState(false)
+  const [anichOpen, setAnichOpen] = useState(false)
   const [cmsOpen, setCmsOpen] = useState(false)
   const [hghubOpen, setHghubOpen] = useState(false)
   const [serverFilesBrowserOpen, setServerFilesBrowserOpen] = useState(false)
@@ -262,6 +269,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       !betaFeaturesEnabled &&
       (sourceType === 'anime' ||
         sourceType === 'kazumi' ||
+        sourceType === 'anich' ||
         sourceType === 'cms' ||
         sourceType === 'hghub' ||
         sourceType === 'twitch' ||
@@ -299,7 +307,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
 
   const handleSelectAnimeEpisodes = useCallback(
     async (
-      kind: 'anime' | 'kazumi' | 'hghub',
+      kind: 'anime' | 'kazumi' | 'anich' | 'hghub',
       items: { sourceId: string; episode: AniSubsEpisode; title: string }[]
     ): Promise<string[]> => {
       if (!isHost || !roomId) {
@@ -367,6 +375,29 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
                     typeof raw.playlistId === 'string'
                       ? raw.playlistId
                       : undefined,
+                  originalTitle: item.title,
+                },
+              })
+            } else if (kind === 'anich') {
+              const resolved = await resolveAnichEpisode(
+                item.sourceId,
+                item.episode
+              )
+              // 代理决策只由 serverProxy 决定
+              const url = serverProxy
+                ? buildAnichProxyUrl(resolved.url, resolved.headers, true)
+                : resolved.url
+              await addMovie(roomId, {
+                url,
+                title: item.title,
+                source: 'anich',
+                format: resolved.format,
+                serverProxy,
+                // 落元数据供播放时重解析（中转开关切换、直链过期自愈）
+                sourceMeta: {
+                  kind: 'anich',
+                  sourceId: item.sourceId,
+                  episode: item.episode,
                   originalTitle: item.title,
                 },
               })
@@ -555,6 +586,78 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
         message.success(t('已开始播放并加入列表'))
       } catch (err) {
         console.error('[MoviePushPanel] select kazumi episode error:', err)
+        message.error(
+          err instanceof Error ? err.message : t('加载番剧集数失败')
+        )
+      } finally {
+        setLoading(false)
+      }
+    },
+    [
+      isHost,
+      roomId,
+      addMovie,
+      fetchMovies,
+      setPendingPreviewPlay,
+      playsvideoEnabled,
+      serverProxy,
+    ]
+  )
+
+  const handleSelectAnichEpisode = useCallback(
+    async (sourceId: string, episode: AnichEpisode, title: string) => {
+      if (!isHost) {
+        message.info(t('只有房主可以播放影片'))
+        return
+      }
+      if (!roomId) {
+        message.error(t('未连接房间'))
+        return
+      }
+
+      setLoading(true)
+      try {
+        const resolved = await resolveAnichEpisode(sourceId, episode)
+
+        // 代理决策只由 serverProxy 决定
+        const finalUrl = serverProxy
+          ? buildAnichProxyUrl(resolved.url, resolved.headers, true)
+          : resolved.url
+
+        setPendingPreviewPlay({
+          url: finalUrl,
+          title,
+          sourceType: 'anich',
+          format: resolved.format,
+          playsvideoEnabled,
+          noProxyFallback: !serverProxy,
+        })
+
+        void addMovie(roomId, {
+          url: finalUrl,
+          title,
+          source: 'anich',
+          format: resolved.format,
+          serverProxy,
+          // 落元数据供播放时重解析（中转开关 / 直链过期自愈）
+          sourceMeta: {
+            kind: 'anich',
+            sourceId,
+            episode,
+            originalTitle: title,
+          },
+        })
+          .then(() => fetchMovies(roomId))
+          .catch((err) => {
+            console.error(
+              '[MoviePushPanel] addMovie/fetchMovies after anich preview failed:',
+              err
+            )
+          })
+
+        message.success(t('已开始播放并加入列表'))
+      } catch (err) {
+        console.error('[MoviePushPanel] select anich episode error:', err)
         message.error(
           err instanceof Error ? err.message : t('加载番剧集数失败')
         )
@@ -1370,6 +1473,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
       resolved={Boolean(resolvedMovie)}
       onOpenAnimeSource={() => setAnimeOpen(true)}
       onOpenKazumiSource={() => setKazumiOpen(true)}
+      onOpenAnichSource={() => setAnichOpen(true)}
       onOpenCmsSource={() => setCmsOpen(true)}
       onOpenHghubSource={() => setHghubOpen(true)}
       onAdd={() => void handleAddMovie()}
@@ -1503,6 +1607,12 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
             {t('从 Kazumi XPath 规则源搜索番剧并选择集数播放。')}
           </SourceHint>
         )
+      case 'anich':
+        return (
+          <SourceHint>
+            {t('从 AniCh 番剧源搜索番剧并选择集数播放。')}
+          </SourceHint>
+        )
       case 'hghub':
         return (
           <SourceHint>
@@ -1626,6 +1736,7 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
               ani/cms 播放时重解析消费，kazumi 添加时物化为代理 URL */}
           {(sourceType === 'anime' ||
             sourceType === 'kazumi' ||
+            sourceType === 'anich' ||
             sourceType === 'cms' ||
             sourceType === 'hghub') && (
             <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-[var(--md-sys-shape-corner)] bg-[var(--md-sys-color-surface-container-high)]">
@@ -1860,6 +1971,18 @@ export function MoviePushPanel({ isHost }: MoviePushPanelProps) {
           onSelectEpisode={handleSelectKazumiEpisode}
           onSelectEpisodes={(items) =>
             handleSelectAnimeEpisodes('kazumi', items)
+          }
+          disabled={!isHost || loading}
+        />
+      )}
+
+      {sourceType === 'anich' && (
+        <AnichSelector
+          open={anichOpen}
+          onOpenChange={setAnichOpen}
+          onSelectEpisode={handleSelectAnichEpisode}
+          onSelectEpisodes={(items) =>
+            handleSelectAnimeEpisodes('anich', items)
           }
           disabled={!isHost || loading}
         />

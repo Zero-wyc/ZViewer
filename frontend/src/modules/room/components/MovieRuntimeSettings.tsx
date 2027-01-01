@@ -120,6 +120,7 @@ export function MovieRuntimeSettings({
   const showServerProxy =
     movie.sourceType === 'anime' ||
     movie.sourceType === 'kazumi' ||
+    movie.sourceType === 'anich' ||
     movie.sourceType === 'cms' ||
     canSwitchEmbyPlayback(movie)
   const isEmbyLike =

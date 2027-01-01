@@ -9,6 +9,7 @@ export type SourceType =
   | 'jellyfin'
   | 'anime'
   | 'kazumi'
+  | 'anich'
   | 'cms'
   | 'hghub'
   // Twitch 直播：频道链接，一步解析入库（无清晰度中间态）

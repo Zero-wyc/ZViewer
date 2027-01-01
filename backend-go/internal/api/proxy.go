@@ -13,7 +13,7 @@ import (
 )
 
 // antileechModules 是需要防盗链代理的数据源模块，一个处理器配多个挂载点，新增源只加一个名字
-var antileechModules = []string{"anime", "anisubs", "kazumi", "cms", "hghub"}
+var antileechModules = []string{"anime", "anisubs", "kazumi", "anich", "cms", "hghub"}
 
 // bilibiliReferer 是 B站 CDN 要求带的 Referer，缺了会 403
 const bilibiliReferer = "https://www.bilibili.com"
