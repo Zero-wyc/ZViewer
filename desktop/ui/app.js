@@ -777,13 +777,12 @@
     const esEndpoint = es.endpoint || 'https://api.zviewer.zero251.xyz';
     const esStateNote = !live ? '桌面版会在 EasyTier 入网就绪后自动生成并发布提取码。'
       : es.status === 'error' && es.error ? ''
-        : !es.secretSaved ? '首次使用请填写写密钥（与 ESA 函数代码里的 WRITE_SECRET 一致），保存后入网就绪时自动发布。'
-          : es.code && es.status === 'ready' ? '把提取码发给观众，在 ZViewer CLI 主界面输入即可自动入网；参数不变不会重新请求云端。'
-            : 'EasyTier 入网就绪后自动发布一次；之后参数不变不会再请求云端。重新生成网络名与密钥会自动换新提取码。';
+        : es.code && es.status === 'ready' ? '把提取码发给观众，在 ZViewer CLI 主界面输入即可自动入网；参数不变不会重新请求云端。'
+          : 'EasyTier 入网就绪后自动发布一次；之后参数不变不会再请求云端。重新生成网络名与密钥会自动换新提取码。';
     const easySharePanel = `<section class="panel mesh-easyshare-panel"><div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('link')}</span><div><h2>分享提取码</h2><p class="cli-caption">观众输入提取码 · 自动入网</p></div></div><span class="pill ${esTone}"><i></i>${esc(esStatusText)}</span></div>
         <div class="easyshare-code-row"><code class="easyshare-code${es.code ? '' : ' is-empty'}">${esc(esCodeDisplay)}</code><div class="easyshare-code-actions">${es.code ? `<button class="btn primary" type="button" data-copy="${esc(es.code)}">${icon('copy')}复制提取码</button><button class="btn" type="button" data-copy="${esc(es.link || esEndpoint + '/#' + es.code)}">${icon('link')}复制分享链接</button>` : ''}</div></div>
         ${es.status === 'error' && es.error ? `<div class="validation" role="alert">${esc(es.error)}</div>` : ''}
-        <div class="form-row"><label class="field"><span>分享服务地址</span><input id="easyshare-endpoint" value="${esc(esEndpoint)}" placeholder="https://api.zviewer.zero251.xyz" autocomplete="off" spellcheck="false"></label><label class="field"><span>写密钥 <small>加密保存</small></span><input id="easyshare-secret" type="password" value="" placeholder="${es.secretSaved ? '已保存，留空沿用' : '64 位十六进制写密钥'}" autocomplete="off"></label></div>
+        <div class="form-row"><label class="field"><span>分享服务地址 <small>写密钥已内置，无需填写</small></span><input id="easyshare-endpoint" value="${esc(esEndpoint)}" placeholder="https://api.zviewer.zero251.xyz" autocomplete="off" spellcheck="false"></label></div>
         <div class="form-actions">${button('保存分享设置', 'easyshare-save', 'check')}</div>
         <p class="field-note">${esc(esStateNote)}</p>
       </section>`;

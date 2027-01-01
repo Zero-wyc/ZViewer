@@ -7,7 +7,7 @@ package controller
 //     云函数只认识 id = SHA-256(code)[:24] 与密文，因此提取码格式变化不影响云函数。
 //   - 每个用户一份固定提取码 + 发布摘要（digest = SHA-256(稳定字段 JSON)）：
 //     参数没变 → 0 请求；凭据变化 → 换新提取码并写一次 PUT。不续期、不删除、不过期。
-//   - 写密钥只保存在 settings.json 的加密字段里，不进快照、不进日志。
+//   - 写密钥内嵌在客户端（混淆存放，见 easyshare_key.go），不进配置、不进快照、不进日志。
 
 import (
 	"bytes"
@@ -362,7 +362,7 @@ func (c *Controller) EasyShareSnapshot() EasyShareSnapshot {
 		Enabled:     cfg.Enabled,
 		Endpoint:    cfg.Endpoint,
 		Code:        cfg.Code,
-		SecretSaved: c.store.HasEasyShareSecret(),
+		SecretSaved: embeddedEasyShareWriteSecret() != "",
 	}
 	if cfg.Code != "" {
 		out.Link = strings.TrimRight(cfg.Endpoint, "/") + "/#" + cfg.Code
@@ -398,8 +398,8 @@ func (c *Controller) setEasyShareState(status, errText, lastAt string) {
 	c.easyShareStateMu.Unlock()
 }
 
-// SaveEasyShare 保存分发服务地址与写密钥（写密钥留空表示沿用已保存的）；保存即启用。
-func (c *Controller) SaveEasyShare(endpoint, writeSecret string) (any, error) {
+// SaveEasyShare 保存分发服务地址并启用分享；写密钥已内嵌（参数仅为兼容旧调用保留并忽略）。
+func (c *Controller) SaveEasyShare(endpoint, _ string) (any, error) {
 	patch := map[string]any{"enabled": true}
 	if strings.TrimSpace(endpoint) != "" {
 		normalized, err := NormalizeEasyShareEndpoint(endpoint)
@@ -408,14 +408,7 @@ func (c *Controller) SaveEasyShare(endpoint, writeSecret string) (any, error) {
 		}
 		patch["endpoint"] = normalized
 	}
-	var secret *string
-	if trimmed := strings.TrimSpace(writeSecret); trimmed != "" {
-		secret = &trimmed
-	}
-	if secret == nil && !c.store.HasEasyShareSecret() {
-		return nil, errors.New("请填写写密钥")
-	}
-	if _, err := c.store.SaveEasyShare(patch, secret); err != nil {
+	if _, err := c.store.SaveEasyShare(patch, nil); err != nil {
 		return nil, err
 	}
 	c.easyShareStateMu.Lock()
@@ -546,7 +539,7 @@ func (c *Controller) tryPublishEasyShare(hint easytierHintPayload) {
 		return
 	}
 	cfg := c.store.Value.EasyShare
-	if !cfg.Enabled || strings.TrimSpace(cfg.Endpoint) == "" || !c.store.HasEasyShareSecret() {
+	if !cfg.Enabled || strings.TrimSpace(cfg.Endpoint) == "" {
 		return
 	}
 	digest := easyShareDigest(payload)
@@ -556,7 +549,7 @@ func (c *Controller) tryPublishEasyShare(hint easytierHintPayload) {
 
 	// 拿到锁后重新读配置，避免与界面保存并发时用旧值。
 	cfg = c.store.Value.EasyShare
-	if !cfg.Enabled || !c.store.HasEasyShareSecret() {
+	if !cfg.Enabled {
 		return
 	}
 	if cfg.PublishedDigest == digest && cfg.Code != "" {
@@ -569,9 +562,9 @@ func (c *Controller) tryPublishEasyShare(hint easytierHintPayload) {
 	if time.Now().Before(retryAt) {
 		return
 	}
-	writeSecret, err := c.store.EasyShareSecret()
-	if err != nil || strings.TrimSpace(writeSecret) == "" {
-		c.failEasyShare("写密钥无法解密，请重新填写")
+	writeSecret := embeddedEasyShareWriteSecret()
+	if writeSecret == "" {
+		c.failEasyShare("内置写密钥缺失")
 		return
 	}
 

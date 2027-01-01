@@ -575,8 +575,7 @@
       ui.toast('已按图形配置生成，请核对网络名称、密钥与对端地址');
     } else if (action === 'easyshare-save') {
       const endpoint = ($('#easyshare-endpoint')?.value || '').trim();
-      const writeSecret = ($('#easyshare-secret')?.value || '').trim();
-      await command('easyshare-save', { endpoint, writeSecret: writeSecret || undefined });
+      await command('easyshare-save', { endpoint });
       ui.render();
       const status = state.server?.easyShare?.status;
       ui.toast(status === 'ready' ? '分享设置已保存，提取码已发布' : '分享设置已保存，入网就绪后自动发布提取码');

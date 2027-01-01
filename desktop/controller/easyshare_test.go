@@ -66,6 +66,19 @@ func loadVector(t *testing.T) vectorFile {
 	return vec
 }
 
+func TestEmbeddedEasyShareWriteSecret(t *testing.T) {
+	secret := embeddedEasyShareWriteSecret()
+	if !isHexDigest(secret) {
+		t.Fatalf("内嵌写密钥应为 64 位十六进制，实际长度 %d", len(secret))
+	}
+	if again := embeddedEasyShareWriteSecret(); again != secret {
+		t.Fatal("内嵌写密钥解码结果不稳定")
+	}
+	if strings.Contains(secret, "REPLACE") || strings.TrimSpace(secret) != secret {
+		t.Fatal("内嵌写密钥不是有效值")
+	}
+}
+
 func TestEasyShareVector(t *testing.T) {
 	vec := loadVector(t)
 	if got := EasyShareID(vec.Code); got != vec.ID {
@@ -322,7 +335,7 @@ func testEasyShareHint() easytierHintPayload {
 }
 
 func TestPublishEasyShareFlow(t *testing.T) {
-	const secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	secret := embeddedEasyShareWriteSecret()
 	fake := newFakeEasyShareServer(t, secret)
 	c := newEasyShareTestController(t, fake.server.URL, secret)
 	hint := testEasyShareHint()
@@ -397,7 +410,7 @@ func TestPublishEasyShareFlow(t *testing.T) {
 }
 
 func TestPublishEasyShareFailureKeepsState(t *testing.T) {
-	const secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	secret := embeddedEasyShareWriteSecret()
 	fake := newFakeEasyShareServer(t, secret)
 	fake.failPUT = true
 	c := newEasyShareTestController(t, fake.server.URL, secret)
@@ -424,7 +437,7 @@ func TestPublishEasyShareFailureKeepsState(t *testing.T) {
 }
 
 func TestPublishEasyShareDisabledSendsNothing(t *testing.T) {
-	const secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	secret := embeddedEasyShareWriteSecret()
 	fake := newFakeEasyShareServer(t, secret)
 	dir := t.TempDir()
 	store, err := NewStore(dir, dir, b64Cipher{})

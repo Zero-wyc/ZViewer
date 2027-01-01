@@ -83,7 +83,7 @@ type Snapshot struct {
 	TokenSaved bool         `json:"tokenSaved"`
 	// MeshSecretSaved 只表示组网密钥有密文，界面据此显示「已保存，留空沿用」。
 	MeshSecretSaved bool `json:"meshSecretSaved"`
-	// EasyShareSecretSaved 表示分享写密钥已有密文；EasyShare 是提取码分享的展示状态。
+	// EasyShareSecretSaved 表示写密钥可用（已内嵌）；EasyShare 是提取码分享的展示状态。
 	EasyShareSecretSaved bool              `json:"easyShareSecretSaved"`
 	EasyShare            EasyShareSnapshot `json:"easyShare"`
 	Certificate          CertInfo          `json:"certificate"`
@@ -537,7 +537,7 @@ func (c *Controller) Snapshot() Snapshot {
 		Components:           c.componentReport(),
 		TokenSaved:           c.store.HasToken(),
 		MeshSecretSaved:      c.store.HasMeshSecret(),
-		EasyShareSecretSaved: c.store.HasEasyShareSecret(),
+		EasyShareSecretSaved: embeddedEasyShareWriteSecret() != "",
 		EasyShare:            c.EasyShareSnapshot(),
 		Certificate:          c.certs.Inspect(),
 		Events:               events,

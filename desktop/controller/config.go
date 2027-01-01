@@ -50,7 +50,7 @@ type Config struct {
 	Cli            CliConfig  `json:"cli"`
 	Frp            FrpConfig  `json:"frp"`
 	Mesh           MeshConfig `json:"mesh"`
-	// EasyShare 是提取码分享（EasyTier 参数分发）的非敏感配置；写密钥单独加密存放。
+	// EasyShare 是提取码分享（EasyTier 参数分发）的非敏感配置；写密钥已内嵌，不落盘。
 	EasyShare EasyShareConfig `json:"easyShare"`
 }
 
@@ -749,7 +749,7 @@ func (s *Store) SaveMesh(input map[string]any, secret *string) (Config, error) {
 	return value, nil
 }
 
-// SaveEasyShare 保存分享配置（只接受非敏感字段）与写密钥；secret 为 nil 表示沿用已保存的写密钥。
+// SaveEasyShare 保存分享配置（只接受非敏感字段）；secret 仅保留给旧版 settings 迁移/测试，正常调用传 nil。
 func (s *Store) SaveEasyShare(patch map[string]any, secret *string) (Config, error) {
 	merged := toMap(s.Value)
 	easyShare := frpMapOf(merged["easyShare"])
