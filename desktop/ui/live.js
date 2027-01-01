@@ -159,6 +159,11 @@
     // 一键入网参数：给装了 ZViewer CLI 的观众，复制后粘贴到 CLI 的 EasyTier 页面即可加入同一虚拟网络。
     const etJoinButton = meshUrl ? `<button class="btn" data-action="mesh-cli-invite">${icon('terminal')}复制入网参数</button>` : '';
     const etJoinHint = meshUrl ? `<p class="beginner-address-hint">${icon('info')}<span>观众下载 ZViewer CLI 后，复制「入网参数」并粘贴到 CLI 的 EasyTier 页面，即可一键加入虚拟局域网（此方式需使用 CLI）。</span></p>` : '';
+    // 提取码：入网就绪且分享服务已配置后由桌面端发布，观众在 CLI 主界面输入即可自动入网。
+    const shareCode = state.server?.easyShare?.code ? String(state.server.easyShare.code) : '';
+    const shareLink = state.server?.easyShare?.link || '';
+    const etShareHint = shareCode ? `<p class="beginner-address-hint">${icon('link')}<span>观众在 ZViewer CLI 主界面输入提取码即可自动入网；分享链接：<code>${esc(shareLink || shareCode)}</code></span></p>` : '';
+    const etExtra = `${shareCode ? `<span class="beginner-easyshare"><span>提取码</span><code>${esc(shareCode.slice(0, 3) + '-' + shareCode.slice(3))}</code><button class="btn beginner-copy" data-copy="${esc(shareCode)}">${icon('copy')}复制提取码</button><button class="btn beginner-copy" data-copy="${esc(shareLink || shareCode)}">${icon('link')}复制链接</button></span>` : ''}${etJoinButton}`;
     const etCertHint = meshUrl && scheme === 'https'
       ? `<p class="beginner-address-hint">${icon('lock')}<span>使用本机自签 HTTPS 证书：朋友首次用浏览器打开会提示「不受信任」，点「高级 → 继续前往」即可访问。</span></p>`
       : '';
@@ -185,7 +190,7 @@
     return heading('小白启动服务总览', '点一下，自动启动服务、Cloudflare 和 EasyTier。') +
       `<section class="panel beginner-hero ${heroTone}"><div class="beginner-hero-copy"><span class="beginner-badge ${heroTone}"><i></i>${heroLabel}</span><h2>${esc(headline)}</h2>${subline ? `<p>${esc(subline)}</p>` : ''}</div><div class="beginner-hero-side"><div class="beginner-start-actions">${actions}</div>${actionNote ? `<p class="beginner-action-note">${esc(actionNote)}</p>` : ''}</div>${problems.length ? `<div class="beginner-error" role="alert">${icon('info')}<span>${esc(problems.join('；'))}</span></div>` : ''}</section>` +
       `<div class="beginner-grid"><section class="panel"><div class="panel-heading"><div class="beginner-panel-title"><h2>启动进度</h2><span class="beginner-progress-count">${doneCount}/3</span></div><span class="pill ${progressPill[0]}"><i></i>${progressPill[1]}</span></div><div class="beginner-progress">${segments}</div><div class="beginner-steps">${step('主服务', mainDetail, mainTone)}${step('Cloudflare', cfDetail, cfTone)}${step('EasyTier', etDetail, etTone)}</div></section>` +
-      `<section class="panel"><div class="panel-heading"><h2>发给朋友的地址</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${addressCard('Cloudflare 地址', cfUrl, 'cloud', 'cloud', cfNote, Boolean(cfUrl), true, '', '', cfBadge)}${addressCard('EasyTier 地址', meshUrl, 'mesh', 'mesh', etNote, Boolean(meshUrl), true, etJoinButton, etJoinHint + etCertHint)}${v6Card}</div><p class="beginner-friend-note">${icon('info')}把 Cloudflare 地址发给朋友，直接打开即可；朋友使用带 CLI 的客户端时，会自动优先走 EasyTier 地址，国内速度更快。</p></section></div>`;
+      `<section class="panel"><div class="panel-heading"><h2>发给朋友的地址</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${addressCard('Cloudflare 地址', cfUrl, 'cloud', 'cloud', cfNote, Boolean(cfUrl), true, '', '', cfBadge)}${addressCard('EasyTier 地址', meshUrl, 'mesh', 'mesh', etNote, Boolean(meshUrl), true, etExtra, etJoinHint + etShareHint + etCertHint)}${v6Card}</div><p class="beginner-friend-note">${icon('info')}把 Cloudflare 地址发给朋友，直接打开即可；朋友使用带 CLI 的客户端时，会自动优先走 EasyTier 地址，国内速度更快。</p></section></div>`;
   }
   function frpCode() {
     const f = state.frp, c = state.config;
@@ -423,7 +428,7 @@
   // 小白启动页只关心这些字段：编排进度、隧道/组网状态、组件下载进度与监听配置。
   function beginnerKey(snapshot) {
     const q = snapshot?.quickStart || {}, t = snapshot?.tunnel || {}, m = snapshot?.mesh || {}, comp = snapshot?.components || {}, c = snapshot?.active || snapshot?.config || {};
-    return JSON.stringify([snapshot?.backend, q.active, q.stopping, q.step, q.message, q.error, t.state, t.url, t.health, t.message, t.latencyMs, t.refreshCount, m.state, m.virtualIp, m.accessUrl, m.message, comp.cloudflared?.available, comp.cloudflared?.state, comp.cloudflared?.progress, comp.cloudflared?.message, comp.easytier?.available, comp.easytier?.state, comp.easytier?.progress, comp.easytier?.message, c.port, c.https, c.bindHost]);
+    return JSON.stringify([snapshot?.backend, q.active, q.stopping, q.step, q.message, q.error, t.state, t.url, t.health, t.message, t.latencyMs, t.refreshCount, m.state, m.virtualIp, m.accessUrl, m.message, comp.cloudflared?.available, comp.cloudflared?.state, comp.cloudflared?.progress, comp.cloudflared?.message, comp.easytier?.available, comp.easytier?.state, comp.easytier?.progress, comp.easytier?.message, c.port, c.https, c.bindHost, snapshot?.easyShare?.code, snapshot?.easyShare?.status, snapshot?.easyShare?.link]);
   }
   // 首次进入“连接方式”“证书与域名”或“小白启动”页时探测公网 IPv6；
   // 结果缓存在 state.ipv6，手动刷新时重新探测。小白启动只在 ok 时渲染 IPv6 地址块。
@@ -568,6 +573,13 @@
       state.meshConfigDraft = data.content;
       ui.render();
       ui.toast('已按图形配置生成，请核对网络名称、密钥与对端地址');
+    } else if (action === 'easyshare-save') {
+      const endpoint = ($('#easyshare-endpoint')?.value || '').trim();
+      const writeSecret = ($('#easyshare-secret')?.value || '').trim();
+      await command('easyshare-save', { endpoint, writeSecret: writeSecret || undefined });
+      ui.render();
+      const status = state.server?.easyShare?.status;
+      ui.toast(status === 'ready' ? '分享设置已保存，提取码已发布' : '分享设置已保存，入网就绪后自动发布提取码');
     } else if (action === 'mesh-invite') {
       const data = await command('mesh-invite');
       if (window.copyText) window.copyText(data.text, '入网说明已复制，发给朋友即可');
@@ -596,7 +608,7 @@
     else if (action === 'export-ca') await command('export',{kind:'ca'});
     else if (action === 'open-data') await command('open-data');
   }
-  const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-generate','mesh-invite','mesh-cli-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh','quick-start','quick-stop']);
+  const actions = new Set(['toggle-run','restart','open-manager','open-web','cli-start','cli-stop','cli-open','cli-save','local-cert','ipv6-cert','start-http','save-service','save-frp','toggle-frp','export-frp','frp-import','frp-save','frp-connect','frp-generate','frp-install','mesh-install','mesh-save','mesh-toggle','mesh-generate','mesh-invite','mesh-cli-invite','mesh-probe','mesh-fill','mesh-config-save','mesh-config-connect','mesh-config-import','mesh-config-template','easyshare-save','export-logs','export-ca','open-data','probe-ipv6','tunnel-install','tunnel-start','tunnel-stop','tunnel-refresh','quick-start','quick-stop']);
   function cliValues() { return { port: $('#cli-port').value, autoStart: $('#cli-auto-start').getAttribute('aria-checked') === 'true' }; }
   function meshValues() {
     return {

@@ -82,12 +82,15 @@ type Snapshot struct {
 	FrpPid     *int         `json:"frpPid"`
 	TokenSaved bool         `json:"tokenSaved"`
 	// MeshSecretSaved 只表示组网密钥有密文，界面据此显示「已保存，留空沿用」。
-	MeshSecretSaved bool         `json:"meshSecretSaved"`
-	Certificate     CertInfo     `json:"certificate"`
-	Events          []Event      `json:"events"`
-	Root            string       `json:"root"`
-	FrpcAvailable   bool         `json:"frpcAvailable"`
-	Runtime         RuntimeFiles `json:"runtime"`
+	MeshSecretSaved bool `json:"meshSecretSaved"`
+	// EasyShareSecretSaved 表示分享写密钥已有密文；EasyShare 是提取码分享的展示状态。
+	EasyShareSecretSaved bool              `json:"easyShareSecretSaved"`
+	EasyShare            EasyShareSnapshot `json:"easyShare"`
+	Certificate          CertInfo          `json:"certificate"`
+	Events               []Event           `json:"events"`
+	Root                 string            `json:"root"`
+	FrpcAvailable        bool              `json:"frpcAvailable"`
+	Runtime              RuntimeFiles      `json:"runtime"`
 	// Components 是可选组件的状态（cloudflared / easytier）：
 	// 它们不再随运行包分发，界面按 available 决定显示「下载」还是「已就绪」。
 	Components ComponentsReport `json:"components"`
@@ -126,6 +129,15 @@ type Controller struct {
 	mesh  *MeshManager
 	// components 记录可选组件的下载进度（本体不随运行包分发）。
 	components componentState
+
+	// EasyShare 发布状态与串行锁（见 easyshare.go）：锁只保护发布过程与状态字段，
+	// 不嵌套 c.mu，避免网络等待期间卡住快照。
+	easySharePublishMu sync.Mutex
+	easyShareStateMu   sync.RWMutex
+	easyShareStatus    string
+	easyShareErr       string
+	easyShareLastAt    string
+	easyShareRetryAt   time.Time
 
 	// desktopToken 是每次启动随机生成的壳内管理令牌：注入后端环境，
 	// 让 GUI 能调用 /api/crawler/* 管理接口（对应 Python 引擎的 admin_token）。
@@ -519,16 +531,18 @@ func (c *Controller) Snapshot() Snapshot {
 		Cli:  c.cli.Snapshot(),
 		Mesh: mesh,
 		Pid:  backendPid, FrpPid: frpPid,
-		Tunnel:          c.tunnelReport(),
-		QuickStart:      c.quickReport(),
-		Update:          c.UpdateReport(),
-		Components:      c.componentReport(),
-		TokenSaved:      c.store.HasToken(),
-		MeshSecretSaved: c.store.HasMeshSecret(),
-		Certificate:     c.certs.Inspect(),
-		Events:          events,
-		Root:            c.root,
-		FrpcAvailable:   fileExists(c.frpcPath()),
+		Tunnel:               c.tunnelReport(),
+		QuickStart:           c.quickReport(),
+		Update:               c.UpdateReport(),
+		Components:           c.componentReport(),
+		TokenSaved:           c.store.HasToken(),
+		MeshSecretSaved:      c.store.HasMeshSecret(),
+		EasyShareSecretSaved: c.store.HasEasyShareSecret(),
+		EasyShare:            c.EasyShareSnapshot(),
+		Certificate:          c.certs.Inspect(),
+		Events:               events,
+		Root:                 c.root,
+		FrpcAvailable:        fileExists(c.frpcPath()),
 		Runtime: RuntimeFiles{
 			Backend: fileExists(filepath.Join(c.root, backendExecutableName())),
 			Cert:    true,

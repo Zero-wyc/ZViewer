@@ -768,7 +768,26 @@
         <div class="live-toolbar">${access ? `<button class="btn" data-copy="${esc(access)}">${icon('copy')}复制观看地址</button>` : ''}${m.state === 'running' ? button('复制入网说明','mesh-invite','copy') : ''}</div>
         <p class="field-note">对端地址写在 <code>[[peer]]</code> 段的 <code>uri</code> 里，一行一个，可写多条；想用公共对端卡片测速填入，切到“图形配置”页。</p>
       </aside></div>`;
-    return heading('EasyTier 虚拟组网', '把本机加入虚拟局域网，外部设备按虚拟 IP 访问。', tutorial('mesh')) + tabs + (mode === 'config' ? fileBody : formBody) +
+    // 分享提取码：房主把 6 位提取码发给观众，CLI 输入即可自动拿到入网参数。
+    // 提取码与 EasyTier 凭据绑定：参数不变不会重复发布，凭据变化自动换新码。
+    const es = live ? (state.server?.easyShare || {}) : { enabled: true, endpoint: 'https://api.zviewer.zero251.xyz', code: 'Ab3K9x', link: 'https://api.zviewer.zero251.xyz/#Ab3K9x', status: 'ready', secretSaved: true };
+    const esStatusText = { disabled: '未配置', idle: '等待组网就绪', publishing: '正在发布…', confirming: '正在确认…', ready: '已发布', error: '发布失败' }[es.status] || (live ? '未配置' : '界面预览');
+    const esTone = !live ? '' : es.status === 'ready' ? 'green' : es.status === 'error' ? 'orange' : '';
+    const esCodeDisplay = es.code ? `${es.code.slice(0, 3)}-${es.code.slice(3)}` : '未生成';
+    const esEndpoint = es.endpoint || 'https://api.zviewer.zero251.xyz';
+    const esStateNote = !live ? '桌面版会在 EasyTier 入网就绪后自动生成并发布提取码。'
+      : es.status === 'error' && es.error ? ''
+        : !es.secretSaved ? '首次使用请填写写密钥（与 ESA 函数代码里的 WRITE_SECRET 一致），保存后入网就绪时自动发布。'
+          : es.code && es.status === 'ready' ? '把提取码发给观众，在 ZViewer CLI 主界面输入即可自动入网；参数不变不会重新请求云端。'
+            : 'EasyTier 入网就绪后自动发布一次；之后参数不变不会再请求云端。重新生成网络名与密钥会自动换新提取码。';
+    const easySharePanel = `<section class="panel mesh-easyshare-panel"><div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('link')}</span><div><h2>分享提取码</h2><p class="cli-caption">观众输入提取码 · 自动入网</p></div></div><span class="pill ${esTone}"><i></i>${esc(esStatusText)}</span></div>
+        <div class="easyshare-code-row"><code class="easyshare-code${es.code ? '' : ' is-empty'}">${esc(esCodeDisplay)}</code><div class="easyshare-code-actions">${es.code ? `<button class="btn primary" type="button" data-copy="${esc(es.code)}">${icon('copy')}复制提取码</button><button class="btn" type="button" data-copy="${esc(es.link || esEndpoint + '/#' + es.code)}">${icon('link')}复制分享链接</button>` : ''}</div></div>
+        ${es.status === 'error' && es.error ? `<div class="validation" role="alert">${esc(es.error)}</div>` : ''}
+        <div class="form-row"><label class="field"><span>分享服务地址</span><input id="easyshare-endpoint" value="${esc(esEndpoint)}" placeholder="https://api.zviewer.zero251.xyz" autocomplete="off" spellcheck="false"></label><label class="field"><span>写密钥 <small>加密保存</small></span><input id="easyshare-secret" type="password" value="" placeholder="${es.secretSaved ? '已保存，留空沿用' : '64 位十六进制写密钥'}" autocomplete="off"></label></div>
+        <div class="form-actions">${button('保存分享设置', 'easyshare-save', 'check')}</div>
+        <p class="field-note">${esc(esStateNote)}</p>
+      </section>`;
+    return heading('EasyTier 虚拟组网', '把本机加入虚拟局域网，外部设备按虚拟 IP 访问。', tutorial('mesh')) + tabs + (mode === 'config' ? fileBody : formBody) + easySharePanel +
       `<section class="panel mesh-devices-panel"><div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('mesh')}</span><div><h2>在线设备</h2><p class="cli-caption">同一网络内的 EasyTier 节点</p></div></div><span class="pill ${remotePeers.length ? 'green' : ''}"><i></i>${remotePeers.length ? `${remotePeers.length} 台` : '等待加入'}</span></div>${peers.length ? `<div class="mesh-device-grid">${peers.map(peerCard).join('')}</div>` : emptyPeers}</section>`;
   }
   const connectLinks = {

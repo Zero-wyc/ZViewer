@@ -478,6 +478,13 @@ func (c *Console) dispatch(h Host, action string, payload map[string]any) (any, 
 		return config, nil
 	case "mesh-generate":
 		return c.ctrl.NewMeshCredentials(), nil
+	case "easyshare-save":
+		result, err := c.ctrl.SaveEasyShare(payloadString(payload, "endpoint"), payloadString(payload, "writeSecret"))
+		if err != nil {
+			return nil, err
+		}
+		c.emitUpdate()
+		return result, nil
 	case "mesh-config":
 		return c.ctrl.MeshConfigFile()
 	case "mesh-config-save":

@@ -134,6 +134,9 @@ func (c *Controller) easytierHint() easytierHintPayload {
 	if active != nil {
 		config = *active
 	}
+	if c.mesh == nil {
+		return easytierHintPayload{Ready: false, Reason: "EasyTier 未就绪"}
+	}
 	status := c.mesh.Snapshot()
 	if status.State != "running" || virtualIPv4(status.VirtualIP) == "" {
 		return easytierHintPayload{Ready: false, Reason: "EasyTier 未就绪"}
@@ -158,10 +161,12 @@ func (c *Controller) backendReachable() bool {
 // syncEasytierHint 把当前提示 PUT 给后端。后端把密钥保存在内存中，接口只接受
 // 桌面壳令牌且必须是本机直连；这里不带任何查询参数，避免敏感信息进访问日志。
 func (c *Controller) syncEasytierHint() {
+	payload := c.easytierHint()
+	// 提取码分享不依赖本机后端：每次触发时幂等检查一次，参数没变时 0 请求。
+	c.tryPublishEasyShare(payload)
 	if !c.backendReachable() {
 		return
 	}
-	payload := c.easytierHint()
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return

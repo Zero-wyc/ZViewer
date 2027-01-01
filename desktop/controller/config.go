@@ -50,6 +50,8 @@ type Config struct {
 	Cli            CliConfig  `json:"cli"`
 	Frp            FrpConfig  `json:"frp"`
 	Mesh           MeshConfig `json:"mesh"`
+	// EasyShare 是提取码分享（EasyTier 参数分发）的非敏感配置；写密钥单独加密存放。
+	EasyShare EasyShareConfig `json:"easyShare"`
 }
 
 // 窗口背景材质取值。云母与超级云母（Mica Alt）要 Windows 11 22H2 起才有，
@@ -123,7 +125,8 @@ func DefaultConfig() Config {
 		Cli: CliConfig{Port: 9333, AutoStart: false, User: ""},
 		Frp: FrpConfig{Host: "", Port: 7000, AdvertiseIP: "", Voice: true, Rtmp: true, Tcp: false,
 			WebPort: 3333, VoicePort: 3333, RtmpPort: 3334, TcpPort: 3337, Mode: "form", Format: "toml"},
-		Mesh: DefaultMeshConfig(),
+		Mesh:      DefaultMeshConfig(),
+		EasyShare: DefaultEasyShareConfig(),
 	}
 }
 
@@ -463,6 +466,11 @@ func validateConfig(input map[string]any, meshSecretPresent bool) (Config, error
 		return target, err
 	}
 	target.Mesh = mesh
+	easyShare, err := normalizeEasyShareConfig(frpMapOf(base["easyShare"]), meshSecretPresent)
+	if err != nil {
+		return target, err
+	}
+	target.EasyShare = easyShare
 	return target, nil
 }
 
@@ -552,18 +560,20 @@ type Cipher interface {
 
 // Store 负责 settings.json 的读写与密钥加密。
 type Store struct {
-	file       string
-	cipher     Cipher
-	Value      Config
-	secret     string
-	meshSecret string
+	file            string
+	cipher          Cipher
+	Value           Config
+	secret          string
+	meshSecret      string
+	easyShareSecret string
 }
 
 type savedSettings struct {
-	Schema     int            `json:"schema"`
-	Config     map[string]any `json:"config"`
-	FrpToken   string         `json:"frpToken"`
-	MeshSecret string         `json:"meshSecret"`
+	Schema          int            `json:"schema"`
+	Config          map[string]any `json:"config"`
+	FrpToken        string         `json:"frpToken"`
+	MeshSecret      string         `json:"meshSecret"`
+	EasyShareSecret string         `json:"easyShareSecret,omitempty"`
 }
 
 // NewStore 读取现有配置；不存在的字段按默认值补齐。
@@ -597,6 +607,7 @@ func NewStore(dir, root string, cipher Cipher) (*Store, error) {
 		store.Value = value
 		store.secret = saved.FrpToken
 		store.meshSecret = saved.MeshSecret
+		store.easyShareSecret = saved.EasyShareSecret
 		return store, nil
 	}
 	if !os.IsNotExist(err) {
@@ -682,7 +693,7 @@ func (s *Store) Save(patch map[string]any, token *string) (Config, error) {
 			return s.Value, err
 		}
 	}
-	if err := s.persist(value, secret, s.meshSecret); err != nil {
+	if err := s.persist(value, secret, s.meshSecret, s.easyShareSecret); err != nil {
 		return s.Value, err
 	}
 	s.Value = value
@@ -700,9 +711,10 @@ func mergeMeshMap(current MeshConfig, patch any) map[string]any {
 }
 
 // persist 整份写回 settings.json；三份密文各自独立，缺一不可。
-func (s *Store) persist(config Config, frpToken, meshSecret string) error {
+func (s *Store) persist(config Config, frpToken, meshSecret, easyShareSecret string) error {
 	payload, err := json.MarshalIndent(map[string]any{
 		"schema": 2, "config": config, "frpToken": frpToken, "meshSecret": meshSecret,
+		"easyShareSecret": easyShareSecret,
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -729,13 +741,56 @@ func (s *Store) SaveMesh(input map[string]any, secret *string) (Config, error) {
 	if err != nil {
 		return s.Value, err
 	}
-	if err := s.persist(value, s.secret, pending); err != nil {
+	if err := s.persist(value, s.secret, pending, s.easyShareSecret); err != nil {
 		return s.Value, err
 	}
 	s.Value = value
 	s.meshSecret = pending
 	return value, nil
 }
+
+// SaveEasyShare 保存分享配置（只接受非敏感字段）与写密钥；secret 为 nil 表示沿用已保存的写密钥。
+func (s *Store) SaveEasyShare(patch map[string]any, secret *string) (Config, error) {
+	merged := toMap(s.Value)
+	easyShare := frpMapOf(merged["easyShare"])
+	for key, value := range patch {
+		easyShare[key] = value
+	}
+	merged["easyShare"] = easyShare
+	pending := s.easyShareSecret
+	if secret != nil {
+		trimmed := strings.TrimSpace(*secret)
+		if err := validateEasyShareWriteSecret(trimmed); err != nil {
+			return s.Value, err
+		}
+		encrypted, err := s.cipher.Encrypt(trimmed)
+		if err != nil {
+			return s.Value, err
+		}
+		pending = encrypted
+	}
+	value, err := validateConfig(merged, s.meshSecret != "")
+	if err != nil {
+		return s.Value, err
+	}
+	if err := s.persist(value, s.secret, s.meshSecret, pending); err != nil {
+		return s.Value, err
+	}
+	s.Value = value
+	s.easyShareSecret = pending
+	return value, nil
+}
+
+// EasyShareSecret 解密已保存的写密钥。
+func (s *Store) EasyShareSecret() (string, error) {
+	if s.easyShareSecret == "" {
+		return "", nil
+	}
+	return s.cipher.Decrypt(s.easyShareSecret)
+}
+
+// HasEasyShareSecret 只判断是否存在写密钥密文，不触发解密。
+func (s *Store) HasEasyShareSecret() bool { return s.easyShareSecret != "" }
 
 // MeshSecret 解密已保存的组网密钥。
 func (s *Store) MeshSecret() (string, error) {

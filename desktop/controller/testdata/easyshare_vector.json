@@ -1,0 +1,28 @@
+{
+  "_comment": "ZViewer EasyShare v1 跨语言测试向量（以 ZViewerESA/vectors 为准，桌面端与 CLI 各存一份副本）",
+  "version": 1,
+  "alphabet": "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz",
+  "code": "Ab3K9x",
+  "id": "776eaeaef942e39a4be88c64",
+  "hkdf": {
+    "ikm": "Ab3K9x",
+    "salt": "776eaeaef942e39a4be88c64",
+    "info": "zviewer-easyshare-v1",
+    "keyHex": "d30c30d207da603294f3a38fd45a8c458a0dd7c5a06d7c1725f0a7e606674aa1"
+  },
+  "aesGcm": {
+    "nonceHex": "000102030405060708090a0b",
+    "aad": "v1|776eaeaef942e39a4be88c64",
+    "plaintext": "{\"v\":1,\"networkName\":\"zviewer-home\",\"networkSecret\":\"0123456789abcdef0123456789abcdef\",\"peers\":[\"tcp://192.168.1.10:11010\"],\"hostVirtualIP\":\"10.126.126.7\",\"hostPort\":3333,\"scheme\":\"https\",\"accessURL\":\"https://10.126.126.7:3333/\",\"iat\":1767225600}"
+  },
+  "ciphertext": "AAECAwQFBgcICQoLmJt56VMDX5BEKDKLfqD3cbyoXIC3sWb6u4nNrzhLnsE49y_Dd4qpeq-g5nAC9Ujk2chjuvlJtXGPT9HqVbwUJkxSycKycXXTYDTYL8HCaX6a78O3rXTxZgm0AiDta5z5RgtK7rSo4pSI1C9lPHz9MEXvzIgG1_-pHK6333aDx5YjWepUYPY9szXjrWj6j3ULDarbxlLFUnl-17lqeEnzZePQLOobCLaul8Smo3gS69x2KEwPsTDzVXVid3vW5NLPkbA_LP7wBI8mSGhouX9IonWKIv2a2YboLd2Y_LGV8nIuwMQ8dW5qch8vPv5zVuTRF04VwCzUYCJEI_jtiwhfWbPIKvd-FA",
+  "digestStableJson": "{\"v\":1,\"networkName\":\"zviewer-home\",\"networkSecret\":\"0123456789abcdef0123456789abcdef\",\"peers\":[\"tcp://192.168.1.10:11010\"],\"hostVirtualIP\":\"10.126.126.7\",\"hostPort\":3333,\"scheme\":\"https\",\"accessURL\":\"https://10.126.126.7:3333/\"}",
+  "digest": "7bba2fc003a92c12fa76f857b6655300a51fa9f0325fce7ab4a10a7fc91b054a",
+  "signature": {
+    "writeSecret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "ts": 1767225600,
+    "path": "/v1/links/776eaeaef942e39a4be88c64",
+    "body": "{\"ct\":\"AAECAwQFBgcICQoLmJt56VMDX5BEKDKLfqD3cbyoXIC3sWb6u4nNrzhLnsE49y_Dd4qpeq-g5nAC9Ujk2chjuvlJtXGPT9HqVbwUJkxSycKycXXTYDTYL8HCaX6a78O3rXTxZgm0AiDta5z5RgtK7rSo4pSI1C9lPHz9MEXvzIgG1_-pHK6333aDx5YjWepUYPY9szXjrWj6j3ULDarbxlLFUnl-17lqeEnzZePQLOobCLaul8Smo3gS69x2KEwPsTDzVXVid3vW5NLPkbA_LP7wBI8mSGhouX9IonWKIv2a2YboLd2Y_LGV8nIuwMQ8dW5qch8vPv5zVuTRF04VwCzUYCJEI_jtiwhfWbPIKvd-FA\"}",
+    "sig": "ac1a124f5a067e399830a7d0880c68ec7253511c720c48f84a0ef0df11992482"
+  }
+}

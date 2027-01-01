@@ -818,6 +818,13 @@ main > div { padding: 0 var(--page-padding) var(--gap-xl); max-width: 1120px; }
   background: var(--accent-tint); color: var(--accent); font-size: 11px; font-weight: 400;
 }
 /* 公共对端服务器：一行一个地址，右侧跟可用性状态 */
+.mesh-easyshare-panel { margin-top: 16px; }
+.easyshare-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--divider); border-radius: var(--radius-control); background: var(--layer-alt); }
+.easyshare-code { flex: 0 0 auto; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 26px; font-weight: 600; letter-spacing: 0.12em; color: var(--text-primary); }
+.easyshare-code.is-empty { color: var(--text-tertiary); letter-spacing: 0.04em; font-size: 18px; }
+.easyshare-code-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.beginner-easyshare { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.beginner-easyshare code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 14px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-primary); }
 .mesh-public-panel { margin-top: 16px; }
 .mesh-public-list { display: flex; flex-direction: column; gap: 6px; }
 .mesh-public-row {
