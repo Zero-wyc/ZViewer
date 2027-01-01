@@ -719,6 +719,41 @@ main > div { padding: 0 var(--page-padding) var(--gap-xl); max-width: 1120px; }
 .link-list a small { color: var(--text-tertiary); font-size: 11px; font-family: var(--font-mono); }
 .link-arrow { margin-left: auto; color: var(--text-tertiary); font-size: 11px; }
 
+/* ---------- 连接方式 · 高级连接方式折叠区 ---------- */
+.connect-advanced {
+  margin-top: 12px;
+  border: 1px solid var(--card-stroke); border-radius: var(--radius-card);
+  background: var(--card-bg);
+}
+.connect-advanced-toggle {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 14px 20px; border: 0; border-radius: inherit;
+  background: transparent; color: var(--text-primary); text-align: left;
+}
+.connect-advanced-toggle:hover { background: var(--card-bg-hover); }
+.connect-advanced-icon {
+  width: 32px; height: 32px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--layer-alt); color: var(--text-secondary);
+}
+.connect-advanced-icon svg { width: 16px; height: 16px; }
+.connect-advanced-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.connect-advanced-copy strong { font-size: var(--text-body); font-weight: 600; line-height: 20px; }
+.connect-advanced-copy small { color: var(--text-secondary); font-size: 12px; line-height: 16px; }
+.connect-advanced-toggle .pill { flex-shrink: 0; }
+.connect-advanced-caret {
+  width: 16px; height: 16px; flex-shrink: 0; color: var(--text-tertiary);
+  transition: transform var(--dur-fast) var(--ease-standard);
+}
+.connect-advanced-toggle[aria-expanded="true"] .connect-advanced-caret { transform: rotate(180deg); }
+.connect-advanced-body {
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--divider);
+}
+.connect-advanced-body[hidden] { display: none !important; }
+.connect-advanced-body > .connect-grid { gap: 12px; }
+
 /* ---------- FRP / 代码 ---------- */
 .mapping {
   display: grid; grid-template-columns: minmax(140px, 1fr) 44px 56px 16px 100px;

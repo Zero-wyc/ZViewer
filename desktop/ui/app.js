@@ -53,6 +53,8 @@
     meshConfig: null, meshConfigDraft: null, meshConfigError: '', meshPreviewMode: 'form',
     crawler: { info: null, loading: false, starting: false, error: '', tab: 'agent', rules: [], ruleSource: '', sessions: [], sessionId: '', messages: [], submissions: [], autoGenerate: false, browser: null, loginBusy: false, chatBusy: false, autoTried: false },
     events: [], prefs, updateOpen: false, updateKey: '', webURL: '', webFullscreen: false,
+    // 连接方式页的「高级连接方式」默认收起，点开后状态在页面重绘间保留
+    connectAdvancedOpen: false,
     // backdrop 是后端按系统版本给出的窗口材质能力（mode/supported/os/note）
     backdrop: null
   };
@@ -887,6 +889,19 @@
         ? `<button class="btn danger" type="button" disabled>${icon('stop')}正在停止隧道…</button>`
         : `${button(tunnelCanStop ? '停止隧道' : !tunnel?.available ? '一键启动隧道' : '启动隧道', tunnelCanStop ? 'tunnel-stop' : 'tunnel-start', tunnelCanStop ? 'stop' : 'cloud', tunnelCanStop ? 'danger' : 'primary tunnel-primary')}${tunnel?.url ? `<button class="btn" data-copy="${esc(tunnel.url)}">${icon('copy')}复制地址</button>${button('刷新隧道', 'tunnel-refresh', 'refresh')}` : ''}`) + tunnelSourceControl;
 
+    const frpProviderCard = connectCard({
+      name: 'network', title: '服务商 FRP', copy: '用服务商提供的公网节点做内网穿透，注册即用。',
+      status: live ? frpStatus : '需注册', tone: frpState === 'registered' ? 'green' : '',
+      body: `<p class="connect-note">注册后把服务商给的地址、端口与密钥填进本机 FRP。带宽与域名由服务商决定，免费节点通常限速。</p>${linkList(connectLinks.frpProvider)}`
+    });
+    const frpSelfCard = connectCard({
+      name: 'server', title: '自建 FRP', copy: '在自己的 VPS 上运行 frps，端口与带宽完全自管。',
+      status: live ? frpStatus : '需 VPS', tone: frpState === 'registered' ? 'green' : '',
+      body: `<p class="connect-note">自己的 VPS 运行 frps，端口与带宽自管，需自行放行映射端口。</p>${linkList(connectLinks.frpSelf)}`,
+      actions: `<button class="btn primary" data-nav="frp">${icon('arrow')}配置本机 FRP</button>`
+    });
+    const advancedOpen = Boolean(state.connectAdvancedOpen);
+    const advancedCaret = `<svg class="connect-advanced-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
     return heading('连接方式', '新手推荐 Cloudflare Tunnel：无需 VPS，一键下载并启动；其他方式可按需选择。', tutorial('connect')) +
       `<div class="connect-grid">${
         connectCard({
@@ -902,25 +917,13 @@
         })
       }${
         connectCard({
-          name: 'network', title: '服务商 FRP', copy: '用服务商提供的公网节点做内网穿透，注册即用。',
-          status: live ? frpStatus : '需注册', tone: frpState === 'registered' ? 'green' : '',
-          body: `<p class="connect-note">注册后把服务商给的地址、端口与密钥填进本机 FRP。带宽与域名由服务商决定，免费节点通常限速。</p>${linkList(connectLinks.frpProvider)}`
-        })
-      }${
-        connectCard({
-          name: 'server', title: '自建 FRP', copy: '在自己的 VPS 上运行 frps，端口与带宽完全自管。',
-          status: live ? frpStatus : '需 VPS', tone: frpState === 'registered' ? 'green' : '',
-          body: `<p class="connect-note">自己的 VPS 运行 frps，端口与带宽自管，需自行放行映射端口。</p>${linkList(connectLinks.frpSelf)}`,
-          actions: `<button class="btn primary" data-nav="frp">${icon('arrow')}配置本机 FRP</button>`
-        })
-      }${
-        connectCard({
           name: 'mesh', title: 'EasyTier 虚拟组网', copy: '本机直接加入虚拟局域网，外部设备按虚拟 IP 访问。',
           status: meshStatus, tone: meshOnline ? 'green' : '',
           body: meshBody,
           actions: `<button class="btn primary" data-nav="mesh">${icon('arrow')}配置 EasyTier</button>`
         })
       }</div>` +
+      `<section class="connect-advanced"><button class="connect-advanced-toggle" type="button" data-action="toggle-connect-advanced" aria-expanded="${advancedOpen}" aria-controls="connect-advanced-body"><span class="connect-advanced-icon">${icon('network')}</span><span class="connect-advanced-copy"><strong>高级连接方式</strong><small>服务商 FRP · 自建 FRP · 需要 VPS 或第三方服务</small></span>${live ? `<span class="pill ${frpState === 'registered' ? 'green' : ''}"><i></i>${esc(frpStatus)}</span>` : ''}${advancedCaret}</button><div class="connect-advanced-body" id="connect-advanced-body"${advancedOpen ? '' : ' hidden'}><div class="connect-grid">${frpProviderCard}${frpSelfCard}</div></div></section>` +
       `<div class="footnote">${icon('info')}没有公网 IPv4 时，后四种方式都能中转；同时只用一条入口。</div>`;
   }
   function filteredEvents() { return state.events.filter(e => (state.logLevel === 'all' || e.level === state.logLevel) && (state.logSource === 'all' || e.source === state.logSource) && `${e.message} ${e.source}`.toLowerCase().includes(state.logSearch.toLowerCase())); }
@@ -1025,6 +1028,7 @@
     else if (name === 'mesh-cli-invite') toast('仅桌面版可用');
     else if (name === 'mesh-config-save' || name === 'mesh-config-connect' || name === 'mesh-config-import' || name === 'mesh-config-template') toast('仅桌面版可用');
     else if (name === 'tunnel-start' || name === 'tunnel-stop' || name === 'tunnel-refresh') toast('仅桌面版可用');
+    else if (name === 'toggle-connect-advanced') { state.connectAdvancedOpen = !state.connectAdvancedOpen; render(); }
     else if (name === 'close-modal') $('#modal').close();
     else if (name === 'open-update') openUpdate();
     else if (name === 'web-fullscreen') applyWebFullscreen(!state.webFullscreen, true);

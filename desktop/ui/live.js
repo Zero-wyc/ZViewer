@@ -419,7 +419,7 @@
   function tunnelKey(snapshot) { const t = snapshot?.tunnel; const c = snapshot?.components?.cloudflared; return t ? `${t.available}|${t.state}|${t.url}|${t.message}|${t.errorCode}|${snapshot.config?.cloudflaredSource}|${c?.available}|${c?.state}|${c?.progress}|${c?.message}` : ''; }
   // 外部访问地址由主服务端口与 HTTPS 决定，两者变化都要重绘入口卡片；
   // 组网卡片的地址还会随入网状态与虚拟 IP 变化。
-  function entryKey(snapshot) { const c = snapshot?.active || snapshot?.config || {}; return `${c.port}|${c.https}|${snapshot?.mesh?.state}|${snapshot?.mesh?.virtualIp}|${snapshot?.mesh?.accessUrl}`; }
+  function entryKey(snapshot) { const c = snapshot?.active || snapshot?.config || {}; const f = snapshot?.frp || ''; return `${c.port}|${c.https}|${snapshot?.mesh?.state}|${snapshot?.mesh?.virtualIp}|${snapshot?.mesh?.accessUrl}|${f}`; }
   // 小白启动页只关心这些字段：编排进度、隧道/组网状态、组件下载进度与监听配置。
   function beginnerKey(snapshot) {
     const q = snapshot?.quickStart || {}, t = snapshot?.tunnel || {}, m = snapshot?.mesh || {}, comp = snapshot?.components || {}, c = snapshot?.active || snapshot?.config || {};
