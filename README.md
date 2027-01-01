@@ -191,17 +191,17 @@ npm run lint:go && npm run test:go && npm test -w frontend
 
 ## 开源致谢
 
-ZViewer 的实现离不开众多开源项目，在此向所有上游作者与社区致谢。完整的引用清单见 **[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)**，随包分发组件的许可义务见 **[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)**。
+详见**[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)**
 
-| 项目 | 许可 | 在 ZViewer 中的用途 |
-| --- | --- | --- |
-| [Piik](https://github.com/TNTcraftHIM/Piik) | MIT | 屏幕共享与语音的服务端共享链路（媒体面原样搬迁、转发内核移植） |
-| [LiveKit](https://github.com/livekit/livekit) | Apache-2.0 | 房间语音与 SFU 媒体转发、发送端带宽估计 |
-| [playsvideo](https://github.com/kzahel/playsvideo) · [mediabunny](https://github.com/Vanilagy/mediabunny) | MIT · MPL-2.0 | 浏览器端容器重封装与音频转码播放引擎、媒体解封装 |
-| [JASSUB](https://github.com/ThaUnknown/jassub)（libass） | MIT（底层见声明） | 浏览器端 ASS/SSA 字幕渲染 |
-| [Noto Sans SC](https://github.com/notofonts/noto-cjk) | OFL-1.1 | 内嵌字幕字体（子集） |
-| [Kazumi](https://github.com/Predidit/Kazumi) · [ani-subs](https://github.com/creamycake-anime/ani-subs) · [HGhub](https://github.com/minireel/hghub) · [TVBox](https://github.com/qist/tvbox) | 各自上游 | 片源规则 / 订阅格式兼容（未内嵌源码） |
-| [React](https://github.com/facebook/react) · [Vite](https://github.com/vitejs/vite) · [Go](https://github.com/golang/go) · [Pion](https://github.com/pion/webrtc) · [Video.js](https://github.com/videojs/video.js) | — | 前后端核心技术栈与 WebRTC 能力 |
+| 项目 | 许可 |
+| --- | --- |
+| [Piik](https://github.com/TNTcraftHIM/Piik) | MIT |
+| [LiveKit](https://github.com/livekit/livekit) | Apache-2.0 |
+| [playsvideo](https://github.com/kzahel/playsvideo) · [mediabunny](https://github.com/Vanilagy/mediabunny) | MIT · MPL-2.0 |
+| [JASSUB](https://github.com/ThaUnknown/jassub)（libass） | MIT（底层见声明） |
+| [Noto Sans SC](https://github.com/notofonts/noto-cjk) | OFL-1.1 |
+| [Kazumi](https://github.com/Predidit/Kazumi) · [ani-subs](https://github.com/creamycake-anime/ani-subs) · [HGhub](https://github.com/minireel/hghub) · [TVBox](https://github.com/qist/tvbox) | 各自上游 |
+| [React](https://github.com/facebook/react) · [Vite](https://github.com/vitejs/vite) · [Go](https://github.com/golang/go) · [Pion](https://github.com/pion/webrtc) · [Video.js](https://github.com/videojs/video.js) | — |
 
-同步播放与实时音视频的部分设计思路参考了 [SyncTV](https://github.com/synctv-org/synctv) 与 [MiroTalk](https://github.com/miroslavpejic85/mirotalk)，一并致谢。
+
 
