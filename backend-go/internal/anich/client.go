@@ -158,7 +158,11 @@ func (c *Client) SearchBangumi(ctx context.Context, keyword string) ([]BangumiIt
 	if err != nil {
 		return nil, err
 	}
-	return DecodeSearchResponse(raw)
+	items, err := DecodeSearchResponse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("AniCh 搜索响应解析失败: %w", err)
+	}
+	return items, nil
 }
 
 // FetchEpisodes 调 /bangumi/episodes/{id}
@@ -168,7 +172,11 @@ func (c *Client) FetchEpisodes(ctx context.Context, bangumiID uint32) ([]Episode
 	if err != nil {
 		return nil, err
 	}
-	return DecodeEpisodesResponse(raw)
+	items, err := DecodeEpisodesResponse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("AniCh 分集响应解析失败: %w", err)
+	}
+	return items, nil
 }
 
 // FetchVod 调 /vod/{bangumiId}/{episode}
@@ -179,7 +187,11 @@ func (c *Client) FetchVod(ctx context.Context, bangumiID, episode uint32) ([]Vod
 	if err != nil {
 		return nil, err
 	}
-	return DecodeVodResponse(raw)
+	items, err := DecodeVodResponse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("AniCh 片源响应解析失败: %w", err)
+	}
+	return items, nil
 }
 
 // getProto 按配置里的 baseUrl 与 apis[] 依次尝试，返回已还原成字节的 protobuf

@@ -64,6 +64,14 @@ type Provider interface {
 	Danmaku(ctx context.Context, episode Episode, pc Context) ([]Item, error)
 }
 
+// SingleKeywordSearcher 是可选能力：只按原始关键词搜索。
+//
+// 路由层默认把关键词展开成原文/繁体/简体三路并行搜索；上游限流严格、触发 429
+// 会全局冷却的源（AniCh）实现本接口后只发一路请求
+type SingleKeywordSearcher interface {
+	SingleKeywordOnly() bool
+}
+
 // Source 是一个可选弹幕源
 type Source struct {
 	ID   string `json:"id"`

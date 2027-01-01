@@ -48,7 +48,8 @@ func (s *Server) danmakuContext(r *http.Request) danmaku.Context {
 // handleDanmakuSearch 搜索番剧或视频
 //
 // 原文、繁体、简体三个变体并行搜索：巴哈姆特是繁体站，简体关键词不转繁体搜不到，
-// 弹弹play 反过来对简体更友好。合并时标题命中任一变体的排前面，其余保持原序
+// 弹弹play 反过来对简体更友好。合并时标题命中任一变体的排前面，其余保持原序。
+// 实现了 SingleKeywordSearcher 的源（AniCh）只搜原始关键词
 func (s *Server) handleDanmakuSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	source := strings.TrimSpace(query.Get("source"))
@@ -66,7 +67,7 @@ func (s *Server) handleDanmakuSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	keywords := keywordVariants(keyword)
+	keywords := searchKeywords(provider, keyword)
 	pc := s.danmakuContext(r)
 
 	// 并行搜索，按关键词顺序合并结果
@@ -142,6 +143,15 @@ func (s *Server) handleDanmakuSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.OK(w, map[string]any{"success": true, "results": append(matched, others...)})
+}
+
+// searchKeywords 决定路由层实际发起的搜索词：默认展开原文、繁体、简体三路；
+// 实现了 SingleKeywordSearcher 的源只搜原始关键词
+func searchKeywords(provider danmaku.Provider, keyword string) []string {
+	if single, ok := provider.(danmaku.SingleKeywordSearcher); ok && single.SingleKeywordOnly() {
+		return []string{keyword}
+	}
+	return keywordVariants(keyword)
 }
 
 // keywordVariants 生成去重后的关键词变体，原文、繁体、简体

@@ -456,6 +456,8 @@ func main() {
 		hghubRoot = filepath.Join(cfg.ConfigDir, "crawler", "hghub")
 	}
 
+	anichService := anich.NewService()
+
 	server := api.New(api.Deps{
 		Cfg:       cfg,
 		DB:        conn,
@@ -486,9 +488,9 @@ func main() {
 		Anime:         anime.NewService(settings, biliService),
 		AniSubs:       anisubs.NewService(settings),
 		Kazumi:        kazumi.NewService(settings),
-		AniCh:         anich.NewService(),
+		AniCh:         anichService,
 		HGHub:         hghub.NewService(hghubRoot, api.LocalVersion(cfg.ProjectRoot)),
-		Danmaku:       danmaku.NewService(biliService),
+		Danmaku:       danmaku.NewService(biliService, anichService.Client()),
 		NCM:           ncm.NewService(conn),
 		Whip:          whipManager,
 		VoiceRTC:      voiceRTC,

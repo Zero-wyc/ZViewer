@@ -72,10 +72,10 @@ func TestDanmakuSources(t *testing.T) {
 		t.Fatalf("期望 200，实际 %d %s", resp.status, resp.raw)
 	}
 	sources, _ := resp.body["sources"].([]any)
-	if len(sources) != 4 {
+	if len(sources) != 5 {
 		t.Fatalf("弹幕源 = %v", resp.body["sources"])
 	}
-	wantIDs := []string{"bilibili-video", "bilibili-bangumi", "bahamut", "dandanplay"}
+	wantIDs := []string{"bilibili-video", "bilibili-bangumi", "bahamut", "dandanplay", "anich"}
 	for index, want := range wantIDs {
 		item, _ := sources[index].(map[string]any)
 		if item["id"] != want {
@@ -181,6 +181,20 @@ func TestDanmakuParamValidation(t *testing.T) {
 			name: "弹弹play animeId 非法", method: http.MethodGet,
 			path:   "/api/stream/danmaku/episodes?source=dandanplay&identifier=abc",
 			status: 502, message: "无法解析弹弹play animeId",
+		},
+		{
+			name: "AniCh 番剧 ID 非法", method: http.MethodGet,
+			path:   "/api/stream/danmaku/episodes?source=anich&identifier=abc",
+			status: 502, message: "无法解析 AniCh 番剧 ID",
+		},
+		{
+			name: "缺 AniCh 番剧 ID", method: http.MethodPost,
+			path: "/api/stream/danmaku/fetch",
+			body: map[string]any{
+				"source":  "anich",
+				"episode": map[string]any{"id": "x", "playbackParams": map[string]any{}},
+			},
+			status: 502, message: "缺少 AniCh 番剧 ID",
 		},
 	}
 

@@ -45,6 +45,7 @@ const SOURCE_LABELS: Record<DanmakuSource, string> = {
   'bilibili-bangumi': 'B站番剧',
   bahamut: '巴哈',
   dandanplay: '弹弹',
+  anich: 'AniCh',
   local: '本地',
 }
 
@@ -53,6 +54,7 @@ const SOURCE_COLORS: Record<DanmakuSource, string> = {
   'bilibili-bangumi': 'var(--md-sys-color-tertiary)',
   bahamut: 'var(--md-sys-color-secondary)',
   dandanplay: 'var(--md-sys-color-error)',
+  anich: 'var(--md-sys-color-inverse-primary)',
   local: 'var(--md-sys-color-on-surface-variant)',
 }
 
