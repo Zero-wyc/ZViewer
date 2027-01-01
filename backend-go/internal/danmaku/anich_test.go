@@ -21,7 +21,19 @@ import (
 // AniCh 弹幕源测试：用夹具回放 /check/api、搜索、分集、弹幕三类 protobuf 响应，
 // 覆盖字段映射、缓存、翻页与边界值
 
-const anichTestConfig = `{"baseUrl":"https://anich.test","apis":["https://anich.test"]}`
+const anichTestConfig = `{
+  "baseUrl": "https://anich.test",
+  "bilibiliApiUrl": "https://dm.bili.test",
+  "qqVideoApiUrl": "https://dm.qq.test",
+  "dandanApiUrl": "https://dandan.test",
+  "apis": ["https://anich.test"]
+}`
+
+// anichStubReply 是按 host + requestURI 精确匹配的响应
+type anichStubReply struct {
+	status int
+	body   []byte
+}
 
 // anichStub 是可编排的 AniCh 上游替身
 type anichStub struct {
@@ -29,6 +41,7 @@ type anichStub struct {
 	fixtures     map[string][]byte
 	danmakuPages map[string][]byte
 	danmakuFail  map[string]int // skip -> HTTP 状态码，用于模拟翻页失败
+	static       map[string]anichStubReply
 	requests     []string
 }
 
@@ -50,6 +63,9 @@ func (s *anichStub) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Path == "/check/api" {
 		return anichStubResponse(req, http.StatusOK, []byte(anichTestConfig)), nil
 	}
+	if reply, ok := s.static[req.URL.Host+req.URL.RequestURI()]; ok {
+		return anichStubResponse(req, reply.status, reply.body), nil
+	}
 	if req.URL.Host != "anich.test" {
 		return anichStubResponse(req, http.StatusNotFound, []byte("not found")), nil
 	}
@@ -58,6 +74,8 @@ func (s *anichStub) RoundTrip(req *http.Request) (*http.Response, error) {
 		return anichStubResponse(req, http.StatusOK, s.fixtures["anich-search.bin"]), nil
 	case "/bangumi/episodes/32339":
 		return anichStubResponse(req, http.StatusOK, s.fixtures["anich-episodes.bin"]), nil
+	case "/bangumi/detail/32339":
+		return anichStubResponse(req, http.StatusOK, s.fixtures["anich-detail.json"]), nil
 	case "/danmaku":
 		skip := req.URL.Query().Get("skip")
 		if status, ok := s.danmakuFail[skip]; ok {
@@ -88,6 +106,7 @@ func setupAnichProvider(t *testing.T, stub *anichStub) *anichProvider {
 		stub.fixtures = map[string][]byte{
 			"anich-search.bin":   readAnichDanmakuFixture(t, "anich-search.bin"),
 			"anich-episodes.bin": readAnichDanmakuFixture(t, "anich-episodes.bin"),
+			"anich-detail.json":  readAnichDanmakuFixture(t, "anich-detail.json"),
 		}
 	}
 	if stub.danmakuPages == nil {
@@ -179,6 +198,12 @@ func TestAniChDanmakuEpisodes(t *testing.T) {
 	}
 	if first.PlaybackParams["bangumiId"] != uint32(32339) || first.PlaybackParams["episode"] != uint32(1) {
 		t.Errorf("首集回放参数 = %v", first.PlaybackParams)
+	}
+	if first.PlaybackParams["duration"] != uint32(1560) {
+		t.Errorf("首集时长 = %v", first.PlaybackParams["duration"])
+	}
+	if first.PlaybackParams["bangumiTitle"] != "葬送的芙莉莲" || first.PlaybackParams["bgmSubjectId"] != "400602" {
+		t.Errorf("首集标题/番剧映射 = %v", first.PlaybackParams)
 	}
 	sites, ok := first.PlaybackParams["sites"].([]anich.Site)
 	if !ok || len(sites) != 9 {

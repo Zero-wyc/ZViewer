@@ -30,13 +30,14 @@ type anichTestTransport struct {
 
 func (s *anichTestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// 首次配置发现会先打默认 bootstrap 域名 /check/api；测试不关心具体引导域名，
-	// 统一返回指向 anich.test 的配置
+	// 统一返回指向 anich.test 的配置（带上 BT 搜索地址供 /torrents 使用）
 	if req.URL.Path == "/check/api" {
 		return &http.Response{
 			StatusCode: http.StatusOK,
-			Body:       io.NopCloser(strings.NewReader(`{"baseUrl":"https://anich.test","apis":["https://anich.test"]}`)),
-			Header:     http.Header{"Content-Type": []string{"application/json"}},
-			Request:    req,
+			Body: io.NopCloser(strings.NewReader(
+				`{"baseUrl":"https://anich.test","apis":["https://anich.test"],"torrentSearchApi":"https://torrent.test"}`)),
+			Header:  http.Header{"Content-Type": []string{"application/json"}},
+			Request: req,
 		}, nil
 	}
 	key := req.URL.Host + req.URL.Path
@@ -89,6 +90,11 @@ func setupAnich(t *testing.T) (*testEnv, *anichTestTransport) {
 				body:        readAnichFixture(t, "episodes.bin"),
 				contentType: "application/octet-stream",
 			},
+			"anich.test/bangumi/detail/32339": {
+				status:      http.StatusOK,
+				body:        readAnichFixture(t, "detail.json"),
+				contentType: "application/json",
+			},
 			"anich.test/vod/32339/1": {
 				status:      http.StatusOK,
 				body:        readAnichFixture(t, "vod.json"),
@@ -122,6 +128,8 @@ func TestAniChRequiresAuth(t *testing.T) {
 		"/api/stream/anich/search?source=anich&keyword=x",
 		"/api/stream/anich/episodes?source=anich&identifier=32339",
 		"/api/stream/anich/proxy?url=https%3A%2F%2Fcdn.test%2Fa.mp4",
+		"/api/stream/anich/applink?site=bangumi&id=400602",
+		"/api/stream/anich/torrents?keyword=x",
 	} {
 		resp := env.do(t, http.MethodGet, path, "", nil)
 		if resp.status != http.StatusUnauthorized {
@@ -264,6 +272,9 @@ func TestAniChFullChain(t *testing.T) {
 	}
 	if sites, _ := params["sites"].([]any); len(sites) == 0 {
 		t.Errorf("sites 未返回: %v", params)
+	}
+	if params["bangumiTitle"] != "葬送的芙莉莲" || params["bgmSubjectId"] != "400602" {
+		t.Errorf("详情补充字段 = title:%v bgmSubjectId:%v", params["bangumiTitle"], params["bgmSubjectId"])
 	}
 
 	// 第一次解析会打上游 /vod，第二次换标题但同集参数应命中 6 分钟缓存

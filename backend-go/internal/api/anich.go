@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"zviewer/backend/internal/anich"
@@ -25,6 +26,8 @@ func (s *Server) registerAnichRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stream/anich/search", s.Auth.Require(s.handleAnichSearch))
 	mux.HandleFunc("GET /api/stream/anich/episodes", s.Auth.Require(s.handleAnichEpisodes))
 	mux.HandleFunc("POST /api/stream/anich/resolve", s.Auth.Require(s.handleAnichResolve))
+	mux.HandleFunc("GET /api/stream/anich/applink", s.Auth.Require(s.handleAnichApplink))
+	mux.HandleFunc("GET /api/stream/anich/torrents", s.Auth.Require(s.handleAnichTorrents))
 }
 
 func (s *Server) handleAnichSources(w http.ResponseWriter, r *http.Request) {
@@ -192,4 +195,70 @@ func anichPlaybackCacheKey(params map[string]any) string {
 	bangumiID, _ := anich.ParamUint32(params, "bangumiId")
 	episode, _ := anich.ParamUint32(params, "episode")
 	return fmt.Sprintf("%d:%d", bangumiID, episode)
+}
+
+// handleAnichApplink 用外部站点 ID 反查 AniCh 番剧（或返回搜索建议）
+func (s *Server) handleAnichApplink(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	site := strings.TrimSpace(query.Get("site"))
+	if site == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 site 参数")
+		return
+	}
+	id := strings.TrimSpace(query.Get("id"))
+	if id == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 id 参数")
+		return
+	}
+	result, err := s.AniCh.ResolveApplink(r.Context(), site, id)
+	if err != nil {
+		log.Printf("[anich] applink error: %v", err)
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{"success": true, "result": result})
+}
+
+// handleAnichTorrents 搜索 BT 资源（配置里的 torrentSearchApi）
+func (s *Server) handleAnichTorrents(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	keyword := strings.TrimSpace(query.Get("keyword"))
+	if keyword == "" {
+		httpx.Fail(w, http.StatusBadRequest, "缺少 keyword 参数")
+		return
+	}
+	subgroup, ok := parseAnichOptionalInt(query.Get("subgroup"))
+	if !ok {
+		httpx.Fail(w, http.StatusBadRequest, "subgroup 参数非法")
+		return
+	}
+	typ, ok := parseAnichOptionalInt(query.Get("type"))
+	if !ok {
+		httpx.Fail(w, http.StatusBadRequest, "type 参数非法")
+		return
+	}
+	result, err := s.AniCh.SearchTorrents(r.Context(), keyword, subgroup, typ)
+	if err != nil {
+		log.Printf("[anich] torrent search error: %v", err)
+		httpx.Fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	httpx.OK(w, map[string]any{
+		"success":   true,
+		"hasMore":   result.HasMore,
+		"resources": result.Resources,
+	})
+}
+
+// parseAnichOptionalInt 解析可选整数过滤参数：缺省/空串返回 -1（按上游约定忽略该过滤）
+func parseAnichOptionalInt(raw string) (int, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return -1, true
+	}
+	parsed, err := strconv.Atoi(trimmed)
+	if err != nil {
+		return 0, false
+	}
+	return parsed, true
 }

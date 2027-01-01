@@ -137,6 +137,18 @@ type VodItem struct {
 	Title   string
 }
 
+// ParamString 从 playbackParams 读取非空字符串（缺失或非字符串返回空串）
+func ParamString(params map[string]any, key string) string {
+	if params == nil {
+		return ""
+	}
+	value, ok := params[key].(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
+}
+
 // ParamUint32 从 playbackParams 读取一个正整数
 //
 // JSON 回传数字是 float64，也可能被客户端写成字符串或整数；0、负数、小数与

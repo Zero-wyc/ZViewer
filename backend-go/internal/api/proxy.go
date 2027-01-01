@@ -183,7 +183,7 @@ func (s *Server) antileechProxy(logTag string) http.HandlerFunc {
 		}
 
 		q := r.URL.Query()
-		proxy.ProxyHTTPUpstream(w, r, proxy.HTTPOptions{
+		options := proxy.HTTPOptions{
 			URL: rawURL,
 			Headers: proxy.UpstreamHeaders{
 				Referer:   q.Get("referer"),
@@ -199,6 +199,43 @@ func (s *Server) antileechProxy(logTag string) http.HandlerFunc {
 			CacheControl: "private, max-age=360",
 			LogTag:       logTag,
 			ErrorMessage: "代理媒体失败",
-		})
+		}
+		if rewriteHLSModules[logTag] {
+			// m3u8 里是相对分片地址与带 URI 的标签，不改写的话播放器会去代理域名下找分片
+			options.RewriteHLSUri = antileechHLSRewriter(logTag, q)
+		}
+		proxy.ProxyHTTPUpstream(w, r, options)
+	}
+}
+
+// rewriteHLSModules 是需要把 m3u8 内每条 URI 改写成同模块代理地址的数据源。
+// 其他模块的 m3u8 由前端播放器侧处理，不在这里改，避免改变现有行为
+var rewriteHLSModules = map[string]bool{"anich": true}
+
+// antileechHLSRewriter 生成 m3u8 每条 URI 的改写函数：先解析成绝对地址，再包成
+// 同模块代理端点，并把原请求的防盗链头参数原样带给子请求（分片、子清单、密钥）
+func antileechHLSRewriter(module string, original url.Values) func(uri, playlistURL string) string {
+	headerKeys := []string{"referer", "origin", "userAgent", "cookie"}
+	return func(uri, playlistURL string) string {
+		base, err := url.Parse(playlistURL)
+		if err != nil {
+			return ""
+		}
+		target, err := url.Parse(uri)
+		if err != nil {
+			return ""
+		}
+		target = base.ResolveReference(target)
+		if target.Scheme != "http" && target.Scheme != "https" {
+			return ""
+		}
+		values := url.Values{}
+		values.Set("url", target.String())
+		for _, key := range headerKeys {
+			if value := original.Get(key); value != "" {
+				values.Set(key, value)
+			}
+		}
+		return "/api/stream/" + module + "/proxy?" + values.Encode()
 	}
 }

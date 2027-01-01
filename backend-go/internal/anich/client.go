@@ -2,6 +2,7 @@ package anich
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -196,6 +197,15 @@ func (c *Client) FetchVod(ctx context.Context, bangumiID, episode uint32) ([]Vod
 
 // getProto 按配置里的 baseUrl 与 apis[] 依次尝试，返回已还原成字节的 protobuf
 func (c *Client) getProto(ctx context.Context, path string) ([]byte, error) {
+	body, err := c.getBody(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return decodeProtoBody(body)
+}
+
+// getBody 按配置里的 baseUrl 与 apis[] 依次尝试，返回 200 的原始响应体
+func (c *Client) getBody(ctx context.Context, path string) ([]byte, error) {
 	cfg, err := c.CurrentConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -234,7 +244,7 @@ func (c *Client) getProto(ctx context.Context, path string) ([]byte, error) {
 			continue
 		}
 		if status == http.StatusOK {
-			return decodeProtoBody(body)
+			return body, nil
 		}
 		if message := upstreamMessage(body); message != "" {
 			lastErr = fmt.Errorf("AniCh 上游返回 %d: %s", status, message)
@@ -286,6 +296,68 @@ func decodeProtoBody(body []byte) ([]byte, error) {
 		// 裸 protobuf 必须原样返回：首字节可能是 0x0a 等会被 TrimSpace 削掉的二进制
 		return body, nil
 	}
+}
+
+// getExternal 请求配置里的第三方服务（B站弹幕代理、腾讯视频、弹弹play、BT 搜索等）：
+// 不走 AniCh 的 429 冷却，响应若为 gzip（按魔数判断）自动解压
+func (c *Client) getExternal(ctx context.Context, rawURL string, timeout time.Duration) (int, []byte, error) {
+	if timeout <= 0 {
+		timeout = apiReqTimeout
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return 0, nil, fmt.Errorf("请求构造失败: %w", err)
+	}
+	req.Header.Set("User-Agent", userAgent)
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		if errors.Is(reqCtx.Err(), context.DeadlineExceeded) {
+			return 0, nil, fmt.Errorf("请求超时 (%s)", timeout)
+		}
+		return 0, nil, fmt.Errorf("请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return 0, nil, fmt.Errorf("读取响应失败: %w", err)
+	}
+	// 上游可能已由 http.Transport 透明解压（Content-Encoding 被去掉），这里按魔数兜底
+	if len(body) >= 2 && body[0] == 0x1f && body[1] == 0x8b {
+		reader, gzipErr := gzip.NewReader(bytes.NewReader(body))
+		if gzipErr != nil {
+			return 0, nil, fmt.Errorf("gzip 解压失败: %w", gzipErr)
+		}
+		unzipped, readErr := io.ReadAll(io.LimitReader(reader, maxResponseBytes))
+		closeErr := reader.Close()
+		if readErr != nil {
+			return 0, nil, fmt.Errorf("gzip 解压失败: %w", readErr)
+		}
+		if closeErr != nil {
+			return 0, nil, fmt.Errorf("gzip 解压失败: %w", closeErr)
+		}
+		body = unzipped
+	}
+	return resp.StatusCode, body, nil
+}
+
+// getExternalBody 请求第三方服务并返回 200 的响应体
+func (c *Client) getExternalBody(ctx context.Context, rawURL string, timeout time.Duration) ([]byte, error) {
+	status, body, err := c.getExternal(ctx, rawURL, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		if message := upstreamMessage(body); message != "" {
+			return nil, fmt.Errorf("第三方服务返回 %d: %s", status, message)
+		}
+		return nil, fmt.Errorf("第三方服务返回 %d", status)
+	}
+	return body, nil
 }
 
 func upstreamMessage(body []byte) string {

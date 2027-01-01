@@ -104,9 +104,26 @@ func (p *anichProvider) Episodes(ctx context.Context, identifier string, _ Conte
 	bangumiID := uint32(parsed)
 	key := strconv.FormatUint(uint64(bangumiID), 10)
 	return p.episodesCache.Run(key, func() ([]Episode, error) {
+		// 详情（标题 + 番剧级 bgm.tv 条目 id）与分集并发拉取：详情失败不阻断分集
+		detailCh := make(chan *anich.Detail, 1)
+		go func() {
+			detail, err := p.client.FetchDetail(ctx, bangumiID)
+			if err != nil {
+				detailCh <- nil
+				return
+			}
+			detailCh <- detail
+		}()
 		items, err := p.client.FetchEpisodes(ctx, bangumiID)
+		detail := <-detailCh
 		if err != nil {
 			return nil, err
+		}
+		bangumiTitle := ""
+		bgmSubjectID := ""
+		if detail != nil {
+			bangumiTitle = strings.TrimSpace(detail.Title)
+			bgmSubjectID = detail.SiteID("bangumi")
 		}
 		episodes := make([]Episode, 0, len(items))
 		for index, item := range items {
@@ -122,16 +139,12 @@ func (p *anichProvider) Episodes(ctx context.Context, identifier string, _ Conte
 			if sites == nil {
 				sites = []anich.Site{}
 			}
+			params := episodePlaybackParams(bangumiID, sortNumber, item.Duration, sites, bangumiTitle, bgmSubjectID)
 			episodes = append(episodes, Episode{
-				ID:            fmt.Sprintf("%d-%d", bangumiID, sortNumber),
-				Title:         title,
-				EpisodeNumber: float64(sortNumber),
-				// sites 保留给第三方弹幕聚合（bili_cid / qq / bangumi 等）使用
-				PlaybackParams: map[string]any{
-					"bangumiId": bangumiID,
-					"episode":   sortNumber,
-					"sites":     sites,
-				},
+				ID:             fmt.Sprintf("%d-%d", bangumiID, sortNumber),
+				Title:          title,
+				EpisodeNumber:  float64(sortNumber),
+				PlaybackParams: params,
 			})
 		}
 		if len(episodes) == 0 {
@@ -140,15 +153,31 @@ func (p *anichProvider) Episodes(ctx context.Context, identifier string, _ Conte
 				ID:            fmt.Sprintf("%d-1", bangumiID),
 				Title:         "第 1 集",
 				EpisodeNumber: 1,
-				PlaybackParams: map[string]any{
-					"bangumiId": bangumiID,
-					"episode":   uint32(1),
-					"sites":     []anich.Site{},
-				},
+				PlaybackParams: episodePlaybackParams(
+					bangumiID, 1, 0, []anich.Site{}, bangumiTitle, bgmSubjectID,
+				),
 			})
 		}
 		return episodes, nil
 	})
+}
+
+// episodePlaybackParams 组装 /fetch 回传的回放参数：sites 供第三方聚合，
+// duration 供腾讯弹幕分段，bangumiTitle/bgmSubjectId 供弹弹play 与兜底
+func episodePlaybackParams(bangumiID, sortNumber, duration uint32, sites []anich.Site, bangumiTitle, bgmSubjectID string) map[string]any {
+	params := map[string]any{
+		"bangumiId": bangumiID,
+		"episode":   sortNumber,
+		"duration":  duration,
+		"sites":     sites,
+	}
+	if bangumiTitle != "" {
+		params["bangumiTitle"] = bangumiTitle
+	}
+	if bgmSubjectID != "" {
+		params["bgmSubjectId"] = bgmSubjectID
+	}
+	return params
 }
 
 func (p *anichProvider) Danmaku(ctx context.Context, episode Episode, _ Context) ([]Item, error) {
@@ -184,6 +213,10 @@ func (p *anichProvider) Danmaku(ctx context.Context, episode Episode, _ Context)
 				Color:   parseAnichColor(entry.Color),
 				Size:    anichDefaultSize,
 			})
+		}
+		if len(items) == 0 {
+			// 服务端没有弹幕时按分集 sites 兜底聚合第三方弹幕（B站/腾讯/弹弹play）
+			return p.aggregateThirdParty(ctx, episode)
 		}
 		return items, nil
 	})

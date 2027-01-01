@@ -2,6 +2,7 @@ package anich
 
 import (
 	"context"
+	"errors"
 	"strings"
 )
 
@@ -45,4 +46,20 @@ func (s *Service) Client() *Client {
 		return nil
 	}
 	return s.client
+}
+
+// SearchTorrents 调配置里的 BT 资源搜索节点
+func (s *Service) SearchTorrents(ctx context.Context, keyword string, subgroup, typ int) (*TorrentResult, error) {
+	if s == nil || s.client == nil {
+		return nil, errors.New("AniCh 服务未初始化")
+	}
+	return s.client.SearchTorrents(ctx, keyword, subgroup, typ)
+}
+
+// ResolveApplink 把外部站点 ID 解析为 AniCh 番剧或搜索建议
+func (s *Service) ResolveApplink(ctx context.Context, site, id string) (*ApplinkResult, error) {
+	if s == nil || s.client == nil {
+		return nil, errors.New("AniCh 服务未初始化")
+	}
+	return s.client.ResolveApplink(ctx, site, id)
 }
