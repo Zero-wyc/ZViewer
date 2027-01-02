@@ -41,7 +41,7 @@
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.info}</svg>`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = selector => document.querySelector(selector);
-  const titles = { beginner: '一键启动', overview: '服务总览', connect: '连接方式', web: '网页端', frp: 'FRP 穿透', cert: '证书与域名', cli: '高画质代理', mesh: 'EasyTier 虚拟组网', crawler: '爬虫引擎', logs: '运行日志', settings: '应用设置' };
+  const titles = { beginner: '小白启动', overview: '服务总览', connect: '连接方式', web: '网页端', frp: 'FRP 穿透', cert: '证书与域名', cli: '高画质代理', mesh: 'EasyTier 虚拟组网', crawler: '爬虫引擎', logs: '运行日志', settings: '应用设置' };
   let prefs = { remember: true };
   try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem('zviewer-ui-prefs') || '{}') }; } catch { /* Use safe defaults if storage is unavailable. */ }
   const state = {
@@ -561,8 +561,8 @@
     const etCard = `<article class="beginner-address tone-mesh"><div class="beginner-address-head"><span class="icon-box">${icon('mesh')}</span><div class="beginner-address-title"><strong>EasyTier 提取码</strong><p>观众必须使用电脑端 CLI 或手机客户端，输入提取码后访问。</p></div><span class="pill green"><i></i>可用</span></div><div class="beginner-address-value"><code class="beginner-code">Ab3K9x</code><button class="btn beginner-copy" type="button" disabled>${icon('copy')}复制提取码</button><button class="btn" type="button" disabled>${icon('terminal')}复制入网参数</button></div>${cliSite}<p class="beginner-address-hint emph">${icon('info')}<span>使用 EasyTier 需要观众使用 ZViewer CLI 或手机客户端：输入提取码即可自动加入虚拟网络并打开页面；电脑端也可以在 CLI 的 EasyTier 页面粘贴「入网参数」加入。</span></p></article>`;
     const v6Hint = `<p class="beginner-address-hint emph">${icon('globe')}<span>IPv6 地址可以直接在浏览器内打开，观众不需要安装任何客户端。</span></p>`;
     const segments = '<span class="beginner-progress-seg ok"></span>'.repeat(2);
-    return heading('一键启动', '点一下，自动启动主服务与 EasyTier；观众用 CLI 或手机客户端输入提取码访问，有公网 IPv6 时可直接用浏览器打开。') +
-      `<section class="panel beginner-hero ok"><div class="beginner-hero-copy"><span class="beginner-badge ok"><i></i>全部就绪</span><h2>点一下，朋友就能连进来</h2><p>不用先填网络名和密钥，程序会自动准备好一切。</p></div><div class="beginner-hero-side"><div class="beginner-start-actions"><button class="btn primary beginner-start" type="button" disabled>${icon('play')}一键启动（EasyTier）</button></div><p class="beginner-action-note">当前为界面预览；桌面版会真实启动全部服务。</p></div></section>` +
+    return heading('小白启动', '点一下，自动启动主服务与 EasyTier；观众用 CLI 或手机客户端输入提取码访问，有公网 IPv6 时可直接用浏览器打开。') +
+      `<section class="panel beginner-hero ok"><div class="beginner-hero-copy"><span class="beginner-badge ok"><i></i>全部就绪</span><h2>点一下，朋友就能连进来</h2><p>不用先填网络名和密钥，程序会自动准备好一切。</p></div><div class="beginner-hero-side"><div class="beginner-start-actions"><button class="btn primary beginner-start" type="button" disabled>${icon('play')}小白启动（EasyTier）</button></div><p class="beginner-action-note">当前为界面预览；桌面版会真实启动全部服务。</p></div></section>` +
       `<div class="beginner-grid"><section class="panel"><div class="panel-heading"><div class="beginner-panel-title"><h2>启动进度</h2><span class="beginner-progress-count">2/2</span></div><span class="pill green"><i></i>已就绪</span></div><div class="beginner-progress">${segments}</div><div class="beginner-steps">${step('主服务', '已就绪 · HTTPS', 'ok')}${step('EasyTier', '已入网，提取码可用', 'ok')}</div></section>` +
       `<section class="panel"><div class="panel-heading"><h2>分享给朋友</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${etCard}${address('IPv6 地址', '运营商已下发公网 IPv6，可直接在浏览器内打开访问，无需客户端。', 'https://[240e:demo:ipv6::1]:3333/', 'globe', 'globe', v6Hint)}</div><p class="beginner-friend-note">${icon('info')}把提取码和 CLI 下载网址一起发给朋友（需使用 ZViewer CLI 或手机客户端）；有公网 IPv6 时，也可以直接把 IPv6 地址发给朋友用浏览器打开。</p></section></div>`;
   }

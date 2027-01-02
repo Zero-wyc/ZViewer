@@ -115,9 +115,9 @@
     } else if (allReady) {
       actions = `<button class="btn beginner-stop beginner-start" data-action="quick-stop">${icon('stop')}停止全部</button>`;
     } else if (anythingRunning) {
-      actions = `${button('一键启动（EasyTier）', 'quick-start', 'play', 'primary beginner-start')}${button('停止全部', 'quick-stop', 'stop', 'beginner-stop')}`;
+      actions = `${button('小白启动（EasyTier）', 'quick-start', 'play', 'primary beginner-start')}${button('停止全部', 'quick-stop', 'stop', 'beginner-stop')}`;
     } else {
-      actions = button('一键启动（EasyTier）', 'quick-start', 'play', 'primary beginner-start');
+      actions = button('小白启动（EasyTier）', 'quick-start', 'play', 'primary beginner-start');
     }
 
     const addressCard = (title, url, name, tone, note, ready, copyable = true, hint = '') => {
@@ -155,7 +155,7 @@
       : allReady ? ['green', '已就绪']
       : problems.length ? ['orange', '需要处理'] : ['', '待启动'];
 
-    return heading('一键启动', '点一下，自动启动主服务与 EasyTier；观众用 CLI 或手机客户端输入提取码访问，有公网 IPv6 时可直接用浏览器打开。') +
+    return heading('小白启动', '点一下，自动启动主服务与 EasyTier；观众用 CLI 或手机客户端输入提取码访问，有公网 IPv6 时可直接用浏览器打开。') +
       `<section class="panel beginner-hero ${heroTone}"><div class="beginner-hero-copy"><span class="beginner-badge ${heroTone}"><i></i>${heroLabel}</span><h2>${esc(headline)}</h2>${subline ? `<p>${esc(subline)}</p>` : ''}</div><div class="beginner-hero-side"><div class="beginner-start-actions">${actions}</div>${actionNote ? `<p class="beginner-action-note">${esc(actionNote)}</p>` : ''}</div>${problems.length ? `<div class="beginner-error" role="alert">${icon('info')}<span>${esc(problems.join('；'))}</span></div>` : ''}</section>` +
       `<div class="beginner-grid"><section class="panel"><div class="panel-heading"><div class="beginner-panel-title"><h2>启动进度</h2><span class="beginner-progress-count">${doneCount}/2</span></div><span class="pill ${progressPill[0]}"><i></i>${progressPill[1]}</span></div><div class="beginner-progress">${segments}</div><div class="beginner-steps">${step('主服务', mainDetail, mainTone)}${step('EasyTier', etDetail, etTone)}</div></section>` +
       `<section class="panel"><div class="panel-heading"><h2>分享给朋友</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${etCard}${v6Card}</div><p class="beginner-friend-note">${icon('info')}把提取码和 CLI 下载网址一起发给朋友（需使用 ZViewer CLI 或手机客户端）；有公网 IPv6 时，也可以直接把 IPv6 地址发给朋友用浏览器打开。</p></section></div>`;
