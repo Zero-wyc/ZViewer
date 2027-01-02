@@ -37,6 +37,7 @@
   }
   // 小白启动：只保留「一键启动 → 复制提取码 → 发给朋友」三件事。
   // 进度直接取快照里的 quickStart / mesh / components，不在前端维护第二份状态。
+  const CLI_DOWNLOAD_URL = 'https://cli.zviewer.zero251.xyz/';
   function beginner() {
     const s = state.server, c = current();
     const port = c.port || 3333, scheme = c.https ? 'https' : 'http';
@@ -134,7 +135,8 @@
     const etValue = etCodeReady
       ? `<div class="beginner-address-value"><code class="beginner-code">${esc(shareCode)}</code><button class="btn beginner-copy" data-copy="${esc(shareCode)}">${icon('copy')}复制提取码</button><button class="btn" data-action="mesh-cli-invite">${icon('terminal')}复制入网参数</button></div>`
       : `<div class="beginner-address-value is-empty">${icon('link')}<span>${meshRunning ? '正在生成提取码…' : '启动后在这里显示提取码'}</span></div>`;
-    const etCard = `<article class="beginner-address tone-mesh"><div class="beginner-address-head"><span class="icon-box">${icon('mesh')}</span><div class="beginner-address-title"><strong>EasyTier 提取码</strong><p>观众必须使用电脑端 CLI 或手机客户端，输入提取码后访问。</p></div>${etBadge}</div>${etValue}<p class="beginner-address-hint emph">${icon('info')}<span>使用 EasyTier 需要观众使用 ZViewer CLI 或手机客户端：输入提取码即可自动加入虚拟网络并打开页面；电脑端也可以在 CLI 的 EasyTier 页面粘贴「入网参数」加入。</span></p></article>`;
+    const cliSite = `<div class="beginner-cli-download"><div class="beginner-cli-head"><span class="beginner-cli-label">${icon('download')}CLI 下载网址</span><span class="beginner-cli-note">把这个网址发给观众，打开即可下载电脑端 CLI 或手机客户端。</span></div><div class="beginner-cli-row"><a class="beginner-cli-url" href="${CLI_DOWNLOAD_URL}" data-external="${CLI_DOWNLOAD_URL}" rel="noreferrer">cli.zviewer.zero251.xyz</a><button class="btn" type="button" data-copy="${CLI_DOWNLOAD_URL}">${icon('copy')}复制网址</button></div></div>`;
+    const etCard = `<article class="beginner-address tone-mesh"><div class="beginner-address-head"><span class="icon-box">${icon('mesh')}</span><div class="beginner-address-title"><strong>EasyTier 提取码</strong><p>观众必须使用电脑端 CLI 或手机客户端，输入提取码后访问。</p></div>${etBadge}</div>${etValue}${cliSite}<p class="beginner-address-hint emph">${icon('info')}<span>使用 EasyTier 需要观众使用 ZViewer CLI 或手机客户端：输入提取码即可自动加入虚拟网络并打开页面；电脑端也可以在 CLI 的 EasyTier 页面粘贴「入网参数」加入。</span></p></article>`;
 
     const v6Note = v6Usable
       ? '运营商已下发公网 IPv6，可直接在浏览器内打开访问，无需客户端。'
@@ -156,7 +158,7 @@
     return heading('一键启动', '点一下，自动启动主服务与 EasyTier；观众用 CLI 或手机客户端输入提取码访问，有公网 IPv6 时可直接用浏览器打开。') +
       `<section class="panel beginner-hero ${heroTone}"><div class="beginner-hero-copy"><span class="beginner-badge ${heroTone}"><i></i>${heroLabel}</span><h2>${esc(headline)}</h2>${subline ? `<p>${esc(subline)}</p>` : ''}</div><div class="beginner-hero-side"><div class="beginner-start-actions">${actions}</div>${actionNote ? `<p class="beginner-action-note">${esc(actionNote)}</p>` : ''}</div>${problems.length ? `<div class="beginner-error" role="alert">${icon('info')}<span>${esc(problems.join('；'))}</span></div>` : ''}</section>` +
       `<div class="beginner-grid"><section class="panel"><div class="panel-heading"><div class="beginner-panel-title"><h2>启动进度</h2><span class="beginner-progress-count">${doneCount}/2</span></div><span class="pill ${progressPill[0]}"><i></i>${progressPill[1]}</span></div><div class="beginner-progress">${segments}</div><div class="beginner-steps">${step('主服务', mainDetail, mainTone)}${step('EasyTier', etDetail, etTone)}</div></section>` +
-      `<section class="panel"><div class="panel-heading"><h2>分享给朋友</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${etCard}${v6Card}</div><p class="beginner-friend-note">${icon('info')}把提取码发给朋友（需使用 ZViewer CLI 或手机客户端）；有公网 IPv6 时，也可以直接把 IPv6 地址发给朋友用浏览器打开。</p></section></div>`;
+      `<section class="panel"><div class="panel-heading"><h2>分享给朋友</h2><span class="pill">复制即用</span></div><div class="beginner-addresses">${etCard}${v6Card}</div><p class="beginner-friend-note">${icon('info')}把提取码和 CLI 下载网址一起发给朋友（需使用 ZViewer CLI 或手机客户端）；有公网 IPv6 时，也可以直接把 IPv6 地址发给朋友用浏览器打开。</p></section></div>`;
   }
   function frpCode() {
     const f = state.frp, c = state.config;

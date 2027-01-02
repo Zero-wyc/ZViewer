@@ -1541,6 +1541,27 @@ body.web-fullscreen .web-fullscreen-exit { display: inline-flex; }
 .beginner-copy:disabled, .beginner-address-extra .btn:disabled { opacity: .55; }
 .beginner-address-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .beginner-address-extra .btn { min-width: 0; height: 32px; }
+.beginner-cli-download {
+  margin-top: 8px; padding: 8px 10px;
+  border: 1px solid var(--divider); border-radius: var(--radius-control);
+  background: var(--card-bg);
+}
+.beginner-cli-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.beginner-cli-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 600; color: var(--text-primary);
+}
+.beginner-cli-label svg { width: 14px; height: 14px; color: var(--accent); }
+.beginner-cli-note { font-size: 12px; line-height: 17px; color: var(--text-secondary); }
+.beginner-cli-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.beginner-cli-url {
+  flex: 1 1 220px; min-width: 0; padding: 6px 10px;
+  border-radius: var(--radius-control); background: var(--layer-alt);
+  font-family: var(--font-mono); font-size: 12.5px; color: var(--accent);
+  text-decoration: none; overflow-wrap: anywhere;
+}
+.beginner-cli-url:hover { text-decoration: underline; }
+.beginner-cli-row .btn { flex-shrink: 0; height: 32px; min-width: 0; }
 .beginner-address-hint {
   display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 0; padding: 8px 10px;
   border-radius: var(--radius-control); background: color-mix(in srgb, var(--accent) 7%, transparent);
