@@ -642,7 +642,7 @@
     const norm = value => String(value || '').trim().toLowerCase().replace(/^(tcp|udp|ws|wss):\/\//, '');
     return norm(a) === norm(b);
   }
-  // 公共对端服务器：先测一遍再谈填不填。fill=true 时只把延迟最低的那个写进对端地址
+  // 内置公共中继测速：自动组网「手动选择服务器」用它测试可用性；fill=true 时只把延迟最低的那个写进对端地址
   // —— 对端地址只负责首次发现，连上一个节点后整个网络就都知道了，多填只是备份。
   async function probePublicPeers(fill) {
     const draft = meshValues();

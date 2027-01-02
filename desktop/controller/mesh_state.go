@@ -220,14 +220,26 @@ func meshInviteLines(title string, cfg MeshConfig, secret string, status MeshSta
 		"网络名称：" + cfg.NetworkName,
 		"网络密钥：" + secret,
 	}
-	if len(cfg.Peers) > 0 {
-		lines = append(lines, "对端地址："+strings.Join(cfg.Peers, "、"))
+	// 与 easytierPeers 保持一致：192.168.0.0/16 只有同一局域网里的设备能连上，
+	// 不再写进要转发给观众的入网说明/CLI 参数里，避免外网设备一直重试。
+	peers := make([]string, 0, len(cfg.Peers))
+	for _, peer := range cfg.Peers {
+		if _, host, _, splitErr := splitMeshURI(peer); splitErr == nil && isLAN192168Host(host) {
+			continue
+		}
+		peers = append(peers, peer)
+	}
+	if len(peers) > 0 {
+		lines = append(lines, "对端地址："+strings.Join(peers, "、"))
 	}
 	if ip := virtualIPv4(status.VirtualIP); ip != "" {
 		lines = append(lines, "观看地址："+MeshAccessURL(ip, webPort, https))
 	} else {
 		// 还没分配虚拟 IP 时，对方先连到本机的监听地址，再由 DHCP 分配地址。
 		for _, address := range meshLanIPv4s() {
+			if isLAN192168Host(address) {
+				continue
+			}
 			lines = append(lines, "接入地址："+"tcp://"+address+":"+strconv.Itoa(cfg.ListenPort))
 		}
 	}

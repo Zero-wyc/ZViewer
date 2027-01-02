@@ -102,7 +102,7 @@
         },
         {
           title: '开始前需要什么',
-          body: '<ul><li>一组网络名称与网络密钥，与本网络内其他设备保持一致；点“生成新的网络名与密钥”会自动填好并保存。</li><li>一个对端地址，用来让双方互相发现。同一局域网里填对方的本机地址；双方都在 NAT 后面时需要一台双方都能连到的中转节点，用自己的 VPS 搭一台最稳。</li><li>不想自己搭中转时，用本页“公共对端服务器”卡片：先测可用性，再一键填入最快的一个社区节点。这些节点由社区维护，随时可能失效，也不保证速度。</li><li>组网监听端口默认 11010，与本机服务端口不冲突。</li></ul>'
+          body: '<ul><li>一组网络名称与网络密钥，与本网络内其他设备保持一致；点“生成新的网络名与密钥”会自动填好并保存。</li><li>一个对端地址，用来让双方互相发现。同一局域网里填对方的本机地址；双方都在 NAT 后面时需要一台双方都能连到的中转节点，用自己的 VPS 搭一台最稳。</li><li>不想自己搭中转时，在“自动组网”面板选择服务器方式：“自动选择最快服务器”会在首次入网时探测内置公共中继并选延迟最低的社区节点；“手动选择服务器”可先测试可用性，再点选一个保存为对端。这些节点由社区维护，随时可能失效，也不保证速度。</li><li>组网监听端口默认 11010，与本机服务端口不冲突。</li></ul>'
         },
         {
           title: '怎么用',
@@ -719,18 +719,6 @@
     const publicPeers = live ? (Array.isArray(m.publicPeers) ? m.publicPeers : []) : MESH_PUBLIC_PEERS;
     const probe = state.meshProbe || { running: false, at: '', results: {} };
     const probeResults = probe.results || {};
-    const reachable = publicPeers.filter(uri => probeResults[uri]?.state === 'ok').length;
-    const probeSummary = probe.running ? '测试中' : !probe.at ? `${publicPeers.length} 个候选` : `${reachable}/${publicPeers.length} 可连接`;
-    const probeTone = probe.running || !probe.at ? '' : reachable ? 'green' : 'orange';
-    const publicRow = uri => {
-      const item = probeResults[uri];
-      const label = probe.running ? '测试中…'
-        : !item ? '未测试'
-          : item.state === 'ok' ? `${item.latencyMs} ms`
-            : item.state === 'unknown' ? '未测试' : `连不上 · ${item.reason || '无法连接'}`;
-      const tone = probe.running || !item ? '' : item.state === 'ok' ? 'green' : item.state === 'unknown' ? '' : 'orange';
-      return `<div class="mesh-public-row"><code>${esc(uri)}</code><span class="pill ${tone}"><i></i>${esc(label)}</span></div>`;
-    };
     const mode = meshMode();
     if (mode === 'config') ensureMeshConfig();
     const conf = state.meshConfig || null;
@@ -778,12 +766,7 @@
         ${waiting && lanPeers.length ? `<div class="check-item">${icon('link')}<div><strong>让对方先连本机</strong><br>把 <code>${esc(lanPeers[0])}</code> 填进对方客户端的「对端地址」。</div></div>` : ''}
         <div class="live-toolbar">${access ? `<button class="btn" data-copy="${esc(access)}">${icon('copy')}复制观看地址</button>` : ''}${m.state === 'running' ? button('复制入网说明','mesh-invite','copy') : ''}</div>
         ${componentCard}${m.available === false ? '' : notice('本机不需要管理员权限；朋友的设备装 EasyTier 客户端后按同样的网络名称与密钥加入。')}
-      </aside></div>
-      <section class="panel mesh-public-panel"><div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('globe')}</span><div><h2>公共对端服务器</h2><p class="cli-caption">社区维护 · 随时可能失效</p></div></div><span class="pill ${probeTone}"><i></i>${esc(probeSummary)}</span></div>
-        <div class="mesh-public-list">${publicPeers.map(publicRow).join('') || '<div class="empty">没有可用的候选节点。</div>'}</div>
-        <div class="form-actions">${button(probe.at ? '重新测试' : '测试可用性', 'mesh-probe', 'refresh')}${button('填入最快节点', 'mesh-fill', 'check', 'primary')}</div>
-        <p class="field-note">${probe.at ? `上次测试 ${esc(probe.at)} · ` : ''}「填入最快节点」会先重测一遍，只把延迟最低的那个写进对端地址；连上一个节点就能发现整个网络，需要冗余再手动加一行。</p>
-      </section>`;
+      </aside></div>`;
     const fileBody = `<div class="form-layout"><section class="panel">
         <div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('terminal')}</span><div><h2>EasyTier 配置文件</h2><p class="cli-caption">TOML · 原样运行</p></div></div><span class="pill ${online && live ? 'green' : ''}"><i></i>${esc(status)}</span></div>
         <p class="wizard-copy">粘贴或导入完整的 EasyTier 配置，保存后按它入网。</p>

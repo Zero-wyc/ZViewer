@@ -97,6 +97,32 @@ func TestMeshInviteContainsCredentials(t *testing.T) {
 	}
 }
 
+// 入网说明/CLI 参数里同样不能出现 192.168 网段：外网（蜂窝/公网）设备连不上，
+// 留在对端或接入地址里只会让 EasyTier 一直重试。
+func TestMeshInviteExcludesLAN192168(t *testing.T) {
+	cfg := MeshConfig{NetworkName: "zviewer-home", ListenPort: 11010,
+		Peers: []string{"tcp://192.168.1.10:11010", "tcp://ros.scpsl.com.cn:11010"}}
+	// 未分配虚拟 IP 时会走「接入地址」分支（本机局域网地址也可能落在 192.168）。
+	text := meshInvite(cfg, "s3cret", MeshStatus{}, 3333, false)
+	if strings.Contains(text, "192.168.") {
+		t.Fatalf("入网说明不应包含 192.168 地址：\n%s", text)
+	}
+	if !strings.Contains(text, "对端地址：tcp://ros.scpsl.com.cn:11010") {
+		t.Fatalf("非 192.168 的对端应保留：\n%s", text)
+	}
+	cliText := meshCLIInvite(cfg, "s3cret", MeshStatus{}, 3333, true)
+	if strings.Contains(cliText, "192.168.") {
+		t.Fatalf("CLI 入网参数不应包含 192.168 地址：\n%s", cliText)
+	}
+	// 只剩 192.168 对端时不输出空壳「对端地址：」行。
+	onlyLAN := MeshConfig{NetworkName: "zviewer-home", ListenPort: 11010,
+		Peers: []string{"tcp://192.168.1.10:11010"}}
+	onlyText := meshInvite(onlyLAN, "s3cret", MeshStatus{VirtualIP: "10.126.126.1"}, 3333, false)
+	if strings.Contains(onlyText, "192.168.") || strings.Contains(onlyText, "对端地址：") {
+		t.Fatalf("只有 192.168 对端时不应输出对端地址行：\n%s", onlyText)
+	}
+}
+
 func TestMeshCLIInviteTargetsCLI(t *testing.T) {
 	cfg := MeshConfig{NetworkName: "zviewer-home", Peers: []string{"tcp://1.2.3.4:11010"}}
 	text := meshCLIInvite(cfg, "s3cret", MeshStatus{VirtualIP: "10.126.126.1"}, 3333, true)
