@@ -1519,6 +1519,12 @@ body.web-fullscreen .web-fullscreen-exit { display: inline-flex; }
   border: 1px solid var(--divider); border-radius: var(--radius-control); background: var(--card-bg);
   font-family: var(--font-mono); font-size: 12.5px; line-height: 18px; color: var(--text-primary); overflow-wrap: anywhere;
 }
+.beginner-address-value code.beginner-code {
+  flex: 1 1 100%; min-width: 0; justify-content: center; padding: 6px 16px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 22px; font-weight: 700; letter-spacing: 0.16em; line-height: 24px;
+}
+.beginner-address-value > .btn { height: 38px; }
 .beginner-address-value.is-empty {
   align-items: center; gap: 8px; min-height: 40px; padding: 9px 12px;
   border: 1px dashed var(--divider); border-radius: var(--radius-control); color: var(--text-tertiary); font-size: 12px;
@@ -1541,6 +1547,11 @@ body.web-fullscreen .web-fullscreen-exit { display: inline-flex; }
   color: var(--text-secondary); font-size: 12px; line-height: 18px;
 }
 .beginner-address-hint svg { width: 14px; height: 14px; flex-shrink: 0; margin-top: 2px; color: var(--accent); }
+.beginner-address-hint.emph {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
 .beginner-friend-note {
   display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 8px 10px;
   border-radius: var(--radius-control); background: var(--layer-alt);

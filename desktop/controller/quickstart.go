@@ -1,10 +1,11 @@
 package controller
 
-// 小白启动：一键把「主服务 + Cloudflare 临时隧道 + EasyTier 虚拟组网」全部拉起来。
+// 小白启动：一键把「主服务 + EasyTier 虚拟组网」拉起来（不再启动 Cloudflare 隧道）。
 //
-// 面向不想理解任何概念的用户：不需要先下载组件、不需要填网络名/密钥/中继，
-// 点一下即可。编排放在后台 goroutine 里执行，命令本身立即返回，界面靠快照里的
-// QuickStart / Tunnel / Mesh / Components 展示进度；停止时一次全部停掉。
+// 面向不想理解任何概念的用户：不需要先填网络名/密钥/中继，点一下即可；
+// 有公网 IPv6 时主服务同样监听所有地址，可直接在浏览器访问。
+// 编排放在后台 goroutine 里执行，命令本身立即返回，界面靠快照里的
+// QuickStart / Mesh / Components 展示进度；停止时一次全部停掉。
 
 import (
 	"context"
@@ -17,7 +18,7 @@ import (
 	"time"
 )
 
-// QuickStartReport 是小白启动编排层的状态；隧道与组网细节仍看各自的快照字段。
+// QuickStartReport 是小白启动编排层的状态；组网细节仍看各自的快照字段。
 type QuickStartReport struct {
 	Active   bool   `json:"active"`
 	Stopping bool   `json:"stopping"`
@@ -81,7 +82,7 @@ func (c *Controller) QuickStart() (any, error) {
 	return c.Snapshot(), nil
 }
 
-// StopQuickStart 一次停掉主服务、Cloudflare 隧道与 EasyTier 组网。
+// StopQuickStart 一次停掉主服务与 EasyTier 组网。
 func (c *Controller) StopQuickStart() (any, error) {
 	c.quickMu.Lock()
 	c.quickGen++
@@ -157,29 +158,20 @@ func (c *Controller) runQuickStart(ctx context.Context, generation uint64) {
 		c.quickFail(generation, err)
 		return
 	}
-	meshErr := c.startQuickMesh(ctx, generation)
-	if !c.quickIsCurrent(generation, ctx) {
+	if err := c.startQuickMesh(ctx, generation); err != nil {
+		if !c.quickIsCurrent(generation, ctx) {
+			return
+		}
+		wrapped := fmt.Errorf("EasyTier：%w", err)
+		c.quickSetError(generation, wrapped.Error())
+		c.log("小白启动部分完成："+wrapped.Error(), "console", "WARN")
 		return
 	}
-	tunnelErr := c.startQuickTunnel(ctx, generation)
 	if !c.quickIsCurrent(generation, ctx) {
-		return
-	}
-
-	var errs []error
-	if meshErr != nil {
-		errs = append(errs, fmt.Errorf("EasyTier：%w", meshErr))
-	}
-	if tunnelErr != nil {
-		errs = append(errs, fmt.Errorf("Cloudflare：%w", tunnelErr))
-	}
-	if len(errs) > 0 {
-		c.quickSetError(generation, errors.Join(errs...).Error())
-		c.log("小白启动部分完成："+errors.Join(errs...).Error(), "console", "WARN")
 		return
 	}
 	c.quickSetError(generation, "")
-	c.log("小白启动：主服务、EasyTier 与 Cloudflare 已发起启动", "console", "INFO")
+	c.log("小白启动：主服务与 EasyTier 已发起启动", "console", "INFO")
 }
 
 func (c *Controller) ensureQuickService(ctx context.Context, generation uint64) error {
@@ -236,8 +228,8 @@ func (c *Controller) ensureQuickService(ctx context.Context, generation uint64) 
 }
 
 // ensureQuickConfig 在启动主服务前自动补齐小白用户不想关心的两项设置：
-//  1. 监听范围从「仅本机」改成「所有地址」——监听回环时 Cloudflare 源站虽然可用，
-//     但 EasyTier 虚拟局域网无法访问本机，easytier-hint 也会拒绝下发。
+//  1. 监听范围从「仅本机」改成「所有地址」——监听回环时 EasyTier 虚拟局域网与
+//     公网 IPv6 都无法访问本机，easytier-hint 也会拒绝下发。
 //  2. 本地自签证书：缺证书或当前为 HTTP 时自动签发（或复用覆盖完整的证书），
 //     并把配置切到 HTTPS；浏览器只在安全上下文里允许麦克风/剪贴板/屏幕共享。
 //
@@ -273,7 +265,7 @@ func (c *Controller) ensureQuickConfig(ctx context.Context, generation uint64) (
 		}
 		changed = true
 		// 外部托管的主服务不由控制台拉起/重启：只补证书，不擅自切 HTTPS，
-		// 否则 Cloudflare 隧道会按 https 访问仍在跑 http 的外部进程。
+		// 否则会与实际仍在跑 http 的外部进程协议不一致。
 		if !config.Https && c.externalAlive() == nil {
 			patch["https"] = true
 			patch["domain"] = domain
@@ -343,7 +335,7 @@ func (c *Controller) waitBackendReady(ctx context.Context, timeout time.Duration
 }
 
 func (c *Controller) ensureQuickComponents(ctx context.Context, generation uint64) error {
-	if !c.quickUpdate(generation, "components", "正在检查 Cloudflare 与 EasyTier 组件…") {
+	if !c.quickUpdate(generation, "components", "正在检查 EasyTier 组件…") {
 		return context.Canceled
 	}
 	retried := map[string]bool{}
@@ -358,7 +350,6 @@ func (c *Controller) ensureQuickComponents(ctx context.Context, generation uint6
 			spec   componentSpec
 			status ComponentStatus
 		}{
-			{cloudflaredSpec, report.Cloudflared},
 			{meshSpec, report.Mesh},
 		} {
 			status := item.status
@@ -516,30 +507,6 @@ func pickFastestMeshPeer(ctx context.Context) string {
 		return ""
 	}
 	return fastestMeshPeer(ProbeMeshPeers(candidates))
-}
-
-func (c *Controller) startQuickTunnel(ctx context.Context, generation uint64) error {
-	if !c.quickUpdate(generation, "tunnel", "正在启动 Cloudflare 隧道…") {
-		return context.Canceled
-	}
-	if !c.quickIsCurrent(generation, ctx) {
-		return context.Canceled
-	}
-	c.mu.RLock()
-	done := c.tunnelDone
-	c.mu.RUnlock()
-	if done != nil {
-		select {
-		case <-done:
-		default:
-			return nil
-		}
-	}
-	if _, err := c.StartTunnel(); err != nil {
-		c.log("小白启动：Cloudflare 启动失败："+err.Error(), "tunnel", "WARN")
-		return err
-	}
-	return nil
 }
 
 func (c *Controller) quickIsCurrent(generation uint64, ctx context.Context) bool {
