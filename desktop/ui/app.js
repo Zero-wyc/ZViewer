@@ -51,6 +51,7 @@
     logLevel: 'all', logSource: 'all', logSearch: '', paused: false, cliDraft: null, cliEmbedUrl: '',
     meshDraft: null, meshSecretDraft: '', meshProbe: null,
     meshConfig: null, meshConfigDraft: null, meshConfigError: '', meshPreviewMode: 'form',
+    meshPreviewEnabled: true, meshPreviewPeerMode: 'auto', meshPreviewPeer: '',
     crawler: { info: null, loading: false, starting: false, error: '', tab: 'agent', rules: [], ruleSource: '', sessions: [], sessionId: '', messages: [], submissions: [], autoGenerate: false, browser: null, loginBusy: false, chatBusy: false, autoTried: false },
     events: [], prefs, updateOpen: false, updateKey: '', webURL: '', webFullscreen: false,
     // 连接方式页的「高级连接方式」默认收起，点开后状态在页面重绘间保留
@@ -677,7 +678,7 @@
   }
   function mesh() {
     const live = Boolean(state.live), meshLabels = { stopped: '未入网', starting: '入网中', running: '已入网', stopping: '正在退出', error: '异常' };
-    const saved = state.config?.mesh || { enabled: false, networkName: '', peers: [], listenPort: 11010 };
+    const saved = state.config?.mesh || { enabled: true, networkName: '', peers: [], listenPort: 11010, peerMode: 'auto' };
     const m = state.server?.mesh || { state: 'stopped', available: true, peers: [], virtualIp: '', message: '' };
     // 组网组件是按需下载的：本体不含 easytier-core/cli，缺了就先给下载入口。
     const component = state.server?.components?.easytier || { available: m.available !== false, state: 'idle', progress: 0, message: '' };
@@ -689,6 +690,12 @@
     const componentCard = missing ? `<div class="help-card"><strong>组网组件未下载</strong><p>首次组网需要下载 EasyTier 组件（约 33 MB），装好后就保存在运行包里，之后不再重复下载。</p><div class="live-toolbar">${installButton}</div>${component.message ? `<p class="field-note">${esc(component.message)}</p>` : ''}</div>` : '';
     const draft = state.meshDraft || {};
     const c = { ...saved, ...draft };
+    // 预览版没有真实配置与快照：自动组网开关、服务器方式与选中的节点保存在本地预览状态里。
+    if (!live) {
+      c.enabled = Boolean(state.meshPreviewEnabled);
+      c.peerMode = state.meshPreviewPeerMode;
+      if (state.meshPreviewPeer) c.peers = [state.meshPreviewPeer];
+    }
     const running = ['starting', 'running'].includes(m.state);
     const online = m.state === 'running' && Boolean(m.virtualIp);
     // DHCP 要等有对端接入才分配地址，所以「运行中但没有虚拟 IP」是正常中间状态。
@@ -728,6 +735,34 @@
     if (mode === 'config') ensureMeshConfig();
     const conf = state.meshConfig || null;
     const tabs = `<div class="tabs mesh-mode"><button data-mesh-mode="form" class="${mode === 'form' ? 'active' : ''}">图形配置</button><button data-mesh-mode="config" class="${mode === 'config' ? 'active' : ''}">配置文件</button></div>`;
+    const peerMode = c.peerMode === 'manual' ? 'manual' : 'auto';
+    const autoOn = live ? (Boolean(saved.enabled) || running) : Boolean(state.meshPreviewEnabled);
+    // 默认开启但组件还没就绪时仍允许关闭开关；关闭后未下载组件才禁用开启。
+    const autoDisabled = downloading || (missing && !autoOn);
+    const autoSetupWarning = missing || downloading;
+    // 比较两个对端地址是否同一个：忽略协议前缀与大小写，与 live.js 的 samePeer 一致。
+    const meshPeerKey = value => String(value || '').trim().toLowerCase().replace(/^(tcp|udp|ws|wss):\/\//, '');
+    const peerSelected = uri => (c.peers || []).some(peer => meshPeerKey(peer) === meshPeerKey(uri));
+    const serverOptions = publicPeers.map(uri => {
+      const item = probeResults[uri];
+      const ok = item?.state === 'ok';
+      const label = probe.running ? '测试中…' : !item ? '未测试' : item.state === 'ok' ? `${item.latencyMs} ms` : item.state === 'unknown' ? '未测试' : `连不上 · ${item.reason || '无法连接'}`;
+      const tone = probe.running || !item ? '' : item.state === 'ok' ? 'green' : item.state === 'unknown' ? '' : 'orange';
+      return `<label class="mesh-public-row mesh-server-option"><input type="radio" name="mesh-server" data-mesh-peer-pick value="${esc(uri)}" ${peerSelected(uri) ? 'checked' : ''} ${live && !ok ? 'disabled' : ''}><code>${esc(uri)}</code><span class="pill ${tone}"><i></i>${esc(label)}</span></label>`;
+    }).join('');
+    // 服务器选择方式只在自动组网开启时出现；隐藏时下方的手动节点列表与探测按钮也一并隐藏。
+    const peerModePanel = mode === 'form' && autoOn ? `<div class="mesh-peer-mode" role="radiogroup" aria-label="服务器选择方式">
+          <label class="mesh-radio"><input type="radio" name="mesh-peer-mode" value="auto" data-mesh-peer-mode ${peerMode === 'auto' ? 'checked' : ''}><span><strong>自动选择最快服务器</strong><small>探测内置公共中继，开启自动组网时选延迟最低的可达节点</small></span></label>
+          <label class="mesh-radio"><input type="radio" name="mesh-peer-mode" value="manual" data-mesh-peer-mode ${peerMode === 'manual' ? 'checked' : ''}><span><strong>手动选择服务器</strong><small>先测试可用性，再从这里列出的节点中选一个保存为对端</small></span></label>
+        </div>
+        ${peerMode === 'manual' ? `<div class="mesh-manual-servers"><div class="mesh-server-list">${serverOptions || '<div class="empty">没有可用的候选节点。</div>'}</div><div class="form-actions">${button(probe.at ? '重新测试' : '测试可用性', 'mesh-probe', 'refresh')}</div><p class="field-note">${live ? '点击「测试可用性」后选择可连接的节点，选中即保存为对端地址。' : '预览模式：可直接选择一个候选节点查看效果。'}</p></div>` : '<p class="field-note">开启自动组网时探测内置公共中继，并只把延迟最低的可达节点写入对端地址；全部不可达时保留现有对端地址。</p>'}` : '';
+    // 自动组网面板：开启时才显示服务器方式；手动模式下列出探测结果供选择一个节点。
+    const autoPanel = `<section class="panel mesh-auto-panel">
+        <div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('mesh')}</span><div><h2>自动组网</h2><p class="cli-caption">自动补齐参数 · 自动选服务器</p></div></div><span class="pill ${online && live ? 'green' : ''}"><i></i>${esc(status)}</span></div>
+        <div class="switch-row mesh-auto-row"><div><strong>自动组网</strong><p>开启后自动补齐网络名称、密钥与宿主虚拟 IP，并立即按下方选定的服务器方式入网；状态以当前组网进程为准。</p></div><button class="switch" role="switch" aria-label="自动组网" id="mesh-auto" data-action="mesh-auto" aria-checked="${autoOn}" ${autoDisabled ? 'disabled' : ''}></button></div>
+        ${autoSetupWarning ? `<p class="field-note mesh-auto-hint">${icon('info')}${autoOn ? '自动组网已默认开启，请先下载 EasyTier 组网组件；下载完成后会自动入网。' : '请先下载 EasyTier 组网组件，下载完成后才能开启自动组网。'}</p><div class="live-toolbar">${installButton}</div>` : ''}
+        ${peerModePanel}
+      </section>`;
     const formBody = `<div class="form-layout"><section class="panel">
         <div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('mesh')}</span><div><h2>入网参数</h2></div></div><span class="pill ${online && live ? 'green' : ''}"><i></i>${esc(status)}</span></div>
         <div class="form-row"><label class="field"><span>网络名称</span><input id="mesh-name" value="${esc(c.networkName || '')}" placeholder="zviewer-home" autocomplete="off" spellcheck="false" maxlength="32"></label><label class="field"><span>组网监听端口 <small>EasyTier 节点间通信</small></span><input id="mesh-port" type="number" min="1" max="65535" value="${esc(c.listenPort || 11010)}"></label></div>
@@ -786,7 +821,7 @@
         <div class="form-actions">${button('保存分享设置', 'easyshare-save', 'check')}</div>
         <p class="field-note">${esc(esStateNote)}</p>
       </section>`;
-    return heading('EasyTier 虚拟组网', '把本机加入虚拟局域网，外部设备按虚拟 IP 访问。', tutorial('mesh')) + easySharePanel + tabs + (mode === 'config' ? fileBody : formBody) +
+    return heading('EasyTier 虚拟组网', '把本机加入虚拟局域网，外部设备按虚拟 IP 访问。', tutorial('mesh')) + easySharePanel + autoPanel + tabs + (mode === 'config' ? fileBody : formBody) +
       `<section class="panel mesh-devices-panel"><div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('mesh')}</span><div><h2>在线设备</h2><p class="cli-caption">同一网络内的 EasyTier 节点</p></div></div><span class="pill ${remotePeers.length ? 'green' : ''}"><i></i>${remotePeers.length ? `${remotePeers.length} 台` : '等待加入'}</span></div>${peers.length ? `<div class="mesh-device-grid">${peers.map(peerCard).join('')}</div>` : emptyPeers}</section>`;
   }
   const connectLinks = {
@@ -1036,6 +1071,12 @@
     else if (name === 'quick-start' || name === 'quick-stop') toast('仅桌面版可用');
     else if (name === 'mesh-probe' || name === 'mesh-fill') toast('仅桌面版可用');
     else if (name === 'mesh-cli-invite') toast('仅桌面版可用');
+    else if (name === 'mesh-auto') {
+      if (state.live) return;
+      state.meshPreviewEnabled = !state.meshPreviewEnabled;
+      render();
+      toast(state.meshPreviewEnabled ? '已开启自动组网（预览）' : '已关闭自动组网（预览）');
+    }
     else if (name === 'mesh-config-save' || name === 'mesh-config-connect' || name === 'mesh-config-import' || name === 'mesh-config-template') toast('仅桌面版可用');
     else if (name === 'tunnel-start' || name === 'tunnel-stop' || name === 'tunnel-refresh') toast('仅桌面版可用');
     else if (name === 'toggle-connect-advanced') { state.connectAdvancedOpen = !state.connectAdvancedOpen; render(); }
@@ -1209,6 +1250,16 @@
   document.addEventListener('change', event => {
     const target = event.target;
     if (target.id === 'cloudflared-source' && !state.live) { state.cloudflaredSource = target.value; render(); }
+    if (!state.live && target.matches('input[data-mesh-peer-mode]')) {
+      state.meshPreviewPeerMode = target.value === 'auto' ? 'auto' : 'manual';
+      render();
+      return;
+    }
+    if (!state.live && target.matches('input[data-mesh-peer-pick]')) {
+      state.meshPreviewPeer = target.value;
+      render();
+      return;
+    }
     if (target.matches('[data-frp-check]')) { state.frp[target.dataset.frpCheck] = target.checked; const code = $('#frp-code'); if (code) code.textContent = frpConfig(); }
     if (target.id === 'log-source') { state.logSource = target.value; if (!state.paused) refreshLogs(); }
     if (target.id === 'log-level') { state.logLevel = target.value; if (!state.paused) refreshLogs(); }

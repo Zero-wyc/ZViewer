@@ -127,6 +127,11 @@ type Controller struct {
 	certs *Certificates
 	cli   *CliProxy
 	mesh  *MeshManager
+	// 自动组网与「小白启动」可能同时触发：入网串行化，默认参数生成也只允许一个并发。
+	meshStartMu    sync.Mutex
+	meshDefaultsMu sync.Mutex
+	// meshPeerProbe 允许测试替换公共中继探测；为空时走真实 TCP 探测 ProbeMeshPeers。
+	meshPeerProbe func([]string) []MeshPeerProbe
 	// components 记录可选组件的下载进度（本体不随运行包分发）。
 	components componentState
 
@@ -515,6 +520,9 @@ func (c *Controller) Snapshot() Snapshot {
 	config := c.store.Value
 	if active != nil {
 		config = *active
+		// 组网配置独立于主服务进程，始终取最新保存值；否则自动组网刚写入的
+		// 网络名、密钥与对端不会出现在界面和组网提示里。
+		config.Mesh = c.store.Value.Mesh
 	}
 	// 公共中继候选来自内置列表，随快照下发，界面不用再单独请求一次。
 	mesh := c.mesh.Snapshot()

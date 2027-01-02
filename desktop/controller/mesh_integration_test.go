@@ -16,14 +16,24 @@ import (
 
 func meshTestBinaries(t *testing.T) (core, host string) {
 	t.Helper()
-	binDir := filepath.Join("..", ".runtime", "tools", "easytier")
-	core = filepath.Join(binDir, "easytier-core.exe")
-	cli := filepath.Join(binDir, "easytier-cli.exe")
+	binDir := os.Getenv("ZVIEWER_EASYTIER_DIR")
+	if binDir == "" {
+		binDir = filepath.Join("..", ".runtime", "tools", "easytier")
+	}
+	core = filepath.Join(binDir, meshBinaryName("easytier-core"))
+	cli := filepath.Join(binDir, meshBinaryName("easytier-cli"))
+	if _, err := os.Stat(core); err != nil {
+		t.Skipf("缺少 %s；先跑 desktop/scripts/fetch-components.ps1，或用 ZVIEWER_EASYTIER_DIR 指向当前平台的 EasyTier 组件目录", core)
+	}
+	if _, err := os.Stat(cli); err != nil {
+		t.Skipf("缺少 %s；先跑 desktop/scripts/fetch-components.ps1，或用 ZVIEWER_EASYTIER_DIR 指向当前平台的 EasyTier 组件目录", cli)
+	}
+	if !isWindows() {
+		return core, ""
+	}
 	host = filepath.Join("..", "assets", "ZViewer.ProcessHost.exe")
-	for _, file := range []string{core, cli, host} {
-		if _, err := os.Stat(file); err != nil {
-			t.Skipf("缺少 %s，先跑 desktop/scripts/fetch-components.ps1，再把 easytier 解到 desktop/.runtime/tools/easytier", file)
-		}
+	if _, err := os.Stat(host); err != nil {
+		t.Skipf("缺少 %s，先跑 desktop/scripts/fetch-components.ps1，再把 easytier 解到 desktop/.runtime/tools/easytier", host)
 	}
 	// startProcess 会把工作目录切到组件目录，宿主的相对路径会失效，先转绝对路径。
 	if absolute, err := filepath.Abs(host); err == nil {
@@ -95,9 +105,6 @@ func waitUntil(t *testing.T, timeout time.Duration, condition func() bool) bool 
 }
 
 func TestMeshManagerLifecycle(t *testing.T) {
-	if !isWindows() {
-		t.Skip("组网组件只有 Windows 版本")
-	}
 	core, host := meshTestBinaries(t)
 	manager := newMeshTestNode(t, core, host)
 
@@ -150,9 +157,6 @@ func TestMeshManagerLifecycle(t *testing.T) {
 // 双节点互连：第二个节点把第一个节点的监听地址填进对端地址，
 // 两边都由 DHCP 分配虚拟 IP，并且对端列表互相可见。
 func TestMeshManagerTwoNodes(t *testing.T) {
-	if !isWindows() {
-		t.Skip("组网组件只有 Windows 版本")
-	}
 	core, host := meshTestBinaries(t)
 	first := newMeshTestNode(t, core, host)
 	second := newMeshTestNode(t, core, host)
@@ -234,9 +238,6 @@ func TestMeshManagerTwoNodes(t *testing.T) {
 // 之前生成的 TOML 是 instance_id = ""，easytier-core 200ms 内退出（1），
 // 界面只显示「组网进程已退出（1）」——这里直接用默认配置跑通启动。
 func TestMeshManagerStartsWithDefaultConfig(t *testing.T) {
-	if !isWindows() {
-		t.Skip("组网组件只有 Windows 版本")
-	}
 	core, host := meshTestBinaries(t)
 	manager := newMeshTestNode(t, core, host)
 	cfg := DefaultMeshConfig()

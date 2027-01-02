@@ -48,13 +48,16 @@ type MeshConfig struct {
 	Mode string `json:"mode"`
 	// Format 是自定义配置的格式。EasyTier 2.6.4 只解析 TOML，保留字段是为了以后扩展。
 	Format string `json:"format"`
+	// PeerMode 选择公共中继服务器的方式：auto 启动前探测内置候选并写回最快的可达节点，
+	// manual 完全按用户填写的 peers 入网。默认 auto。
+	PeerMode string `json:"peerMode"`
 }
 
 // 默认不带任何对端地址：EasyTier 官方公共节点（public.easytier.cn / .top）已停服、
 // 域名无法解析，内置只会让每次入网都报「对端连不上」。中转节点由用户填自己的 VPS；
 // 同一局域网内直接把本机地址填给对面即可，不需要中转。
 func DefaultMeshConfig() MeshConfig {
-	return MeshConfig{ListenPort: MeshDefaultPort, Mode: "form", Format: "toml"}
+	return MeshConfig{Enabled: true, ListenPort: MeshDefaultPort, Mode: "form", Format: "toml", PeerMode: "auto"}
 }
 
 var (
@@ -191,6 +194,23 @@ func NormalizeMesh(input map[string]any, current MeshConfig, secretPresent bool,
 		target.Format = normalized
 	}
 
+	// 服务器选择方式：默认自动选择最快节点；旧配置没有这个键或空串时同样用 auto。
+	target.PeerMode = "auto"
+	if raw, exists := base["peerMode"]; exists {
+		text, isText := asString(raw)
+		if !isText {
+			return target, errors.New("组网服务器选择方式无效")
+		}
+		switch text {
+		case "", "auto":
+			target.PeerMode = "auto"
+		case "manual":
+			target.PeerMode = "manual"
+		default:
+			return target, errors.New("组网服务器选择方式无效，只能是 auto 或 manual")
+		}
+	}
+
 	peers := []string{}
 	switch raw := base["peers"].(type) {
 	case nil:
@@ -283,6 +303,11 @@ func NormalizeMesh(input map[string]any, current MeshConfig, secretPresent bool,
 	target.Enabled = asBool(base["enabled"])
 	if target.Enabled && target.Mode == "form" {
 		// 配置文件模式下网络名称与密钥都写在用户配置里，面板字段不参与。
+		// 网络名与密钥都为空是刚升级/首次启动时「自动组网默认开启」的待补齐状态，
+		// 由 StartMesh/AutoStartMesh 里的 ensureMeshDefaults 生成；只缺其一才是异常。
+		if target.NetworkName == "" && !secretPresent {
+			return target, nil
+		}
 		if target.NetworkName == "" {
 			return target, errors.New("请先填写网络名称")
 		}

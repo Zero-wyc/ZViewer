@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,8 +79,21 @@ func NewMeshManager(root, dir, hostExe string, kill func(*Proc, string) error,
 	}
 }
 
-func (m *MeshManager) corePath() string { return filepath.Join(m.binDir, "easytier-core.exe") }
-func (m *MeshManager) cliPath() string  { return filepath.Join(m.binDir, "easytier-cli.exe") }
+// meshBinaryName 按平台补扩展名：Windows 的 EasyTier 可执行文件带 .exe，
+// Linux / macOS 是裸文件名。写死 .exe 会让组件在 Linux 上永远显示「未下载」。
+func meshBinaryName(base string) string {
+	if runtime.GOOS == "windows" {
+		return base + ".exe"
+	}
+	return base
+}
+
+func (m *MeshManager) corePath() string {
+	return filepath.Join(m.binDir, meshBinaryName("easytier-core"))
+}
+func (m *MeshManager) cliPath() string {
+	return filepath.Join(m.binDir, meshBinaryName("easytier-cli"))
+}
 
 // BinDir 是组件的落盘目录；可选组件下载器把 easytier-core/cli 解到这个目录。
 func (m *MeshManager) BinDir() string { return m.binDir }

@@ -9,6 +9,7 @@ import (
 	"archive/zip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -42,9 +43,14 @@ func TestComponentMirrorURLUsesAPIRaw(t *testing.T) {
 	if strings.Contains(cloudflaredSpec.mirrorURL(), "raw.gitcode.com") {
 		t.Fatal("component url must not use the preview-only raw host")
 	}
-	// 组件库在 components 分支：落回 main 会被下一次发版的孤儿提交清掉。
-	if !strings.Contains(meshSpec.mirrorURL(), "/"+meshSpec.File+"?ref=components") {
-		t.Fatalf("mesh mirror url=%q", meshSpec.mirrorURL())
+	// 组件库在 components 分支：Windows 包落回 main 会被下一次发版的孤儿提交清掉；
+	// Linux 等平台组件库没有对应包，直接回退官方 GitHub 地址。
+	if runtime.GOOS == "windows" {
+		if !strings.Contains(meshSpec.mirrorURL(), "/"+meshSpec.File+"?ref=components") {
+			t.Fatalf("mesh mirror url=%q", meshSpec.mirrorURL())
+		}
+	} else if meshSpec.mirrorURL() != meshSpec.GitHub {
+		t.Fatalf("非 Windows 平台应直接使用官方 GitHub 地址：%q", meshSpec.mirrorURL())
 	}
 	for _, spec := range componentCatalog {
 		if strings.Contains(spec.mirrorURL(), "/Zero-wyc/ZViewer/") {
@@ -110,10 +116,11 @@ func TestExtractComponentZipOnlyInstallsRequiredFiles(t *testing.T) {
 	}
 
 	target := filepath.Join(dir, "mesh")
-	if err := extractComponentZip(archive, target, meshSpec.Files); err != nil {
+	winSpec := meshSpecForPlatform("windows", "amd64")
+	if err := extractComponentZip(archive, target, winSpec.Files); err != nil {
 		t.Fatalf("extract failed: %v", err)
 	}
-	for _, name := range meshSpec.Files {
+	for _, name := range winSpec.Files {
 		if _, err := os.Stat(filepath.Join(target, name)); err != nil {
 			t.Fatalf("missing installed file %s: %v", name, err)
 		}
@@ -148,7 +155,7 @@ func TestExtractComponentZipRejectsIncompleteArchive(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	err = extractComponentZip(archive, filepath.Join(dir, "mesh"), meshSpec.Files)
+	err = extractComponentZip(archive, filepath.Join(dir, "mesh"), meshSpecForPlatform("windows", "amd64").Files)
 	if err == nil || !strings.Contains(err.Error(), "不完整") {
 		t.Fatalf("expected incomplete archive error, got %v", err)
 	}

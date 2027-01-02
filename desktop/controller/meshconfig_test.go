@@ -119,9 +119,6 @@ func TestSaveMeshConfigFile(t *testing.T) {
 
 // 配置文件模式下真的把用户那份 TOML 拉起来：缺 [flags] 时自动补 no_tun。
 func TestMeshManagerStartsFromCustomConfig(t *testing.T) {
-	if !isWindows() {
-		t.Skip("组网组件只有 Windows 版本")
-	}
 	core, host := meshTestBinaries(t)
 	manager := newMeshTestNode(t, core, host)
 	port := freeTCPPort(t)
@@ -158,9 +155,6 @@ func TestMeshManagerStartsFromCustomConfig(t *testing.T) {
 
 // 原版配置常带 [[peer]]：启动时对端段必须原样留给 easytier，连不上对端也不能拖死进程。
 func TestMeshManagerStartsWithPeerInCustomConfig(t *testing.T) {
-	if !isWindows() {
-		t.Skip("组网组件只有 Windows 版本")
-	}
 	core, host := meshTestBinaries(t)
 	manager := newMeshTestNode(t, core, host)
 	port := freeTCPPort(t)
@@ -196,9 +190,6 @@ func TestMeshManagerStartsWithPeerInCustomConfig(t *testing.T) {
 
 // 端到端：保存配置 → 切到配置文件模式 → 入网，走的是界面按钮的同一条链路。
 func TestControllerStartsMeshFromSavedConfig(t *testing.T) {
-	if !isWindows() {
-		t.Skip("组网组件只有 Windows 版本")
-	}
 	core, host := meshTestBinaries(t)
 	manager := newMeshTestNode(t, core, host)
 	// Controller 的组网配置目录固定是 <数据目录>/mesh，这里把两者对齐。

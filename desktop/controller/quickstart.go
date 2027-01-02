@@ -433,10 +433,44 @@ func (c *Controller) startQuickMesh(ctx context.Context, generation uint64) erro
 // 小白场景会额外写入宿主固定虚拟 IPv4：否则单机拿不到 DHCP 地址，
 // easytier-hint 不会就绪，朋友的 CLI 也就无法自动入网。
 func (c *Controller) prepareQuickMeshConfig(ctx context.Context, generation uint64) error {
-	config := c.store.Value
-	cfg := config.Mesh
+	cfg := c.store.Value.Mesh
 	if cfg.Mode == "config" {
 		return nil
+	}
+	changed, err := c.ensureMeshDefaults()
+	if err != nil {
+		return err
+	}
+	if changed {
+		c.log("小白启动：已自动补齐 EasyTier 入网参数（网络名、密钥与宿主虚拟 IP）", "mesh", "INFO")
+	}
+
+	// peerMode=auto 时由 StartMesh 前的 applyAutoMeshPeer 统一选最快节点，这里不重复探测。
+	if len(c.store.Value.Mesh.Peers) == 0 && c.store.Value.Mesh.PeerMode != "auto" {
+		c.quickUpdate(generation, "mesh", "正在选择可用的 EasyTier 中继节点…")
+		if best := c.pickFastestMeshPeer(ctx); best != "" {
+			if _, err := c.store.SaveMesh(map[string]any{"peers": []string{best}}, nil); err != nil {
+				c.log("保存 EasyTier 中继节点失败："+err.Error(), "mesh", "WARN")
+			} else {
+				c.log("小白启动：已自动选择 EasyTier 中继节点 "+best, "mesh", "INFO")
+			}
+		} else {
+			c.log("小白启动：没有探测到可用的公共中继节点，EasyTier 仅支持同一局域网直连", "mesh", "WARN")
+		}
+	}
+	return nil
+}
+
+// ensureMeshDefaults 在图形配置模式下补齐自动组网不想让用户操心的入网参数：
+// 缺网络名就生成一个，缺密钥就生成一个，缺宿主固定虚拟 IP 就按主机名与网络名稳定取一个
+// （单机拿不到 DHCP 地址，easytier-hint 也就不会就绪）。已有的值一律不覆盖。
+// 返回 true 表示本次补齐并保存了配置。
+func (c *Controller) ensureMeshDefaults() (bool, error) {
+	c.meshDefaultsMu.Lock()
+	defer c.meshDefaultsMu.Unlock()
+	cfg := c.store.Value.Mesh
+	if cfg.Mode == "config" {
+		return false, nil
 	}
 	patch := map[string]any{}
 	secret, secretErr := c.store.MeshSecret()
@@ -459,26 +493,13 @@ func (c *Controller) prepareQuickMeshConfig(ctx context.Context, generation uint
 		}
 		patch["fixedIPv4"] = autoFixedMeshIPv4(name)
 	}
-	if len(patch) > 0 || newSecret != nil {
-		if _, err := c.store.SaveMesh(patch, newSecret); err != nil {
-			return fmt.Errorf("保存 EasyTier 自动配置失败：%w", err)
-		}
-		c.log("小白启动：已自动补齐 EasyTier 入网参数（网络名、密钥与宿主虚拟 IP）", "mesh", "INFO")
+	if len(patch) == 0 && newSecret == nil {
+		return false, nil
 	}
-
-	if len(c.store.Value.Mesh.Peers) == 0 {
-		c.quickUpdate(generation, "mesh", "正在选择可用的 EasyTier 中继节点…")
-		if best := pickFastestMeshPeer(ctx); best != "" {
-			if _, err := c.store.SaveMesh(map[string]any{"peers": []string{best}}, nil); err != nil {
-				c.log("保存 EasyTier 中继节点失败："+err.Error(), "mesh", "WARN")
-			} else {
-				c.log("小白启动：已自动选择 EasyTier 中继节点 "+best, "mesh", "INFO")
-			}
-		} else {
-			c.log("小白启动：没有探测到可用的公共中继节点，EasyTier 仅支持同一局域网直连", "mesh", "WARN")
-		}
+	if _, err := c.store.SaveMesh(patch, newSecret); err != nil {
+		return false, fmt.Errorf("保存 EasyTier 自动配置失败：%w", err)
 	}
-	return nil
+	return true, nil
 }
 
 // autoFixedMeshIPv4 在 EasyTier 默认虚拟网段里按主机名+网络名稳定取一个地址；
@@ -491,19 +512,10 @@ func autoFixedMeshIPv4(networkName string) string {
 
 func pickFastestMeshPeer(ctx context.Context) string {
 	candidates := MeshPublicPeers()
-	if len(candidates) == 0 {
+	if len(candidates) == 0 || ctx.Err() != nil {
 		return ""
 	}
-	best, bestLatency := "", int(^uint(0)>>1)
-	for _, result := range ProbeMeshPeers(candidates) {
-		if ctx.Err() != nil {
-			return ""
-		}
-		if result.State == "ok" && result.LatencyMs < bestLatency {
-			best, bestLatency = result.URI, result.LatencyMs
-		}
-	}
-	return best
+	return fastestMeshPeer(ProbeMeshPeers(candidates))
 }
 
 func (c *Controller) startQuickTunnel(ctx context.Context, generation uint64) error {

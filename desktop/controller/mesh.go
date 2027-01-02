@@ -3,6 +3,7 @@ package controller
 // EasyTier 虚拟组网对外接口：桌面对话框只认这几个动作，不直接碰 MeshManager。
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,20 @@ import (
 
 // StartMesh 用已保存的配置入网，并把「打开控制台时自动入网」记进配置。
 func (c *Controller) StartMesh() (MeshStatus, error) {
+	c.meshStartMu.Lock()
+	defer c.meshStartMu.Unlock()
+	// 自动组网默认开启时还没有网络名/密钥，入网前先补齐；已有值一律保留。
+	// 关闭自动组网后手动点「保存并入网」仍走原来的严格校验，不悄悄改用户清空的值。
+	if c.store.Value.Mesh.Enabled {
+		if _, err := c.ensureMeshDefaults(); err != nil {
+			return c.mesh.Snapshot(), err
+		}
+	}
+	// 自动组网：入网前先探测内置公共中继，选延迟最低的一个写回 peers。
+	// 全部不可达时 applyAutoMeshPeer 会保留原 peers，启动照常继续。
+	if err := c.applyAutoMeshPeer(context.Background()); err != nil {
+		c.log("自动选择 EasyTier 中继节点失败："+err.Error(), "mesh", "WARN")
+	}
 	config := c.store.Value
 	secret, err := c.store.MeshSecret()
 	if err != nil {
@@ -34,7 +49,14 @@ func (c *Controller) StartMesh() (MeshStatus, error) {
 			return c.mesh.Snapshot(), err
 		}
 	}
-	status, err := c.mesh.Start(c.store.Value.Mesh, secret)
+	meshConfig := c.store.Value.Mesh
+	var status MeshStatus
+	if c.mesh.Running() {
+		// 已在运行时按最新配置（含自动选出的对端）重新入网；没变化不会重启。
+		status, _, err = c.mesh.Reconfigure(meshConfig, secret)
+	} else {
+		status, err = c.mesh.Start(meshConfig, secret)
+	}
 	if err != nil {
 		// 起不来就不要留下「自动入网」的开关，否则每次打开控制台都重复失败。
 		if _, revertErr := c.store.SaveMesh(map[string]any{"enabled": false}, nil); revertErr != nil {
@@ -46,8 +68,68 @@ func (c *Controller) StartMesh() (MeshStatus, error) {
 	return status, nil
 }
 
+// SetAutoMesh 对应控制台「自动组网」开关：开启时补齐入网参数并立即启动，
+// 关闭时停止组网并取消自动入网。组网组件未下载时拒绝开启。
+func (c *Controller) SetAutoMesh(enabled bool) (MeshStatus, error) {
+	if !enabled {
+		return c.StopMesh()
+	}
+	if !c.mesh.Available() {
+		return c.mesh.Snapshot(), errors.New("组网组件尚未下载，请先下载 EasyTier 组件后再开启自动组网")
+	}
+	if _, err := c.ensureMeshDefaults(); err != nil {
+		return c.mesh.Snapshot(), err
+	}
+	return c.StartMesh()
+}
+
+// probeMeshPeerList 走可注入的探测函数，方便单测替换真实网络请求。
+func (c *Controller) probeMeshPeerList(list []string) []MeshPeerProbe {
+	if c.meshPeerProbe != nil {
+		return c.meshPeerProbe(append([]string{}, list...))
+	}
+	return ProbeMeshPeers(list)
+}
+
+// pickFastestMeshPeer 探测内置公共中继并返回延迟最低的可达节点；没有可达节点返回空串。
+func (c *Controller) pickFastestMeshPeer(ctx context.Context) string {
+	candidates := MeshPublicPeers()
+	if len(candidates) == 0 {
+		return ""
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
+	return fastestMeshPeer(c.probeMeshPeerList(candidates))
+}
+
+// applyAutoMeshPeer 在 peerMode=auto 且图形配置模式下，于启动入网前探测内置公共中继，
+// 把延迟最低的可达节点写入 peers（只写最快的这一个）。全部不可达时保留原 peers。
+// 配置文件模式的对端由用户 TOML 决定，不参与自动选择。
+func (c *Controller) applyAutoMeshPeer(ctx context.Context) error {
+	config := c.store.Value
+	if config.Mesh.Mode == "config" || config.Mesh.PeerMode != "auto" {
+		return nil
+	}
+	best := c.pickFastestMeshPeer(ctx)
+	if best == "" {
+		c.log("自动组网：没有探测到可用的公共中继节点，保留现有对端地址", "mesh", "WARN")
+		return nil
+	}
+	if len(config.Mesh.Peers) == 1 && config.Mesh.Peers[0] == best {
+		return nil
+	}
+	if _, err := c.store.SaveMesh(map[string]any{"peers": []string{best}}, nil); err != nil {
+		return err
+	}
+	c.log("自动组网：已选择延迟最低的公共中继节点 "+best, "mesh", "INFO")
+	return nil
+}
+
 // StopMesh 停止组网，并取消自动入网。
 func (c *Controller) StopMesh() (MeshStatus, error) {
+	c.meshStartMu.Lock()
+	defer c.meshStartMu.Unlock()
 	if _, err := c.store.SaveMesh(map[string]any{"enabled": false}, nil); err != nil {
 		return c.mesh.Snapshot(), err
 	}
@@ -149,7 +231,9 @@ func (c *Controller) effectiveConfig() Config {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if c.active != nil {
-		return *c.active
+		out := *c.active
+		out.Mesh = c.store.Value.Mesh
+		return out
 	}
 	return c.store.Value
 }
@@ -160,7 +244,7 @@ func (c *Controller) ProbePublicPeers(list []string) []MeshPeerProbe {
 	if len(list) == 0 {
 		list = MeshPublicPeers()
 	}
-	results := ProbeMeshPeers(list)
+	results := c.probeMeshPeerList(list)
 	usable := 0
 	for _, item := range results {
 		if item.State == "ok" {
@@ -175,7 +259,20 @@ func (c *Controller) ProbePublicPeers(list []string) []MeshPeerProbe {
 func (c *Controller) AutoStartMesh() {
 	// 心跳与启动时的一次同步不依赖组网是否开启：后端重启后也能重新拿到状态
 	c.startEasytierHintLoop()
+	// 与手动/小白启动共用同一把锁：组件下载完成后的自动入网不会与一键启动并发拉起两个内核。
+	c.meshStartMu.Lock()
+	defer c.meshStartMu.Unlock()
 	config := c.store.Value
+	if !config.Mesh.Enabled {
+		return
+	}
+	// 默认开启的自动组网第一次启动时还没有入网参数，先补齐再判断组件是否就绪；
+	// 这样组件下载完成后可以直接接着自动入网。
+	if _, err := c.ensureMeshDefaults(); err != nil {
+		c.log("自动补齐 EasyTier 入网参数失败："+err.Error(), "mesh", "WARN")
+		return
+	}
+	config = c.store.Value
 	if !config.Mesh.Enabled {
 		return
 	}
@@ -184,6 +281,10 @@ func (c *Controller) AutoStartMesh() {
 		c.log("组网组件尚未下载，已跳过自动入网", "mesh", "WARN")
 		return
 	}
+	if err := c.applyAutoMeshPeer(context.Background()); err != nil {
+		c.log("自动选择 EasyTier 中继节点失败："+err.Error(), "mesh", "WARN")
+	}
+	config = c.store.Value
 	secret, err := c.store.MeshSecret()
 	// 配置文件模式下密钥写在用户那份 TOML 里，本地密钥可以为空。
 	if config.Mesh.Mode != "config" && (err != nil || secret == "") {

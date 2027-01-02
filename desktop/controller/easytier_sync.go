@@ -72,6 +72,11 @@ func easytierPeers(config Config) []string {
 		if peer == "" || seen[peer] {
 			return
 		}
+		// 192.168.0.0/16 只有同一局域网里的设备能连上；手机走蜂窝或公网时永远连不上，
+		// 留在引导地址里只会让 EasyTier 一直重试。自动加入的局域网地址与用户填写的都排除。
+		if _, host, _, splitErr := splitMeshURI(peer); splitErr == nil && isLAN192168Host(host) {
+			return
+		}
 		seen[peer] = true
 		out = append(out, peer)
 	}
@@ -86,6 +91,12 @@ func easytierPeers(config Config) []string {
 		add("tcp://" + net.JoinHostPort(ip, strconv.Itoa(port)))
 	}
 	return out
+}
+
+// isLAN192168Host 判断对端主机是否在 192.168.0.0/16 网段。
+func isLAN192168Host(host string) bool {
+	ip := net.ParseIP(host).To4()
+	return ip != nil && ip[0] == 192 && ip[1] == 168
 }
 
 // buildEasytierHint 根据当前配置与组网状态生成提示；未就绪时返回 ready=false。
@@ -131,8 +142,12 @@ func (c *Controller) easytierHint() easytierHintPayload {
 	active := c.active
 	c.mu.RUnlock()
 	config := c.store.Value
+	// 主服务运行中时以 active 为准的只有监听地址/端口/协议；组网参数始终取
+	// 最新保存值，自动组网刚选出的对端才能随提示下发给客户端。
 	if active != nil {
-		config = *active
+		config.Port = active.Port
+		config.Https = active.Https
+		config.BindHost = active.BindHost
 	}
 	if c.mesh == nil {
 		return easytierHintPayload{Ready: false, Reason: "EasyTier 未就绪"}

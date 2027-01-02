@@ -35,6 +35,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,9 @@ type componentSpec struct {
 	GitHub string
 	// Files 非空表示这是压缩包，只取这几个文件（按 basename 匹配）。
 	Files []string
+	// NoMirror 表示组件库（GitCode components 分支）里没有该平台的包，
+	// 直接走官方 GitHub 下载，避免每次都先撞一次 404 再回退。
+	NoMirror bool
 }
 
 var cloudflaredSpec = componentSpec{
@@ -78,15 +82,68 @@ var cloudflaredSpec = componentSpec{
 	GitHub:  "https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe",
 }
 
-var meshSpec = componentSpec{
-	Name:    componentMesh,
-	File:    "easytier-windows-x86_64-v2.6.4.zip",
-	Version: "2.6.4",
-	Size:    32657720,
-	GitHub:  "https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-windows-x86_64-v2.6.4.zip",
-	// 只取运行所需文件：官方包里的 easytier-web*.exe 是网页控制台，用不到。
-	Files: []string{"easytier-core.exe", "easytier-cli.exe", "Packet.dll", "WinDivert64.sys", "wintun.dll"},
+// meshSpecForPlatform 返回指定平台的 EasyTier 组件规格。
+// Windows 仍走产物仓库 components 分支（GitCode 直链）优先，其余平台走官方 GitHub：
+// 组件分支只放了 Windows 包，Linux / macOS 的 zip 在官方发布页。
+func meshSpecForPlatform(goos, goarch string) componentSpec {
+	const version = "2.6.4"
+	switch goos + "/" + goarch {
+	case "linux/amd64":
+		return componentSpec{
+			Name:     componentMesh,
+			File:     "easytier-linux-x86_64-v" + version + ".zip",
+			Version:  version,
+			Size:     25506523,
+			GitHub:   "https://github.com/EasyTier/EasyTier/releases/download/v" + version + "/easytier-linux-x86_64-v" + version + ".zip",
+			Files:    []string{"easytier-core", "easytier-cli"},
+			NoMirror: true,
+		}
+	case "linux/arm64":
+		return componentSpec{
+			Name:     componentMesh,
+			File:     "easytier-linux-aarch64-v" + version + ".zip",
+			Version:  version,
+			Size:     20487230,
+			GitHub:   "https://github.com/EasyTier/EasyTier/releases/download/v" + version + "/easytier-linux-aarch64-v" + version + ".zip",
+			Files:    []string{"easytier-core", "easytier-cli"},
+			NoMirror: true,
+		}
+	case "darwin/arm64":
+		return componentSpec{
+			Name:     componentMesh,
+			File:     "easytier-macos-aarch64-v" + version + ".zip",
+			Version:  version,
+			Size:     30174017,
+			GitHub:   "https://github.com/EasyTier/EasyTier/releases/download/v" + version + "/easytier-macos-aarch64-v" + version + ".zip",
+			Files:    []string{"easytier-core", "easytier-cli"},
+			NoMirror: true,
+		}
+	case "darwin/amd64":
+		return componentSpec{
+			Name:     componentMesh,
+			File:     "easytier-macos-x86_64-v" + version + ".zip",
+			Version:  version,
+			Size:     33733545,
+			GitHub:   "https://github.com/EasyTier/EasyTier/releases/download/v" + version + "/easytier-macos-x86_64-v" + version + ".zip",
+			Files:    []string{"easytier-core", "easytier-cli"},
+			NoMirror: true,
+		}
+	default:
+		// windows/amd64 及未知组合保持原来的 Windows 规格：桌面端主要面向 Windows，
+		// 其它架构没有对应官方包时也不至于让组件目录出现空规格。
+		return componentSpec{
+			Name:    componentMesh,
+			File:    "easytier-windows-x86_64-v" + version + ".zip",
+			Version: version,
+			Size:    32657720,
+			GitHub:  "https://github.com/EasyTier/EasyTier/releases/download/v" + version + "/easytier-windows-x86_64-v" + version + ".zip",
+			// 只取运行所需文件：官方包里的 easytier-web*.exe 是网页控制台，用不到。
+			Files: []string{"easytier-core.exe", "easytier-cli.exe", "Packet.dll", "WinDivert64.sys", "wintun.dll"},
+		}
+	}
 }
+
+var meshSpec = meshSpecForPlatform(runtime.GOOS, runtime.GOARCH)
 
 // frpcSpec 是 FRP 客户端：桌面端只做客户端，服务端 frps 由用户自己在 VPS 上跑。
 // 组件库存的是官方原包（文件名与上游一致），安装时只解出 frpc.exe 到运行包根目录；
@@ -225,6 +282,10 @@ func (c *Controller) componentReport() ComponentsReport {
 
 // mirrorURL 是组件在 GitCode 上的仓库直链（按字节返回，不是预览页）。
 func (s componentSpec) mirrorURL() string {
+	// 组件库没有该平台的包时直接用官方 GitHub 地址，状态里也不会显示一个必然 404 的镜像。
+	if s.NoMirror && s.GitHub != "" {
+		return s.GitHub
+	}
 	return componentAPIRaw + url.PathEscape(s.File) + "?ref=" + componentRef
 }
 
@@ -267,6 +328,11 @@ func (c *Controller) downloadComponent(spec componentSpec) {
 			c.components.set(ComponentStatus{Name: spec.Name, Version: spec.Version, Available: true, State: "ready", Progress: 100, Mirror: spec.mirrorURL()})
 			c.log(fmt.Sprintf("组件已就绪：%s %s", spec.Name, spec.Version), "component", "INFO")
 			c.emit()
+			// 自动组网默认开启但没有组网组件时，启动阶段会跳过入网；组件装好后
+			// 立即补跑一次自动入网，不需要用户先关掉再打开开关。
+			if spec.Name == componentMesh {
+				go c.AutoStartMesh()
+			}
 			return
 		}
 		if ctx.Err() != nil {
@@ -289,9 +355,12 @@ func (c *Controller) downloadComponent(spec componentSpec) {
 
 // componentSources 返回按优先级排列的下载地址：GitCode 镜像在前，官方直连兜底。
 func componentSources(spec componentSpec) []string {
-	out := []string{spec.mirrorURL()}
-	if spec.GitHub != "" {
-		out = append(out, spec.GitHub)
+	out := []string{}
+	for _, link := range []string{spec.mirrorURL(), spec.GitHub} {
+		if link == "" || containsString(out, link) {
+			continue
+		}
+		out = append(out, link)
 	}
 	return out
 }
@@ -469,6 +538,13 @@ func extractZipEntry(entry *zip.File, target string) error {
 	if err := os.Rename(tempPath, target); err != nil {
 		_ = os.Remove(tempPath)
 		return fmt.Errorf("无法安装组件文件（可能仍被占用）：%w", err)
+	}
+	// Linux / macOS 的可执行位不会跟着内容一起写出：不补 chmod +x，
+	// easytier-core / easytier-cli 会直接以 permission denied 启动失败。
+	if !isWindows() {
+		if err := os.Chmod(target, 0o755); err != nil {
+			return fmt.Errorf("无法设置组件可执行权限：%w", err)
+		}
 	}
 	return nil
 }

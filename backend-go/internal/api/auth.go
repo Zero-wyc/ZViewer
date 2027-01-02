@@ -318,6 +318,15 @@ func (s *Server) handlePublicSettings(w http.ResponseWriter, r *http.Request) {
 	// 房间悬浮入口开关来自 config/ui-prefs.json，不在库里
 	prefs := s.uiPrefs()
 
+	// EasyTier 组网提示已就绪时，公开设置里标记自动组网已开启；
+	// App 连接页据此给出提示，并据此触发自动组网。
+	easytierAutoMesh := false
+	if s.Easytier != nil {
+		if hint, ok := s.Easytier.Snapshot(); ok && hint.Ready {
+			easytierAutoMesh = true
+		}
+	}
+
 	httpx.OK(w, map[string]any{
 		"success": true,
 		"settings": map[string]any{
@@ -336,6 +345,7 @@ func (s *Server) handlePublicSettings(w http.ResponseWriter, r *http.Request) {
 			"live2dEnabled":             prefs.Live2DEnabled,
 			"appVersion":                LocalVersion(s.Cfg.ProjectRoot),
 			"desktopManaged":            isDesktopManaged(),
+			"easytierAutoMesh":          easytierAutoMesh,
 		},
 	})
 }
