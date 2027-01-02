@@ -2,7 +2,7 @@
  * 影片播放源解析：把「影片记录 → 可 attach 的播放源字段」收敛为纯数据函数，副作用留在调用方；
  * B站 在线解析，恢复场景优先复用旧 URL（失败时由调用方回退在线解析），其余源直接用影片字段
  */
-import type { Movie } from '@/store/roomStore'
+import type { AnichSourceMeta, Movie } from '@/store/roomStore'
 import { useRoomStore } from '@/store/roomStore'
 import { detectMediaFormat, type MediaFormat } from '@/lib/mediaFormat'
 import {
@@ -574,7 +574,15 @@ export async function resolveAnichOnline(
 
   if (canResolve) {
     try {
-      const resolved = await resolveAnichEpisode(meta.sourceId, meta.episode)
+      const lineId =
+        'kind' in meta && meta.kind === 'anich'
+          ? (meta as AnichSourceMeta).lineId
+          : undefined
+      const resolved = await resolveAnichEpisode(
+        meta.sourceId,
+        meta.episode,
+        lineId
+      )
       return {
         noProxyFallback: usesDirectMedia(movie),
         sourceUrl: wantProxy

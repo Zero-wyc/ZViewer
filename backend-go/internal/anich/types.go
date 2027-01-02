@@ -88,6 +88,8 @@ type Provider interface {
 	Name() string
 	Search(ctx context.Context, keyword string) ([]SearchResult, error)
 	Episodes(ctx context.Context, identifier string) ([]Episode, error)
+	// Lines 列出该集排序去重后的可播放线路，供前端手动选择；默认仍由 PlaybackURL 自动挑选
+	Lines(ctx context.Context, episode Episode) ([]VodLineInfo, error)
 	PlaybackURL(ctx context.Context, episode Episode) (*PlaybackURL, error)
 }
 

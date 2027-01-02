@@ -34,6 +34,11 @@ export interface KazumiSourceMeta extends AniSubsSourceMeta {
 /** AniCh 源元数据：与 AniSubsSourceMeta 同构，播放时按 bangumiId/episode 重新解析线路 */
 export interface AnichSourceMeta extends AniSubsSourceMeta {
   kind: 'anich'
+  /** 手动选中的线路 ID；缺省表示自动挑选最优可达线路 */
+  lineId?: string
+  /** 所选线路的序号与简短标签，线路列表未加载时用于展示 */
+  lineIndex?: number
+  lineLabel?: string
 }
 
 /** HPP 插件源元数据：条目 id 仅在插件内唯一，播放需带插件身份重新解析 */

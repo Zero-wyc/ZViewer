@@ -7,6 +7,7 @@ import type {
   AnichSearchResult,
   AnichEpisode,
   AnichResolvedSource,
+  AnichLine,
 } from './types'
 import { t } from '@/i18n'
 
@@ -64,15 +65,39 @@ export async function getAnichEpisodes(
   return data.episodes
 }
 
-/** 解析播放地址 */
-export async function resolveAnichEpisode(
+/** 获取某集的可选播放线路（下拉首次展开时调用，后端有短缓存） */
+export async function getAnichLines(
   source: string,
   episode: AnichEpisode
+): Promise<AnichLine[]> {
+  const res = await apiFetch(`${getBaseUrl()}/lines`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, episode }),
+  })
+  const data = (await res.json()) as {
+    success: boolean
+    message?: string
+    lines?: AnichLine[]
+  }
+  if (!res.ok || !data.success || !Array.isArray(data.lines)) {
+    throw new Error(data.message || t('获取线路列表失败'))
+  }
+  return data.lines
+}
+
+/** 解析播放地址；lineId 为手动选中的线路（缺省自动挑选最优可达线路） */
+export async function resolveAnichEpisode(
+  source: string,
+  episode: AnichEpisode,
+  lineId?: string
 ): Promise<AnichResolvedSource> {
   const res = await apiFetch(`${getBaseUrl()}/resolve`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ source, episode }),
+    body: JSON.stringify(
+      lineId ? { source, episode, lineId } : { source, episode }
+    ),
   })
   const data = (await res.json()) as {
     success: boolean

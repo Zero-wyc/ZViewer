@@ -52,3 +52,20 @@ export interface AnichResolvedSource {
   headers?: Record<string, string>
   format?: AnichMediaFormat
 }
+
+/** 可选播放线路（后端 /lines 返回，按推荐顺序排序去重） */
+export interface AnichLine {
+  /** 线路稳定 ID（URL 哈希），解析时经 lineId 回传 */
+  id: string
+  /** 排序后的序号，从 1 开始 */
+  index: number
+  /** 简短标签，如「1080P · jk-11 · MP4」 */
+  label: string
+  caption?: string
+  from?: string
+  title?: string
+  /** 清晰度档：3=1080P/蓝光，2=720P，1=其余 */
+  quality: number
+  format?: string
+  advance?: boolean
+}

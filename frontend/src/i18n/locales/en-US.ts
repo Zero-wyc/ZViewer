@@ -2289,7 +2289,7 @@ const enUS: Record<string, string> = {
   'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁': 'PLAYSVIDEO_ATTACH_CANCELLED: the engine was destroyed by a new load',
   'seek 失败': 'Seek failed',
 
-  // ===== modules/room（515 条） =====
+  // ===== modules/room（522 条） =====
   ' 等 {{length}} 位观众': ' and {{length}} other viewers',
   '），是否允许？': '), allow it?',
   '[RoomInfoPanel] 更新成员点片权限失败:': '[RoomInfoPanel] failed to update member movie permission:',
@@ -2806,6 +2806,13 @@ const enUS: Record<string, string> = {
   'Socket 尚未连接': 'Socket not connected',
   'Twitch 往期直播': 'Twitch past broadcasts',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV server address, e.g. https://example.com/dav (required for direct-link mode)',
+  '获取线路列表失败': 'Failed to load line list',
+  '线路 {{index}}': 'Line {{index}}',
+  '选择线路': 'Select line',
+  '已恢复自动线路': 'Restored automatic line',
+  '已切换线路': 'Switched line',
+  '已选线路': 'Selected line',
+  '自动（最优线路）': 'Auto (best line)',
 
   // ===== modules/screen-sharing（169 条） =====
   '{{label}}（{{count}} 个）': '{{label}} ({{count}})',

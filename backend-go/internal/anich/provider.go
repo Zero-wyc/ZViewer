@@ -18,18 +18,23 @@ const (
 	searchCacheSize    = 200
 	episodesCacheTTLMs = 20 * 60 * 1000
 	episodesCacheSize  = 200
-	maxSearchResults   = 30
+	// linesCacheTTLMs 是单集线路列表缓存：线路列表与指定线路解析共用同一份快照，
+	// 既避免重复请求上游，也保证下拉里看到的线路与解析选中的线路一致
+	linesCacheTTLMs  = 5 * 60 * 1000
+	linesCacheSize   = 200
+	maxSearchResults = 30
 )
 
 type provider struct {
 	client        *Client
 	searchCache   *ttlcache.Cache[[]SearchResult]
 	episodesCache *ttlcache.Cache[[]Episode]
+	linesCache    *ttlcache.Cache[[]VodLine]
 }
 
 var _ Provider = (*provider)(nil)
 
-// NewProvider 构造单源 Provider，搜索与分集在 provider 层做 TTL 缓存
+// NewProvider 构造单源 Provider，搜索、分集与线路在 provider 层做 TTL 缓存
 func NewProvider(client *Client) Provider {
 	if client == nil {
 		client = NewClient()
@@ -38,6 +43,7 @@ func NewProvider(client *Client) Provider {
 		client:        client,
 		searchCache:   ttlcache.New[[]SearchResult](searchCacheTTLMs, searchCacheSize),
 		episodesCache: ttlcache.New[[]Episode](episodesCacheTTLMs, episodesCacheSize),
+		linesCache:    ttlcache.New[[]VodLine](linesCacheTTLMs, linesCacheSize),
 	}
 }
 
@@ -183,7 +189,17 @@ func (p *provider) Episodes(ctx context.Context, identifier string) ([]Episode, 
 	})
 }
 
-func (p *provider) PlaybackURL(ctx context.Context, episode Episode) (*PlaybackURL, error) {
+// Lines 返回该集排序去重后的可选线路，供前端展示线路下拉
+func (p *provider) Lines(ctx context.Context, episode Episode) ([]VodLineInfo, error) {
+	lines, err := p.loadLines(ctx, episode)
+	if err != nil {
+		return nil, err
+	}
+	return BuildVodLineInfos(lines), nil
+}
+
+// loadLines 取该集排序去重后的线路并短缓存（供 Lines 与 PlaybackURL 共用）
+func (p *provider) loadLines(ctx context.Context, episode Episode) ([]VodLine, error) {
 	bangumiID, ok := ParamUint32(episode.PlaybackParams, "bangumiId")
 	if !ok {
 		return nil, ErrMissingPlaybackParams
@@ -192,6 +208,18 @@ func (p *provider) PlaybackURL(ctx context.Context, episode Episode) (*PlaybackU
 	if !ok {
 		return nil, ErrMissingPlaybackParams
 	}
+	// 直接构造的 provider（测试里偶尔出现）可能没有缓存，退化为实时拉取
+	if p.linesCache == nil {
+		return p.fetchRankedLines(ctx, episode, bangumiID, sortNumber)
+	}
+	key := strconv.FormatUint(uint64(bangumiID), 10) + ":" + strconv.FormatUint(uint64(sortNumber), 10)
+	return p.linesCache.Run(key, func() ([]VodLine, error) {
+		return p.fetchRankedLines(ctx, episode, bangumiID, sortNumber)
+	})
+}
+
+// fetchRankedLines 拉取 /vod 线路（失败时按名称回退）并排序去重
+func (p *provider) fetchRankedLines(ctx context.Context, episode Episode, bangumiID, sortNumber uint32) ([]VodLine, error) {
 	items, err := p.client.FetchVod(ctx, bangumiID, sortNumber)
 	if err != nil || len(items) == 0 {
 		// 主链失败或没有线路时按名称回退；回退也失败则保留主链错误
@@ -202,16 +230,38 @@ func (p *provider) PlaybackURL(ctx context.Context, episode Episode) (*PlaybackU
 	if err != nil {
 		return nil, err
 	}
-	lines := RankVodLines(BuildVodLines(items))
+	lines := UniqueVodLines(RankVodLines(BuildVodLines(items)))
 	if len(lines) == 0 {
 		return nil, ErrNoPlayableURL
 	}
-	selected := p.pickReachable(ctx, lines)
+	return lines, nil
+}
+
+func (p *provider) PlaybackURL(ctx context.Context, episode Episode) (*PlaybackURL, error) {
+	lines, err := p.loadLines(ctx, episode)
+	if err != nil {
+		return nil, err
+	}
+	// playbackParams.lineId 是用户手动选中的线路；未指定或线路已失效时自动挑选
+	selected := p.selectLine(ctx, lines, ParamString(episode.PlaybackParams, "lineId"))
 	format := ""
 	if detected := anisubs.DetectMediaFormat(selected.URL); detected != anisubs.FormatUnknown {
 		format = string(detected)
 	}
 	return &PlaybackURL{URL: selected.URL, Format: format}, nil
+}
+
+// selectLine 优先返回指定线路 ID 对应的线路（手动选线路不再探测）；
+// 未指定或该线路已随上游更新消失时回退自动挑选最优可达线路
+func (p *provider) selectLine(ctx context.Context, lines []VodLine, lineID string) VodLine {
+	if lineID != "" {
+		for _, line := range lines {
+			if strings.EqualFold(VodLineID(line.URL), lineID) {
+				return line
+			}
+		}
+	}
+	return p.pickReachable(ctx, lines)
 }
 
 // fallbackVodByName 按名称回退链：/vod/search → /vod/episode → /vod/get

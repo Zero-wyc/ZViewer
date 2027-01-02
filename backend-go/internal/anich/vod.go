@@ -1,7 +1,9 @@
 package anich
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -129,4 +131,109 @@ func formatRank(format anisubs.MediaFormat) int {
 	default:
 		return 0
 	}
+}
+
+// VodLineID 返回线路的稳定短 ID（URL 的 SHA-256 前缀），供前端按 ID 选择线路：
+// 上游线路顺序变化时也不会选中别的线路
+func VodLineID(rawURL string) string {
+	sum := sha256.Sum256([]byte(rawURL))
+	return hex.EncodeToString(sum[:])[:10]
+}
+
+// UniqueVodLines 按 URL 去重，保留首次出现（即排序更靠前）的那条
+func UniqueVodLines(lines []VodLine) []VodLine {
+	seen := make(map[string]struct{}, len(lines))
+	out := make([]VodLine, 0, len(lines))
+	for _, line := range lines {
+		if _, ok := seen[line.URL]; ok {
+			continue
+		}
+		seen[line.URL] = struct{}{}
+		out = append(out, line)
+	}
+	return out
+}
+
+// VodLineInfo 是暴露给前端做线路选择的线路描述
+type VodLineInfo struct {
+	// ID 是线路稳定标识，解析时通过 lineId 回传
+	ID string `json:"id"`
+	// Index 是在排序去重列表里的序号（从 1 开始）
+	Index   int    `json:"index"`
+	Label   string `json:"label"`
+	Caption string `json:"caption,omitempty"`
+	From    string `json:"from,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Quality int    `json:"quality"`
+	Format  string `json:"format,omitempty"`
+	Advance bool   `json:"advance,omitempty"`
+}
+
+// BuildVodLineInfos 把排序后的线路转成前端下拉选项描述
+func BuildVodLineInfos(lines []VodLine) []VodLineInfo {
+	infos := make([]VodLineInfo, 0, len(lines))
+	for index, line := range lines {
+		format := ""
+		if line.Format != "" && line.Format != anisubs.FormatUnknown {
+			format = string(line.Format)
+		}
+		infos = append(infos, VodLineInfo{
+			ID:      VodLineID(line.URL),
+			Index:   index + 1,
+			Label:   LineLabel(line),
+			Caption: line.Caption,
+			From:    line.From,
+			Title:   line.Title,
+			Quality: line.Quality,
+			Format:  format,
+			Advance: line.Advance,
+		})
+	}
+	return infos
+}
+
+// LineLabel 生成线路下拉使用的简短标签：清理后的 caption + 来源代码 + 容器格式
+func LineLabel(line VodLine) string {
+	parts := []string{compactVodCaption(line.Caption, line.Quality)}
+	if from := strings.TrimSpace(line.From); from != "" {
+		parts = append(parts, from)
+	}
+	if line.Format != "" && line.Format != anisubs.FormatUnknown {
+		parts = append(parts, strings.ToUpper(string(line.Format)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// compactVodCaption 按「·」拆开 caption 并去掉重复片段，例如「1080P · 1080P」→「1080P」、
+// 「全集(全高清-1080P) · 1080P」→「全集(全高清-1080P)」；caption 为空时回退清晰度档位
+func compactVodCaption(caption string, quality int) string {
+	segments := strings.FieldsFunc(caption, func(r rune) bool { return r == '·' })
+	kept := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		segment = strings.TrimSpace(segment)
+		if segment == "" {
+			continue
+		}
+		duplicate := false
+		for _, prev := range kept {
+			if strings.Contains(strings.ToLower(prev), strings.ToLower(segment)) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			kept = append(kept, segment)
+		}
+	}
+	if len(kept) == 0 {
+		switch quality {
+		case 3:
+			return "1080P"
+		case 2:
+			return "720P"
+		default:
+			return "标清"
+		}
+	}
+	return strings.Join(kept, " · ")
 }

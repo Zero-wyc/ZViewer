@@ -39,6 +39,7 @@ import type { ResolvedSource } from '@/modules/bilibili/types'
 import { BilibiliParseSettings } from './BilibiliParseSettings'
 import { LiveRouteSettings } from './LiveRouteSettings'
 import { MovieRuntimeSettings } from './MovieRuntimeSettings'
+import { AnichLineSelect } from './AnichLineSelect'
 import {
   getEffectivePreferMp4,
   getActiveCliProxyUrl,
@@ -862,6 +863,12 @@ export function MovieListPanel({
                             movie.sourceType === 'emby' ? 'emby' : 'jellyfin'
                           }
                         />
+                      )}
+                    {/* AniCh 线路选择：同一集可切换上游不同片源线路 */}
+                    {isHost &&
+                      !isScreenShare &&
+                      movie.sourceType === 'anich' && (
+                        <AnichLineSelect movieId={movie.id} />
                       )}
                   </div>
                   {(isHost || canManage) && (

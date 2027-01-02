@@ -2370,7 +2370,7 @@ const zhCN: Record<string, string> = {
   'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁': 'PLAYSVIDEO_ATTACH_CANCELLED: 引擎已被新加载销毁',
   'seek 失败': 'seek 失败',
 
-  // ===== modules/room（525 条） =====
+  // ===== modules/room（532 条） =====
   ' 等 {{length}} 位观众': ' 等 {{length}} 位观众',
   '），是否允许？': '），是否允许？',
   '[RoomInfoPanel] 更新成员点片权限失败:': '[RoomInfoPanel] 更新成员点片权限失败:',
@@ -2897,6 +2897,13 @@ const zhCN: Record<string, string> = {
   'Twitch 往期直播': 'Twitch 往期直播',
   'Twitch 直播': 'Twitch 直播',
   'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）': 'WebDAV 服务器地址，如 https://example.com/dav（直链模式必填）',
+  '获取线路列表失败': '获取线路列表失败',
+  '线路 {{index}}': '线路 {{index}}',
+  '选择线路': '选择线路',
+  '已恢复自动线路': '已恢复自动线路',
+  '已切换线路': '已切换线路',
+  '已选线路': '已选线路',
+  '自动（最优线路）': '自动（最优线路）',
 
   // ===== modules/screen-sharing（169 条） =====
   '{{label}}（{{count}} 个）': '{{label}}（{{count}} 个）',
