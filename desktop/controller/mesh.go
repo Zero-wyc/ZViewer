@@ -8,7 +8,12 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
+
+// autoMeshReselectGap 是「所选服务器连不上后重新自动选择」的冷却时间：
+// 同一故障期内不反复探测/换节点，换节点会改变 peers 并连带更新分享提取码。
+const autoMeshReselectGap = 2 * time.Minute
 
 // StartMesh 用已保存的配置入网，并把「打开控制台时自动入网」记进配置。
 func (c *Controller) StartMesh() (MeshStatus, error) {
@@ -21,8 +26,8 @@ func (c *Controller) StartMesh() (MeshStatus, error) {
 			return c.mesh.Snapshot(), err
 		}
 	}
-	// 自动组网：入网前先探测内置公共中继，选延迟最低的一个写回 peers。
-	// 全部不可达时 applyAutoMeshPeer 会保留原 peers，启动照常继续。
+	// 自动组网：仅首次入网（peers 为空）时探测内置公共中继，选延迟最低的一个写回 peers；
+	// 已有选定服务器时不再重选，避免 peers 变化导致分享提取码更换。
 	if err := c.applyAutoMeshPeer(context.Background()); err != nil {
 		c.log("自动选择 EasyTier 中继节点失败："+err.Error(), "mesh", "WARN")
 	}
@@ -103,12 +108,19 @@ func (c *Controller) pickFastestMeshPeer(ctx context.Context) string {
 	return fastestMeshPeer(c.probeMeshPeerList(candidates))
 }
 
-// applyAutoMeshPeer 在 peerMode=auto 且图形配置模式下，于启动入网前探测内置公共中继，
-// 把延迟最低的可达节点写入 peers（只写最快的这一个）。全部不可达时保留原 peers。
+// applyAutoMeshPeer 在 peerMode=auto 且图形配置模式下，**首次**入网（尚未选定对端）时
+// 探测内置公共中继，把延迟最低的可达节点写入 peers（只写最快的这一个）。
+//
+// 选定之后启动/自动入网都不再重新探测：peers 是入网参数的一部分，变化会导致参数摘要
+// 变化、分享提取码随之更换。只有之后发现所选服务器连不上时，才由
+// maybeReselectAutoMeshPeer 重新进入自动选择流程。全部不可达时保留原 peers；
 // 配置文件模式的对端由用户 TOML 决定，不参与自动选择。
 func (c *Controller) applyAutoMeshPeer(ctx context.Context) error {
 	config := c.store.Value
 	if config.Mesh.Mode == "config" || config.Mesh.PeerMode != "auto" {
+		return nil
+	}
+	if len(config.Mesh.Peers) > 0 {
 		return nil
 	}
 	best := c.pickFastestMeshPeer(ctx)
@@ -116,14 +128,62 @@ func (c *Controller) applyAutoMeshPeer(ctx context.Context) error {
 		c.log("自动组网：没有探测到可用的公共中继节点，保留现有对端地址", "mesh", "WARN")
 		return nil
 	}
-	if len(config.Mesh.Peers) == 1 && config.Mesh.Peers[0] == best {
-		return nil
-	}
 	if _, err := c.store.SaveMesh(map[string]any{"peers": []string{best}}, nil); err != nil {
 		return err
 	}
 	c.log("自动组网：已选择延迟最低的公共中继节点 "+best, "mesh", "INFO")
 	return nil
+}
+
+// maybeReselectAutoMeshPeer 在自动模式下检查所选服务器是否连不上：只有 EasyTier
+// 明确报出「对端连接失败」（status.Message == meshPeerErrorMessage）且组网正在运行时，
+// 才重新进入自动选择流程。重选写入新 peers 后参数摘要变化，随后的 easyShare 发布
+// 逻辑会自动换发提取码并发布。带冷却时间，正常时 0 探测、0 请求。
+func (c *Controller) maybeReselectAutoMeshPeer(ctx context.Context) {
+	config := c.store.Value
+	if config.Mesh.Mode == "config" || config.Mesh.PeerMode != "auto" || len(config.Mesh.Peers) == 0 {
+		return
+	}
+	if c.mesh == nil {
+		return
+	}
+	status := c.mesh.Snapshot()
+	if status.State != "running" || status.Message != meshPeerErrorMessage {
+		return
+	}
+	c.meshReselectMu.Lock()
+	if !c.meshReselectAt.IsZero() && time.Since(c.meshReselectAt) < autoMeshReselectGap {
+		c.meshReselectMu.Unlock()
+		return
+	}
+	c.meshReselectAt = time.Now()
+	c.meshReselectMu.Unlock()
+	c.reselectAutoMeshPeer(ctx)
+}
+
+// reselectAutoMeshPeer 重新探测内置公共中继并选出延迟最低的可达节点替换当前对端。
+// 最快节点仍是当前节点、或没有可达节点时保持原 peers 不动（不改动提取码）。
+func (c *Controller) reselectAutoMeshPeer(ctx context.Context) bool {
+	config := c.store.Value
+	if config.Mesh.Mode == "config" || config.Mesh.PeerMode != "auto" || len(config.Mesh.Peers) == 0 {
+		return false
+	}
+	best := c.pickFastestMeshPeer(ctx)
+	if best == "" {
+		c.log("自动组网：所选服务器连接不上，且没有其它可用的公共中继，保留现有对端地址", "mesh", "WARN")
+		return false
+	}
+	for _, peer := range config.Mesh.Peers {
+		if peer == best {
+			return false
+		}
+	}
+	if _, err := c.store.SaveMesh(map[string]any{"peers": []string{best}}, nil); err != nil {
+		c.log("自动重选 EasyTier 中继节点失败："+err.Error(), "mesh", "WARN")
+		return false
+	}
+	c.log("自动组网：所选服务器连接不上，已重新选择 "+best, "mesh", "INFO")
+	return true
 }
 
 // StopMesh 停止组网，并取消自动入网。

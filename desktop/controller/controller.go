@@ -132,6 +132,10 @@ type Controller struct {
 	meshDefaultsMu sync.Mutex
 	// meshPeerProbe 允许测试替换公共中继探测；为空时走真实 TCP 探测 ProbeMeshPeers。
 	meshPeerProbe func([]string) []MeshPeerProbe
+	// meshReselectMu 串行化「所选服务器连不上时重新自动选择」，meshReselectAt 记录上次
+	// 重选时间用于冷却：避免同一故障期内反复探测、反复换 peers 进而频繁更换提取码。
+	meshReselectMu sync.Mutex
+	meshReselectAt time.Time
 	// components 记录可选组件的下载进度（本体不随运行包分发）。
 	components componentState
 

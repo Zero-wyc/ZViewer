@@ -409,6 +409,30 @@ func TestPublishEasyShareFlow(t *testing.T) {
 	}
 }
 
+func TestPublishEasyShareRotatesCodeWhenPeersChange(t *testing.T) {
+	secret := embeddedEasyShareWriteSecret()
+	fake := newFakeEasyShareServer(t, secret)
+	c := newEasyShareTestController(t, fake.server.URL, secret)
+	hint := testEasyShareHint()
+	c.tryPublishEasyShare(hint)
+	first := c.EasyShareSnapshot()
+	if first.Status != "ready" || first.Code == "" {
+		t.Fatalf("首次发布异常: %+v", first)
+	}
+	// 自动组网重选了服务器：peers 变化 → 参数摘要变化 → 自动换新提取码并发布一次。
+	reselected := hint
+	reselected.Peers = []string{"tcp://new-relay.example:11010"}
+	c.tryPublishEasyShare(reselected)
+	second := c.EasyShareSnapshot()
+	if second.Status != "ready" || second.Code == first.Code {
+		t.Fatalf("peers 变化应换新提取码: first=%+v second=%+v", first, second)
+	}
+	puts, gets := fake.counts()
+	if puts != 2 || gets != 0 {
+		t.Fatalf("peers 变化应新增一次 PUT 且不发 GET：PUT=%d GET=%d", puts, gets)
+	}
+}
+
 func TestPublishEasyShareFailureKeepsState(t *testing.T) {
 	secret := embeddedEasyShareWriteSecret()
 	fake := newFakeEasyShareServer(t, secret)

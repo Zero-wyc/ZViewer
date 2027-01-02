@@ -8,6 +8,7 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -176,6 +177,9 @@ func (c *Controller) backendReachable() bool {
 // syncEasytierHint 把当前提示 PUT 给后端。后端把密钥保存在内存中，接口只接受
 // 桌面壳令牌且必须是本机直连；这里不带任何查询参数，避免敏感信息进访问日志。
 func (c *Controller) syncEasytierHint() {
+	// 自动组网：只在 EasyTier 报告所选服务器连不上时才重新选最快节点（带冷却），
+	// 选出的新 peers 会让下面的发布逻辑自动换发新提取码；正常情况下这里不探测、不发请求。
+	c.maybeReselectAutoMeshPeer(context.Background())
 	payload := c.easytierHint()
 	// 提取码分享不依赖本机后端：每次触发时幂等检查一次，参数没变时 0 请求。
 	c.tryPublishEasyShare(payload)

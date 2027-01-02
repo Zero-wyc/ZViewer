@@ -752,10 +752,10 @@
     }).join('');
     // 服务器选择方式只在自动组网开启时出现；隐藏时下方的手动节点列表与探测按钮也一并隐藏。
     const peerModePanel = mode === 'form' && autoOn ? `<div class="mesh-peer-mode" role="radiogroup" aria-label="服务器选择方式">
-          <label class="mesh-radio"><input type="radio" name="mesh-peer-mode" value="auto" data-mesh-peer-mode ${peerMode === 'auto' ? 'checked' : ''}><span><strong>自动选择最快服务器</strong><small>探测内置公共中继，开启自动组网时选延迟最低的可达节点</small></span></label>
+          <label class="mesh-radio"><input type="radio" name="mesh-peer-mode" value="auto" data-mesh-peer-mode ${peerMode === 'auto' ? 'checked' : ''}><span><strong>自动选择最快服务器</strong><small>首次自动选定时探测内置公共中继，选延迟最低的可达节点</small></span></label>
           <label class="mesh-radio"><input type="radio" name="mesh-peer-mode" value="manual" data-mesh-peer-mode ${peerMode === 'manual' ? 'checked' : ''}><span><strong>手动选择服务器</strong><small>先测试可用性，再从这里列出的节点中选一个保存为对端</small></span></label>
         </div>
-        ${peerMode === 'manual' ? `<div class="mesh-manual-servers"><div class="mesh-server-list">${serverOptions || '<div class="empty">没有可用的候选节点。</div>'}</div><div class="form-actions">${button(probe.at ? '重新测试' : '测试可用性', 'mesh-probe', 'refresh')}</div><p class="field-note">${live ? '点击「测试可用性」后选择可连接的节点，选中即保存为对端地址。' : '预览模式：可直接选择一个候选节点查看效果。'}</p></div>` : '<p class="field-note">开启自动组网时探测内置公共中继，并只把延迟最低的可达节点写入对端地址；全部不可达时保留现有对端地址。</p>'}` : '';
+        ${peerMode === 'manual' ? `<div class="mesh-manual-servers"><div class="mesh-server-list">${serverOptions || '<div class="empty">没有可用的候选节点。</div>'}</div><div class="form-actions">${button(probe.at ? '重新测试' : '测试可用性', 'mesh-probe', 'refresh')}</div><p class="field-note">${live ? '点击「测试可用性」后选择可连接的节点，选中即保存为对端地址。' : '预览模式：可直接选择一个候选节点查看效果。'}</p></div>` : '<p class="field-note">首次自动选定（对端地址为空）时探测内置公共中继，只把延迟最低的可达节点写入对端地址并用于生成提取码；之后重启不再更换，只有发现所选服务器连不上时才会重新选择，并自动换新提取码。</p>'}` : '';
     // 自动组网面板：开启时才显示服务器方式；手动模式下列出探测结果供选择一个节点。
     const autoPanel = `<section class="panel mesh-auto-panel">
         <div class="panel-heading"><div class="panel-heading-title"><span class="icon-box">${icon('mesh')}</span><div><h2>自动组网</h2><p class="cli-caption">自动补齐参数 · 自动选服务器</p></div></div><span class="pill ${online && live ? 'green' : ''}"><i></i>${esc(status)}</span></div>

@@ -86,14 +86,13 @@ func TestNewStoreDefaultsAutoMeshEnabled(t *testing.T) {
 	}
 }
 
-func TestApplyAutoMeshPeerPicksFastest(t *testing.T) {
+func TestApplyAutoMeshPeerPicksFastestOnFirstStart(t *testing.T) {
 	c, store, _ := newAutoTestController(t)
 	secret := "mesh-network-secret"
 	if _, err := store.SaveMesh(map[string]any{
 		"mode":        "form",
 		"networkName": "zviewer-home",
 		"peerMode":    "auto",
-		"peers":       []any{"tcp://old.example:11010"},
 	}, &secret); err != nil {
 		t.Fatalf("准备配置失败：%v", err)
 	}
@@ -119,14 +118,42 @@ func TestApplyAutoMeshPeerPicksFastest(t *testing.T) {
 	}
 }
 
-func TestApplyAutoMeshPeerKeepsPeersWhenAllUnreachable(t *testing.T) {
+// 已有选定服务器后，重启/自动入网都不再重新探测：否则 peers 变化会改变入网参数摘要，
+// 导致分享提取码被迫更换。
+func TestApplyAutoMeshPeerKeepsExistingPeersWithoutProbe(t *testing.T) {
 	c, store, _ := newAutoTestController(t)
 	secret := "mesh-network-secret"
 	if _, err := store.SaveMesh(map[string]any{
 		"mode":        "form",
 		"networkName": "zviewer-home",
 		"peerMode":    "auto",
-		"peers":       []any{"tcp://keep.example:11010"},
+		"peers":       []any{"tcp://chosen.example:11010"},
+	}, &secret); err != nil {
+		t.Fatalf("准备配置失败：%v", err)
+	}
+	called := false
+	c.meshPeerProbe = func(list []string) []MeshPeerProbe {
+		called = true
+		return []MeshPeerProbe{{URI: "tcp://fast.example:11010", State: "ok", LatencyMs: 1}}
+	}
+	if err := c.applyAutoMeshPeer(context.Background()); err != nil {
+		t.Fatalf("已有选定服务器时不应失败：%v", err)
+	}
+	if called {
+		t.Fatal("已有选定服务器后不应重新探测（否则会改 peers 并更换提取码）")
+	}
+	if peers := store.Value.Mesh.Peers; len(peers) != 1 || peers[0] != "tcp://chosen.example:11010" {
+		t.Fatalf("已有选定服务器不应被覆盖：%v", peers)
+	}
+}
+
+func TestApplyAutoMeshPeerKeepsEmptyWhenAllUnreachable(t *testing.T) {
+	c, store, _ := newAutoTestController(t)
+	secret := "mesh-network-secret"
+	if _, err := store.SaveMesh(map[string]any{
+		"mode":        "form",
+		"networkName": "zviewer-home",
+		"peerMode":    "auto",
 	}, &secret); err != nil {
 		t.Fatalf("准备配置失败：%v", err)
 	}
@@ -140,9 +167,85 @@ func TestApplyAutoMeshPeerKeepsPeersWhenAllUnreachable(t *testing.T) {
 	if err := c.applyAutoMeshPeer(context.Background()); err != nil {
 		t.Fatalf("全部不可达时不应返回错误：%v", err)
 	}
-	peers := store.Value.Mesh.Peers
-	if len(peers) != 1 || peers[0] != "tcp://keep.example:11010" {
-		t.Fatalf("全部不可达时应保留原 peers，得到 %v", peers)
+	if peers := store.Value.Mesh.Peers; len(peers) != 0 {
+		t.Fatalf("全部不可达时应保持对端为空，得到 %v", peers)
+	}
+}
+
+// 所选服务器连不上（EasyTier 报对端连接失败）时才重新选最快节点；
+// 选出的新 peers 会改变参数摘要，后续发布逻辑据此自动换新提取码。
+func TestMaybeReselectAutoMeshPeerWhenSelectedServerUnreachable(t *testing.T) {
+	c, store, _ := newAutoTestController(t)
+	secret := "mesh-network-secret"
+	if _, err := store.SaveMesh(map[string]any{
+		"mode":        "form",
+		"networkName": "zviewer-home",
+		"peerMode":    "auto",
+		"peers":       []any{"tcp://dead.example:11010"},
+	}, &secret); err != nil {
+		t.Fatalf("准备配置失败：%v", err)
+	}
+	// 模拟 EasyTier 正在运行且报出「对端连不上」。
+	c.mesh.mu.Lock()
+	c.mesh.state = "running"
+	c.mesh.message = meshPeerErrorMessage
+	c.mesh.mu.Unlock()
+	probes := 0
+	c.meshPeerProbe = func(list []string) []MeshPeerProbe {
+		probes++
+		return []MeshPeerProbe{{URI: "tcp://fast.example:11010", State: "ok", LatencyMs: 12}}
+	}
+	c.maybeReselectAutoMeshPeer(context.Background())
+	if peers := store.Value.Mesh.Peers; len(peers) != 1 || peers[0] != "tcp://fast.example:11010" {
+		t.Fatalf("所选服务器连不上时应重新选择最快节点：%v", peers)
+	}
+	if probes != 1 {
+		t.Fatalf("重选应探测一次，实际 %d", probes)
+	}
+	// 冷却期内再次检查不重复探测，避免同一故障期反复换节点、反复换提取码。
+	c.maybeReselectAutoMeshPeer(context.Background())
+	if probes != 1 {
+		t.Fatalf("冷却期内不应重复探测，实际 %d", probes)
+	}
+}
+
+func TestMaybeReselectAutoMeshPeerIgnoresHealthyMesh(t *testing.T) {
+	c, store, _ := newAutoTestController(t)
+	secret := "mesh-network-secret"
+	if _, err := store.SaveMesh(map[string]any{
+		"mode":        "form",
+		"networkName": "zviewer-home",
+		"peerMode":    "auto",
+		"peers":       []any{"tcp://chosen.example:11010"},
+	}, &secret); err != nil {
+		t.Fatalf("准备配置失败：%v", err)
+	}
+	probes := 0
+	c.meshPeerProbe = func(list []string) []MeshPeerProbe {
+		probes++
+		return []MeshPeerProbe{{URI: "tcp://fast.example:11010", State: "ok", LatencyMs: 1}}
+	}
+	// 未运行：不重选。
+	c.maybeReselectAutoMeshPeer(context.Background())
+	// 运行中但没有连接失败提示：不重选。
+	c.mesh.mu.Lock()
+	c.mesh.state = "running"
+	c.mesh.message = ""
+	c.mesh.mu.Unlock()
+	c.maybeReselectAutoMeshPeer(context.Background())
+	// 手动选择服务器模式：即使报连接失败也不自动重选。
+	if _, err := store.SaveMesh(map[string]any{"peerMode": "manual"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.mesh.mu.Lock()
+	c.mesh.message = meshPeerErrorMessage
+	c.mesh.mu.Unlock()
+	c.maybeReselectAutoMeshPeer(context.Background())
+	if probes != 0 {
+		t.Fatalf("正常/未启用自动选择时不应探测，实际探测 %d 次", probes)
+	}
+	if peers := store.Value.Mesh.Peers; len(peers) != 1 || peers[0] != "tcp://chosen.example:11010" {
+		t.Fatalf("不应改动已有对端：%v", peers)
 	}
 }
 
